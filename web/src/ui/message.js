@@ -92,3 +92,6 @@ export function message({ texte, variante = "info", detail, points, champs, acti
   }
   return m;
 }
+
+/** Texte d'erreur du serveur sans son point final, pour le recoller dans une phrase. */
+export const sansPoint = (t) => String(t ?? "erreur").replace(/\.$/, "");

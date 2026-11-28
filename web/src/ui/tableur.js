@@ -1,7 +1,7 @@
 import { undo, redo, isolateHistory } from "@codemirror/commands";
 import { lireCsv, changerCellule, insererColonne, supprimerColonne, insererRangee, supprimerRangee } from "../csv.js";
 import { champSaisie, decalageDuClic, aidesSurvol } from "./hybride.js";
-import { panneauRecherche, chercherTexte, remplacerTexte, marquerOccurrences, retirerMarques } from "./panneau-recherche.js";
+import { afficherPanneau, viderRecherche, panneauRecherche, chercherTexte, remplacerTexte, marquerOccurrences, retirerMarques } from "./panneau-recherche.js";
 import { estMac } from "../references.js";
 
 // Tableur d'un fichier CSV (C-008 `hybride` sur un `.csv`, REQ-157, DEC-109). `vue` est l'EditorView de l'onglet,
@@ -204,20 +204,14 @@ export function tableur({ vue, nom }) {
     rech.ouvert = true;
     if (!panneau) creerPanneau();
     majRecherche();
-    if (remplacement && dejaOuvert) panneau.montrerRemplacement();
-    else if (remplacement) {
-      panneau.definirRemplacement("");
-      panneau.ouvrir();
-    } else panneau.rechercheSeule();
+    afficherPanneau(panneau, remplacement, dejaOuvert);
   }
 
   // `focus` : le focus revient à la cellule active (pas quand le clic est ailleurs, sur « Mode hybride »).
   function fermer(focus = true) {
     if (!rech.ouvert) return;
     rech.ouvert = false;
-    rech.texte = "";
-    rech.casse = false;
-    rech.regex = false;
+    viderRecherche(rech);
     courante = null;
     retirerMarques(table);
     panneau?.element.remove();

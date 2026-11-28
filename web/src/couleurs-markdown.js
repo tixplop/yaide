@@ -1,4 +1,5 @@
 import { lireFichier } from "./api.js";
+import { lireReglages } from "./lecture-reglages.js";
 import { fondsRegles } from "./ui/hybride.js";
 
 const CHEMIN = ".yaide/markdown.json";
@@ -108,12 +109,8 @@ export async function charger() {
  * Relit le fichier pour le dialogue : `{ sombre, clair }` (absent : vides), `{ illisible: true }`,
  * `{ coupure: true }` ou `{ raison }` (autre erreur, message du serveur). N'écrit jamais.
  */
-export async function lire() {
-  const lecture = await lireFichier(CHEMIN);
-  if (lecture.coupure) return { coupure: true };
-  if (typeof lecture.contenu === "string") return analyser(lecture.contenu);
-  if (lecture.cause === "introuvable") return { sombre: {}, clair: {} };
-  return { raison: String(lecture.message ?? "erreur").replace(/\.$/, "") };
+export function lire() {
+  return lireReglages(CHEMIN, analyser, () => ({ sombre: {}, clair: {} }));
 }
 
 /** Texte du fichier : `sombre` puis `clair`, éléments et propriétés dans l'ordre de REQ-115 ; valeurs vides omises. */

@@ -12,6 +12,7 @@
     "esbuild": "^0.25",
     "eslint": "^9",
     "globals": "^16",
+    "jscpd": "^5.4.3",
     "jsdom": "^26",
     "vitest": "^3"
   },

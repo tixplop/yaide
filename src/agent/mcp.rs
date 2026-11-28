@@ -16,11 +16,10 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as MutexStd};
 use std::time::{Duration, Instant};
-use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
 use tokio::sync::{watch, Mutex};
 
-use crate::shells::{delai_sigkill, descendants, signaler_pid, vivant};
+use crate::shells::{delai_sigkill, descendants, garder_fin_stderr, signaler_pid, vivant};
 
 const STDERR_MAX: usize = 64 * 1024;
 const STDERR_LIGNES: usize = 20;
@@ -211,23 +210,10 @@ async fn demarrer(
     // Les dernières lignes de la sortie d'erreur donnent la cause d'un arrêt ; la lecture continue
     // ensuite pour que le tube ne se remplisse pas.
     let tampon = Arc::new(MutexStd::new(Vec::new()));
-    let lecture = enfant.stderr.take().map(|mut e| {
-        let t = tampon.clone();
-        tokio::spawn(async move {
-            let mut bloc = [0u8; 4096];
-            while let Ok(n) = e.read(&mut bloc).await {
-                if n == 0 {
-                    break;
-                }
-                let mut t = t.lock().unwrap();
-                t.extend_from_slice(&bloc[..n]);
-                if t.len() > STDERR_MAX {
-                    let trop = t.len() - STDERR_MAX;
-                    t.drain(..trop);
-                }
-            }
-        })
-    });
+    let lecture = enfant
+        .stderr
+        .take()
+        .map(|e| garder_fin_stderr(e, tampon.clone(), STDERR_MAX));
     let (Some(sortie), Some(entree)) = (enfant.stdout.take(), enfant.stdin.take()) else {
         signaler(pgid, libc::SIGKILL);
         return echec_demarrage(&nom, "ses entrées et sorties sont inaccessibles.", None);

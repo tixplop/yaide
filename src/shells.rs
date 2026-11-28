@@ -16,6 +16,31 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
+/// Lit la sortie d'erreur d'un processus enfant jusqu'à sa fin et n'en garde que les `max`
+/// derniers octets dans `tampon` (la cause d'un arrêt) ; la lecture continue pour que le tube
+/// ne se remplisse pas.
+pub fn garder_fin_stderr(
+    mut e: tokio::process::ChildStderr,
+    tampon: Arc<Mutex<Vec<u8>>>,
+    max: usize,
+) -> tokio::task::JoinHandle<()> {
+    use tokio::io::AsyncReadExt;
+    tokio::spawn(async move {
+        let mut bloc = [0u8; 4096];
+        while let Ok(n) = e.read(&mut bloc).await {
+            if n == 0 {
+                break;
+            }
+            let mut t = tampon.lock().unwrap();
+            t.extend_from_slice(&bloc[..n]);
+            if t.len() > max {
+                let trop = t.len() - max;
+                t.drain(..trop);
+            }
+        }
+    })
+}
+
 /// Taille de l'affichage récent gardé par shell.
 pub const TAMPON_MAX: usize = 1024 * 1024;
 

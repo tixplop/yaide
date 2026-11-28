@@ -8,7 +8,7 @@ import { depuisMermaid } from "../mermaid-jdiag.js";
 import { chargerMermaid } from "./diagramme.js";
 import { auPlan, coller, copier, rattacher } from "./tableau-edition.js";
 import { boiteOutils } from "./tableau-outils.js";
-import { chercherTexte, marquerOccurrences, panneauRecherche, texteRemplacant } from "./panneau-recherche.js";
+import { afficherPanneau, chercherTexte, marquerOccurrences, panneauRecherche, texteRemplacant, viderRecherche } from "./panneau-recherche.js";
 import { connecteurProcheAffiche, connecteursAffiches, centrerObjet, connecteurs, dansRectangle, decalageAnneau, estFormePleine, estSymbole, geometrieLien, milieuTrace, pointSurBord, cranVoisin, extremitesFleche, rectangleFleche, toutAfficher as calculerToutAfficher, voirObjet, zoomerAutour } from "./tableau-calculs.js";
 import { basculer, colorer, decalages, etatTexte, inserer, lireTexte, pointA, rendreZone } from "./tableau-texte.js";
 import { anneauxPleines, dessinBoite, dessinConnecteurs, dessinFleche, dessinFormeProvisoire, dessinLien, dessinProvisoire, dessinRectangleSelection, poigneesBoite, poigneesFleche, poigneesLien, svg } from "./tableau-dessin.js";
@@ -515,18 +515,12 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     rech.ouvert = true;
     if (!panneau) creerPanneau();
     dessiner();
-    if (remplacement && dejaOuvert) panneau.montrerRemplacement();
-    else if (remplacement) {
-      panneau.definirRemplacement("");
-      panneau.ouvrir();
-    } else panneau.rechercheSeule();
+    afficherPanneau(panneau, remplacement, dejaOuvert);
   }
   function fermer(focus = true) {
     if (!rech.ouvert) return;
     rech.ouvert = false;
-    rech.texte = "";
-    rech.casse = false;
-    rech.regex = false;
+    viderRecherche(rech);
     panneau?.element.remove();
     panneau = null;
     dessiner();

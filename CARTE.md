@@ -50,7 +50,7 @@ Une ligne par fichier ou dossier : chemin — rôle — points d'entrée (3 au p
 - web/src/version.js — version et mise à jour dans l'interface — suivreVersion
 - web/src/opencode.js — état des sessions opencode (modèle, attentes, contexte ; environnement de chaque session, un flux d'événements et un catalogue de modèles par serveur, REQ-184) — abonner, modeleSession
 - web/src/opencode-captures/ — captures JSON d'opencode pour les tests
-- web/src/reglages-interface.js — `.yaide/interface.json` — analyser, charger, serialiser
+- web/src/reglages-interface.js — `.yaide/interface.json` — analyser, charger, serialiser ; `web/src/lecture-reglages.js` : relecture commune des fichiers de réglages — lireReglages
 - web/src/couleurs-markdown.js — couleurs réglables du rendu markdown — analyser, appliquer, charger
 - web/src/formatage.js — formatage du document ouvert — formatable, formater
 - web/src/jdiag.js — lecture et écriture du format `.jdiag` — lireJdiag, ecrireJdiag, positionTexte (clés `align`/`valign`, REQ-150 ; clé `model`, REQ-151), SYMBOLES (les vingt-cinq symboles, REQ-149), FORMES_PLEINES (`dot` et `bar`, REQ-156), TAILLES (tailles par défaut des formes)
@@ -96,7 +96,7 @@ Une ligne par fichier ou dossier : chemin — rôle — points d'entrée (3 au p
 ## Construction
 - build.rs — vérifie que `web/dist/` existe avant la compilation Rust
 - esbuild.mjs — empaquette `main.js`, `mermaid.js` et `pdf.js`, copie index, CSS, polices vers `web/dist/`
-- Cargo.toml, package.json, playwright.config.js, vitest.config.js, eslint.config.js — configuration des outils ; install.sh — installation
+- Cargo.toml, package.json, playwright.config.js, vitest.config.js, eslint.config.js — configuration des outils ; install.sh — installation ; .jscpd.json : détecteur de duplication du lint (jscpd, 10 lignes, seuil 0), fichiers à duplication existante exclus
 
 ## Fonctionnalités
 - REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006 mot de passe, lancement, HTTPS, session → src/cli.rs, config.rs, tls.rs, auth.rs, serveur.rs, web/src/vues/connexion.js

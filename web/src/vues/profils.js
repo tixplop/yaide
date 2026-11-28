@@ -4,10 +4,9 @@ import { champ } from "../ui/champ.js";
 import { amenerDansLaVue, dialogue } from "../ui/dialogue.js";
 import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
-import { message } from "../ui/message.js";
+import { message, sansPoint } from "../ui/message.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
-const sansPoint = (t) => String(t ?? "erreur").replace(/\.$/, "");
 const EFFORTS = [
   ["", "Par défaut"],
   ["faible", "Faible"],

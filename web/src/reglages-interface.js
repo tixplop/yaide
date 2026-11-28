@@ -1,4 +1,5 @@
 import { lireFichier } from "./api.js";
+import { lireReglages } from "./lecture-reglages.js";
 
 const CHEMIN = ".yaide/interface.json";
 const REPLIS = ["panneau", "agent", "shells"];
@@ -56,10 +57,6 @@ export function serialiser({ replis, fonctions }) {
  * Relit le fichier pour le dialogue : `{ replis, fonctions }` (absent : réglages vides),
  * `{ illisible: true }`, `{ coupure: true }` ou `{ raison }` (autre erreur, message du serveur).
  */
-export async function lire() {
-  const lecture = await lireFichier(CHEMIN);
-  if (lecture.coupure) return { coupure: true };
-  if (typeof lecture.contenu === "string") return analyser(lecture.contenu);
-  if (lecture.cause === "introuvable") return vide();
-  return { raison: String(lecture.message ?? "erreur").replace(/\.$/, "") };
+export function lire() {
+  return lireReglages(CHEMIN, analyser, vide);
 }

@@ -1,0 +1,33 @@
+{
+  "path": [
+    "src",
+    "web/src"
+  ],
+  "format": [
+    "rust",
+    "javascript"
+  ],
+  "minLines": 10,
+  "threshold": 0,
+  "reporters": [
+    "console"
+  ],
+  "noSymlinks": true,
+  "ignore": [
+    "**/*.test.js",
+    "tests/**",
+    "e2e/**",
+    "web/dist/**",
+    "target/**",
+    "node_modules/**",
+    "**/*.json",
+    "src/agent/conversation.rs",
+    "src/agent/outils.rs",
+    "src/agent/provider.rs",
+    "src/serveur.rs",
+    "web/src/api.js",
+    "web/src/vues/serveurs-mcp.js",
+    "src/workflows/execution.rs"
+  ],
+  "noColors": true
+}

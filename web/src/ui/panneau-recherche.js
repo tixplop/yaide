@@ -213,3 +213,19 @@ export function panneauRecherche({ nom, surTexte, surSuivante, surPrecedente, su
     },
   };
 }
+
+/** Ouvre le panneau en recherche seule, ou avec la ligne de remplacement (Ctrl+H, REQ-207). */
+export function afficherPanneau(panneau, remplacement, dejaOuvert) {
+  if (remplacement && dejaOuvert) panneau.montrerRemplacement();
+  else if (remplacement) {
+    panneau.definirRemplacement("");
+    panneau.ouvrir();
+  } else panneau.rechercheSeule();
+}
+
+/** Remet à zéro l'état de recherche d'une vue à la fermeture du panneau. */
+export function viderRecherche(rech) {
+  rech.texte = "";
+  rech.casse = false;
+  rech.regex = false;
+}
