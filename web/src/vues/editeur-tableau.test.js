@@ -593,3 +593,17 @@ test("REQ154_AC8_collage_mermaid_enregistre_defait_a_l_octet_pres_et_refait_avec
   await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(3));
   expect(serveur.ecritures[2][1]).toBe(ecrit);
 });
+
+test("REQ208_AC2_whiteboard_renomme_garde_son_title", async () => {
+  fauxServeur({ "docs/plan.jdiag": TEXTE });
+  const { e } = monter();
+  await ouvrir(e, "docs/plan.jdiag");
+  document.querySelector("[role=tab]").closest(".onglet-cellule").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 10, clientY: 20 }));
+  [...document.querySelectorAll("[role=menuitem]")].find((c) => c.textContent === "Renommer l'onglet…").click();
+  const saisie = document.querySelector("dialog input");
+  saisie.value = "Plan";
+  saisie.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  expect(nomsOnglets()).toEqual(["Plan"]);
+  expect(onglet("Plan").title).toBe("docs/plan.jdiag");
+  expect(e.fil.textContent).toContain("plan.jdiag");
+});

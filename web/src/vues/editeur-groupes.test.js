@@ -438,7 +438,7 @@ test("REQ079_AC12_menu_limite_a_sa_barre", async () => {
   await vi.waitFor(() => expect(barres().map(noms)).toEqual([["b.txt"], ["c.txt", "d.txt"]]));
   // Menu sur c : « Fermer tous » ferme c et d, pas b ; un seul onglet par barre : pas de « Fermer les autres ».
   clicDroit(onglet("b.txt"));
-  expect(commandes()).toEqual(["Fermer tous les onglets"]);
+  expect(commandes()).toEqual(["Renommer l'onglet…", "Fermer tous les onglets"]);
   document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   clicDroit(onglet("c.txt"));
   expect(commandes()).toContain("Fermer les autres onglets");

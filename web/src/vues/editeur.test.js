@@ -292,8 +292,8 @@ test("REQ061_AC1_AC11_clic_droit_ouvre_le_menu_nomme_dans_l_ordre_et_active_l_on
   expect(ev.defaultPrevented).toBe(true);
   expect(actifNom()).toBe("README.md");
   expect(menuOuvert().getAttribute("aria-label")).toBe("Actions sur README.md");
-  expect(commandesMenu()).toEqual(["Fermer les autres onglets", "Fermer tous les onglets"]);
-  expect(document.activeElement.textContent).toBe("Fermer les autres onglets");
+  expect(commandesMenu()).toEqual(["Renommer l'onglet…", "Fermer les autres onglets", "Fermer tous les onglets"]);
+  expect(document.activeElement.textContent).toBe("Renommer l'onglet…");
   expect(e.fil.textContent).toBe("README.md");
 });
 
@@ -311,7 +311,7 @@ test("REQ061_AC2_un_seul_onglet_seul_Fermer_tous", () => {
   e.ouvrir({ chemin: "main.rs", contenu: "a", version: "1" });
   clicDroit(onglet("main.rs"));
   expect(menuOuvert().getAttribute("aria-label")).toBe("Actions sur main.rs");
-  expect(commandesMenu()).toEqual(["Fermer tous les onglets"]);
+  expect(commandesMenu()).toEqual(["Renommer l'onglet…", "Fermer tous les onglets"]);
 });
 
 test("REQ061_AC3_fermer_les_autres_garde_l_onglet_vise_actif", async () => {
@@ -475,6 +475,7 @@ test("REQ061_AC10_Maj_F10_ouvre_le_menu_sous_l_onglet_et_les_commandes_marchent_
   expect(m.style.top).toBe("34px");
   expect(m.style.left).toBe("50px");
   expect(actifNom()).toBe("README.md");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
   expect(document.activeElement.textContent).toBe("Fermer tous les onglets");
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
@@ -3166,4 +3167,147 @@ describe("onglet d'un workflow publié ou brouillon", () => {
     expect(document.querySelector(".ya-wf-lecture-message + .message").textContent).toContain("Arrêt impossible : boum.");
     expect(boutonWf("Arrêter")).not.toBeNull();
   });
+});
+
+// ---- REQ-208 : renommer un onglet de l'éditeur ----
+
+const saisieRenommage = () => dialogueOuvert().querySelector("input");
+function renommerVia(t, nom) {
+  clicDroit(t);
+  choisirCommande("Renommer l'onglet…");
+  saisieRenommage().value = nom;
+  saisieRenommage().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+}
+
+test("REQ208_AC1_AC8_fichier_renomme_garde_texte_point_title_et_disque_et_nomme_croix_et_menu", () => {
+  const appels = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+  vi.stubGlobal("fetch", appels);
+  const { e } = monter();
+  e.ouvrir({ chemin: "src/main.rs", contenu: "abc", version: "1" });
+  modifier(e, "main.rs");
+  renommerVia(onglet("main.rs"), "Point d'entrée");
+  expect(dialogueOuvert()).toBeNull();
+  expect(nomsOnglets()).toEqual(["Point d'entrée"]);
+  const t = onglet("Point d'entrée");
+  expect(t.title).toBe("src/main.rs");
+  expect(t.dataset.modifie).toBe("true");
+  expect(t.getAttribute("aria-label")).toBe("Point d'entrée, non sauvegardé");
+  expect(croix("Point d'entrée")).not.toBeNull();
+  expect(e.fil.textContent).toBe("srcmain.rs");
+  expect(e.code.querySelector(".zone-code:not([hidden])").vue.state.doc.toString()).toBe("Xabc");
+  expect(appels).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(t);
+  clicDroit(t);
+  expect(menuOuvert().getAttribute("aria-label")).toBe("Actions sur Point d'entrée");
+});
+
+test("REQ208_AC2_diff_claude_opencode_et_agent_prennent_le_nom_saisi_sans_toucher_la_session", () => {
+  const { e } = monterAg();
+  e.ouvrirClaude({ id: "a" });
+  e.ouvrirOpencode({ sessionId: "s1" });
+  e.ouvrirAgent();
+  e.ouvrirDiff({ chemin: "src/main.rs", texte: "+a" });
+  renommerVia(onglet("Claude 1"), "Revue Claude");
+  renommerVia(onglet("opencode 1"), "Mon oc");
+  renommerVia(onglet("Agent 1"), "Revue");
+  renommerVia(onglet("main.rs (diff)"), "Changements");
+  expect(nomsOnglets()).toEqual(["Changements", "Revue Claude", "Mon oc", "Revue"]);
+  expect(onglet("Revue").querySelector("svg[data-icone=bot]")).not.toBeNull();
+  expect(onglet("Changements").title).toBe("src/main.rs");
+  expect(faux.vues[0].detruire).not.toHaveBeenCalled();
+  expect(faux.oc[0].detruire).not.toHaveBeenCalled();
+  expect(faux.ag[0].detruire).not.toHaveBeenCalled();
+  expect(fermes()).toEqual([]);
+});
+
+test("REQ208_AC2_image_renommee", async () => {
+  fauxImages();
+  const { e } = monter();
+  await e.ouvrir({ chemin: "img/logo.png" });
+  renommerVia(onglet("logo.png"), "Logo");
+  expect(nomsOnglets()).toEqual(["Logo"]);
+  expect(onglet("Logo").title).toBe("img/logo.png");
+});
+
+test("REQ208_AC8_AC6_region_de_l_onglet_agent_suit_le_nom_donne_et_le_numero_reste_reserve", async () => {
+  gardes([], null);
+  const { e } = monterAg({}, true);
+  await e.restaurer();
+  e.ouvrirAgent();
+  renommerVia(onglet("Agent 1"), "Revue");
+  expect(faux.ag[0].corps.getAttribute("aria-label")).toBe("Revue");
+  expect(onglet("Revue").getAttribute("aria-label")).toBe("Revue");
+  expect(croix("Revue")).not.toBeNull();
+  faux.ag[0].surEquipe([{ ...RELECTEUR }]);
+  expect(nomsOnglets()).toEqual(["Revue"]);
+  expect(onglet("Revue").querySelector(".ya-avatar").textContent).toBe("R");
+  expect(faux.ag[0].corps.getAttribute("aria-label")).toBe("Revue");
+  faux.ag[0].surEquipe(null);
+  expect(nomsOnglets()).toEqual(["Revue"]);
+  expect(onglet("Revue").querySelector("svg[data-icone=bot]")).not.toBeNull();
+  e.ouvrirAgent();
+  expect(nomsOnglets()).toEqual(["Revue", "Agent 2"]);
+  const g = await derniereGarde();
+  expect(g.liste[0]).toMatchObject({ conversationAgent: true, numero: 1, nomDonne: "Revue" });
+  expect(g.liste[1].nomDonne).toBeUndefined();
+});
+
+test("REQ208_AC6_fichier_renomme_dans_l_arbre_garde_son_nom_donne_et_son_title_suit", () => {
+  const { e } = monter();
+  e.ouvrir({ chemin: "src/main.rs", contenu: "abc", version: "1" });
+  renommerVia(onglet("main.rs"), "Point d'entrée");
+  e.renomme({ de: "src/main.rs", vers: "src/app.rs" });
+  expect(nomsOnglets()).toEqual(["Point d'entrée"]);
+  expect(onglet("Point d'entrée").title).toBe("src/app.rs");
+});
+
+test("REQ208_AC4_nom_vide_reprend_le_nom_d_origine_et_le_nom_donne_est_garde", async () => {
+  gardes([], null);
+  const { e } = monterClaude({}, true);
+  await e.restaurer();
+  e.ouvrir({ chemin: "src/main.rs", contenu: "abc", version: "1" });
+  renommerVia(onglet("main.rs"), "  serveur  ");
+  expect(nomsOnglets()).toEqual(["serveur"]);
+  const g = await derniereGarde();
+  expect(g.liste[0].nomDonne).toBe("serveur");
+  renommerVia(onglet("serveur"), "   ");
+  expect(nomsOnglets()).toEqual(["main.rs"]);
+  const { ecrire } = await import("../stockage.js");
+  await vi.waitFor(() => expect(ecrire.mock.calls.at(-1)[1].liste[0].nomDonne).toBeUndefined());
+});
+
+test("REQ208_AC6_nom_donne_restaure_au_rechargement", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, headers: new Headers({ "x-version": "1" }), json: async () => ({ version: "1" }), text: async () => "abc" })));
+  gardes([{ ...fichierGarde("src/main.rs"), nomDonne: "Point d'entrée" }, { ...agGarde(1), nomDonne: "Revue" }], "src/main.rs");
+  const { e } = monterAg({}, true);
+  await e.restaurer();
+  expect(nomsOnglets()).toEqual(["Point d'entrée", "Revue"]);
+  expect(faux.ag[0].corps.getAttribute("aria-label")).toBe("Revue");
+});
+
+test("REQ061_AC15_REQ078_AC21_separateur_apres_Renommer_Bas_Bas_atteint_Fermer_tous_et_menu_de_l_onglet_Agent", () => {
+  const { e } = monterAg();
+  e.ouvrirAgent();
+  e.ouvrirAgent();
+  clicDroit(onglet("Agent 1"));
+  expect(menuOuvert().getAttribute("aria-label")).toBe("Actions sur Agent 1");
+  expect(commandesMenu()).toEqual(["Renommer l'onglet…", "Fermer les autres onglets", "Fermer tous les onglets"]);
+  const sep = menuOuvert().querySelectorAll("[role=separator]");
+  expect(sep.length).toBe(1);
+  expect(sep[0].previousElementSibling.textContent).toBe("Renommer l'onglet…");
+  expect(sep[0].nextElementSibling.textContent).toBe("Fermer les autres onglets");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  expect(document.activeElement.textContent).toBe("Fermer tous les onglets");
+});
+
+test("REQ208_AC2_workflow_renomme_garde_son_icone_et_son_title", async () => {
+  await monterWf();
+  expect(nomsOnglets()).toEqual(["Revue des notes"]);
+  renommerVia(onglet("Revue des notes"), "Ma revue");
+  expect(nomsOnglets()).toEqual(["Ma revue"]);
+  const t = onglet("Ma revue");
+  expect(t.title).toBe("Workflow .yaide/workflows/revue.json");
+  expect(t.querySelector("svg[data-icone=waypoints]")).not.toBeNull();
+  expect(croix("Ma revue")).not.toBeNull();
 });

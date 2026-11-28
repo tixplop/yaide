@@ -795,7 +795,7 @@ test("REQ061_parcours_P024_fermer_des_onglets_d_un_coup", async ({ page, browser
   await expect(menu).toBeVisible();
   expect(await page.evaluate(() => window.__prevenu)).toBe(true);
   await expect(ong("README.md")).toHaveAttribute("aria-selected", "true");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Fermer les autres onglets", "Fermer tous les onglets"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Renommer l'onglet…", "Fermer les autres onglets", "Fermer tous les onglets"]);
   await expect(menu.getByRole("menuitem").first()).toBeFocused();
   const m1 = await menu.boundingBox();
   expect(Math.abs(m1.x - (cible.x + 20))).toBeLessThanOrEqual(2);
@@ -811,6 +811,7 @@ test("REQ061_parcours_P024_fermer_des_onglets_d_un_coup", async ({ page, browser
   const m2 = await menu.boundingBox();
   expect(Math.abs(m2.y - (o.y + o.height + 4))).toBeLessThanOrEqual(2);
   expect(Math.abs(m2.x - o.x)).toBeLessThanOrEqual(2);
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   const dlgMain = page.getByRole("dialog", { name: "Sauvegarder main.rs ?" });

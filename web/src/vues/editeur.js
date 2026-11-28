@@ -27,6 +27,7 @@ import { depuisProjet, lienDeDocument, ligneDuTitre, estMac } from "../reference
 import { depotOnglets } from "./depot-onglets.js";
 import { vueClaude } from "./claude.js";
 import { vueOpencode } from "./opencode.js";
+import { renommerOnglet } from "./renommer-onglet.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const DELAI_DETECTION = 4000;
@@ -270,8 +271,19 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   const nomAgent = (x) => (x.equipe ? { libelle: x.equipe.map((a) => a.nom).join(", "), avatar: { avatar: x.equipe[0].avatar, nom: x.equipe[0].nom, couleur: x.equipe[0].couleur } } : { libelle: "Agent", icone: "bot" });
   const nomComplet = (n) => (n.numero === undefined ? n.libelle : `${n.libelle} ${n.numero}`);
 
-  /** `Map` onglet -> `{ libelle, detail }` : « Claude <n> », ou le nom du fichier (avec son dossier si un autre porte le même nom). */
+  /** Nom d'origine de l'onglet de diff. */
+  const nomDiffOrigine = () => `${nomDe(diff.chemin)} (diff)`;
+
+  /** Nom d'un onglet Agent : celui que l'utilisateur lui a donné (REQ-208), sinon ses agents suivis de son numéro. */
+  const nomOngletAgent = (x) => x.nomDonne ?? nomComplet({ ...nomAgent(x), numero: x.numero });
+
+  /** `Map` onglet -> `{ libelle, detail }` : le nom donné par l'utilisateur (REQ-208), sans dossier ni numéro, sinon le nom d'origine. */
   function nomsOnglets() {
+    return new Map([...nomsOrigine()].map(([x, n]) => [x, x.nomDonne === undefined ? n : { ...n, libelle: x.nomDonne, detail: undefined, numero: undefined }]));
+  }
+
+  /** `Map` onglet -> `{ libelle, detail }` : « Claude <n> », ou le nom du fichier (avec son dossier si un autre porte le même nom). */
+  function nomsOrigine() {
     const fichiers = liste.filter(estFichier);
     const noms = libelles(fichiers.map((x) => x.chemin));
     const autre = (x) => (x.workflow ? { libelle: x.nom } : x.claude ? { libelle: `Claude ${x.numero}` } : x.conversationAgent ? { ...nomAgent(x), numero: x.numero } : { libelle: x.agent ?? `opencode ${x.numero}` });
@@ -291,6 +303,11 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   const cleGarde = (g) => (g.claude ? CLAUDE + g.id : g.opencode ? OPENCODE + g.id : g.conversationAgent ? AGENT + g.numero : g.chemin);
 
   function garde(o) {
+    const g = gardeSansNom(o);
+    return o.nomDonne === undefined ? g : { ...g, nomDonne: o.nomDonne };
+  }
+
+  function gardeSansNom(o) {
     if (o.claude) return { groupe: o.groupe, claude: true, id: o.id, numero: o.numero, instance: o.instance };
     if (o.conversationAgent) return { groupe: o.groupe, conversationAgent: true, numero: o.numero, conversation: o.conversation };
     if (o.opencode) {
@@ -437,7 +454,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (o !== diff && o.whiteboard && !o.zone.illisible()) actionsDroite = barreWhiteboard(o);
     if (o !== diff && o.workflow && !o.zone.illisible()) actionsDroite = barreWorkflow(o);
     const ongl = onglets({
-      onglets: ongletsDe(g).map((x) => x === diff ? { id: DIFF, libelle: `${nomDe(diff.chemin)} (diff)`, titre: diff.chemin, fermable: true } : x.workflow ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "waypoints", titre: `Workflow ${x.chemin}`, modifie: x.modifie, fermable: true } : x.claude ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "asterisk", titre: `Claude Code dans ${cheminProjet}`, fermable: true } : x.conversationAgent ? { id: x.chemin, ...noms.get(x), titre: `Agent dans ${cheminProjet}`, fermable: true } : x.opencode ? ongletOpencode(x, noms.get(x).libelle) : ({
+      onglets: ongletsDe(g).map((x) => x === diff ? { id: DIFF, libelle: diff.nomDonne ?? nomDiffOrigine(), titre: diff.chemin, fermable: true } : x.workflow ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "waypoints", titre: `Workflow ${x.chemin}`, modifie: x.modifie, fermable: true } : x.claude ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "asterisk", titre: `Claude Code dans ${cheminProjet}`, fermable: true } : x.conversationAgent ? { id: x.chemin, ...noms.get(x), titre: `Agent dans ${cheminProjet}`, fermable: true } : x.opencode ? ongletOpencode(x, noms.get(x).libelle) : ({
         id: x.chemin,
         libelle: noms.get(x).libelle,
         detail: noms.get(x).detail,
@@ -1221,8 +1238,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     await ouvrir({ chemin, contenu: lecture.contenu, version: lecture.version, ligne });
   }
 
-  function creerAgent({ numero, conversation, equipe, message }) {
-    const o = { conversationAgent: true, numero, conversation: conversation ?? null, groupe: courant, chemin: AGENT + numero, modifie: false };
+  function creerAgent({ numero, conversation, equipe, message, nomDonne }) {
+    const o = { conversationAgent: true, numero, conversation: conversation ?? null, groupe: courant, chemin: AGENT + numero, modifie: false, nomDonne };
     o.vue = vueAgent({
       ...(o.conversation ? { conversation: o.conversation } : { equipe, message }),
       ouvrirReference: (ref, lien) => ouvrirReference(o, ref, lien),
@@ -1233,7 +1250,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       // Agents de la conversation affichée : le nom, l'avatar et la région de l'onglet les suivent.
       surEquipe: (agents) => {
         o.equipe = agents;
-        o.zone?.setAttribute("aria-label", nomComplet({ ...nomAgent(o), numero }));
+        o.zone?.setAttribute("aria-label", nomOngletAgent(o));
         if (liste.includes(o)) afficher();
       },
       surDejaOuverte: (id) => {
@@ -1249,7 +1266,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     });
     o.zone = o.vue.corps;
     o.zone.setAttribute("role", "region");
-    o.zone.setAttribute("aria-label", nomComplet({ ...nomAgent(o), numero }));
+    o.zone.setAttribute("aria-label", nomOngletAgent(o));
     o.zone.detruire = o.vue.detruire;
     // La liste des conversations est relue au retour sur l'onglet : une autre en a peut-être enregistré une.
     o.zone.vue = {
@@ -1827,12 +1844,29 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     afficher();
     const onglet = groupes.get(courant).barre.querySelector("[role=tab][aria-selected=true]");
     onglet?.focus();
-    const libelle = id === DIFF ? `${nomDe(diff.chemin)} (diff)` : nomComplet(nomsOnglets().get(trouver(id)));
+    const x = item(id);
+    const libelle = id === DIFF ? (diff.nomDonne ?? nomDiffOrigine()) : nomComplet(nomsOnglets().get(x));
+    const nomOrigine = id === DIFF ? nomDiffOrigine() : nomComplet(nomsOrigine().get(x));
+    const renommer = {
+      libelle: "Renommer l'onglet…",
+      surChoix: () =>
+        renommerOnglet({
+          nom: libelle,
+          nomOrigine,
+          surRenommer: (nom) => {
+            x.nomDonne = nom;
+            if (x.conversationAgent) x.zone.setAttribute("aria-label", nomOngletAgent(x));
+            afficher();
+            garderListe();
+          },
+          focusRetour: () => groupes.get(courant).barre.querySelector("[role=tab][aria-selected=true]"),
+        }),
+    };
     const tous = ordreDe(item(id).groupe);
     const commandes = [];
-    if (tous.length >= 2) commandes.push({ libelle: "Fermer les autres onglets", surChoix: () => fermerSerie(tous.filter((x) => x !== id), id) });
+    if (tous.length >= 2) commandes.push({ libelle: "Fermer les autres onglets", surChoix: () => fermerSerie(tous.filter((y) => y !== id), id) });
     commandes.push({ libelle: "Fermer tous les onglets", surChoix: () => fermerSerie(tous, id) });
-    menu({ nom: `Actions sur ${libelle}`, groupes: [commandes], ...(position ? { position } : { ancre: onglet }), surFermeture: () => {} });
+    menu({ nom: `Actions sur ${libelle}`, groupes: [[renommer], commandes], ...(position ? { position } : { ancre: onglet }), surFermeture: () => {} });
   }
 
   // Ctrl+S, partout sauf dans un shell : le dialogue du navigateur ne s'ouvre jamais.
@@ -1964,6 +1998,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       if (o) aVerifier.push([o, r]);
       if (o && g.attente) attente.add(o);
     });
+    for (const g of gardes.liste) {
+      const o = typeof g.nomDonne === "string" && g.nomDonne !== "" ? trouver(cleGarde(g)) : undefined;
+      if (o && !dejaLa.has(o)) o.nomDonne = g.nomDonne;
+    }
     direAttente();
     // Chaque onglet revient dans son groupe s'il existe, sinon dans le groupe courant ; un groupe sans onglet disparaît.
     for (const g of gardes.liste) {
