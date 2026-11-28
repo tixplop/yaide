@@ -516,10 +516,10 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     if (!panneau) creerPanneau();
     dessiner();
     if (remplacement && dejaOuvert) panneau.montrerRemplacement();
-    else {
-      if (remplacement) panneau.definirRemplacement("");
+    else if (remplacement) {
+      panneau.definirRemplacement("");
       panneau.ouvrir();
-    }
+    } else panneau.rechercheSeule();
   }
   function fermer(focus = true) {
     if (!rech.ouvert) return;

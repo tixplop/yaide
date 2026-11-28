@@ -917,7 +917,7 @@ test("REQ159_AC5_AC8_AC13_AC14_recherche_dans_un_markdown_hybride", async ({ pag
 });
 
 // T-488 : casse, expression régulière et remplacement (REQ-206, REQ-207) : mise en page réelle du panneau.
-test("REQ206_AC8_REQ207_AC12_AC13_panneau_ctrl_f_34px_invalide_en_danger_ctrl_h_64px_et_defilement", async ({ page }) => {
+test("REQ206_AC8_REQ207_AC12_AC13_AC16_panneau_ctrl_f_34px_invalide_en_danger_ctrl_h_64px_et_defilement", async ({ page }) => {
   const doc = Array.from({ length: 220 }, (_, i) => (i === 11 ? `ligne ${i + 1} salue` : `ligne ${i + 1}`)).join("\n");
   const monter = async (largeur) => {
     await page.evaluate(([c, w]) => {
@@ -983,6 +983,12 @@ test("REQ206_AC8_REQ207_AC12_AC13_panneau_ctrl_f_34px_invalide_en_danger_ctrl_h_
   expect(ligne.hautUn).toBe(ligne.hautTout);
   expect(ligne.nom).toBe("Rechercher dans main.rs");
   expect(apres.haut).toBe(avant.haut);
+
+  // AC-207-16 : Ctrl+F revient à la recherche seule : 34 px, haut et champ de recherche inchangés.
+  await page.keyboard.press("Control+f");
+  expect((await boite(".ya-recherche-fichier")).hauteur).toBe(34);
+  expect((await boite(".ya-recherche-fichier")).haut).toBe(haut);
+  expect(await boite(".ya-recherche-fichier input")).toEqual(avant);
 
   // AC-207-12 : éditeur de 320 px, à 16 px du bord droit, sans débordement ; la ligne 12 sous le bas du panneau après F3.
   await monter(320);

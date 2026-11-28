@@ -498,3 +498,23 @@ test("REQ161_AC8_Tab_passe_par_les_cinq_boutons_puis_les_champs_de_remplacement_
   const focalisables = [...t.element.querySelectorAll("input, button, [tabindex='0']")];
   expect(focalisables[focalisables.indexOf(bouton("Tout remplacer")) + 1]).toBe(surface());
 });
+
+test("REQ207_AC2_AC15_ouvrir_sans_remplacement_retire_la_ligne_et_ctrl_h_depuis_le_champ_la_rend", () => {
+  monter();
+  t.recherche.ouvrir({ remplacement: true });
+  chercher("serveur");
+  champRemplacer().value = "Zed";
+  const f = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true });
+  champRemplacer().dispatchEvent(f);
+  expect(f.defaultPrevented).toBe(true);
+  expect(champRemplacer()).toBeNull();
+  expect(bouton("Remplacer")).toBeNull();
+  expect(champ().value).toBe("serveur");
+  expect(document.activeElement).toBe(champ());
+  expect(t.recherche.etat().remplacement).toBeNull();
+  const ev = new KeyboardEvent("keydown", { key: "h", ctrlKey: true, bubbles: true, cancelable: true });
+  champ().dispatchEvent(ev);
+  expect(ev.defaultPrevented).toBe(true);
+  expect(champRemplacer().value).toBe("");
+  expect(document.activeElement).toBe(champRemplacer());
+});

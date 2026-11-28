@@ -85,7 +85,7 @@ export function retirerMarques(element) {
 
 // Panneau `role="search"` : champ, bascules « Respecter la casse » et « Expression régulière », compteur, flèches, croix, zone `status` ;
 // après `montrerRemplacement()`, une seconde rangée : champ « Remplacer », « Remplacer » et « Tout remplacer ».
-export function panneauRecherche({ nom, surTexte, surSuivante, surPrecedente, surFermer, surOptions = () => {}, surRemplacer = () => {}, surToutRemplacer = () => {} }) {
+export function panneauRecherche({ nom, surTexte, surSuivante, surPrecedente, surFermer, surDisposition = () => {}, surOptions = () => {}, surRemplacer = () => {}, surToutRemplacer = () => {} }) {
   const panneau = document.createElement("div");
   panneau.className = "ya-recherche-fichier";
   panneau.setAttribute("role", "search");
@@ -107,6 +107,7 @@ export function panneauRecherche({ nom, surTexte, surSuivante, surPrecedente, su
   statut.className = "masque";
   statut.setAttribute("role", "status");
   let saisieRemplacer = null;
+  let ligneRemplacer = [];
   let un = null;
   let tout = null;
   const options = () => ({ casse: casse.getAttribute("aria-pressed") === "true", regex: regex.getAttribute("aria-pressed") === "true" });
@@ -133,11 +134,27 @@ export function panneauRecherche({ nom, surTexte, surSuivante, surPrecedente, su
     else if (ev.key === "Enter" && !mod && ev.target === saisieRemplacer) {
       if (!ev.shiftKey) agir(un, surRemplacer)();
     } else if ((ev.key === "Enter" && !mod && ev.target === saisie) || ev.key === "F3") (ev.shiftKey ? surPrecedente : surSuivante)();
-    else if (mod && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "f") ouvrir();
+    else if (mod && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "f") rechercheSeule();
+    else if (ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "h") montrer();
     else return;
     ev.preventDefault();
     ev.stopPropagation();
   });
+  // Retire la ligne de remplacement (son texte est oublié) ; le focus va dans le champ de recherche, son texte sélectionné.
+  function rechercheSeule() {
+    if (saisieRemplacer) {
+      for (const x of ligneRemplacer) x.remove();
+      saisieRemplacer = un = tout = null;
+      surDisposition();
+    }
+    ouvrir();
+  }
+  function montrer() {
+    ajouterRemplacement();
+    saisieRemplacer.focus();
+    saisieRemplacer.select();
+    surDisposition();
+  }
   function ajouterRemplacement() {
     if (saisieRemplacer) return;
     const r = champ({ libelle: "Remplacer par", libelleMasque: true, indication: "Remplacer" });
@@ -150,6 +167,7 @@ export function panneauRecherche({ nom, surTexte, surSuivante, surPrecedente, su
     const rangee = document.createElement("div");
     rangee.className = "ya-recherche-commandes";
     rangee.append(un.enveloppe, tout.enveloppe);
+    ligneRemplacer = [r, rangee];
     panneau.insertBefore(r, statut);
     panneau.insertBefore(rangee, statut);
   }
@@ -164,11 +182,8 @@ export function panneauRecherche({ nom, surTexte, surSuivante, surPrecedente, su
       if (saisie.value !== t) saisie.value = t;
     },
     // Ajoute la seconde rangée (une seule fois) ; le focus va dans « Remplacer », son texte sélectionné.
-    montrerRemplacement() {
-      ajouterRemplacement();
-      saisieRemplacer.focus();
-      saisieRemplacer.select();
-    },
+    montrerRemplacement: montrer,
+    rechercheSeule,
     // Ajoute la seconde rangée sans le focus, avec ce texte dans « Remplacer » (reprise d'un état).
     definirRemplacement(t) {
       ajouterRemplacement();

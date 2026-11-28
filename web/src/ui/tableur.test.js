@@ -533,3 +533,19 @@ test("REQ206_AC6_REQ207_AC10_etat_et_reprendre_portent_bascules_et_remplacement"
   expect(bouton(t, "Respecter la casse").getAttribute("aria-pressed")).toBe("false");
   expect(panneauDe(t).querySelectorAll("input")).toHaveLength(1);
 });
+
+test("REQ207_AC2_AC15_ctrl_f_ou_ouvrir_sans_remplacement_retire_la_ligne_et_ctrl_h_depuis_le_champ_la_rend", () => {
+  const { t } = monter(PAYS);
+  t.recherche.ouvrir({ remplacement: true });
+  remplacerPar(t, "Zed");
+  t.recherche.ouvrir();
+  expect(panneauDe(t).querySelectorAll("input")).toHaveLength(1);
+  expect(t.recherche.etat().remplacement).toBeNull();
+  expect(document.activeElement).toBe(champDe(t));
+  const ev = touche(champDe(t), "h", { ctrlKey: true });
+  expect(ev.defaultPrevented).toBe(true);
+  expect(panneauDe(t).querySelectorAll("input")).toHaveLength(2);
+  expect(t.recherche.etat().remplacement).toBe("");
+  touche(document.activeElement, "f", { ctrlKey: true });
+  expect(panneauDe(t).querySelectorAll("input")).toHaveLength(1);
+});

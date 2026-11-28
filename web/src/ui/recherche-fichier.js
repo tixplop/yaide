@@ -114,10 +114,10 @@ function ouvrir(vue, { remplacement = false } = {}) {
   if (!dejaOuvert) vue.dispatch({ effects: definir.of({ ...ETAT_FERME, ouvert: true }) });
   const p = panneaux.get(vue);
   if (remplacement && dejaOuvert) p.montrerRemplacement();
-  else {
-    if (remplacement) p.definirRemplacement("");
+  else if (remplacement) {
+    p.definirRemplacement("");
     p.ouvrir();
-  }
+  } else p.rechercheSeule();
   vue.requestMeasure();
 }
 
@@ -133,6 +133,7 @@ function creerPanneau(vue, nom) {
     surSuivante: () => aller(vue, 1),
     surPrecedente: () => aller(vue, -1),
     surFermer: () => fermer(vue),
+    surDisposition: () => vue.requestMeasure(),
   });
   panneaux.set(vue, p);
   return {

@@ -469,3 +469,15 @@ test("REQ207_AC10_etat_avec_ligne_de_remplacement_repris", () => {
   expect(remplacer(z).value).toBe("Zed");
   expect(compteur(z)).toBe("3");
 });
+
+test("REQ207_AC2_AC17_ouvrir_sans_remplacement_retire_la_ligne_et_oublie_son_texte", () => {
+  const z = monter();
+  z.recherche.ouvrir({ remplacement: true });
+  panneau(z).querySelectorAll("input")[1].value = "Zed";
+  z.recherche.ouvrir();
+  expect(panneau(z).querySelectorAll("input")).toHaveLength(1);
+  expect(z.recherche.etat().remplacement).toBeNull();
+  expect(document.activeElement).toBe(champ(z));
+  z.recherche.ouvrir({ remplacement: true });
+  expect(panneau(z).querySelectorAll("input")[1].value).toBe("");
+});

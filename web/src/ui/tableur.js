@@ -205,10 +205,10 @@ export function tableur({ vue, nom }) {
     if (!panneau) creerPanneau();
     majRecherche();
     if (remplacement && dejaOuvert) panneau.montrerRemplacement();
-    else {
-      if (remplacement) panneau.definirRemplacement("");
+    else if (remplacement) {
+      panneau.definirRemplacement("");
       panneau.ouvrir();
-    }
+    } else panneau.rechercheSeule();
   }
 
   // `focus` : le focus revient à la cellule active (pas quand le clic est ailleurs, sur « Mode hybride »).

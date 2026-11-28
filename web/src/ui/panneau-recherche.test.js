@@ -312,3 +312,29 @@ test("REQ159_AC1_REQ160_AC1_REQ161_AC1_ordre_champ_bascules_compteur_fleches_cro
   const ordre = [...p.element.querySelectorAll("input, button, .ya-recherche-compteur")].map((n) => (n.tagName === "INPUT" ? "champ" : n.tagName === "SPAN" ? "compteur" : n.getAttribute("aria-label")));
   expect(ordre).toEqual(["champ", "Respecter la casse", "Expression régulière", "compteur", "Occurrence précédente", "Occurrence suivante", "Fermer la recherche"]);
 });
+
+test("REQ207_AC2_AC15_AC17_ctrl_f_retire_la_ligne_et_oublie_remplacer_ctrl_h_la_rend_vide", () => {
+  const { p } = monter();
+  p.element.querySelector("input").value = "yaide";
+  p.montrerRemplacement();
+  champRemplacer(p).value = "Zed";
+  const clavier = (cible, key) => {
+    const ev = new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true });
+    cible.dispatchEvent(ev);
+    return ev;
+  };
+  expect(clavier(champRemplacer(p), "f").defaultPrevented).toBe(true);
+  expect(champRemplacer(p)).toBeNull();
+  expect(p.remplacement()).toBeNull();
+  expect(p.element.querySelectorAll("input")).toHaveLength(1);
+  expect(p.element.querySelector('button[aria-label="Remplacer"], button[aria-label="Tout remplacer"]')).toBeNull();
+  expect(document.activeElement).toBe(p.element.querySelector("input"));
+  expect([document.activeElement.selectionStart, document.activeElement.selectionEnd]).toEqual([0, 5]);
+  // Sans la ligne, Ctrl+F ne fait que le focus.
+  expect(clavier(p.element.querySelector("input"), "f").defaultPrevented).toBe(true);
+  expect(p.element.querySelectorAll("input")).toHaveLength(1);
+  // Ctrl+H depuis le champ de recherche : la ligne revient, vide, avec le focus.
+  expect(clavier(p.element.querySelector("input"), "h").defaultPrevented).toBe(true);
+  expect(champRemplacer(p).value).toBe("");
+  expect(document.activeElement).toBe(champRemplacer(p));
+});

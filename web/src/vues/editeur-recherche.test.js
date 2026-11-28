@@ -219,7 +219,7 @@ test("REQ207_AC1_ctrl_h_ouvre_avec_remplacement_sur_tout_fichier_texte_et_pas_su
   expect(panneau("README.md")).toBeNull();
 });
 
-test("REQ207_AC2_REQ159_AC1_ctrl_h_sur_panneau_ouvert_ctrl_f_garde_la_ligne_et_rien_sur_main_rs", () => {
+test("REQ207_AC2_REQ159_AC1_ctrl_h_sur_panneau_ouvert_ctrl_f_retire_la_ligne_et_rien_sur_main_rs", () => {
   const e = monter({ "README.md": README, "main.rs": "fn main() {}\n" });
   aller(e, "README.md");
   const z = zoneDe("README.md");
@@ -231,9 +231,34 @@ test("REQ207_AC2_REQ159_AC1_ctrl_h_sur_panneau_ouvert_ctrl_f_garde_la_ligne_et_r
   expect(champs("README.md")[0].value).toBe("yaide");
   expect(panneau("README.md").querySelector(".ya-recherche-compteur").textContent).toBe("3");
   expect(document.activeElement).toBe(champs("README.md")[1]);
+  saisir(champs("README.md")[1], "Zed");
   ctrlF(champs("README.md")[1]);
   expect(document.activeElement).toBe(champs("README.md")[0]);
-  expect(lignes(panneau("README.md"))).toEqual(REMPLACER);
+  expect(lignes(panneau("README.md")).length).toBe(6);
+  expect(champs("README.md")).toHaveLength(1);
+  expect(panneau("README.md").querySelector('input[aria-label="Remplacer par"], button[aria-label="Remplacer"]')).toBeNull();
+  expect(champs("README.md")[0].value).toBe("yaide");
+  expect(panneau("README.md").querySelector(".ya-recherche-compteur").textContent).toBe("3");
+  expect(z.recherche.etat().remplacement).toBeNull();
+  // Ctrl+H depuis le champ de recherche : la ligne revient, vide, avec le focus.
+  expect(ctrlH(champs("README.md")[0]).defaultPrevented).toBe(true);
+  expect(champs("README.md")).toHaveLength(2);
+  expect(champs("README.md")[1].value).toBe("");
+  expect(document.activeElement).toBe(champs("README.md")[1]);
+  // Ctrl+F du document, fenêtre ouverte avec la ligne : retour à la recherche seule.
+  saisir(champs("README.md")[1], "Zed");
+  ctrlF(z.vue.contentDOM);
+  expect(champs("README.md")).toHaveLength(1);
+  // Changement d'onglet et retour : la fenêtre est en recherche seule (AC-207-10).
+  aller(e, "main.rs");
+  aller(e, "README.md");
+  expect(champs("README.md")).toHaveLength(1);
+  // Clic dans l'éditeur, Ctrl+H : le focus est dans « Remplacer par », vide (AC-207-17).
+  z.vue.focus();
+  ctrlH(z.vue.contentDOM);
+  expect(champs("README.md")).toHaveLength(2);
+  expect(document.activeElement).toBe(champs("README.md")[1]);
+  expect(champs("README.md")[1].value).toBe("");
   panneau("README.md").querySelector('button[aria-label="Fermer la recherche"]').click();
   ctrlF(z.vue.contentDOM);
   expect(lignes(panneau("README.md")).length).toBe(6);
@@ -246,7 +271,7 @@ test("REQ207_AC2_REQ159_AC1_ctrl_h_sur_panneau_ouvert_ctrl_f_garde_la_ligne_et_r
   champs("main.rs")[1].focus();
   expect(ctrlF(rs.vue.contentDOM).defaultPrevented).toBe(true);
   expect(document.activeElement).toBe(champs("main.rs")[0]);
-  expect(lignes(panneau("main.rs"))).toEqual(REMPLACER);
+  expect(champs("main.rs")).toHaveLength(1);
 });
 
 test("REQ206_AC6_REQ207_AC10_bascules_et_ligne_gardees_au_changement_d_onglet_fermees_au_rechargement", async () => {
