@@ -52,7 +52,8 @@ function monter(chemins = []) {
   return { e, c, surActif, surCourant };
 }
 const barres = () => [...document.querySelectorAll("[role=tablist]")];
-const noms = (barre) => [...barre.querySelectorAll("[role=tab]")].map((t) => t.querySelector(".onglet-nom").textContent);
+const texteOnglet = (t) => [t.querySelector(".onglet-nom").textContent, t.querySelector(".onglet-numero")?.textContent].filter(Boolean).join(" ");
+const noms = (barre) => [...barre.querySelectorAll("[role=tab]")].map(texteOnglet);
 const actifs = () => barres().map((b) => b.querySelector("[aria-selected=true]")?.querySelector(".onglet-nom").textContent);
 const groupesDom = () => [...document.querySelectorAll(".cadre-groupe")];
 const onglet = (nom) => [...document.querySelectorAll("[role=tab]")].find((t) => t.querySelector(".onglet-nom").textContent === nom);

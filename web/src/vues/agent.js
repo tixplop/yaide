@@ -122,10 +122,10 @@ export function saisieMessage({ libelle, surEnvoi, retenirEntree }) {
  * V-007. `api` : `reglagesAgent`, `envoyerMessage`, `lireConversation`, `arreterConversation`, `listeConversations`.
  * Vue d'un onglet de l'éditeur (REQ-078) : `conversation` (id à charger à la création) ou `equipe`
  * (agents d'une conversation vide) disent d'où part la vue, `surConversation(id | null)` est appelée à chaque changement de conversation
- * (rien n'est gardé ici), `ouvrirReference({ chemin, ligne }, lien)` ouvre un fichier cité par une réponse, et `surDejaOuverte(id)` rend vrai si un autre onglet affiche `id` et vient d'être activé : le menu ne charge alors rien.
+ * (rien n'est gardé ici), `surEquipe(agents | null)` à chaque changement des agents de la conversation, `ouvrirReference({ chemin, ligne }, lien)` ouvre un fichier cité par une réponse, et `surDejaOuverte(id)` rend vrai si un autre onglet affiche `id` et vient d'être activé : le menu ne charge alors rien.
  * Rend `{ corps, focuser(), relireReglages(), majListe(), detruire() }`.
  */
-export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, conversation: conversationGardee, equipe: agentsInitiaux, surConversation = () => {}, surDejaOuverte, ouvrirReference, message: premierMessage } = {}) {
+export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, conversation: conversationGardee, equipe: agentsInitiaux, surConversation = () => {}, surEquipe = () => {}, surDejaOuverte, ouvrirReference, message: premierMessage } = {}) {
   const corps = document.createElement("div");
   corps.className = "agent-corps";
 
@@ -196,6 +196,7 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
   function fixerEquipe(agents) {
     equipe = Array.isArray(agents) && agents.length ? agents.map((a) => ({ ...a })) : null;
     ligneAgents.hidden = !equipe;
+    surEquipe(equipe && equipe.map((a) => ({ ...a })));
     ligneAgents.replaceChildren(
       ...(equipe ?? []).map((a) => {
         const item = document.createElement("span");

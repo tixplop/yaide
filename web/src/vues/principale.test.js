@@ -489,7 +489,7 @@ test("REQ078_AC1_clic_et_A_ouvrent_chacun_un_onglet", async () => {
   boutonAgentDe(vue).focus();
   clavier(boutonAgentDe(vue), "a");
   await vi.waitFor(() => expect(vue.querySelectorAll(".agent-corps")).toHaveLength(3));
-  const noms = [...vue.querySelectorAll("[role=tab]")].map((t) => t.textContent).filter((t) => t.startsWith("Agent"));
+  const noms = [...vue.querySelectorAll("[role=tab]")].map((t) => t.getAttribute("aria-label")).filter((t) => t.startsWith("Agent"));
   expect(noms).toEqual(["Agent 1", "Agent 2", "Agent 3"]);
   expect(boutonAgentDe(vue).hasAttribute("data-actif")).toBe(false);
 });
@@ -519,7 +519,7 @@ test("REQ078_AC3_premier_onglet_garde_son_champ", async () => {
   champAgent(vue).value = "brouillon";
   boutonAgentDe(vue).click();
   await vi.waitFor(() => expect(vue.querySelectorAll(".agent-corps")).toHaveLength(2));
-  const un = [...vue.querySelectorAll("[role=tab]")].find((t) => t.textContent === "Agent 1");
+  const un = [...vue.querySelectorAll("[role=tab]")].find((t) => t.getAttribute("aria-label") === "Agent 1");
   un.click();
   const visible = [...vue.querySelectorAll(".agent-corps")].find((c) => !c.closest("[hidden]") && !c.hidden);
   expect(visible.querySelector("textarea").value).toBe("brouillon");
@@ -1641,7 +1641,7 @@ test("REQ126_AC10_AC12_coupure_gardee_dans_le_dialogue_puis_onglet_actif_focus_d
   await vi.waitFor(() => expect(soumettre()).toBeTruthy());
   soumettre().click();
   await vi.waitFor(() => expect(document.querySelector("dialog [role=alert]").textContent).toContain("Connexion perdue. Réessayez au retour."));
-  const agentsOuverts = () => [...vue.querySelectorAll("[role=tab]")].filter((t) => t.textContent === "Agent 1");
+  const agentsOuverts = () => [...vue.querySelectorAll("[role=tab]")].filter((t) => t.getAttribute("aria-label") === "Agent 1");
   expect(agentsOuverts()).toHaveLength(0);
   expect(document.activeElement).toBe(soumettre());
   // Retour de la connexion.

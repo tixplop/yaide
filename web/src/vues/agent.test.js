@@ -837,6 +837,15 @@ test("REQ078_AC22_choisir_la_conversation_de_l_onglet_ne_change_rien", async () 
   expect(document.activeElement).toBe(champ(vue));
 });
 
+test("REQ078_AC27_la_vue_dit_ses_agents_a_l_onglet", async () => {
+  const surEquipe = vi.fn();
+  const { vue } = await monterOnglet({ conversation: "a", conversations: CONVS(), surEquipe, lectures: [{ titre: "A", agents: [RELECTEUR, TESTEUR], entrees: [], enCours: false, total: 0, tokens: 0 }] });
+  await tick(0);
+  expect(surEquipe).toHaveBeenLastCalledWith([expect.objectContaining({ nom: "Relecteur" }), expect.objectContaining({ nom: "Testeur" })]);
+  vue.corps.querySelector("[aria-label='Nouvelle conversation']").click();
+  expect(surEquipe).toHaveBeenLastCalledWith(null);
+});
+
 const boutonsRaison = (vue) => [...fil(vue).querySelectorAll(".ya-raison")];
 
 test("REQ085_AC1_AC8_raisonnement_replie_avant_l_appel_puis_la_reponse_etape_sans_focus", async () => {

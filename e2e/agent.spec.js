@@ -533,7 +533,7 @@ test("REQ067_REQ205_AC6_parcours_28_29_deux_agents_relisent_puis_arret", async (
   await expect(colonne.getByText("2 agents cochés.")).toBeVisible();
   // 7 : « Démarrer une conversation » ouvre V-007 sur les deux agents.
   await colonne.getByRole("button", { name: "Démarrer une conversation" }).click();
-  await expect(ongletAgent(page, 1)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Relecteur, Testeur 1", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(boutonAgents).toHaveAttribute("data-actif", "");
   await expect(boutonAgent).not.toHaveAttribute("data-actif", "");
   await expect(colonne.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
@@ -570,7 +570,7 @@ test("REQ067_REQ205_AC6_parcours_28_29_deux_agents_relisent_puis_arret", async (
   await expect(colonne.getByText("Agent « Relecteur » enregistré.")).toBeVisible();
   expect(JSON.parse(fs.readFileSync(path.join(agents, "relecteur", "agent.json"), "utf8")).couleur).toBe("rose");
   // 3 : la conversation de P-028 revient dans son onglet, Relecteur y est toujours vert (AC-067-11).
-  await ongletAgent(page, 1).click();
+  await page.getByRole("tab", { name: "Relecteur, Testeur 1", exact: true }).click();
   await expect(equipe).toHaveText([/Relecteur$/, /Testeur$/]);
   await expect(equipe.first().locator(".ya-avatar")).toHaveAttribute("style", /--agent-vert/);
   await expect(fil(page).getByRole("group", { name: "Relecteur" }).locator(".ya-tour-corps")).toHaveAttribute("style", /--agent-vert/);
@@ -660,7 +660,7 @@ async function elargirColonne(page) {
 }
 const echapper = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-test("REQ078_parcours_45_deux_onglets_tours_simultanes_rechargement", async ({ page }) => {
+test("REQ078_AC1_AC3_AC4_AC6_parcours_45_deux_onglets_tours_simultanes_rechargement", async ({ page }) => {
   // AC-078-1, AC-078-3, AC-078-4, AC-078-6 : deux conversations dans deux onglets, deux tours en même temps, puis le rechargement.
   const t1 = temoin();
   const t2 = temoin();
@@ -729,7 +729,43 @@ test("REQ078_parcours_45_deux_onglets_tours_simultanes_rechargement", async ({ p
   expect(faux.recues).toHaveLength(5);
 });
 
-test("REQ078_parcours_46_deja_ouverte_coupure_suppr", async ({ page }) => {
+test("REQ078_AC19_le_fil_garde_sa_position_apres_un_autre_onglet", async ({ page }) => {
+  const longue = Array.from({ length: 60 }, (_, i) => `Paragraphe ${i + 1}.`).join("\n\n");
+  let liberer;
+  await agentPret(page, [reponse({ texte: longue, tokens: 100 }), { ...reponse({ texte: "Suite arrivée.", tokens: 200 }), retenir: new Promise((ok) => (liberer = ok)) }]);
+  await rail(page, "Agent").click();
+  await champMessage(page).fill("Long");
+  await page.keyboard.press("Enter");
+  await patienter(page, () => expect(fil(page)).toContainText("Paragraphe 60.", { timeout: 300 }));
+  const haut = () => fil(page).evaluate((f) => f.scrollTop);
+  const bas = () => fil(page).evaluate((f) => f.scrollHeight - f.scrollTop - f.clientHeight);
+  await expect.poll(bas).toBeLessThanOrEqual(2);
+  await fil(page).evaluate((f) => {
+    f.scrollTop = 300;
+  });
+  const avant = await haut();
+  expect(avant).toBeGreaterThan(100);
+  await page.getByRole("treeitem", { name: nomLigne("src") }).click();
+  await page.getByRole("treeitem", { name: nomLigne("args.rs") }).click();
+  await expect(ongletAgent(page, 1)).toHaveAttribute("aria-selected", "false");
+  await ongletAgent(page, 1).click();
+  expect(Math.abs((await haut()) - avant)).toBeLessThanOrEqual(1);
+  // Fil en bas pendant un tour : l'aller-retour le laisse en bas, avec la suite arrivée entre-temps.
+  await fil(page).evaluate((f) => {
+    f.scrollTop = f.scrollHeight;
+  });
+  await champMessage(page).fill("Suite");
+  await page.keyboard.press("Enter");
+  await expect.poll(bas).toBeLessThanOrEqual(1);
+  await page.getByRole("treeitem", { name: nomLigne("args.rs") }).click();
+  await expect(ongletAgent(page, 1)).toHaveAttribute("aria-selected", "false");
+  liberer();
+  await ongletAgent(page, 1).click();
+  await patienter(page, () => expect(fil(page)).toContainText("Suite arrivée.", { timeout: 300 }));
+  await expect.poll(bas).toBeLessThanOrEqual(1);
+});
+
+test("REQ078_AC5_AC7_parcours_46_deja_ouverte_coupure_suppr", async ({ page }) => {
   // AC-078-5, AC-078-7 (AC-078-16 : principale.test.js).
   let liberer;
   await agentPret(page, [{ ...reponse({ texte: "Alpha.", tokens: 100 }), retenir: new Promise((ok) => (liberer = ok)) }]);
@@ -794,7 +830,7 @@ test("REQ067_parcours_28_demarrer_ouvre_un_onglet", async ({ page }) => {
   await colonne.getByRole("checkbox", { name: "Relecteur" }).check();
   await colonne.getByRole("checkbox", { name: "Testeur" }).check();
   await colonne.getByRole("button", { name: "Démarrer une conversation" }).click();
-  await expect(ongletAgent(page, 1)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Relecteur, Testeur 1", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("list", { name: "Agents de la conversation" }).getByRole("listitem")).toHaveText([/Relecteur$/, /Testeur$/]);
   await expect(champMessage(page)).toBeFocused();
   // AC-067-15 : « Agents » garde son filet, pas « Agent » ; pas de « Profil » ; Tab va du champ à « Envoyer ».
@@ -807,8 +843,8 @@ test("REQ067_parcours_28_demarrer_ouvre_un_onglet", async ({ page }) => {
   // Les cases sont gardées ; un second clic ouvre une seconde conversation.
   await expect(colonne.getByRole("checkbox", { name: "Relecteur" })).toBeChecked();
   await colonne.getByRole("button", { name: "Démarrer une conversation" }).click();
-  await expect(ongletAgent(page, 2)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tab", { name: /^Agent \d$/ })).toHaveCount(2);
+  await expect(page.getByRole("tab", { name: "Relecteur, Testeur 2", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: /^Relecteur, Testeur \d$/ })).toHaveCount(2);
 
   // P-094 : deux notes sélectionnées, « Soumettre à un agent… », Relecteur, Tab, Tab, Entrée.
   const arbre = page.getByRole("tree", { name: "Fichiers" });
@@ -826,7 +862,7 @@ test("REQ067_parcours_28_demarrer_ouvre_un_onglet", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(dialogue).toHaveCount(0);
   // AC-126-3 : un onglet actif, Relecteur seul en en-tête ; AC-126-2 : le message, le focus dans le champ vide.
-  await expect(ongletAgent(page, 3)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Relecteur 3", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("Consulte `docs/a.md` et `docs/b.md`.").first()).toBeVisible();
   await expect(page.getByRole("list", { name: "Agents de la conversation" }).getByRole("listitem")).toHaveText([/Relecteur$/]);
   await expect(champMessage(page)).toBeFocused();
@@ -840,7 +876,7 @@ test("REQ067_parcours_28_demarrer_ouvre_un_onglet", async ({ page }) => {
   expect(JSON.stringify(premiere)).toContain("Relecteur");
 });
 
-test("REQ078_AC13_AC56_17_REQ078_AC23_REQ077_AC28_REQ078_AC24_REQ077_AC9_mise_en_page_de_l_agent", async ({ page, browserName }) => {
+test("REQ078_AC13_AC23_AC25_REQ056_AC17_REQ077_AC28_REQ078_AC24_REQ077_AC9_mise_en_page_de_l_agent", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
   // Une seule session, une conversation par étape ; la réponse du faux provider est posée avant chaque envoi.
   const etapes = [];
@@ -919,7 +955,7 @@ test("REQ078_AC13_AC56_17_REQ078_AC23_REQ077_AC28_REQ078_AC24_REQ077_AC9_mise_en
     await colonne.getByRole("checkbox", { name: "Relecteur" }).check();
     await colonne.getByRole("checkbox", { name: "Testeur" }).check();
     await colonne.getByRole("button", { name: "Démarrer une conversation" }).click();
-    await expect(ongletAgent(page, 2)).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Relecteur, Testeur 2", exact: true })).toHaveAttribute("aria-selected", "true");
     await page.getByRole("button", { name: "Replier l'agent" }).click();
     await champMessage(page).fill("Relis");
     await expect(envoyer(page)).toBeEnabled();

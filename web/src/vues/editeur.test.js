@@ -246,9 +246,13 @@ test("REQ050_AC6_onglet_deplace_garde_son_texte_et_ctrl_s_ecrit_au_nouveau_chemi
 // ---- REQ-061 : menu des onglets et série de fermetures ----
 
 const onglets = () => [...document.querySelectorAll("[role=tab]")];
-const nomsOnglets = () => onglets().map((t) => t.querySelector(".onglet-nom").textContent);
-const onglet = (nom) => onglets().find((t) => t.querySelector(".onglet-nom").textContent === nom);
-const actifNom = () => onglets().find((t) => t.getAttribute("aria-selected") === "true")?.querySelector(".onglet-nom").textContent;
+const texteOnglet = (t) => [t.querySelector(".onglet-nom").textContent, t.querySelector(".onglet-numero")?.textContent].filter(Boolean).join(" ");
+const nomsOnglets = () => onglets().map(texteOnglet);
+const onglet = (nom) => onglets().find((t) => texteOnglet(t) === nom);
+const actifNom = () => {
+  const t = onglets().find((x) => x.getAttribute("aria-selected") === "true");
+  return t && texteOnglet(t);
+};
 const menuOuvert = () => document.querySelector("[role=menu]");
 const commandesMenu = () => [...document.querySelectorAll("[role=menuitem]")].map((c) => c.textContent);
 const clicDroit = (t, x = 10, y = 20) => t.closest(".onglet-cellule").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y }));
@@ -1425,6 +1429,62 @@ test("REQ078_AC11_noms_et_plus_petit_numero_libre", () => {
   expect(actifNom()).toBe("Agent 1");
 });
 
+const RELECTEUR = { dossier: "relecteur", nom: "Relecteur", avatar: "R", couleur: "vert" };
+const TESTEUR = { dossier: "testeur", nom: "Testeur", avatar: "T", couleur: "orange" };
+
+test("REQ078_AC18_AC26_onglet_nomme_d_apres_ses_agents_avec_avatar_et_region", () => {
+  const { e } = monterAg();
+  e.ouvrirAgent();
+  e.ouvrirAgent();
+  faux.ag[1].surEquipe([{ ...RELECTEUR }]);
+  expect(nomsOnglets()).toEqual(["Agent 1", "Relecteur 2"]);
+  const t = onglet("Relecteur 2");
+  expect(t.getAttribute("aria-label")).toBe("Relecteur 2");
+  expect(t.title).toBe("Agent dans ~/code/projet");
+  expect(t.querySelector("svg[data-icone=bot]")).toBeNull();
+  const av = t.querySelector(".ya-avatar");
+  expect(av.textContent).toBe("R");
+  expect(av.getAttribute("aria-hidden")).toBe("true");
+  expect(croix("Relecteur 2")).not.toBeNull();
+  expect(faux.ag[1].corps.getAttribute("aria-label")).toBe("Relecteur 2");
+  expect(faux.ag[1].corps.getAttribute("role")).toBe("region");
+  expect(faux.ag[0].corps.getAttribute("aria-label")).toBe("Agent 1");
+  faux.ag[0].surEquipe([{ ...RELECTEUR }, { ...TESTEUR }]);
+  expect(nomsOnglets()).toEqual(["Relecteur, Testeur 1", "Relecteur 2"]);
+  expect(onglet("Relecteur, Testeur 1").querySelector(".ya-avatar").textContent).toBe("R");
+  expect(faux.ag[0].corps.getAttribute("aria-label")).toBe("Relecteur, Testeur 1");
+});
+
+test("REQ078_AC27_le_nom_suit_la_conversation_et_revient_au_rechargement", async () => {
+  const { e } = monterAg();
+  e.ouvrirAgent();
+  e.ouvrirAgent();
+  faux.ag[1].surEquipe([{ ...RELECTEUR }]);
+  expect(nomsOnglets()).toEqual(["Agent 1", "Relecteur 2"]);
+  faux.ag[1].surEquipe(null);
+  expect(nomsOnglets()).toEqual(["Agent 1", "Agent 2"]);
+  expect(onglet("Agent 2").querySelector("svg[data-icone=bot]")).not.toBeNull();
+  // Rechargement : la vue relit la conversation gardée et redit ses agents.
+  gardes([agGarde(1, "c1"), agGarde(2, "c2")], "\0agent:1");
+  document.body.replaceChildren();
+  const r = monterAg({}, true);
+  await r.e.restaurer();
+  expect(nomsOnglets()).toEqual(["Agent 1", "Agent 2"]);
+  faux.ag[1].surEquipe([{ ...RELECTEUR }]);
+  expect(nomsOnglets()).toEqual(["Agent 1", "Relecteur 2"]);
+});
+
+test("REQ078_AC17_nouvel_onglet_agent_en_derniere_position", () => {
+  const { e } = monterAg();
+  e.ouvrir({ chemin: "src/args.rs", contenu: "x", version: "1" });
+  e.ouvrirAgent();
+  onglet("args.rs").click();
+  expect(actifNom()).toBe("args.rs");
+  e.ouvrirAgent();
+  expect(nomsOnglets()).toEqual(["args.rs", "Agent 1", "Agent 2"]);
+  expect(actifNom()).toBe("Agent 2");
+});
+
 test("REQ078_AC12_ni_fil_ni_hybride_ni_apercu", () => {
   const { e, surActif, surCourant } = monterAg();
   e.ouvrir({ chemin: "notes.md", contenu: "# x", version: "1" });
@@ -1652,7 +1712,7 @@ test("REQ087_AC1_le_fichier_s_ouvre_dans_le_groupe_de_la_conversation_pas_dans_l
   e.ouvrirAgent();
   e.deplacer("autre.txt", "g1", "droite"); // g2 : autre.txt, courant
   await Promise.resolve();
-  const noms = () => [...document.querySelectorAll("[role=tablist]")].map((b) => [...b.querySelectorAll("[role=tab] .onglet-nom")].map((t) => t.textContent));
+  const noms = () => [...document.querySelectorAll("[role=tablist]")].map((b) => [...b.querySelectorAll("[role=tab]")].map(texteOnglet));
   expect(noms()).toEqual([["Agent 1"], ["autre.txt"]]);
   await faux.ag[0].ouvrirReference({ chemin: "src/main.rs", ligne: 1 }, lienFichier());
   expect(noms()).toEqual([["Agent 1", "main.rs"], ["autre.txt"]]);
