@@ -1,3 +1,4 @@
+import { avatar } from "./avatar.js";
 import { bouton } from "./bouton.js";
 import { compteur } from "./compteur.js";
 import { icone } from "./icones.js";
@@ -21,6 +22,7 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
     if (!o.libelle && !o.icone) throw new Error("onglets : libelle requis");
     if (!o.libelle && !o.nomAccessible) throw new Error("onglets : nomAccessible requis avec une icône");
     if (o.statut !== undefined && !(o.statut in STATUTS)) throw new Error(`onglets : statut inconnu « ${o.statut} »`);
+    if (o.numero !== undefined && !Number.isInteger(o.numero)) throw new Error("onglets : numero entier requis");
     if (o.compteur !== undefined && (!Number.isInteger(o.compteur) || o.compteur < 0)) throw new Error("onglets : compteur entier positif ou nul requis");
   }
   const sections = presentation === "sections";
@@ -38,8 +40,8 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
   if (fichiers && !courant) racine.dataset.courant = "false";
 
   const elements = new Map();
-  // `surMenu` ne vaut que pour les onglets de fichiers.
-  const avecMenu = presentation === "fichiers" && typeof surMenu === "function";
+  // `surMenu` vaut pour les onglets de fichiers et de shells.
+  const avecMenu = (presentation === "fichiers" || presentation === "shells") && typeof surMenu === "function";
   // Le navigateur envoie aussi `contextmenu` après la touche Menu ou Maj+F10 : une seule ouverture.
   let cleRecente = false;
   let minuteur;
@@ -62,11 +64,20 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
     const iconeSeule = o.icone && (rail || !o.libelle);
     if (iconeSeule) t.append(icone(o.icone));
     else {
-      if (o.icone) t.append(icone(o.icone));
+      // L'avatar d'un agent (C-016) prend la place de l'icône, en `fichiers` seulement ; il est `aria-hidden`.
+      if (o.avatar && fichiers) t.append(avatar(o.avatar));
+      else if (o.icone) t.append(icone(o.icone));
       const n = document.createElement("span");
       n.className = o.statut ? `onglet-nom onglet-statut-${o.statut}` : "onglet-nom";
       n.textContent = o.libelle;
       t.append(n);
+      // Le numéro (REQ-078) est à part, après le libellé : le libellé est coupé par « … », jamais lui.
+      if (o.numero !== undefined) {
+        const num = document.createElement("span");
+        num.className = "onglet-numero";
+        num.textContent = String(o.numero);
+        t.append(num);
+      }
     }
     if (o.detail) {
       const d = document.createElement("span");
@@ -74,7 +85,7 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
       d.textContent = ` · ${o.detail}`;
       t.append(d);
     }
-    const nom = o.nomAccessible ?? (o.detail ? `${o.libelle} · ${o.detail}` : o.libelle);
+    const nom = o.nomAccessible ?? (o.numero !== undefined ? `${o.libelle} ${o.numero}` : o.detail ? `${o.libelle} · ${o.detail}` : o.libelle);
     if (sections) {
       t.id = `${prefixe}-onglet-${o.id}`;
       const p = panneaux[o.id];

@@ -759,3 +759,30 @@ test("REQ204_AC7_detail_lu_avec_le_libelle_et_menu_aligne_sur_le_bord_droit_du_b
   // `alignement` demande une ancre
   expect(() => menu({ nom: "x", position: { x: 0, y: 0 }, alignement: "droite", groupes: [[{ libelle: "a" }]], surFermeture: () => {} })).toThrow(/alignement/);
 });
+
+test("REQ208_AC9_menu_au_clavier_sous_la_cellule_de_l_onglet_puis_retourne_au_dessus", () => {
+  const c = document.createElement("span");
+  c.className = "onglet-cellule";
+  c.getBoundingClientRect = () => ({ left: 90, right: 190, top: 500, bottom: 522, width: 100, height: 22 });
+  document.body.append(c);
+  const hauteur = window.innerHeight;
+  const espion = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(40);
+  try {
+    window.innerHeight = 800;
+    const m = menu({ nom: "Actions sur shell 2", ancre: c, surFermeture: () => {}, groupes: [[{ libelle: "Renommer l'onglet…" }]] });
+    ouverts.push(m);
+    expect(m.racine.style.left).toBe("90px");
+    expect(m.racine.style.top).toBe("526px");
+    expect(document.activeElement.textContent).toBe("Renommer l'onglet…");
+    m.fermer();
+    // Plus de place en bas : retourné 4 px au-dessus de la cellule.
+    window.innerHeight = 540;
+    const n = menu({ nom: "Actions sur shell 2", ancre: c, surFermeture: () => {}, groupes: [[{ libelle: "Renommer l'onglet…" }]] });
+    ouverts.push(n);
+    expect(n.racine.style.top).toBe("456px");
+    n.fermer();
+  } finally {
+    espion.mockRestore();
+    window.innerHeight = hauteur;
+  }
+});

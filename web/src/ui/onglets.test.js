@@ -345,9 +345,83 @@ test("REQ061_AC11_aria_haspopup_avec_surMenu_seulement_et_pas_sur_shells", () =>
   const avec = fichiers({ surMenu: () => {} });
   expect([...avec.querySelectorAll('[role="tab"]')].every((t) => t.getAttribute("aria-haspopup") === "menu")).toBe(true);
   expect(tab(fichiers(), 0).hasAttribute("aria-haspopup")).toBe(false);
-  const sh = onglets({ presentation: "shells", surMenu: () => {}, actif: "a", onglets: [{ id: "a", libelle: "sh" }] });
+  // Sans `surMenu`, les onglets de shells n'ont ni popup ni menu (REQ-208 : il faut le demander).
+  const sh = onglets({ presentation: "shells", actif: "a", onglets: [{ id: "a", libelle: "sh" }] });
   expect(tab(sh, 0).hasAttribute("aria-haspopup")).toBe(false);
   expect(clicDroit(tab(sh, 0)).defaultPrevented).toBe(false);
+});
+
+test("REQ208_AC9_shells_aria_haspopup_et_surMenu_cellule_croix_comprise_et_clavier", () => {
+  const surMenu = vi.fn();
+  const sh = onglets({ presentation: "shells", surMenu, actif: "a", onglets: [{ id: "a", libelle: "shell 1", fermable: true }, { id: "b", libelle: "Logs" }] });
+  document.body.append(sh);
+  expect([...sh.querySelectorAll('[role="tab"]')].every((t) => t.getAttribute("aria-haspopup") === "menu")).toBe(true);
+  const cellule = sh.querySelector(".onglet-cellule");
+  for (const cible of [tab(sh, 0), sh.querySelector(".onglet-fermer"), cellule]) {
+    surMenu.mockClear();
+    const e = clicDroit(cible);
+    expect(e.defaultPrevented).toBe(true);
+    expect(surMenu).toHaveBeenCalledExactlyOnceWith("a", { x: expect.any(Number), y: expect.any(Number) });
+  }
+  for (const [key, shiftKey] of [["ContextMenu", false], ["F10", true]]) {
+    surMenu.mockClear();
+    tab(sh, 1).dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true }));
+    expect(surMenu).toHaveBeenCalledExactlyOnceWith("b", null);
+  }
+  // F10 sans Maj ne fait rien.
+  surMenu.mockClear();
+  tab(sh, 1).dispatchEvent(new KeyboardEvent("keydown", { key: "F10", bubbles: true }));
+  expect(surMenu).not.toHaveBeenCalled();
+});
+
+test("REQ078_AC26_avatar_a_la_place_de_l_icone_et_numero_apres_le_libelle", () => {
+  const r = onglets({
+    actif: "a",
+    onglets: [
+      { id: "a", libelle: "Relecteur, Testeur", numero: 1, icone: "bot", avatar: { avatar: "R", nom: "Relecteur", couleur: "vert" }, titre: "Agent dans ~/code/projet", fermable: true },
+      { id: "b", libelle: "Agent", numero: 2, icone: "bot", fermable: true },
+    ],
+  });
+  document.body.append(r);
+  const [a, b] = r.querySelectorAll(".onglet");
+  const av = a.querySelector(".ya-avatar");
+  expect(av.textContent).toBe("R");
+  expect(a.querySelector("svg")).toBeNull();
+  expect(av.nextElementSibling.className).toBe("onglet-nom");
+  expect(a.querySelector(".onglet-nom").textContent).toBe("Relecteur, Testeur");
+  expect(a.querySelector(".onglet-nom").nextElementSibling.className).toBe("onglet-numero");
+  expect(a.querySelector(".onglet-numero").textContent).toBe("1");
+  expect(a.title).toBe("Agent dans ~/code/projet");
+  expect(r.querySelectorAll(".onglet-fermer")[0].getAttribute("aria-label")).toBe("Fermer Relecteur, Testeur 1");
+  // Sans avatar : l'icône reste.
+  expect(b.querySelector(".ya-avatar")).toBeNull();
+  expect(b.querySelector("svg")).not.toBeNull();
+  expect(b.getAttribute("aria-label")).toBe("Agent 2");
+  // L'avatar ne vaut qu'en `fichiers` ; le numéro doit être entier.
+  const sh = onglets({ presentation: "shells", actif: "a", onglets: [{ id: "a", libelle: "x", icone: "terminal", avatar: { avatar: "R", nom: "R" } }] });
+  expect(sh.querySelector(".ya-avatar")).toBeNull();
+  expect(() => onglets({ actif: "a", onglets: [{ id: "a", libelle: "x", numero: "3" }] })).toThrow(/numero/);
+  expect(() => onglets({ actif: "a", onglets: [{ id: "a", libelle: "x", numero: 1.5 }] })).toThrow(/numero/);
+});
+
+test("REQ078_AC28_nom_accessible_entier_avatar_aria_hidden_et_regles_de_coupure", () => {
+  const libelle = "Relecteur, Testeur, Documentaliste, Traducteur";
+  const r = onglets({ actif: "a", onglets: [{ id: "a", libelle, numero: 3, avatar: { avatar: "R", nom: "Relecteur" }, fermable: true }] });
+  const t = r.querySelector(".onglet");
+  expect(t.getAttribute("aria-label")).toBe("Relecteur, Testeur, Documentaliste, Traducteur 3");
+  expect(t.querySelector(".ya-avatar").getAttribute("aria-hidden")).toBe("true");
+  expect(t.querySelector(".onglet-nom").textContent).toBe(libelle);
+  expect(r.querySelector(".onglet-fermer").getAttribute("aria-label")).toBe(`Fermer ${libelle} 3`);
+  for (const d of ["overflow: hidden", "text-overflow: ellipsis", "white-space: nowrap", "min-width: 0"]) expect(regle(".ya-tabs .onglet-nom")).toContain(d);
+  expect(regle(".ya-tabs .onglet-nom")).toContain("overflow: hidden");
+  expect(regle(".ya-term-tabs .onglet-nom")).toContain("text-overflow: ellipsis");
+  expect(css).toMatch(/\.ya-tabs \.onglet-nom \{[^}]*max-width: 240px/);
+  expect(css).toMatch(/\.ya-term-tabs \.onglet-nom \{[^}]*max-width: 160px/);
+  expect(regle(".onglet-numero")).toContain("flex: none");
+  // Renommé : pas de numéro, nom accessible = libellé.
+  const n = onglets({ actif: "a", onglets: [{ id: "a", libelle: "Revue" }] });
+  expect(n.querySelector(".onglet-numero")).toBeNull();
+  expect(n.querySelector(".onglet").getAttribute("aria-label")).toBe("Revue");
 });
 
 test("REQ061_AC13_clic_droit_sur_onglet_croix_et_point_appelle_surMenu", () => {

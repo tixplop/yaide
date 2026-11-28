@@ -187,6 +187,10 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .onglet:hover { color: var(--ink); }
 .onglet:focus-visible { outline: var(--trait-fort) solid var(--accent-fg); outline-offset: calc(-1 * var(--trait-fort)); }
 .onglet-nom { color: inherit; }
+.ya-tabs .onglet-nom, .ya-term-tabs .onglet-nom { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ya-tabs .onglet-nom { max-width: 240px; }
+.ya-term-tabs .onglet-nom { max-width: 160px; }
+.onglet-numero { flex: none; color: inherit; }
 .onglet-statut-M { color: var(--git-modified); }
 .onglet-statut-A { color: var(--git-added); }
 .onglet-statut-U { color: var(--git-untracked); }
