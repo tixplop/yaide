@@ -5,6 +5,7 @@ import { bouton } from "../ui/bouton.js";
 import { dialogue } from "../ui/dialogue.js";
 import { journal } from "../ui/journal.js";
 import { menu, menuDuRail } from "../ui/menu.js";
+import { renommerOnglet } from "./renommer-onglet.js";
 import { message } from "../ui/message.js";
 import { placeVisee } from "../disposition.js";
 import { imageDeGlisse, suivreFocusPression } from "./depot-onglets.js";
@@ -100,6 +101,10 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
   // Ordre de la barre (REQ-201) : l'id de chaque shell, réduits compris, et « logs » s'il est ouvert. Seuls les shells sont gardés.
   let ordre = [];
   let glisse = null; // { id, image } pendant un glissé d'onglet
+  // Noms donnés (REQ-208) : id d'un shell ou « logs » vers le nom saisi. Ceux des shells sont gardés avec l'ordre ; un onglet fermé l'oublie.
+  const nomsDonnes = new Map();
+  const nomOrigine = (k) => (k === EST_LOGS ? "Logs" : `shell ${k}`);
+  const nomDe = (k) => nomsDonnes.get(k) ?? nomOrigine(k);
 
   const boutonNouveau = bouton({
     icone: "terminal",
@@ -143,7 +148,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     return (v[i + 1] ?? v[i - 1])?.id ?? null;
   }
 
-  const sauver = () => !sansShells && ecrire("serveur", { instance, nombre: shells.size, reduits: reduits().map((s) => s.id), ordre: ordre.filter((k) => k !== EST_LOGS), replie });
+  const sauver = () => !sansShells && ecrire("serveur", { instance, nombre: shells.size, reduits: reduits().map((s) => s.id), ordre: ordre.filter((k) => k !== EST_LOGS), replie, noms: Object.fromEntries([...nomsDonnes].filter(([k]) => k !== EST_LOGS)) });
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function majConnecte(s) {
@@ -200,6 +205,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     const avaitLeFocus = vueJournal.contains(document.activeElement);
     logsOuvert = false;
     ordre = ordre.filter((k) => k !== EST_LOGS);
+    nomsDonnes.delete(EST_LOGS);
     if (etaitActif) actif = visibles().at(-1)?.id ?? null;
     afficher();
     sauver();
@@ -238,15 +244,51 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     }
     onglet = onglets({
       presentation: "shells",
-      onglets: barre().map((k) => (k === EST_LOGS ? { id: EST_LOGS, libelle: "Logs", icone: "list", fermable: true } : { id: String(k), libelle: `shell ${k}`, icone: "terminal", fermable: true })),
+      onglets: barre().map((k) => (k === EST_LOGS ? { id: EST_LOGS, libelle: nomDe(k), icone: "list", fermable: true } : { id: String(k), libelle: nomDe(k), icone: "terminal", fermable: true })),
       actif: String(actif),
       surChoix: (id) => activer(id === EST_LOGS ? id : Number(id), true),
       surFermer: (id, origine) => (id === EST_LOGS ? fermerLogs() : demanderFermeture(Number(id), origine)),
       surGlisser: (id, ev) => debuterGlisse(id === EST_LOGS ? id : Number(id), ev),
+      surMenu: (id, position) => ouvrirMenuOnglet(id === EST_LOGS ? id : Number(id), position),
     });
     onglet.setAttribute("aria-label", "Shells");
     entete.replaceChildren(onglet);
     activer(actif);
+  }
+
+  const ongletActif = () => onglet?.querySelector("[role=tab][aria-selected=true]");
+
+  // Menu des onglets de shells (REQ-208) : l'onglet visé devient actif, le focus va dans le menu, pas dans le terminal.
+  function ouvrirMenuOnglet(id, position) {
+    if (!barre().includes(id)) return;
+    activer(id);
+    ongletActif().focus();
+    const r = ongletActif().closest(".onglet-cellule").getBoundingClientRect();
+    const nom = nomDe(id);
+    menu({
+      nom: `Actions sur ${nom}`,
+      position: position ?? { x: r.left, y: r.bottom + 4 },
+      groupes: [
+        [
+          {
+            libelle: "Renommer l'onglet…",
+            surChoix: () =>
+              renommerOnglet({
+                nom,
+                nomOrigine: nomOrigine(id),
+                surRenommer: (donne) => {
+                  if (donne === undefined) nomsDonnes.delete(id);
+                  else nomsDonnes.set(id, donne);
+                  afficher();
+                  sauver();
+                },
+                focusRetour: ongletActif,
+              }),
+          },
+        ],
+      ],
+      surFermeture: () => {},
+    });
   }
 
   // Focus quand la zone disparaît, ou qu'un bouton du rail vient d'être grisé : « Shells réduits » s'il en reste un, sinon « Nouveau shell ».
@@ -318,7 +360,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     menuReduits = menu({
       nom: "Shells réduits",
       position: { x: r.right + 4, y: r.top },
-      groupes: [liste.map((s) => ({ libelle: `shell ${s.id}`, surChoix: () => reveler(s.id) }))],
+      groupes: [liste.map((s) => ({ libelle: nomDe(s.id), surChoix: () => reveler(s.id) }))],
       surFermeture: () => {
         menuReduits = null;
         boutonReduits.definirOuvert(false);
@@ -334,14 +376,16 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     const avaitLeFocus = s.terminal.contains(document.activeElement);
     if (!s.reduit && actif === id) actif = voisin(id) ?? (logsOuvert ? EST_LOGS : null);
     const surOnglet = entete.contains(note.e);
+    const nom = nomDe(id);
+    nomsDonnes.delete(id);
     shells.delete(id);
     ordre = ordre.filter((k) => k !== id);
     s.terminal.detruire();
     afficher();
-    menuReduits?.retirer(`shell ${id}`);
+    menuReduits?.retirer(nom);
     sauver();
     if (avaitLeFocus && actif !== null) focaliserActif();
-    else if (surOnglet && actif !== null) onglet.querySelector("[role=tab][aria-selected=true]")?.focus();
+    else if (surOnglet && actif !== null) ongletActif()?.focus();
     else replacerFocus(note);
   }
 
@@ -352,7 +396,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     } else if (origine === "croix") {
       if (actif !== null) focaliserActif();
       else focusSansZone();
-    } else onglet?.querySelector("[role=tab][aria-selected=true]")?.focus();
+    } else ongletActif()?.focus();
   }
 
   function demanderFermeture(id = actif, origine = "rail") {
@@ -371,7 +415,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
       dlg.fermer({ rendreFocus: false });
       rendreFocus(origine, false);
     };
-    const dlg = dialogue({ titre: `Fermer shell ${id} ?`, contenu: [zone], actions: [annuler, ok], focusInitial: annuler, surAnnuler: annulation });
+    const dlg = dialogue({ titre: `Fermer ${nomDe(id)} ?`, contenu: [zone], actions: [annuler, ok], focusInitial: annuler, surAnnuler: annulation });
     annuler.addEventListener("click", annulation);
     ok.addEventListener("click", async () => {
       dlg.enCours(true);
@@ -409,6 +453,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     }
     shells.clear();
     ordre = logsOuvert ? [EST_LOGS] : [];
+    for (const k of [...nomsDonnes.keys()]) if (k !== EST_LOGS) nomsDonnes.delete(k);
     afficher();
     replacerFocus(note);
     if (fermes > 0) dire({ texte: texteArret(fermes), variante: "info", fermable: true });
@@ -493,6 +538,9 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     // Ordre gardé : un id inconnu est ignoré, un shell absent de la liste va à la fin.
     const connus = (memeInstance && Array.isArray(precedent.ordre) ? precedent.ordre : []).filter((k, i, l) => liste.shells.includes(k) && l.indexOf(k) === i);
     ordre = [...connus, ...(logsOuvert ? [EST_LOGS] : [])];
+    if (memeInstance && precedent.noms && typeof precedent.noms === "object") {
+      for (const [k, nom] of Object.entries(precedent.noms)) if (liste.shells.includes(Number(k)) && typeof nom === "string" && nom.trim() !== "") nomsDonnes.set(Number(k), nom);
+    }
     for (const id of liste.shells) ajouter(id, gardes.includes(id));
     afficher();
     sauver();

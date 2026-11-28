@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { journaliser, lignes as lignesDuJournal } from "../journal.js";
-import { lire } from "../stockage.js";
-import { monter, attendre, actifDe, FauxWebSocket, bout, onglets, boutonClaudeDe, ongletsClaude, clavier } from "./principale.aides.js";
+import { ecrire, lire } from "../stockage.js";
+import { monter, attendre, actifDe, FauxWebSocket, bout, onglets, boutonClaudeDe, ongletsClaude, clavier, simulerShells, terminer } from "./principale.aides.js";
 
 vi.mock("../stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: vi.fn(async () => undefined) }));
 
@@ -388,4 +388,92 @@ test("REQ202_AC10_avec_un_environnement_par_defaut_noms_info_bulles_et_menus_du_
     expect(commandes().some((c) => c.querySelector("svg") || c.hasAttribute("aria-checked") || c.textContent.includes("défaut"))).toBe(false);
     echap();
   }
+});
+
+// ---- REQ-208 : renommer un onglet de la zone des shells ----
+
+const ongletDe = (vue, nom) => [...vue.querySelectorAll(".shells [role=tab]")].find((t) => t.textContent === nom);
+const dialogueRenommer = () => document.querySelector("dialog[open]");
+const renommerVia = async (vue, nom, nouveau) => {
+  const t = ongletDe(vue, nom);
+  clicDroit(t.closest(".onglet-cellule"));
+  await vi.waitFor(() => expect(menu()).not.toBeNull());
+  document.querySelector("[role=menuitem]").click();
+  const champ = dialogueRenommer().querySelector("input");
+  champ.value = nouveau;
+  champ.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+};
+
+test("REQ208_AC3_clic_droit_sur_shell_2_inactif_menu_seul_renommage_partout_et_Logs", async () => {
+  simulerShells({ ids: [1, 2] });
+  const { vue } = monter();
+  await vi.waitFor(() => expect(onglets(vue)).toEqual(["shell 1", "shell 2"]));
+  const cellule = ongletDe(vue, "shell 2").closest(".onglet-cellule");
+  const evt = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+  cellule.dispatchEvent(evt);
+  expect(evt.defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(menu()).not.toBeNull());
+  expect(menu().getAttribute("aria-label")).toBe("Actions sur shell 2");
+  expect(noms()).toEqual(["Renommer l'onglet…"]);
+  expect(actifDe(vue)).toBe("shell 2");
+  expect(document.activeElement).toBe(commandes()[0]);
+  commandes()[0].click();
+  const champ = dialogueRenommer().querySelector("input");
+  expect(champ.value).toBe("shell 2");
+  champ.value = " serveur ";
+  champ.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  expect(onglets(vue)).toEqual(["shell 1", "serveur"]);
+  expect(vue.querySelector("[aria-label='Fermer serveur']")).not.toBeNull();
+  expect(vue.querySelector("[aria-label='Fermer shell 2']")).toBeNull();
+  expect(document.activeElement).toBe(ongletDe(vue, "serveur"));
+  expect(ecrire).toHaveBeenLastCalledWith("serveur", expect.objectContaining({ noms: { 2: "serveur" } }));
+  // Sa croix : « Fermer serveur ? ».
+  vue.querySelector("[aria-label='Fermer serveur']").click();
+  expect(dialogueRenommer().querySelector("h2").textContent).toBe("Fermer serveur ?");
+  [...dialogueRenommer().querySelectorAll("button")].find((b) => b.textContent === "Annuler").click();
+  // Réduit : « serveur » dans « Shells réduits ».
+  bout(vue, "Réduire le shell").click();
+  bout(vue, "Shells réduits").click();
+  expect(noms()).toEqual(["serveur"]);
+  echap();
+  // « Logs » se renomme de même.
+  vue.querySelector("footer button.ya-logs").click();
+  await renommerVia(vue, "Logs", "Journal");
+  expect(onglets(vue)).toEqual(["shell 1", "Journal"]);
+  expect(vue.querySelector("[aria-label='Fermer Journal']")).not.toBeNull();
+});
+
+test("REQ208_AC5_les_noms_sont_gardes_avec_l_ordre_puis_oublies_a_la_fermeture_du_shell", async () => {
+  simulerShells({ ids: [1, 2], precedent: { instance: "i1", nombre: 2, reduits: [], ordre: [1, 2], replie: false, noms: { 2: "serveur", 7: "fantôme", 1: "  " } } });
+  const { vue } = monter();
+  await vi.waitFor(() => expect(onglets(vue)).toEqual(["shell 1", "serveur"]));
+  terminer(2);
+  expect(onglets(vue)).toEqual(["shell 1"]);
+  expect(ecrire).toHaveBeenLastCalledWith("serveur", expect.objectContaining({ noms: {} }));
+});
+
+test("REQ208_AC9_aria_haspopup_Maj_F10_ouvre_sous_la_cellule_Echap_rend_le_focus_et_le_terminal_garde_son_clic_droit", async () => {
+  simulerShells({ ids: [1, 2] });
+  const { vue } = monter();
+  await vi.waitFor(() => expect(onglets(vue)).toEqual(["shell 1", "shell 2"]));
+  vue.querySelector("footer button.ya-logs").click();
+  for (const t of vue.querySelectorAll(".shells [role=tab]")) expect(t.getAttribute("aria-haspopup")).toBe("menu");
+  const t = ongletDe(vue, "shell 1");
+  t.click();
+  t.focus();
+  t.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(menu()).not.toBeNull());
+  expect(menu().getAttribute("aria-label")).toBe("Actions sur shell 1");
+  expect(document.activeElement).toBe(commandes()[0]);
+  const c = t.closest(".onglet-cellule").getBoundingClientRect();
+  expect(menu().style.left).toBe(`${c.left}px`);
+  expect(menu().style.top).toBe(`${c.bottom + 4}px`);
+  echap();
+  expect(menu()).toBeNull();
+  expect(document.activeElement).toBe(t);
+  // Le clic droit dans un terminal n'est pas intercepté.
+  const evt = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+  vue.querySelector(".shells-corps .terminal").dispatchEvent(evt);
+  expect(evt.defaultPrevented).toBe(false);
+  expect(menu()).toBeNull();
 });

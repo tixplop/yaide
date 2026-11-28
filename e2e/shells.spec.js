@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
-import { lancerYaide, ouvrirYaide, deuxImages, fluxRecus, tailleStable, avancer, temoin, attendre, nomLigne, saisir } from "./aides.js";
+import { lancerYaide, ouvrirYaide, deuxImages, fluxRecus, tailleStable, avancer, temoin, attendre, nomLigne, saisir, gardeContient } from "./aides.js";
 import { lancerRelais } from "./relais.js";
 
 let yaide;
@@ -646,4 +646,64 @@ test("REQ201_AC1_AC4_AC7_AC8_AC9_AC10_P156_changer_l_ordre_des_shells_en_les_gli
   await expect(onglets(page)).toHaveText(["Logs", "shell 3", "shell 1", "shell 2"]);
   await expect(tab("Logs")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByPlaceholder("Filtrer")).toBeFocused();
+});
+
+test("REQ208_AC5_AC11_P171_renommer_un_onglet_de_l_editeur_et_shell_2_rechargement_largeurs_et_clic_droit_inactif", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await ouvrirYaide(page, yaide.origine);
+  await page.getByRole("button", { name: "Nouveau shell" }).click();
+  await expect(onglets(page)).toHaveText(["shell 1", "shell 2"]);
+  await page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne("README.md") }).click();
+  const readme = page.getByRole("tab", { name: /^README\.md/ });
+  await expect(readme).toBeVisible();
+  const barre = page.getByRole("tablist", { name: "Fichiers ouverts" });
+  const hauteurBarre = (await barre.boundingBox()).height;
+  expect(hauteurBarre).toBe(35);
+
+  // Onglet de l'éditeur renommé d'un nom long : 240 px au plus, barre inchangée, nom accessible entier.
+  const long = "Notes de la réunion du comité technique de mars";
+  await readme.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Renommer l'onglet…" }).click();
+  await page.getByRole("textbox", { name: "Nom de l'onglet" }).fill(long);
+  await page.keyboard.press("Enter");
+  const ongletLong = page.getByRole("tab", { name: long });
+  await expect(ongletLong).toBeVisible();
+  expect((await ongletLong.locator(".onglet-nom").boundingBox()).width).toBeLessThanOrEqual(240);
+  expect((await barre.boundingBox()).height).toBe(hauteurBarre);
+
+  // Clic droit sur « shell 2 », inactif : il devient actif, le focus va sur la commande.
+  const tabShell = (nom) => onglets(page).filter({ hasText: nom });
+  await tabShell("shell 1").click();
+  await expect(tabShell("shell 1")).toHaveAttribute("aria-selected", "true");
+  await tabShell("shell 2").click({ button: "right" });
+  await expect(page.getByRole("menu", { name: "Actions sur shell 2" })).toBeVisible();
+  await expect(tabShell("shell 2")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("menuitem", { name: "Renommer l'onglet…" })).toBeFocused();
+  await expect(page.locator(".shells-corps .xterm-rows:visible")).toHaveCount(1);
+  await page.getByRole("menuitem", { name: "Renommer l'onglet…" }).click();
+  await page.getByRole("textbox", { name: "Nom de l'onglet" }).fill(long);
+  await page.keyboard.press("Enter");
+  const ongletShell = page.getByRole("tablist", { name: "Shells" }).getByRole("tab", { name: long });
+  await expect(ongletShell).toBeVisible();
+  expect((await ongletShell.locator(".onglet-nom").boundingBox()).width).toBeLessThanOrEqual(160);
+  await page.getByRole("tablist", { name: "Shells" }).getByRole("tab", { name: long }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Renommer l'onglet…" }).click();
+  await page.getByRole("textbox", { name: "Nom de l'onglet" }).fill("serveur");
+  await page.keyboard.press("Enter");
+  await expect(onglets(page)).toHaveText(["shell 1", "serveur"]);
+
+  // Rechargement : les deux noms reviennent (une fois les deux écritures faites dans IndexedDB).
+  await gardeContient(page, '"2":"serveur"', "serveur");
+  await gardeContient(page, long);
+  await page.reload();
+  await expect(onglets(page)).toHaveText(["shell 1", "serveur"]);
+  await expect(page.getByRole("tab", { name: long })).toBeVisible();
+
+  // Shell « serveur » fermé, puis « Nouveau shell » : nom d'origine.
+  await page.getByRole("button", { name: "Fermer serveur" }).click();
+  await expect(page.getByRole("dialog", { name: "Fermer serveur ?" })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Fermer", exact: true }).click();
+  await expect(onglets(page)).toHaveText(["shell 1"]);
+  await page.getByRole("button", { name: "Nouveau shell" }).click();
+  await expect(onglets(page)).toHaveText(["shell 1", "shell 3"]);
 });

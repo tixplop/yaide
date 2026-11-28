@@ -161,19 +161,20 @@ export function nomLigne(nom) {
 export const deuxImages = (page) =>
   page.evaluate(() => new Promise((fin) => requestAnimationFrame(() => requestAnimationFrame(fin))));
 
-// Brouillon des onglets gardé dans IndexedDB (écrit après un délai) : `gardeContient` attend qu'il contienne `texte`.
-const lireGarde = (page) =>
+// Enregistrement gardé dans IndexedDB (écrit après un délai) : `gardeContient` attend que `cle` ("onglets" : la liste des onglets ; "serveur" : l'état des shells) contienne `texte`.
+const lireGarde = (page, cle) =>
   page.evaluate(
-    () =>
+    (cle) =>
       new Promise((ok) => {
         const d = indexedDB.open("yaide", 1);
         d.onsuccess = () => {
-          const r = d.result.transaction("cles").objectStore("cles").get("onglets");
-          r.onsuccess = () => ok(JSON.stringify(r.result?.liste ?? []));
+          const r = d.result.transaction("cles").objectStore("cles").get(cle);
+          r.onsuccess = () => ok(JSON.stringify(cle === "onglets" ? (r.result?.liste ?? []) : (r.result ?? {})));
         };
       }),
+    cle,
   );
-export const gardeContient = (page, texte) => expect.poll(() => lireGarde(page)).toContain(texte);
+export const gardeContient = (page, texte, cle = "onglets") => expect.poll(() => lireGarde(page, cle)).toContain(texte);
 
 /** Glisser-déposer à la souris : presser sur `source`, puis `survoler` une cible ; `lacher` relâche. Le point `bas` d'un élément est son bord inférieur moins quelques pixels. */
 export async function saisir(page, source) {
