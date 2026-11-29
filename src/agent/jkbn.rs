@@ -174,6 +174,101 @@ pub fn en_texte(k: &Kanban) -> String {
     format!("{{\n  \"version\": 1,\n{}\n}}\n", parties.join(",\n"))
 }
 
+/// Le nom de la case d'une carte : « « À faire » » ou, avec des swimlanes, « « À faire » / « Équipe A » ».
+fn case(k: &Kanban, c: &Carte) -> String {
+    let nom = |l: &[Nomme], id: &str| {
+        l.iter()
+            .find(|x| x.id == id)
+            .map_or(String::new(), |x| x.name.clone())
+    };
+    let mut t = format!("« {} »", nom(&k.columns, &c.column));
+    if let Some(l) = &c.lane {
+        t.push_str(&format!(" / « {} »", nom(&k.lanes, l)));
+    }
+    t
+}
+
+fn ids_nommes(l: &[Nomme]) -> Vec<(&str, &str)> {
+    l.iter().map(|x| (x.id.as_str(), x.name.as_str())).collect()
+}
+
+/// Les cartes restées dans la même case, dans l'ordre de `cards`, par case.
+fn ordres<'a>(k: &'a Kanban, restees: &[&'a str]) -> Vec<(&'a str, Option<&'a str>, &'a str)> {
+    let mut v: Vec<_> = k
+        .cards
+        .iter()
+        .filter(|c| restees.contains(&c.id.as_str()))
+        .map(|c| (c.column.as_str(), c.lane.as_deref(), c.id.as_str()))
+        .collect();
+    // Tri stable : l'ordre relatif des cartes d'une même case est gardé.
+    v.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    v
+}
+
+/// Ce qui a changé entre deux états, carte par carte selon leur `id` (REQ-215, DEC-132) : une
+/// ligne par carte créée, modifiée ou déplacée, puis supprimée ; puis, s'il y a autre chose,
+/// la ligne des colonnes, swimlanes et ordre. Vide si rien n'a changé.
+pub fn comparer(avant: &Kanban, apres: &Kanban) -> Vec<String> {
+    let ancienne = |id: &str| avant.cards.iter().find(|c| c.id == id);
+    let mut lignes = Vec::new();
+    let mut restees = Vec::new();
+    for c in &apres.cards {
+        let intro = format!("- carte {} « {} »", c.id, c.name);
+        let Some(a) = ancienne(&c.id) else {
+            lignes.push(format!("{intro} créée dans {}", case(apres, c)));
+            continue;
+        };
+        let deplacee = a.column != c.column || a.lane != c.lane;
+        if !deplacee {
+            restees.push(c.id.as_str());
+        }
+        let champs: Vec<&str> = [
+            (a.name != c.name, "nom"),
+            (a.description != c.description, "description"),
+            (a.color != c.color, "couleur"),
+        ]
+        .into_iter()
+        .filter_map(|(change, nom)| change.then_some(nom))
+        .collect();
+        let mut ligne = intro;
+        if deplacee {
+            ligne.push_str(&format!(
+                " déplacée de {} vers {}",
+                case(avant, a),
+                case(apres, c)
+            ));
+        }
+        if !champs.is_empty() {
+            ligne.push_str(if deplacee {
+                ", modifiée : "
+            } else {
+                " modifiée : "
+            });
+            ligne.push_str(&champs.join(", "));
+        }
+        if deplacee || !champs.is_empty() {
+            lignes.push(ligne);
+        }
+    }
+    for a in &avant.cards {
+        if !apres.cards.iter().any(|c| c.id == a.id) {
+            lignes.push(format!(
+                "- carte {} « {} » supprimée de {}",
+                a.id,
+                a.name,
+                case(avant, a)
+            ));
+        }
+    }
+    if ids_nommes(&avant.columns) != ids_nommes(&apres.columns)
+        || ids_nommes(&avant.lanes) != ids_nommes(&apres.lanes)
+        || ordres(avant, &restees) != ordres(apres, &restees)
+    {
+        lignes.push("- colonnes, swimlanes ou ordre des cartes changés".into());
+    }
+    lignes
+}
+
 /// Textes et objets d'AC-210, communs aux tests de ce module et de `outils`.
 #[cfg(test)]
 pub(crate) mod exemples {
@@ -262,5 +357,73 @@ mod tests {
     fn REQ210_AC4_autre_ordre_valeurs_par_defaut_et_cle_inconnue() {
         let autre = autre();
         assert_eq!(en_texte(&relire(&autre).unwrap()), KB_DEUX);
+    }
+
+    #[test]
+    fn REQ215_AC3_comparer_modifiee_supprimee_colonne_renommee_et_swimlanes() {
+        let lu = |t: &str| relire_texte(t).unwrap();
+        let avant = lu(KB_DEUX);
+        assert!(comparer(&avant, &lu(KB_DEUX)).is_empty());
+        // Autre mise en forme, clé inconnue : rien.
+        assert!(comparer(&avant, &relire(&autre()).unwrap()).is_empty());
+        let mut k = lu(KB_DEUX);
+        k.cards[1].name = "Relire tout".into();
+        k.cards[1].color = "red".into();
+        assert_eq!(
+            comparer(&avant, &k),
+            ["- carte card2 « Relire tout » modifiée : nom, couleur"]
+        );
+        let mut s = lu(KB_DEUX);
+        s.cards.remove(1);
+        assert_eq!(
+            comparer(&avant, &s),
+            ["- carte card2 « Relire » supprimée de « Fait »"]
+        );
+        let mut c = lu(KB_DEUX);
+        c.columns[0].name = "Plus tard".into();
+        assert_eq!(
+            comparer(&avant, &c),
+            ["- colonnes, swimlanes ou ordre des cartes changés"]
+        );
+        // Une carte de plus, une carte passée devant l'autre.
+        let mut m = lu(KB_DEUX);
+        let mut card1 = m.cards.remove(0);
+        card1.column = "col2".into();
+        card1.description = "autre".into();
+        m.cards.insert(0, card1);
+        m.cards.push(Carte {
+            id: "card3".into(),
+            column: "col1".into(),
+            lane: None,
+            name: "Tester".into(),
+            description: String::new(),
+            color: "none".into(),
+        });
+        assert_eq!(
+            comparer(&avant, &m),
+            [
+                "- carte card1 « Écrire la doc » déplacée de « À faire » vers « Fait », modifiée : description",
+                "- carte card3 « Tester » créée dans « À faire »"
+            ]
+        );
+        // Ordre seul, dans une même case.
+        let mut o = lu(KB_DEUX);
+        o.cards[1].column = "col1".into();
+        let mut p = lu(KB_DEUX);
+        p.cards[1].column = "col1".into();
+        p.cards.reverse();
+        assert_eq!(
+            comparer(&o, &p),
+            ["- colonnes, swimlanes ou ordre des cartes changés"]
+        );
+        // Swimlanes.
+        let al = lu(KB_LANES);
+        let mut l = lu(KB_LANES);
+        l.cards[0].column = "col2".into();
+        l.cards[0].lane = Some("lane2".into());
+        assert_eq!(
+            comparer(&al, &l),
+            ["- carte card1 « Écrire la doc » déplacée de « À faire » / « Équipe A » vers « Fait » / « Équipe B »"]
+        );
     }
 }

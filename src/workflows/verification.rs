@@ -1,6 +1,6 @@
 //! Vérification d'un workflow avant sa publication (REQ-192, REQ-193, REQ-195).
 use super::{Noeud, Workflow, DECLENCHEURS};
-use crate::agent::agents::chemin_du_projet;
+use crate::agent::agents::{chemin_du_projet, chemin_jkbn};
 use crate::agent::declencheurs::lire_cron;
 
 fn texte<'a>(n: &'a Noeud, champ: &str) -> &'a str {
@@ -92,6 +92,8 @@ fn probleme(n: &Noeud) -> Option<String> {
             "donnez une expression cron à cinq champs, par exemple 0 9 * * 1-5.".to_string()
         }),
         "appel" => None,
+        "kanban" => (!chemin_jkbn(texte(n, "chemin")))
+            .then(|| "donnez le chemin d'un fichier .jkbn du projet.".to_string()),
         "agent" => manque("agent", "choisissez un agent.")
             .or_else(|| manque("message", "donnez le message.")),
         "shell" => manque("commande", "donnez la commande."),

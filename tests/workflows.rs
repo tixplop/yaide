@@ -1841,3 +1841,78 @@ fn REQ198_AC3_arret_d_une_action_agent_arrete_le_tour_et_garde_le_message() {
         0
     );
 }
+
+// ---- Déclencheur « Kanban » (REQ-215) ----
+
+fn kanban_noeud(chemin: &str) -> Value {
+    noeud("t", "kanban", "Kanban 1", json!({ "chemin": chemin }))
+}
+
+fn kb(cartes: Value) -> String {
+    serde_json::to_string_pretty(&json!({
+        "version": 1,
+        "columns": [{ "id": "col1", "name": "À faire" }, { "id": "col2", "name": "Fait" }],
+        "cards": cartes
+    }))
+    .unwrap()
+}
+
+#[test]
+fn REQ215_AC5_workflow_kanban_entree_exacte_et_publication_refusee() {
+    let racine = preparer("k5");
+    let s = demarrer(&racine, "p");
+    let action = fichier_op(
+        "a",
+        "Fichier 1",
+        10.0,
+        json!({ "operation": "ecrire", "chemin": "r.txt", "contenu": "{{entree}}" }),
+    );
+    // Publication refusée : chemin vide, `notes.md`, hors du projet.
+    for chemin in ["", "notes.md", "../x.jkbn", "/a.jkbn"] {
+        let f = creer(
+            &s,
+            &format!("Refus {chemin}"),
+            json!([kanban_noeud(chemin), action.clone()]),
+            json!([{ "de": "t", "vers": "a" }]),
+        );
+        assert_eq!(
+            messages(&s, &f),
+            ["« Kanban 1 » : donnez le chemin d'un fichier .jkbn du projet."],
+            "{chemin}"
+        );
+    }
+    let depart = json!([
+        { "id": "card1", "column": "col1", "name": "Écrire la doc" },
+        { "id": "card2", "column": "col2", "name": "Relire" }
+    ]);
+    ecrire_projet(&s, "suivi.jkbn", &kb(depart));
+    let f = creer(
+        &s,
+        "Suivi",
+        json!([kanban_noeud("suivi.jkbn"), action]),
+        json!([{ "de": "t", "vers": "a" }]),
+    );
+    publier(&s, &f);
+    premier_regard();
+    // Rien ne part du premier regard.
+    laisser_passer();
+    assert_eq!(lire_projet(&s, "r.txt"), "");
+    ecrire_projet(
+        &s,
+        "suivi.jkbn",
+        &kb(json!([
+            { "id": "card1", "column": "col2", "name": "Écrire la doc" },
+            { "id": "card2", "column": "col2", "name": "Relire" },
+            { "id": "card3", "column": "col1", "name": "Tester" }
+        ])),
+    );
+    attendre_termine(&s, "Suivi", 1);
+    assert_eq!(
+        lire_projet(&s, "r.txt"),
+        "Évènement : kanban `suivi.jkbn` modifié :\n- carte card1 « Écrire la doc » déplacée de « À faire » vers « Fait »\n- carte card3 « Tester » créée dans « À faire »"
+    );
+    // Illisible, puis lisible sans changement : rien de plus.
+    ecrire_projet(&s, "suivi.jkbn", "pas du json");
+    laisser_passer();
+    assert_eq!(lignes_du_journal(&s, "Workflow « Suivi » terminé."), 1);
+}

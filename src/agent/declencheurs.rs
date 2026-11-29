@@ -3,6 +3,7 @@
 
 use super::agents::{Agent, Agents, Declencheur};
 use super::conversation::{ErreurEnvoi, Gestionnaire, Refus};
+use super::jkbn::{comparer, relire_texte, Kanban};
 use super::outils_config::{lire_config, lire_interface};
 use crate::journal::Severite;
 use crate::shells::Commande;
@@ -127,6 +128,63 @@ pub struct Etat {
     config: Option<Vec<(&'static str, Value)>>,
     /// (dossier de l'agent, expression) → dernière minute vérifiée (REQ-174).
     minutes: HashMap<(String, String), NaiveDateTime>,
+    /// (dossier de l'agent, chemin) → kanban surveillé (REQ-215).
+    kanbans: HashMap<(String, String), SuiviKanban>,
+}
+
+/// Un fichier `.jkbn` surveillé : le fichier à la dernière vérification et son dernier état lisible.
+pub(crate) struct SuiviKanban {
+    fichier: Option<Empreinte>,
+    lisible: Option<Kanban>,
+}
+
+fn lire_kanban(chemin: &Path) -> Option<Kanban> {
+    relire_texte(&std::fs::read_to_string(chemin).ok()?).ok()
+}
+
+/// L'évènement d'un kanban surveillé (REQ-215, DEC-132) : créé ou supprimé, sans détail ; modifié,
+/// avec les lignes de `comparer`. Un fichier réécrit sans changement du kanban ou illisible ne
+/// donne rien, et l'état d'avant reste le dernier état lisible. Le premier regard note l'état.
+pub(crate) fn relever_kanban(
+    suivis: &mut HashMap<(String, String), SuiviKanban>,
+    cle: (String, String),
+    projet: &Path,
+    chemin: &str,
+) -> Option<String> {
+    let complet = projet.join(chemin);
+    let Some(suivi) = suivis.get_mut(&cle) else {
+        let fichier = empreinte(&complet);
+        let lisible = fichier.as_ref().and_then(|_| lire_kanban(&complet));
+        suivis.insert(cle, SuiviKanban { fichier, lisible });
+        return None;
+    };
+    let (n, changement) = observer(&complet, &suivi.fichier);
+    suivi.fichier = n;
+    match changement? {
+        "supprimé" => {
+            suivi.lisible = None;
+            Some(format!("Évènement : kanban `{chemin}` supprimé."))
+        }
+        "créé" => {
+            suivi.lisible = lire_kanban(&complet);
+            Some(format!("Évènement : kanban `{chemin}` créé."))
+        }
+        _ => {
+            let apres = lire_kanban(&complet)?;
+            let lignes = suivi
+                .lisible
+                .as_ref()
+                .map(|avant| comparer(avant, &apres))
+                .unwrap_or_default();
+            suivi.lisible = Some(apres);
+            (!lignes.is_empty()).then(|| {
+                format!(
+                    "Évènement : kanban `{chemin}` modifié :\n{}",
+                    lignes.join("\n")
+                )
+            })
+        }
+    }
 }
 
 /// Lit une expression cron à cinq champs (REQ-174, DEC-112) ; `None` si elle est illisible.
@@ -520,6 +578,7 @@ pub fn verifier(
     }
     etat.fichiers.retain(|k, _| vivantes.contains(k));
     etat.dossiers.retain(|k, _| vivantes.contains(k));
+    etat.kanbans.retain(|k, _| vivantes.contains(k));
     etat.minutes.retain(|(dossier, expression), _| {
         agents.iter().any(|a| {
             a.dossier == *dossier
@@ -538,12 +597,15 @@ fn verifier_un(
     d: &Declencheur,
     vivantes: &mut HashSet<(String, String)>,
 ) -> Option<String> {
-    if d.genre != "fichier" && d.genre != "dossier" {
+    if !["fichier", "dossier", "kanban"].contains(&d.genre.as_str()) {
         return None;
     }
     let chemin = d.chemin.as_deref()?;
     let cle = (agent.dossier.clone(), chemin.to_string());
     vivantes.insert(cle.clone());
+    if d.genre == "kanban" {
+        return relever_kanban(&mut etat.kanbans, cle, projet, chemin);
+    }
     if d.genre == "dossier" {
         let apres = parcourir(projet, chemin, etat.dossiers.get(&cle));
         let lignes = match etat.dossiers.get(&cle) {

@@ -1714,3 +1714,159 @@ fn REQ204_AC2_route_cron_dates_illisible_aucune_et_session() {
     );
     assert_eq!(sans.code, 401);
 }
+
+// ---- Déclencheur « Kanban » (REQ-215) ----
+
+fn kanban_decl(chemin: &str) -> Value {
+    json!({ "type": "kanban", "chemin": chemin })
+}
+
+/// Le kanban d'AC-210-2 avec ces cartes `(id, colonne, nom)`.
+fn kb(cartes: &[(&str, &str, &str)]) -> String {
+    let cartes: Vec<Value> = cartes
+        .iter()
+        .map(|(id, col, nom)| json!({ "id": id, "column": col, "name": nom }))
+        .collect();
+    serde_json::to_string_pretty(&json!({
+        "version": 1,
+        "columns": [{ "id": "col1", "name": "À faire" }, { "id": "col2", "name": "Fait" }],
+        "cards": cartes
+    }))
+    .unwrap()
+}
+
+const DEPART: [(&str, &str, &str); 2] = [
+    ("card1", "col1", "Écrire la doc"),
+    ("card2", "col2", "Relire"),
+];
+
+/// Les textes de départ des conversations hors sonde, par ordre de lecture.
+fn textes_hors_sonde(s: &Serveur) -> Vec<String> {
+    let mut v: Vec<String> = hors_sonde(s).iter().map(|c| texte_conv(s, c)).collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn REQ215_AC1_kanban_ecrit_relu_et_chemin_refuse_rien_ecrit() {
+    let s = lancer("k1");
+    for chemin in ["docs/a.md", "", "../x.jkbn", "/etc/x.jkbn", "jkbn"] {
+        let r = agent(&s, "Relecteur", json!([kanban_decl(chemin)]));
+        assert_eq!(r.code, 400, "{chemin} : {}", r.corps);
+        assert_eq!(
+            r.json()["erreurs"],
+            json!([{ "champ": "chemin", "declencheur": 0 }]),
+            "{chemin}"
+        );
+    }
+    assert!(!s.yaide().join("agents").exists());
+    let decl = json!([kanban_decl("suivi.jkbn"), kanban_decl("Docs/SUIVI.JKBN")]);
+    assert_eq!(agent(&s, "Relecteur", decl.clone()).code, 200);
+    assert_eq!(json_fiche(&s, "relecteur")["declencheurs"], decl);
+    let s = redemarrer(s);
+    let l = s.appel("GET", "/api/agent/agents", &Value::Null).json();
+    assert_eq!(l["agents"][0]["declencheurs"], decl);
+}
+
+#[test]
+fn REQ215_AC2_AC4_message_exact_rien_sans_changement_ni_illisible_cree_supprime() {
+    let (adresse, _) = faux_provider(vec![]);
+    let s = lancer("k2");
+    configurer(&s, &adresse, true);
+    ecrire(&s, "suivi.jkbn", &kb(&DEPART));
+    assert_eq!(agent(&s, "Sonde", json!([fichier("sonde.txt")])).code, 200);
+    assert_eq!(
+        agent(&s, "Relecteur", json!([kanban_decl("suivi.jkbn")])).code,
+        200
+    );
+    declencher_sonde(&s);
+    // La première passe n'a rien soumis ; AC-215-2 : card1 passée dans col2 avant card2, card3 ajoutée.
+    assert!(hors_sonde(&s).is_empty());
+    ecrire(
+        &s,
+        "suivi.jkbn",
+        &kb(&[
+            ("card1", "col2", "Écrire la doc"),
+            ("card2", "col2", "Relire"),
+            ("card3", "col1", "Tester"),
+        ]),
+    );
+    let l = attendre_hors_sonde(&s, 1);
+    assert_eq!(l.len(), 1);
+    let id = l[0]["id"].as_str().unwrap().to_string();
+    attendre_fin(&s, &id);
+    let v = lire_conv(&s, &id);
+    assert_eq!(v["agents"].as_array().unwrap().len(), 1);
+    assert_eq!(v["agents"][0]["dossier"], "relecteur");
+    assert_eq!(
+        v["entrees"][0]["texte"],
+        "Évènement : kanban `suivi.jkbn` modifié :\n- carte card1 « Écrire la doc » déplacée de « À faire » vers « Fait »\n- carte card3 « Tester » créée dans « À faire »"
+    );
+    let etat = [
+        ("card1", "col2", "Écrire la doc"),
+        ("card2", "col2", "Relire"),
+        ("card3", "col1", "Tester"),
+    ];
+    // Réécrit sur une seule ligne, même kanban : rien ; illisible : rien.
+    let une_ligne = serde_json::to_string(&serde_json::from_str::<Value>(&kb(&etat)).unwrap());
+    ecrire(&s, "suivi.jkbn", &une_ligne.unwrap());
+    assert_eq!(passer_sonde(&s, 2).len(), 1);
+    ecrire(&s, "suivi.jkbn", "pas du json");
+    assert_eq!(passer_sonde(&s, 3).len(), 1);
+    // Remis lisible avec une carte de plus : la seule ligne de cette carte.
+    let mut plus = etat.to_vec();
+    plus.push(("card4", "col1", "Livrer"));
+    ecrire(&s, "suivi.jkbn", &kb(&plus));
+    attendre_hors_sonde(&s, 2);
+    for c in hors_sonde(&s) {
+        attendre_fin(&s, c["id"].as_str().unwrap());
+    }
+    // Supprimé, puis créé.
+    std::fs::remove_file(s.projet.join("suivi.jkbn")).unwrap();
+    attendre_hors_sonde(&s, 3);
+    for c in hors_sonde(&s) {
+        attendre_fin(&s, c["id"].as_str().unwrap());
+    }
+    ecrire(&s, "suivi.jkbn", &kb(&DEPART));
+    attendre_hors_sonde(&s, 4);
+    assert_eq!(passer_sonde(&s, 4).len(), 4);
+    let mut attendus = vec![
+        "Évènement : kanban `suivi.jkbn` modifié :\n- carte card1 « Écrire la doc » déplacée de « À faire » vers « Fait »\n- carte card3 « Tester » créée dans « À faire »".to_string(),
+        "Évènement : kanban `suivi.jkbn` modifié :\n- carte card4 « Livrer » créée dans « À faire »".to_string(),
+        "Évènement : kanban `suivi.jkbn` supprimé.".to_string(),
+        "Évènement : kanban `suivi.jkbn` créé.".to_string(),
+    ];
+    attendus.sort();
+    assert_eq!(textes_hors_sonde(&s), attendus);
+}
+
+#[test]
+fn REQ215_AC4_son_propre_ecrit_pendant_le_tour_ne_declenche_pas_d_autre_conversation() {
+    let porte = Porte::default();
+    let (adresse, _) = faux_provider_porte(vec![rep_texte("ok", RETENUE)], porte.clone());
+    let s = lancer("k3");
+    configurer(&s, &adresse, true);
+    ecrire(&s, "suivi.jkbn", &kb(&DEPART));
+    assert_eq!(
+        agent(&s, "Relecteur", json!([kanban_decl("suivi.jkbn")])).code,
+        200
+    );
+    assert_eq!(agent(&s, "Sonde", json!([fichier("sonde.txt")])).code, 200);
+    laisser_voir();
+    ecrire(&s, "suivi.jkbn", &kb(&[("card1", "col2", "Écrire la doc")]));
+    let id = attendre_hors_sonde(&s, 1)[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(lire_conv(&s, &id)["enCours"], true);
+    // Le tour écrit lui-même le kanban, deux fois.
+    ecrire(&s, "suivi.jkbn", &kb(&DEPART));
+    laisser_voir();
+    ecrire(&s, "suivi.jkbn", &kb(&[("card9", "col1", "Pendant")]));
+    laisser_voir();
+    porte.store(true, std::sync::atomic::Ordering::SeqCst);
+    attendre_fin(&s, &id);
+    assert_eq!(passer_sonde(&s, 1).len(), 1);
+    laisser_voir();
+    assert_eq!(hors_sonde(&s).len(), 1);
+}

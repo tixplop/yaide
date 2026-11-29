@@ -26,7 +26,7 @@ pub struct Agent {
     pub declencheurs: Vec<Declencheur>,
 }
 
-/// Un déclencheur : `type` parmi `fichier`, `dossier`, `commit`, `commande`, `configuration`, `planification`.
+/// Un déclencheur : `type` parmi `fichier`, `dossier`, `commit`, `commande`, `configuration`, `planification`, `kanban`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Declencheur {
     #[serde(rename = "type")]
@@ -68,6 +68,10 @@ fn declencheurs_de(saisie: &Value) -> Result<Vec<Declencheur>, Vec<(usize, &'sta
                 Some(c) if chemin_du_projet(&c) => decl.chemin = Some(c),
                 _ => refus.push((i, "chemin")),
             },
+            "kanban" => match champ("chemin") {
+                Some(c) if chemin_jkbn(&c) => decl.chemin = Some(c),
+                _ => refus.push((i, "chemin")),
+            },
             "commande" => match d.get("texte").and_then(Value::as_str) {
                 Some(t) if !t.trim().is_empty() => decl.texte = Some(t.to_string()),
                 _ => refus.push((i, "texte")),
@@ -86,6 +90,11 @@ fn declencheurs_de(saisie: &Value) -> Result<Vec<Declencheur>, Vec<(usize, &'sta
     } else {
         Err(refus)
     }
+}
+
+/// Un chemin du projet qui finit par `.jkbn`, sans tenir compte de la casse (REQ-215).
+pub(crate) fn chemin_jkbn(c: &str) -> bool {
+    chemin_du_projet(c) && c.to_lowercase().ends_with(".jkbn")
 }
 
 /// Relatif, non vide, sans `..` qui sorte du projet ; `.` désigne tout le projet.

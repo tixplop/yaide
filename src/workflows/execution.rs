@@ -3,7 +3,9 @@
 use super::{Noeud, Workflow, Workflows};
 use crate::agent::agents::{chemin_du_projet, Agents};
 use crate::agent::conversation::Gestionnaire;
-use crate::agent::declencheurs::{differences, parcourir, relever_planification, Empreinte};
+use crate::agent::declencheurs::{
+    differences, parcourir, relever_kanban, relever_planification, Empreinte, SuiviKanban,
+};
 use crate::agent::outils::Resultat;
 use crate::agent::outils_config::lire_interface;
 use crate::fichiers;
@@ -33,6 +35,8 @@ pub struct Etat {
     dossiers: HashMap<(String, String), HashMap<String, Empreinte>>,
     /// (fichier du workflow, expression) → dernière minute vérifiée.
     minutes: HashMap<(String, String), NaiveDateTime>,
+    /// (fichier du workflow, chemin) → kanban surveillé (REQ-215).
+    kanbans: HashMap<(String, String), SuiviKanban>,
     /// Workflows en cours d'exécution, par fichier : nœud qui tourne et signal d'arrêt (DEC-128).
     en_cours: HashMap<String, Execution>,
 }
@@ -160,6 +164,11 @@ pub fn verifier(
         let muet = !actif || etat.en_cours.contains_key(fichier);
         let evenement = if d.genre == "dossier" {
             evenement_dossier(etat, projet, fichier, d, &mut vivantes)
+        } else if d.genre == "kanban" {
+            let chemin = reglage(d, "chemin");
+            let cle = (fichier.clone(), chemin.to_string());
+            vivantes.insert(cle.clone());
+            relever_kanban(&mut etat.kanbans, cle, projet, chemin)
         } else {
             let expression = reglage(d, "cron");
             expressions.insert((fichier.clone(), expression.to_string()));
@@ -171,6 +180,7 @@ pub fn verifier(
         }
     }
     etat.dossiers.retain(|k, _| vivantes.contains(k));
+    etat.kanbans.retain(|k, _| vivantes.contains(k));
     etat.minutes.retain(|k, _| expressions.contains(k));
     sortie
 }
@@ -555,6 +565,12 @@ fn demarrer(
                 let a = parcourir(&projet, chemin, e.dossiers.get(&cle));
                 e.dossiers.insert(cle, a);
             }
+        }
+        if let Some(d) = declencheur(&w).filter(|d| d.genre == "kanban") {
+            let chemin = reglage(d, "chemin");
+            let cle = (fichier.clone(), chemin.to_string());
+            e.kanbans.remove(&cle);
+            relever_kanban(&mut e.kanbans, cle, &projet, chemin);
         }
         e.en_cours.remove(&fichier);
     });
