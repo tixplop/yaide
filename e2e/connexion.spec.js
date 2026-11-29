@@ -18,17 +18,7 @@ async function seConnecter(page, mdp = "mdp") {
   await page.keyboard.press("Enter");
 }
 
-test("REQ004_AC6_focus_dans_le_champ_et_Entree_envoie", async ({ page }) => {
-  await ouvrir(page);
-  const champ = page.getByLabel("Mot de passe");
-  await expect(champ).toHaveAttribute("type", "password");
-  await expect(champ).toBeFocused();
-  await champ.fill("mdp");
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Déconnexion" })).toBeVisible();
-});
-
-test("REQ004_AC5_REQ028_AC9_ecran_de_connexion_puis_mises_en_page_de_la_vue_principale", async ({ page }) => {
+test("REQ004_AC5_AC6_AC7_REQ028_AC9_REQ005_AC3_ecran_de_connexion_puis_mises_en_page_de_la_vue_principale_et_deconnexion", async ({ page, context }) => {
   await ouvrir(page);
   await test.step("REQ004_AC5_ecran_de_connexion_nom_chemin_et_chemin_long_coupe_au_debut", async () => {
     await test.step("REQ004_AC5_ecran_de_connexion_affiche_le_nom_et_le_chemin", async () => {
@@ -48,10 +38,25 @@ test("REQ004_AC5_REQ028_AC9_ecran_de_connexion_puis_mises_en_page_de_la_vue_prin
       expect(await p.evaluate((e) => getComputedStyle(e).direction)).toBe("rtl");
       await expect(p).toHaveAttribute("title", /projet$/);
     });
-  });  await test.step("REQ028_AC9_connexion_pour_les_mises_en_page", async () => {
+  });
+  await test.step("REQ004_AC7_apres_un_echec_alerte_aria_et_texte_selectionne", async () => {
     await page.setViewportSize({ width: 1280, height: 720 });
+    await seConnecter(page, "faux");
+    const champ = page.getByLabel("Mot de passe");
+    const alerte = page.getByRole("alert");
+    await expect(alerte).toBeVisible();
+    await expect(champ).toHaveAttribute("aria-invalid", "true");
+    const id = await alerte.getAttribute("id");
+    await expect(champ).toHaveAttribute("aria-describedby", new RegExp(id));
+    await expect(champ).toBeFocused();
+    expect(await champ.evaluate((e) => e.selectionStart === 0 && e.selectionEnd === e.value.length && e.value.length > 0)).toBe(true);
+  });
+  await test.step("REQ004_AC6_focus_dans_le_champ_et_Entree_envoie_et_REQ028_AC9_connexion_pour_les_mises_en_page", async () => {
     await ouvrir(page);
-    await page.getByLabel("Mot de passe").fill("mdp");
+    const champ = page.getByLabel("Mot de passe");
+    await expect(champ).toHaveAttribute("type", "password");
+    await expect(champ).toBeFocused();
+    await champ.fill("mdp");
     await page.keyboard.press("Enter");
   });
   await test.step("REQ028_AC9_un_nom_de_projet_long_ne_deborde_pas_de_la_barre_de_titre", async () => {
@@ -113,27 +118,15 @@ test("REQ004_AC5_REQ028_AC9_ecran_de_connexion_puis_mises_en_page_de_la_vue_prin
     await expect(async () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(true);
     }).toPass({ timeout: 10000 });
-  });});
-
-test("REQ004_AC7_apres_un_echec_alerte_aria_et_texte_selectionne", async ({ page }) => {
-  await seConnecter(page, "faux");
-  const champ = page.getByLabel("Mot de passe");
-  const alerte = page.getByRole("alert");
-  await expect(alerte).toBeVisible();
-  await expect(champ).toHaveAttribute("aria-invalid", "true");
-  const id = await alerte.getAttribute("id");
-  await expect(champ).toHaveAttribute("aria-describedby", new RegExp(id));
-  await expect(champ).toBeFocused();
-  expect(await champ.evaluate((e) => e.selectionStart === 0 && e.selectionEnd === e.value.length && e.value.length > 0)).toBe(true);
-});
-
-test("REQ005_AC3_deconnexion_ramene_a_la_connexion_et_le_cookie_n_est_plus_valide", async ({ page, context }) => {
-  await seConnecter(page);
-  await page.getByRole("button", { name: "Déconnexion" }).click();
-  await expect(page.getByLabel("Mot de passe")).toBeVisible();
-  expect(await context.cookies()).toEqual([]);
-  await page.reload();
-  await expect(page.getByLabel("Mot de passe")).toBeVisible();
+  });
+  await test.step("REQ005_AC3_deconnexion_ramene_a_la_connexion_et_le_cookie_n_est_plus_valide", async () => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.getByRole("button", { name: "Déconnexion" }).click();
+    await expect(page.getByLabel("Mot de passe")).toBeVisible();
+    expect(await context.cookies()).toEqual([]);
+    await page.reload();
+    await expect(page.getByLabel("Mot de passe")).toBeVisible();
+  });
 });
 
 test("REQ028_AC1_AC2_AC3_AC4_AC5_AC6_AC7_AC8_apres_connexion_titre_theme_rail_touches_focus_et_tab", async ({ page }) => {

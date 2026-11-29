@@ -544,33 +544,31 @@ test("REQ058_AC1_AC2_AC5_AC6_AC8_AC9_AC11_AC12_AC13_AC14_AC15_AC16_AC18_AC19_AC2
   }
 });
 
-test("REQ014_sauvegarder_dans_le_dialogue_pendant_une_ecriture_en_cours_n_perd_aucun_texte", async ({ page }) => {
+test("REQ014_REQ014_AC1_AC2_AC3_AC4_AC6_REQ009_AC2_AC8_REQ010_AC3_groupe_dialogue_de_fermeture_renommer_et_creer", async ({ page }) => {
   const dossier = await ouvrir(page);
-  let liberer;
-  const retenu = new Promise((r) => (liberer = r));
-  let retenues = 0;
-  await page.route("**/api/fichier?*", async (route) => {
-    if (route.request().method() === "PUT" && retenues++ === 0) await retenu;
-    await route.continue();
+  await test.step("REQ014_sauvegarder_dans_le_dialogue_pendant_une_ecriture_en_cours_n_perd_aucun_texte", async () => {
+    let liberer;
+    const retenu = new Promise((r) => (liberer = r));
+    let retenues = 0;
+    await page.route("**/api/fichier?*", async (route) => {
+      if (route.request().method() === "PUT" && retenues++ === 0) await retenu;
+      await route.continue();
+    });
+    await ligne(page, "a.txt").click();
+    await expect(editeur(page, "a.txt")).toBeFocused();
+    await taper(page, "a.txt", "b");
+    await page.keyboard.press("Control+s"); // écriture de « ab », retenue
+    await expect.poll(() => retenues).toBe(1);
+    await page.keyboard.type("c");
+    await page.getByRole("button", { name: "Fermer a.txt" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Sauvegarder" }).click();
+    await page.waitForTimeout(300); // le dialogue doit rester : l'écriture en cours n'est pas finie
+    await expect(page.getByRole("dialog")).toBeVisible();
+    liberer();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(onglet(page, /a\.txt/)).toHaveCount(0);
+    expect(fs.readFileSync(path.join(dossier, "a.txt"), "utf8")).toBe("abc");
   });
-  await ligne(page, "a.txt").click();
-  await expect(editeur(page, "a.txt")).toBeFocused();
-  await taper(page, "a.txt", "b");
-  await page.keyboard.press("Control+s"); // écriture de « ab », retenue
-  await expect.poll(() => retenues).toBe(1);
-  await page.keyboard.type("c");
-  await page.getByRole("button", { name: "Fermer a.txt" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Sauvegarder" }).click();
-  await page.waitForTimeout(300); // le dialogue doit rester : l'écriture en cours n'est pas finie
-  await expect(page.getByRole("dialog")).toBeVisible();
-  liberer();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(onglet(page, /a\.txt/)).toHaveCount(0);
-  expect(fs.readFileSync(path.join(dossier, "a.txt"), "utf8")).toBe("abc");
-});
-
-test("REQ014_AC1_AC2_AC3_AC4_AC6_REQ009_AC2_AC8_REQ010_AC3_groupe_dialogue_de_fermeture_renommer_et_creer", async ({ page }) => {
-  const dossier = await ouvrir(page);
   await test.step("REQ014_AC1_et_AC2_et_AC6_fermer_un_onglet_modifie_puis_sauvegarder", async () => {
     await ouvrirMain(page);
     await taper(page, "main.rs", "// fin");
@@ -643,8 +641,8 @@ test("REQ014_AC1_AC2_AC3_AC4_AC6_REQ009_AC2_AC8_REQ010_AC3_groupe_dialogue_de_fe
   });
 });
 
-test("REQ018_AC1_les_onglets_et_l_onglet_actif_reviennent_apres_rechargement", async ({ page }) => {
-  await ouvrir(page);
+test("REQ018_AC1_REQ018_les_onglets_et_l_onglet_actif_reviennent_apres_rechargement_puis_un_fichier_disparu_n_est_pas_rouvert", async ({ page }) => {
+  const dossier = await ouvrir(page);
   await ouvrirMain(page);
   await ligne(page, "README.md").click();
   await ligne(page, "a.txt").click();
@@ -656,6 +654,17 @@ test("REQ018_AC1_les_onglets_et_l_onglet_actif_reviennent_apres_rechargement", a
   await expect(onglet(page, "main.rs")).toBeVisible();
   await expect(onglet(page, "a.txt")).toBeVisible();
   await expect(page.locator(".cm-content:visible")).toContainText("garde moi");
+  await test.step("REQ018_un_fichier_disparu_n_est_pas_rouvert", async () => {
+    await fermerTout(page);
+    await ligne(page, "a.txt").click();
+    await expect(onglet(page, "a.txt")).toHaveAttribute("aria-selected", "true");
+    await ligne(page, "README.md").click();
+    await expect.poll(async () => (await gardes(page)).map((o) => o.chemin)).toEqual(["a.txt", "README.md"]);
+    fs.rmSync(path.join(dossier, "a.txt"));
+    await page.reload();
+    await expect(onglet(page, "README.md")).toBeVisible();
+    await expect(onglet(page, "a.txt")).toHaveCount(0);
+  });
 });
 
 test("REQ008_AC7_AC8_REQ031_AC1_groupe_lectures_tardives_et_icone_de_fermeture", async ({ page }) => {
@@ -711,18 +720,6 @@ test("REQ008_AC7_lecture_tardive_sans_onglet_actif_ouvre_quand_meme_le_fichier",
   await expect(onglet(page, "a.txt")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("Aucun fichier ouvert.")).toHaveCount(0);
   await expect(editeur(page, "a.txt")).toBeFocused();
-});
-
-test("REQ018_un_fichier_disparu_n_est_pas_rouvert", async ({ page }) => {
-  const dossier = await ouvrir(page);
-  await ligne(page, "a.txt").click();
-  await expect(onglet(page, "a.txt")).toHaveAttribute("aria-selected", "true");
-  await ligne(page, "README.md").click();
-  await expect.poll(async () => (await gardes(page)).map((o) => o.chemin)).toEqual(["a.txt", "README.md"]);
-  fs.rmSync(path.join(dossier, "a.txt"));
-  await page.reload();
-  await expect(onglet(page, "README.md")).toBeVisible();
-  await expect(onglet(page, "a.txt")).toHaveCount(0);
 });
 
 test("V002_chargement_pendant_la_lecture_et_pendant_la_restauration_jamais_aucun_fichier_ouvert", async ({ page }) => {

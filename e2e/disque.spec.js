@@ -67,7 +67,7 @@ async function retablir(page) {
 }
 
 // Les tests regroupés partagent l'horloge et le relais du beforeEach ; chaque étape travaille sur son propre fichier, ouvert par l'interface puis fermé.
-test("REQ017_AC1_AC7_sans_modification_nouveau_contenu_curseur_et_deux_onglets_du_navigateur", async ({ page, context }) => {
+test("REQ017_AC1_AC7_AC5_sans_modification_nouveau_contenu_curseur_et_deux_onglets_du_navigateur", async ({ page, context }) => {
   await ouvrirYaide(page, relais.origine, "mdp", { shell: false });
   await test.step("REQ017_AC1_fichier_sans_modification_change_sur_le_disque_affiche_le_nouveau_contenu", async () => {
     const f = "un.rs";
@@ -104,6 +104,17 @@ test("REQ017_AC1_AC7_sans_modification_nouveau_contenu_curseur_et_deux_onglets_d
     await expect(question(page, f)).toHaveCount(0);
     await page2.close();
     await fermer(page, f);
+  });
+  await test.step("REQ017_AC5_brouillon_restaure_garde_sa_version_de_base", async () => {
+    await ouvrirMain(page, true);
+    await taper(page, "// moi\n");
+    await gardeContient(page, "// moi");
+    await page.goto("about:blank");
+    fs.writeFileSync(main(), DISQUE);
+    await page.goto(relais.origine + "/");
+    await avancer(page, () => expect(question(page)).toBeVisible({ timeout: 300 }));
+    await expect(editeur(page)).toContainText("// moi");
+    expect(fs.readFileSync(main(), "utf8")).toBe(DISQUE);
   });
 });
 
@@ -265,16 +276,4 @@ test("REQ017_AC10_le_focus_reste_dans_le_terminal_quand_la_question_apparait", a
     await expect(question(page, f)).toHaveCount(0);
     await fermer(page, f);
   });
-});
-
-test("REQ017_AC5_brouillon_restaure_garde_sa_version_de_base", async ({ page }) => {
-  await ouvrirMain(page);
-  await taper(page, "// moi\n");
-  await gardeContient(page, "// moi");
-  await page.goto("about:blank");
-  fs.writeFileSync(main(), DISQUE);
-  await page.goto(relais.origine + "/");
-  await avancer(page, () => expect(question(page)).toBeVisible({ timeout: 300 }));
-  await expect(editeur(page)).toContainText("// moi");
-  expect(fs.readFileSync(main(), "utf8")).toBe(DISQUE);
 });

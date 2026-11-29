@@ -1492,7 +1492,7 @@ test("REQ085_parcours_107_l_agent_attend_puis_raisonne_replie_depliable", async 
   // aria-expanded="false", et le journal par tests/agent.rs (REQ085_AC1_AC4_AC5_…_apres_redemarrage).
 });
 
-test("REQ163_AC1_AC2_AC6_AC9_REQ204_AC7_REQ205_AC8_parcours_128_129_165_declencheurs_de_la_fiche", async ({ page, browserName }) => {
+test("REQ163_AC1_AC2_AC6_AC9_REQ204_AC7_REQ205_AC8_REQ174_AC6_parcours_128_129_165_declencheurs_de_la_fiche", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
   const dossier = depotAgent();
   yaide = await lancerYaide({ dossier });
@@ -1692,50 +1692,44 @@ test("REQ163_AC1_AC2_AC6_AC9_REQ204_AC7_REQ205_AC8_parcours_128_129_165_declench
   await enregistrer.click();
   await expect(colonne.getByText("Agent « Relecteur » enregistré.")).toBeVisible();
   expect(lire().declencheurs).toEqual([cinq[0], cinq[1], cinq[3], cinq[4]]);
-});
 
-test("REQ174_AC6_fiche_a_cinq_declencheurs_defilee_en_bas_le_menu_des_sept_commandes_est_entier_au_dessus_du_bouton", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
-  const dossier = depotAgent();
-  const dossierAgent = path.join(dossier, ".yaide", "agents", "relecteur");
-  fs.mkdirSync(dossierAgent, { recursive: true });
-  const cinq = [
-    { type: "fichier", chemin: "docs/a.md" },
-    { type: "dossier", chemin: "src" },
-    { type: "commit" },
-    { type: "commande", texte: "cargo test" },
-    { type: "planification", cron: "0 9 * * 1-5" },
-  ];
-  fs.writeFileSync(path.join(dossierAgent, "agent.json"), JSON.stringify({ nom: "Relecteur", avatar: "", couleur: "vert", declencheurs: cinq }));
-  yaide = await lancerYaide({ dossier });
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
-  const colonne = page.locator("aside.cadre-agent");
-  await page.getByRole("button", { name: "Agents", exact: true }).click();
-  await colonne.getByRole("button", { name: "Modifier Relecteur" }).click();
-  const ajouter = colonne.getByRole("button", { name: "Ajouter un déclencheur" });
-  await ajouter.scrollIntoViewIfNeeded();
-  // Le 3e bouton « Fichiers » change la mise en page : on ne défile que la fiche, l'assertion est inchangée.
-  await ajouter.evaluate((b) => {
-    const fiche = b.closest(".agents-fiche");
-    fiche.scrollTop = fiche.scrollHeight;
+  await test.step("REQ174_AC6_fiche_a_cinq_declencheurs_defilee_en_bas_le_menu_des_sept_commandes_est_entier_au_dessus_du_bouton", async () => {
+    const cinqPlanif = [
+      { type: "fichier", chemin: "docs/a.md" },
+      { type: "dossier", chemin: "src" },
+      { type: "commit" },
+      { type: "commande", texte: "cargo test" },
+      { type: "planification", cron: "0 9 * * 1-5" },
+    ];
+    fs.writeFileSync(fichierAgent, JSON.stringify({ nom: "Relecteur", avatar: "", couleur: "vert", declencheurs: cinqPlanif }));
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.reload();
+    await page.getByRole("button", { name: "Agents", exact: true }).click();
+    await colonne.getByRole("button", { name: "Modifier Relecteur" }).click();
+    const ajouterFin = colonne.getByRole("button", { name: "Ajouter un déclencheur" });
+    await ajouterFin.scrollIntoViewIfNeeded();
+    // Le 3e bouton « Fichiers » change la mise en page : on ne défile que la fiche, l'assertion est inchangée.
+    await ajouterFin.evaluate((b) => {
+      const fiche = b.closest(".agents-fiche");
+      fiche.scrollTop = fiche.scrollHeight;
+    });
+    await ajouterFin.click();
+    const menu = page.getByRole("menu", { name: "Ajouter un déclencheur" });
+    const items = menu.getByRole("menuitem");
+    await expect(items).toHaveCount(7);
+    await expect(items.last()).toHaveText("Kanban");
+    const bouton = await ajouterFin.boundingBox();
+    const boite = await menu.boundingBox();
+    const fenetre = page.viewportSize();
+    expect(boite.y).toBeGreaterThanOrEqual(0);
+    expect(boite.y + boite.height).toBeLessThanOrEqual(fenetre.height);
+    expect(boite.y + boite.height).toBeLessThanOrEqual(bouton.y + 1);
+    for (let i = 0; i < 7; i++) {
+      const m = await items.nth(i).boundingBox();
+      expect(m.y).toBeGreaterThanOrEqual(boite.y - 1);
+      expect(m.y + m.height).toBeLessThanOrEqual(boite.y + boite.height + 1);
+    }
   });
-  await ajouter.click();
-  const menu = page.getByRole("menu", { name: "Ajouter un déclencheur" });
-  const items = menu.getByRole("menuitem");
-  await expect(items).toHaveCount(7);
-  await expect(items.last()).toHaveText("Kanban");
-  const bouton = await ajouter.boundingBox();
-  const boite = await menu.boundingBox();
-  const fenetre = page.viewportSize();
-  expect(boite.y).toBeGreaterThanOrEqual(0);
-  expect(boite.y + boite.height).toBeLessThanOrEqual(fenetre.height);
-  expect(boite.y + boite.height).toBeLessThanOrEqual(bouton.y + 1);
-  for (let i = 0; i < 7; i++) {
-    const m = await items.nth(i).boundingBox();
-    expect(m.y).toBeGreaterThanOrEqual(boite.y - 1);
-    expect(m.y + m.height).toBeLessThanOrEqual(boite.y + boite.height + 1);
-  }
 });
 
 test("REQ173_AC1_parcours_133_toasts_du_debut_et_de_la_fin_d_un_tour_declenche", async ({ page, browserName }) => {

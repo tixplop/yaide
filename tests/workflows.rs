@@ -1894,7 +1894,7 @@ fn REQ215_AC5_workflow_kanban_entree_exacte_et_publication_refusee() {
     );
     publier(&s, &f);
     premier_regard();
-    // Rien ne part du premier regard.
+    // Rien ne part du premier regard : pas de témoin possible dans ce workflow, la pause reste.
     laisser_passer();
     assert_eq!(lire_projet(&s, "r.txt"), "");
     ecrire_projet(
@@ -1913,6 +1913,7 @@ fn REQ215_AC5_workflow_kanban_entree_exacte_et_publication_refusee() {
     );
     // Illisible, puis lisible sans changement : rien de plus.
     ecrire_projet(&s, "suivi.jkbn", "pas du json");
+    // Rien ne part : la pause reste (aucun témoin n'est lisible dans le journal à sa place).
     laisser_passer();
     assert_eq!(lignes_du_journal(&s, "Workflow « Suivi » terminé."), 1);
 }

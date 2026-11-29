@@ -102,7 +102,7 @@ test("REQ026_AC1_AC4_AC6_AC9_REQ037_AC8_AC13_recherche_aide_resultats_groupes_re
   });
 });
 
-test("REQ026_AC2_AC8_clic_puis_clavier_ouvrent_le_fichier_a_la_ligne_et_focus_dans_l_editeur", async ({ page }) => {
+test("REQ026_AC2_AC8_REQ008_AC7_clic_puis_clavier_ouvrent_le_fichier_a_la_ligne_et_focus_dans_l_editeur", async ({ page }) => {
   await ouvrir(page, depot());
   await rail(page).click();
   await test.step("REQ026_AC2_clic_sur_un_resultat", async () => {
@@ -130,38 +130,38 @@ test("REQ026_AC2_AC8_clic_puis_clavier_ouvrent_le_fichier_a_la_ligne_et_focus_da
     await expect(page.getByLabel("Éditeur lib.rs")).toBeFocused();
     await expect(page.getByLabel("Éditeur lib.rs").locator(".cm-activeLine")).toHaveText("fn main_lib() {}");
   });
-});
-
-test("REQ026_AC2_fichier_deja_ouvert_va_a_la_ligne", async ({ page }) => {
-  await ouvrir(page, depot());
-  await page.getByRole("tree").getByText("src").first().click();
-  await page.getByRole("treeitem", { name: /lib\.rs/ }).click();
-  await expect(page.getByLabel("Éditeur lib.rs")).toBeFocused();
-  await rail(page).click();
-  await chercher(page, "fn main_lib");
-  await resultats(page).getByRole("option").first().click();
-  await expect(page.getByLabel("Éditeur lib.rs").locator(".cm-activeLine")).toHaveText("fn main_lib() {}");
-  await expect(page.getByRole("tab", { name: /lib\.rs/ })).toHaveCount(1);
-});
-
-test("REQ008_AC7_lecture_tardive_depuis_la_recherche_ne_reprend_pas_l_onglet_actif", async ({ page }) => {
-  await ouvrir(page, depot());
-  await page.getByRole("tree").getByText("src").first().click();
-  await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
-  await expect(page.getByRole("tab", { name: "main.rs" })).toHaveAttribute("aria-selected", "true");
-  let liberer;
-  const porte = new Promise((r) => (liberer = r));
-  await page.route("**/api/fichier?*", async (route) => {
-    if (new URL(route.request().url()).searchParams.get("chemin") === "src/lib.rs") await porte;
-    await route.continue();
+  await test.step("REQ026_AC2_fichier_deja_ouvert_va_a_la_ligne", async () => {
+    await page.getByRole("tab", { name: "Fichiers" }).click();
+    await page.getByRole("tree").getByText("src").first().click();
+    await page.getByRole("treeitem", { name: /lib\.rs/ }).click();
+    await expect(page.getByLabel("Éditeur lib.rs")).toBeFocused();
+    await page.keyboard.press("Control+Home"); // le curseur quitte la ligne 30 avant la recherche
+    await rail(page).click();
+    await chercher(page, "fn main_lib");
+    await resultats(page).getByRole("option").first().click();
+    await expect(page.getByLabel("Éditeur lib.rs").locator(".cm-activeLine")).toHaveText("fn main_lib() {}");
+    await expect(page.getByRole("tab", { name: /lib\.rs/ })).toHaveCount(1);
   });
-  await rail(page).click();
-  await chercher(page, "fn main_lib");
-  await resultats(page).getByRole("option").first().click();
-  await page.getByRole("tab", { name: "main.rs" }).click();
-  await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
-  liberer();
-  await expect(page.getByRole("tab", { name: "lib.rs" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "main.rs" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
+  await test.step("REQ008_AC7_lecture_tardive_depuis_la_recherche_ne_reprend_pas_l_onglet_actif", async () => {
+    await page.getByRole("button", { name: "Fermer lib.rs" }).click();
+    await expect(page.getByRole("tab", { name: "lib.rs" })).toHaveCount(0);
+    await page.getByRole("tab", { name: "Fichiers" }).click();
+    await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+    await expect(page.getByRole("tab", { name: "main.rs" })).toHaveAttribute("aria-selected", "true");
+    let liberer;
+    const porte = new Promise((r) => (liberer = r));
+    await page.route("**/api/fichier?*", async (route) => {
+      if (new URL(route.request().url()).searchParams.get("chemin") === "src/lib.rs") await porte;
+      await route.continue();
+    });
+    await rail(page).click();
+    await chercher(page, "fn main_lib");
+    await resultats(page).getByRole("option").first().click();
+    await page.getByRole("tab", { name: "main.rs" }).click();
+    await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
+    liberer();
+    await expect(page.getByRole("tab", { name: "lib.rs" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "main.rs" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
+  });
 });

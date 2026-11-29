@@ -1852,6 +1852,7 @@ fn REQ215_AC4_son_propre_ecrit_pendant_le_tour_ne_declenche_pas_d_autre_conversa
         200
     );
     assert_eq!(agent(&s, "Sonde", json!([fichier("sonde.txt")])).code, 200);
+    // Premier regard : aucun signal côté serveur, la pause reste.
     laisser_voir();
     ecrire(&s, "suivi.jkbn", &kb(&[("card1", "col2", "Écrire la doc")]));
     let id = attendre_hors_sonde(&s, 1)[0]["id"]
@@ -1860,13 +1861,15 @@ fn REQ215_AC4_son_propre_ecrit_pendant_le_tour_ne_declenche_pas_d_autre_conversa
         .to_string();
     assert_eq!(lire_conv(&s, &id)["enCours"], true);
     // Le tour écrit lui-même le kanban, deux fois.
+    // Les pauses laissent chaque écrit être vu pendant le tour retenu : un témoin ne peut pas
+    // passer avant la fin de ce tour (une sonde pendant un tour est ignorée), elles restent.
     ecrire(&s, "suivi.jkbn", &kb(&DEPART));
     laisser_voir();
     ecrire(&s, "suivi.jkbn", &kb(&[("card9", "col1", "Pendant")]));
     laisser_voir();
     porte.store(true, std::sync::atomic::Ordering::SeqCst);
     attendre_fin(&s, &id);
+    // La sonde passe après les vérifications des écrits du tour : rien d'autre n'est parti.
     assert_eq!(passer_sonde(&s, 1).len(), 1);
-    laisser_voir();
     assert_eq!(hors_sonde(&s).len(), 1);
 }
