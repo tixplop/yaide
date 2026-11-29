@@ -4,6 +4,7 @@ pub mod declencheurs;
 pub mod jdiag;
 pub mod jdiag_controle;
 pub mod jdiag_trace;
+pub mod jkbn;
 pub mod mcp;
 pub mod outils;
 pub mod outils_config;

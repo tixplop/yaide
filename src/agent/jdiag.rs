@@ -104,7 +104,7 @@ pub fn style_trait() -> Style {
 }
 
 /// Un nombre entier, écrit `40` ou `40.0` ; `None` sinon.
-fn entier(v: &Value) -> Option<i64> {
+pub fn entier(v: &Value) -> Option<i64> {
     if let Some(n) = v.as_i64() {
         return Some(n);
     }
@@ -112,7 +112,7 @@ fn entier(v: &Value) -> Option<i64> {
     (f.fract() == 0.0 && f.abs() < 9e15).then_some(f as i64)
 }
 
-type Objet = Vec<(String, Value)>;
+pub type Objet = Vec<(String, Value)>;
 
 fn objet(
     nom: &str,
@@ -263,7 +263,7 @@ fn cote<'a>(v: &'a Value, cle: &str) -> Option<&'a str> {
     v.get(cle)?.as_str().filter(|c| COTES.contains(c))
 }
 
-fn liste<'a>(brut: &'a Value, cle: &str, facultative: bool) -> Result<&'a [Value], String> {
+pub fn liste<'a>(brut: &'a Value, cle: &str, facultative: bool) -> Result<&'a [Value], String> {
     match brut.get(cle) {
         Some(Value::Array(l)) => Ok(l),
         None if facultative => Ok(&[]),
@@ -286,7 +286,7 @@ fn ligne(o: &Objet) -> String {
     format!("    {{{}}}", champs.join(", "))
 }
 
-fn partie(nom: &str, objets: &[Objet]) -> String {
+pub fn partie(nom: &str, objets: &[Objet]) -> String {
     if objets.is_empty() {
         return format!("  \"{nom}\": []");
     }

@@ -4,6 +4,7 @@
 use super::agents::{Agents, COULEURS};
 use super::jdiag;
 use super::jdiag_controle;
+use super::jkbn;
 use super::outils_config;
 use super::provider::DefOutil;
 use super::reglages::{self, Erreur, Reglages};
@@ -82,6 +83,8 @@ fn def(nom: &str, description: &str, proprietes: Value, requis: &[&str]) -> DefO
 const DESCRIPTION_WHITEBOARD: &str = "Create or replace a whiteboard file (.jdiag), with its parent folders. The whiteboard is refused, and nothing written, if it is not valid. Required keys: version (1), model, boxes, links; arrows (free arrows) is optional. model is a short text that says the essentials of the diagram: one line per element, then one line per relation (name the boxes by their id if useful), with no position and no style; it is required and must be updated at every write, so that it matches the drawing. Box: id, x, y (top-left corner, integer pixels), width, height (integers), text (lines separated by \\n), spans (optional parts of the text with their own style). Link: id, from, to (box ids), text (optional label shown on the link, with spans and textSize). Free arrow: id, x1, y1 (start), x2, y2 (end), integers. Ids are unique across all objects: b<n> for boxes, l<n> for links, a<n> for arrows, n starting at 1. Optional keys and their allowed values, the first one being the default: ";
 const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontally and valign vertically; the default valign is middle, except top for symbol shapes (database to sad); they apply to boxes only. A new box is 160x80 (circle 100x100, diamond 160x100, text 160x40). The shapes dot (16x16) and bar (120x8) have no text. A link may give fromSide and toSide together (top, right, bottom, left, center (the box center; the line stops at its border)). A span is {start, end, bold, italic, underline, strike, color}: start and end are positions in characters (not bytes), end excluded, spans must not overlap, and a link label needs a text before its spans. Lists go from the lowest object to the highest. To change a whiteboard, read it with whiteboard_read, then write it whole. The result of whiteboard_write lists layout warnings (estimated sizes; the file is written anyway): overlapping boxes, links over boxes, crossing or overlapping links, texts that overlap or overflow; fix them by moving or enlarging boxes or changing fromSide, toSide or route, then write again.";
 
+const DESCRIPTION_KANBAN: &str = "Create or replace a kanban file (.jkbn), with its parent folders. The kanban is refused, and nothing written, if it is not valid. Keys: version (1), columns (from left to right), lanes (swimlanes, from top to bottom; optional, omit it for no swimlanes) and cards. Column and swimlane: id, name. Card: id, column (the id of its column), lane (the id of its swimlane; required if and only if the kanban has lanes), name, description (optional text, lines separated by \\n), color (optional, one of none | blue | green | yellow | orange | red | purple; none by default). Ids are unique across all objects: col<n> for columns, lane<n> for swimlanes, card<n> for cards, n starting at 1 (the smallest free integer). The order of the cards of a same cell (a column, or a column in a swimlane) is their order in cards, from top to bottom. To change a kanban, read it with kanban_read, then write it whole.";
+
 fn valeurs_texte(style: &jdiag::Style) -> String {
     style
         .iter()
@@ -102,6 +105,37 @@ fn description_whiteboard_write() -> String {
         valeurs_texte(&jdiag::style_boite()),
         valeurs_texte(&jdiag::style_trait())
     )
+}
+
+fn schema_kanban() -> Value {
+    let nomme = json!({
+        "type": "object",
+        "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
+        "required": ["id", "name"],
+    });
+    let carte = json!({
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "description": "card<n>"},
+            "column": {"type": "string", "description": "Id of the column of the card"},
+            "lane": {"type": "string", "description": "Id of the swimlane of the card; required if and only if the kanban has lanes"},
+            "name": {"type": "string"},
+            "description": {"type": "string", "description": "Lines separated by \\n; omit for none"},
+            "color": {"type": "string", "enum": jkbn::COULEURS, "description": "none by default"},
+        },
+        "required": ["id", "column", "name"],
+    });
+    json!({
+        "type": "object",
+        "description": "The whole kanban",
+        "properties": {
+            "version": {"type": "integer", "enum": [1]},
+            "columns": {"type": "array", "items": nomme},
+            "lanes": {"type": "array", "items": nomme},
+            "cards": {"type": "array", "items": carte},
+        },
+        "required": ["version", "columns", "cards"],
+    })
 }
 
 fn schema_whiteboard() -> Value {
@@ -216,6 +250,18 @@ pub fn definitions() -> Vec<DefOutil> {
             &description_whiteboard_write(),
             json!({"path": texte("Whiteboard path, relative to the project, ending with .jdiag"), "whiteboard": schema_whiteboard()}),
             &["path", "whiteboard"],
+        ),
+        def(
+            "kanban_read",
+            "Read a kanban file (.jkbn) of the project and return it in the kanban format (see kanban_write), as Yaide writes it. An empty file is an empty kanban.",
+            json!({"path": texte("Kanban path, relative to the project, ending with .jkbn")}),
+            &["path"],
+        ),
+        def(
+            "kanban_write",
+            DESCRIPTION_KANBAN,
+            json!({"path": texte("Kanban path, relative to the project, ending with .jkbn"), "kanban": schema_kanban()}),
+            &["path", "kanban"],
         ),
         def(
             "bash",
@@ -356,7 +402,8 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
         };
     }
     let cle = match nom {
-        "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write" => "path",
+        "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write" | "kanban_read"
+        | "kanban_write" => "path",
         "bash" => "command",
         "glob" => "pattern",
         "websearch" => "query",
@@ -388,6 +435,14 @@ fn chemin_jdiag(arguments: &Value) -> Result<&str, String> {
     let chemin = requis(arguments, "path")?;
     if !chemin.to_lowercase().ends_with(".jdiag") {
         return Err("The path must end with .jdiag.".into());
+    }
+    Ok(chemin)
+}
+
+fn chemin_jkbn(arguments: &Value) -> Result<&str, String> {
+    let chemin = requis(arguments, "path")?;
+    if !chemin.to_lowercase().ends_with(".jkbn") {
+        return Err("The path must end with .jkbn.".into());
     }
     Ok(chemin)
 }
@@ -466,6 +521,29 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
                 .unwrap_or_default();
             Ok(ok(format!(
                 "Wrote {chemin}: {b} boxes, {l} links, {f} free arrows.{avertissements}"
+            )))
+        }
+        "kanban_read" => {
+            let chemin = chemin_jkbn(a)?;
+            let (texte, _) = fichiers::lire(projet, chemin).map_err(phrase)?;
+            jkbn::relire_texte(&texte).map(|k| ok(jkbn::en_texte(&k)))
+        }
+        "kanban_write" => {
+            let chemin = chemin_jkbn(a)?;
+            if a["kanban"].is_null() {
+                return Err("Missing or invalid argument: kanban.".into());
+            }
+            let k = jkbn::relire(&a["kanban"])?;
+            if fichiers::resoudre(projet, chemin).map_err(phrase)?.is_dir() {
+                return Err("The path is a directory.".into());
+            }
+            fichiers::ecrire(projet, chemin, None, jkbn::en_texte(&k).as_bytes())
+                .map_err(phrase)?;
+            Ok(ok(format!(
+                "Wrote {chemin}: {} columns, {} lanes, {} cards.",
+                k.columns.len(),
+                k.lanes.len(),
+                k.cards.len()
             )))
         }
         "bash" => Ok(bash(projet, requis(a, "command")?, ctx.limites.bash).await),
@@ -1003,6 +1081,8 @@ mod tests {
                 "edit",
                 "whiteboard_read",
                 "whiteboard_write",
+                "kanban_read",
+                "kanban_write",
                 "bash",
                 "glob",
                 "websearch",
@@ -2406,5 +2486,183 @@ mod tests {
             }
         }
         v
+    }
+
+    use super::jkbn::exemples::{autre, KB_DEUX, KB_LANES, KB_VIDE};
+
+    async fn kb_ecrire(c: &Contexte, chemin: &str, k: Value) -> Resultat {
+        lancer_outil(c, "kanban_write", json!({"path": chemin, "kanban": k})).await
+    }
+
+    #[tokio::test]
+    async fn REQ214_AC2_ecriture_avec_dossiers_et_nombres() {
+        let d = dossier("kb2");
+        let c = ctx(&d);
+        let k: Value = serde_json::from_str(KB_DEUX).unwrap();
+        let r = kb_ecrire(&c, "docs/suivi.jkbn", k).await;
+        assert_eq!(
+            r,
+            ok("Wrote docs/suivi.jkbn: 2 columns, 0 lanes, 2 cards.".into())
+        );
+        assert_eq!(
+            fs::read_to_string(d.join("docs/suivi.jkbn")).unwrap(),
+            KB_DEUX
+        );
+        let k: Value = serde_json::from_str(KB_LANES).unwrap();
+        let r = kb_ecrire(&c, "docs/suivi.jkbn", k).await;
+        assert_eq!(
+            r,
+            ok("Wrote docs/suivi.jkbn: 2 columns, 2 lanes, 2 cards.".into())
+        );
+        assert_eq!(
+            fs::read_to_string(d.join("docs/suivi.jkbn")).unwrap(),
+            KB_LANES
+        );
+    }
+
+    #[tokio::test]
+    async fn REQ214_AC3_defauts_autre_ordre_cle_inconnue_et_lecture() {
+        let d = dossier("kb3");
+        let c = ctx(&d);
+        let autre = autre();
+        assert!(!kb_ecrire(&c, "a.jkbn", autre.clone()).await.echec);
+        assert_eq!(fs::read_to_string(d.join("a.jkbn")).unwrap(), KB_DEUX);
+        let lire = |p: &'static str| lancer_outil(&c, "kanban_read", json!({"path": p}));
+        assert_eq!(lire("a.jkbn").await, ok(KB_DEUX.into()));
+        fs::write(d.join("b.jkbn"), autre.to_string()).unwrap();
+        assert_eq!(lire("b.jkbn").await, ok(KB_DEUX.into()));
+        fs::write(d.join("c.jkbn"), "").unwrap();
+        assert_eq!(lire("c.jkbn").await, ok(KB_VIDE.into()));
+    }
+
+    #[tokio::test]
+    async fn REQ214_AC4_refus_de_kanbans_illisibles() {
+        let d = dossier("kb4");
+        let c = ctx(&d);
+        fs::write(d.join("a.jkbn"), KB_DEUX).unwrap();
+        let col = r#""columns":[{"id":"c","name":"A"}]"#;
+        let carte = |c: &str| format!(r#"{{"version":1,{col},"cards":[{c}]}}"#);
+        let lane = |c: &str| {
+            format!(r#"{{"version":1,{col},"lanes":[{{"id":"lane1","name":"L"}}],"cards":[{c}]}}"#)
+        };
+        let cas = [
+            (
+                r#"{"version":2,"columns":[],"cards":[]}"#.to_string(),
+                "version must be 1.",
+            ),
+            (
+                carte(r#"{"id":"k","column":"c"}"#),
+                "cards[0]: missing or invalid name.",
+            ),
+            (
+                carte(r#"{"id":"k","column":"c","name":3}"#),
+                "cards[0]: missing or invalid name.",
+            ),
+            (
+                carte(r#"{"id":"k","column":"c","name":"x","description":1}"#),
+                "cards[0]: invalid description.",
+            ),
+            (
+                carte(r#"{"id":"k","column":"col9","name":"x"}"#),
+                "cards[0]: unknown column col9.",
+            ),
+            (
+                carte(
+                    r#"{"id":"card1","column":"c","name":"x"},{"id":"card1","column":"c","name":"y"}"#,
+                ),
+                "duplicate id card1.",
+            ),
+            (
+                carte(r#"{"id":"k","column":"c","name":"x","color":"pink"}"#),
+                "cards[0]: invalid color.",
+            ),
+            (
+                lane(r#"{"id":"k","column":"c","name":"x"}"#),
+                "cards[0]: missing or invalid lane.",
+            ),
+            (
+                carte(r#"{"id":"k","column":"c","lane":"lane1","name":"x"}"#),
+                "cards[0]: lane given but the kanban has no lanes.",
+            ),
+            (
+                r#"{"version":1,"columns":[],"lanes":{},"cards":[]}"#.to_string(),
+                "lanes must be a list.",
+            ),
+        ];
+        for (texte, cause) in cas {
+            let k: Value = serde_json::from_str(&texte).unwrap();
+            assert_eq!(kb_ecrire(&c, "a.jkbn", k).await, echec(cause), "{texte}");
+            assert_eq!(fs::read_to_string(d.join("a.jkbn")).unwrap(), KB_DEUX);
+            fs::write(d.join("m.jkbn"), &texte).unwrap();
+            let r = lancer_outil(&c, "kanban_read", json!({"path": "m.jkbn"})).await;
+            assert_eq!(r, echec(cause), "{texte}");
+        }
+        for k in [json!([]), json!("pas du json")] {
+            assert_eq!(
+                kb_ecrire(&c, "a.jkbn", k).await,
+                echec("The kanban must be an object.")
+            );
+        }
+        fs::write(d.join("m.jkbn"), "[]").unwrap();
+        let r = lancer_outil(&c, "kanban_read", json!({"path": "m.jkbn"})).await;
+        assert_eq!(r, echec("The kanban must be an object."));
+        fs::write(d.join("m.jkbn"), "pas du json").unwrap();
+        let r = lancer_outil(&c, "kanban_read", json!({"path": "m.jkbn"})).await;
+        assert_eq!(r, echec("The file is not valid JSON."));
+        assert_eq!(fs::read_to_string(d.join("a.jkbn")).unwrap(), KB_DEUX);
+    }
+
+    #[tokio::test]
+    async fn REQ214_AC5_refus_de_chemins_et_argument_principal() {
+        let d = dossier("kb5");
+        let c = ctx(&d);
+        let k: Value = serde_json::from_str(KB_DEUX).unwrap();
+        fs::create_dir(d.join("dos.jkbn")).unwrap();
+        let ecr = |a: Value| lancer_outil(&c, "kanban_write", a);
+        let lec = |a: Value| lancer_outil(&c, "kanban_read", a);
+        let manque = "Missing or invalid argument: path.";
+        assert_eq!(ecr(json!({"kanban": k})).await, echec(manque));
+        assert_eq!(lec(json!({})).await, echec(manque));
+        let ext = echec("The path must end with .jkbn.");
+        assert_eq!(ecr(json!({"path": "suivi.json", "kanban": k})).await, ext);
+        assert_eq!(lec(json!({"path": "suivi.json"})).await, ext);
+        let hors = echec("The path is outside the project.");
+        assert_eq!(ecr(json!({"path": "../x.jkbn", "kanban": k})).await, hors);
+        assert_eq!(lec(json!({"path": "../x.jkbn"})).await, hors);
+        assert_eq!(
+            ecr(json!({"path": "dos.jkbn", "kanban": k})).await,
+            echec("The path is a directory.")
+        );
+        assert_eq!(
+            lec(json!({"path": "dos.jkbn"})).await,
+            echec("Invalid path, or a directory.")
+        );
+        assert_eq!(
+            lec(json!({"path": "absent.jkbn"})).await,
+            echec("File not found.")
+        );
+        let gros = fs::File::create(d.join("gros.jkbn")).unwrap();
+        gros.set_len(5 * 1024 * 1024 + 1).unwrap();
+        assert_eq!(
+            lec(json!({"path": "gros.jkbn"})).await,
+            echec("The file is larger than 5 MB.")
+        );
+        assert_eq!(
+            ecr(json!({"path": "sans.jkbn"})).await,
+            echec("Missing or invalid argument: kanban.")
+        );
+        assert!(
+            !d.join("suivi.json").exists()
+                && !d.join("sans.jkbn").exists()
+                && !d.join("../x.jkbn").exists()
+        );
+        assert!(!ecr(json!({"path": "SUIVI.JKBN", "kanban": k})).await.echec);
+        assert_eq!(fs::read_to_string(d.join("SUIVI.JKBN")).unwrap(), KB_DEUX);
+        for nom in ["kanban_read", "kanban_write"] {
+            assert_eq!(
+                argument_principal(nom, &json!({"path": "docs/suivi.jkbn"})),
+                "docs/suivi.jkbn"
+            );
+        }
     }
 }

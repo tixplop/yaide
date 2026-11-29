@@ -637,6 +637,52 @@ fn REQ189_AC6_appels_d_outils_comme_pour_un_agent() {
 }
 
 #[test]
+fn REQ214_AC1_AC6_kanban_par_le_serveur_mcp() {
+    let s = nouvelle("ac214");
+    let (adresse, recues) = faux_provider();
+    let profil = configurer(&s, &adresse, "sk-x");
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let outils = c.outils();
+    let noms: Vec<&str> = outils.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(
+        noms.contains(&"kanban_read") && noms.contains(&"kanban_write"),
+        "{noms:?}"
+    );
+    comparer(&conversation(&s, &profil, &recues), &outils);
+    let kanban = json!({"version": 1,
+        "columns": [{"id": "col1", "name": "À faire"}, {"id": "col2", "name": "Fait"}],
+        "cards": [
+            {"id": "card1", "column": "col1", "name": "Écrire la doc", "description": "Partie 1\nPartie 2", "color": "blue"},
+            {"id": "card2", "column": "col2", "name": "Relire", "color": "none", "extra": 1}]});
+    let attendu = "{\n  \"version\": 1,\n  \"columns\": [\n    {\"id\": \"col1\", \"name\": \"À faire\"},\n    {\"id\": \"col2\", \"name\": \"Fait\"}\n  ],\n  \"cards\": [\n    {\"id\": \"card1\", \"column\": \"col1\", \"name\": \"Écrire la doc\", \"description\": \"Partie 1\\nPartie 2\", \"color\": \"blue\"},\n    {\"id\": \"card2\", \"column\": \"col2\", \"name\": \"Relire\"}\n  ]\n}\n";
+    let (erreur, texte) = c.appeler(
+        "kanban_write",
+        json!({"path": "docs/suivi.jkbn", "kanban": kanban}),
+    );
+    assert!(!erreur, "{texte}");
+    assert_eq!(texte, "Wrote docs/suivi.jkbn: 2 columns, 0 lanes, 2 cards.");
+    assert_eq!(
+        std::fs::read_to_string(s.projet.join("docs/suivi.jkbn")).unwrap(),
+        attendu
+    );
+    let (erreur, texte) = c.appeler("kanban_read", json!({"path": "docs/suivi.jkbn"}));
+    assert!(!erreur);
+    assert_eq!(texte, attendu);
+    let mauvais =
+        json!({"version": 1, "columns": [], "cards": [{"id": "k", "column": "col9", "name": "x"}]});
+    let (erreur, texte) = c.appeler(
+        "kanban_write",
+        json!({"path": "docs/suivi.jkbn", "kanban": mauvais}),
+    );
+    assert!(erreur);
+    assert_eq!(texte, "cards[0]: unknown column col9.");
+    assert_eq!(
+        std::fs::read_to_string(s.projet.join("docs/suivi.jkbn")).unwrap(),
+        attendu
+    );
+}
+
+#[test]
 fn REQ189_AC9_route_de_l_adresse_derriere_la_session_et_l_origine() {
     let s = nouvelle("ac9");
     let origine = format!("https://127.0.0.1:{}", s.port);
