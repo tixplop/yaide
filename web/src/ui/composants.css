@@ -9,6 +9,17 @@
 .ya-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .ya-btn-primary:hover { background: var(--accent); filter: brightness(.88); }
 .ya-btn-danger { color: var(--danger); }
+/* C-001 `discret` à libellé : « Ajouter une carte » d'une case de kanban (REQ-213). */
+.ya-btn-discret { box-sizing: border-box; display: flex; height: 26px; margin: 0 var(--space-2); padding: 0 var(--space-2); justify-content: flex-start; gap: 6px; border: 0; background: transparent; color: var(--ink-muted); font-size: 12.5px; line-height: 16px; font-weight: 400; border-radius: var(--radius-sm); }
+.ya-btn-discret:hover { background: var(--hover); color: var(--ink); }
+.ya-btn-discret:active { box-shadow: inset 0 0 0 1px var(--ink); }
+/* C-001 pressé à texte, en groupe (« Mode du kanban », REQ-212). */
+.ya-btn-groupe { display: inline-flex; }
+.ya-btn-groupe > .ya-btn { border-radius: 0; }
+.ya-btn-groupe > .ya-btn:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.ya-btn-groupe > .ya-btn:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.ya-btn-groupe > .ya-btn + .ya-btn { margin-left: -1px; }
+.ya-btn-groupe > .ya-btn[aria-pressed="true"] { position: relative; background: var(--accent-soft); border-color: var(--accent-fg); color: var(--ink); font-weight: 600; }
 .ya-btn-danger:hover { background: var(--bg-300); border-color: var(--danger); }
 .ya-icon-btn { box-sizing: border-box; width: 24px; height: 24px; padding: 0; display: inline-grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-muted); cursor: pointer; }
 .ya-icon-btn-ligne { width: 20px; height: 20px; }
@@ -358,6 +369,8 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-dialog-title { font-size: 14px; line-height: 20px; font-weight: var(--graisse-forte); }
 .dialogue-contenu { display: flex; flex-direction: column; gap: var(--space-2); }
 .dialogue-actions { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-3); }
+/* C-007 : action destructive d'un formulaire, première des actions, calée à gauche. */
+.dialogue-actions > .ya-btn-danger:first-child { margin-right: auto; }
 
 /* C-013 : menu (`ya-menu`) */
 .menu {
@@ -829,6 +842,11 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-swatch:hover span { box-shadow: 0 0 0 1px var(--ink); }
 .ya-swatch:has(input:focus-visible) { outline: 2px solid var(--accent-fg); outline-offset: 0; }
 .ya-swatch:has(input:disabled) { opacity: .45; }
+/* C-002 `couleur`, palette `cartes` : coche `--bg-200` ; « Aucune » est un rond `--bg-300` barré, qui perd son trait une fois choisi. */
+.ya-swatches-cartes .ya-swatch span { color: var(--bg-200); }
+.ya-swatches-cartes .ya-swatch-aucune { box-sizing: border-box; background-color: var(--bg-300); border: 1px solid var(--line-strong); background-image: linear-gradient(to top right, transparent calc(50% - 0.75px), var(--ink-muted) calc(50% - 0.75px), var(--ink-muted) calc(50% + 0.75px), transparent calc(50% + 0.75px)); }
+.ya-swatches-cartes .ya-swatch input:checked + .ya-swatch-aucune { background-image: none; }
+.ya-swatches-cartes .ya-swatch-aucune svg { color: var(--ink); }
 
 /* C-010 : barre et pied de la vue Agents, ligne des agents d'une conversation. */
 .ya-agents-barre { flex: none; box-sizing: border-box; height: 27px; display: flex; align-items: center; gap: 1px; padding: 0 var(--space-1) 0 var(--space-3); border-bottom: var(--trait) solid var(--line); font-size: 12.5px; color: var(--ink); }

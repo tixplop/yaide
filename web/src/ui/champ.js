@@ -7,6 +7,9 @@ import { prochainesFoisCron } from "../api.js";
 const TYPES = ["texte", "motDePasse", "secret", "multiligne", "liste", "case", "couleur", "codeCouleur", "copie", "cron"];
 const PRESENTATIONS = ["normale", "ligne", "barre"];
 const NOMS_COULEURS = { violet: "Violet", vert: "Vert", orange: "Orange", rose: "Rose", sarcelle: "Sarcelle", gris: "Gris" };
+// Palette `cartes` (REQ-213) : valeurs de REQ-210, libellés et jeton `--boite-<couleur>`.
+const CARTES = [["none", "Aucune"], ["blue", "Bleu", "--boite-bleu-trait"], ["green", "Vert", "--boite-vert-trait"], ["yellow", "Jaune", "--boite-jaune-trait"], ["orange", "Orange", "--boite-orange-trait"], ["red", "Rouge", "--boite-rouge-trait"], ["purple", "Violet", "--boite-violet-trait"]];
+const CHOIX_AGENTS = COULEURS.map((c) => [c, NOMS_COULEURS[c], `--agent-${c}`]);
 const CLAVIERS = { numerique: "numeric", decimal: "decimal" };
 let compteur = 0;
 
@@ -23,7 +26,7 @@ const DELAI_FRAPPE_CRON = 300;
 const DELAI_REESSAI_CRON = 5000;
 const JOUR_CRON = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
-export function champ({ libelle, type = "texte", valeur = "", options = [], indication, aide, erreur, libelleMasque = false, desactive = false, lectureSeule = false, clavier, presentation = "normale", avant, action, ligne = false, raison, sansRetour = false, nomCopier, surCopie }) {
+export function champ({ libelle, type = "texte", valeur = "", options = [], indication, aide, erreur, libelleMasque = false, desactive = false, lectureSeule = false, clavier, palette, presentation = "normale", avant, action, ligne = false, raison, sansRetour = false, nomCopier, surCopie }) {
   if (!libelle) throw new Error("champ : libelle requis");
   if (!TYPES.includes(type)) throw new Error(`champ : type inconnu « ${type} »`);
   if (clavier !== undefined && !(clavier in CLAVIERS)) throw new Error(`champ : clavier inconnu « ${clavier} »`);
@@ -32,10 +35,11 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
   if (ligne && presentation !== "barre") throw new Error("champ : « ligne » n'existe que pour la presentation « barre »");
   if (sansRetour && type !== "multiligne") throw new Error("champ : sansRetour demande le type « multiligne »");
   if (action && !(type === "liste" && presentation === "barre") && !(type === "case" && presentation === "ligne")) throw new Error("champ : action n'existe que pour une liste en presentation « barre » ou une case en « ligne »");
+  if (palette !== undefined && (type !== "couleur" || !["agents", "cartes"].includes(palette))) throw new Error("champ : palette « agents » ou « cartes », pour le type « couleur »");
   const n = ++compteur;
   if (type === "copie") return champCopie({ libelle, valeur, aide, nomCopier, surCopie, n });
   if (type === "codeCouleur") return champCodeCouleur({ libelle, valeur, erreur, desactive, n });
-  if (type === "couleur") return champCouleur(libelle, valeur || "violet", n, desactive);
+  if (type === "couleur") return palette === "cartes" ? champCouleur(libelle, valeur || "none", n, desactive, CARTES, "ya-swatches-cartes") : champCouleur(libelle, valeur || "violet", n, desactive, CHOIX_AGENTS);
   if (type === "case" && presentation === "ligne") return caseEnLigne({ libelle, valeur, avant, action, desactive, n });
   const racine = document.createElement("div");
   racine.className = type === "case" ? "champ ya-case" : presentation === "barre" ? (ligne ? "champ ya-barre ya-ligne" : "champ ya-barre") : "champ";
@@ -270,27 +274,29 @@ function caseEnLigne({ libelle, valeur, avant, action, desactive, n }) {
 }
 
 // C-002, `couleur` : groupe radio natif, un seul arrêt de Tab ; la coche est dans le rond de la couleur choisie.
-function champCouleur(libelle, valeur, n, desactive) {
-  if (!COULEURS.includes(valeur)) throw new Error(`champ : couleur inconnue « ${valeur} »`);
+// `choix` : [valeur, nom, variable CSS de la couleur (aucune : « Aucune », un rond barré)].
+function champCouleur(libelle, valeur, n, desactive, choix, classe = "") {
+  if (!choix.some(([v]) => v === valeur)) throw new Error(`champ : couleur inconnue « ${valeur} »`);
   const racine = document.createElement("fieldset");
   racine.className = "champ champ-couleur";
   const legende = document.createElement("legend");
   legende.className = "champ-libelle";
   legende.textContent = libelle;
   const rangee = document.createElement("div");
-  rangee.className = "ya-swatches";
-  for (const c of COULEURS) {
+  rangee.className = `ya-swatches ${classe}`.trim();
+  for (const [v, nom, variable] of choix) {
     const label = document.createElement("label");
     label.className = "ya-swatch";
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = `champ-${n}-couleur`;
-    radio.value = c;
-    radio.checked = c === valeur;
+    radio.value = v;
+    radio.checked = v === valeur;
     radio.disabled = desactive;
-    radio.setAttribute("aria-label", NOMS_COULEURS[c]);
+    radio.setAttribute("aria-label", nom);
     const rond = document.createElement("span");
-    rond.style.setProperty("--c", `var(--agent-${c})`);
+    if (variable) rond.style.setProperty("--c", `var(${variable})`);
+    else rond.className = "ya-swatch-aucune";
     rond.append(icone("check", 12));
     label.append(radio, rond);
     rangee.append(label);

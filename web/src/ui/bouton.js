@@ -35,6 +35,19 @@ function classePastilles(liste) {
   return classes.get(cle);
 }
 
+// C-001, pressé à texte en groupe (« Mode du kanban », REQ-212) : des boutons à `presse`, dont un seul l'est.
+export function groupeBoutons({ nom, boutons }) {
+  if (!nom) throw new Error("bouton : nom requis pour un groupe");
+  if (boutons.some((b) => !b.hasAttribute("aria-pressed"))) throw new Error("bouton : un groupe demande des boutons à presse");
+  if (boutons.filter((b) => b.getAttribute("aria-pressed") === "true").length !== 1) throw new Error("bouton : un seul bouton du groupe est pressé");
+  const g = document.createElement("div");
+  g.className = "ya-btn-groupe";
+  g.setAttribute("role", "group");
+  g.setAttribute("aria-label", nom);
+  g.append(...boutons);
+  return g;
+}
+
 export function bouton({
   libelle,
   icone,
@@ -57,6 +70,7 @@ export function bouton({
   inactif = false,
   menuContextuel,
   etat,
+  zone = false,
 }) {
   if (etat !== undefined) {
     if (!Object.hasOwn(ETATS_LOGS, etat)) throw new Error(`bouton : état inconnu « ${etat} »`);
@@ -69,6 +83,7 @@ export function bouton({
   }
   if (menuContextuel !== undefined && (typeof menuContextuel !== "function" || !icone || libelle)) throw new Error("bouton : menuContextuel demande une fonction et une commande à icône");
   if (!libelle && !icone) throw new Error("bouton : libelle requis");
+  if (zone && (variante !== "discret" || !libelle || !icone)) throw new Error("bouton : zone demande un discret à libellé et à icône");
   if (!VARIANTES.includes(variante)) throw new Error(`bouton : variante inconnue « ${variante} »`);
   if (!TAILLES.includes(taille)) throw new Error(`bouton : taille inconnue « ${taille} »`);
   if (!libelle && !nomAccessible) throw new Error("bouton : nomAccessible requis sans libelle");
@@ -86,6 +101,8 @@ export function bouton({
   else b.classList.add("ya-btn");
   if (variante === "principal") b.classList.add("ya-btn-primary");
   if (variante === "danger") b.classList.add("ya-btn-danger");
+  // Bouton de zone (« Ajouter une carte », REQ-213) : un discret qui a un libellé et une icône.
+  if (zone) b.classList.add("ya-btn-discret");
   if (taille === "barre") b.classList.add("ya-btn-barre");
   if (aIcone && taille !== "normale") b.classList.add(`ya-icon-btn-${taille}`);
   if (taille === "disque") {
@@ -155,7 +172,7 @@ export function bouton({
   }
   if (icone) {
     b.classList.add("bouton-icone");
-    b.append(dessiner(icone, etat === undefined ? 16 : 14));
+    b.append(dessiner(icone, etat === undefined && !zone ? 16 : 14));
   }
   // Logs : la couleur et la forme suivent l'état ; le nom, la forme et l'info-bulle changent d'un coup, sans annonce ni focus déplacé.
   if (etat !== undefined) {

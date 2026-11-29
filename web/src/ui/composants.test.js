@@ -504,3 +504,26 @@ test("REQ187_AC3_contraste_3_a_1_des_icones_du_bouton_logs_sur_la_barre_d_etat_d
 test("REQ027_AC9_lignes_de_l_ouverture_rapide_ne_retrecissent_pas", () => {
   a(".ouverture-liste .liste-ligne", "flex: none");
 });
+
+test("REQ212_REQ213_token_largeur_colonne_kanban_et_contrastes_des_paires_de_cartes", () => {
+  const tokens = readFileSync("web/src/ui/tokens.css", "utf8");
+  expect(tokens).toMatch(/--largeur-colonne-kanban:\s*272px/);
+  const jetons = (bloc) => Object.fromEntries([...bloc.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\b/g)].map((m) => [m[1], m[2]]));
+  const sombre = jetons(tokens.slice(tokens.indexOf(":root"), tokens.indexOf('[data-theme="light"]')));
+  const clair = { ...sombre, ...jetons(tokens.slice(tokens.indexOf('[data-theme="light"]'))) };
+  const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
+  for (const t of [sombre, clair]) {
+    // Nom de carte sans couleur, sur `--bg-300`.
+    expect(ratio(t.ink, t["bg-300"])).toBeGreaterThanOrEqual(4.5);
+    for (const c of ["bleu", "vert", "jaune", "orange", "rouge", "violet"]) {
+      expect(ratio(t.ink, t[`boite-${c}-fond`]), `nom sur ${c}`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(t[`boite-${c}-trait`], t[`boite-${c}-fond`]), `bande ${c}`).toBeGreaterThanOrEqual(3);
+      // Rond du choix de couleur, sur `--bg-300`, et sa coche `--bg-200`.
+      expect(ratio(t[`boite-${c}-trait`], t["bg-300"]), `rond ${c}`).toBeGreaterThanOrEqual(3);
+      expect(ratio(t["bg-200"], t[`boite-${c}-trait`]), `coche ${c}`).toBeGreaterThanOrEqual(4.5);
+    }
+    // Case visée : contour `--accent-fg` sur `--bg-100`.
+    expect(ratio(t["accent-fg"], t["bg-100"])).toBeGreaterThanOrEqual(3);
+  }
+});

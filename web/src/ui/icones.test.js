@@ -484,3 +484,12 @@ test("REQ203_icone_locate_fixed", () => {
   expect(s.getAttribute("aria-hidden")).toBe("true");
   for (const p of ["M2 12h3", "M19 12h3", "M12 2v3", "M12 19v3", 'r="7"', 'r="3"']) expect(s.innerHTML).toContain(p);
 });
+
+test("REQ215_AC6_icone_square_kanban_du_noeud_et_du_type", () => {
+  expect(NOMS).toContain("square-kanban");
+  const s = icone("square-kanban");
+  expect(s.getAttribute("aria-hidden")).toBe("true");
+  for (const p of ['width="18" height="18" x="3" y="3" rx="2"', "M8 7v7", "M12 7v4", "M16 7v9"]) expect(s.innerHTML).toContain(p);
+  for (const n of ["square-terminal", "workflow", "waypoints"]) expect(s.innerHTML).not.toBe(icone(n).innerHTML);
+  expect(readFileSync("web/src/ui/icones.js", "utf8")).toMatch(/Icônes? Lucide \(ISC\)[^\n]*square-kanban/);
+});

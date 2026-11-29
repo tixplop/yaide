@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
-import { bouton } from "./bouton.js";
+import { bouton, groupeBoutons } from "./bouton.js";
 
 test("REQ028_AC3_bouton_secondaire_par_defaut_et_variantes", () => {
   const b = bouton({ libelle: "Annuler" });
@@ -782,4 +782,45 @@ test("REQ190_AC7_commande_workflows_du_rail_nom_bulle_haspopup_dialog_sans_expan
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("REQ213_AC7_bouton_discret_a_icone_et_libelle_ajouter_une_carte", () => {
+  const b = bouton({ libelle: "Ajouter une carte", icone: "plus", variante: "discret", zone: true, nomAccessible: "Ajouter une carte dans À faire, Équipe A" });
+  expect(b.classList.contains("ya-btn-discret")).toBe(true);
+  expect(b.classList.contains("ya-btn")).toBe(true);
+  expect(b.getAttribute("aria-label")).toBe("Ajouter une carte dans À faire, Équipe A");
+  expect(b.querySelector("svg").getAttribute("width")).toBe("14");
+  expect(b.textContent).toBe("Ajouter une carte");
+  expect(regle(".ya-btn-discret")).not.toContain("width: 100%");
+  expect(() => bouton({ libelle: "a", variante: "discret", zone: true })).toThrow(/zone/);
+  // Un discret à icône seule reste une commande à icône.
+  expect(bouton({ icone: "x", variante: "discret", nomAccessible: "Fermer" }).classList.contains("ya-btn-discret")).toBe(false);
+  const r = regle(".ya-btn-discret");
+  for (const d of ["background: transparent", "border: 0", "display: flex", "height: 26px", "color: var(--ink-muted)", "justify-content: flex-start", "font-size: 12.5px", "line-height: 16px", "border-radius: var(--radius-sm)"]) expect(r, d).toContain(d);
+  expect(regle(".ya-btn-discret:hover")).toContain("background: var(--hover)");
+  expect(regle(".ya-btn-discret:hover")).toContain("color: var(--ink)");
+  expect(regle(".ya-btn-discret:active")).toContain("inset 0 0 0 1px var(--ink)");
+});
+
+test("REQ212_AC7_groupe_mode_du_kanban_deux_boutons_a_texte_un_seul_presse", () => {
+  const edition = bouton({ libelle: "Édition", presse: false });
+  const utilisation = bouton({ libelle: "Utilisation", presse: true });
+  const g = groupeBoutons({ nom: "Mode du kanban", boutons: [edition, utilisation] });
+  expect(g.tagName).toBe("DIV");
+  expect(g.getAttribute("role")).toBe("group");
+  expect(g.getAttribute("aria-label")).toBe("Mode du kanban");
+  expect([...g.children]).toEqual([edition, utilisation]);
+  expect([...g.children].map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+  expect([...g.children].every((b) => b.tabIndex === 0 && b.textContent && !b.querySelector("svg"))).toBe(true);
+  expect(() => groupeBoutons({ nom: "", boutons: [edition] })).toThrow(/nom/);
+  expect(() => groupeBoutons({ nom: "Mode", boutons: [bouton({ libelle: "a" })] })).toThrow(/presse/);
+  // Un seul pressé.
+  expect(() => groupeBoutons({ nom: "Mode", boutons: [bouton({ libelle: "a", presse: true }), bouton({ libelle: "b", presse: true })] })).toThrow(/un seul/);
+  expect(regle(".ya-btn-groupe")).toContain("display: inline-flex");
+  expect(regle(".ya-btn-groupe > .ya-btn")).toContain("border-radius: 0");
+  expect(regle(".ya-btn-groupe > .ya-btn:first-child")).toContain("border-radius: var(--radius-sm) 0 0 var(--radius-sm)");
+  expect(regle(".ya-btn-groupe > .ya-btn:last-child")).toContain("border-radius: 0 var(--radius-sm) var(--radius-sm) 0");
+  expect(regle(".ya-btn-groupe > .ya-btn + .ya-btn")).toContain("margin-left: -1px");
+  const p = regle('.ya-btn-groupe > .ya-btn[aria-pressed="true"]');
+  for (const d of ["background: var(--accent-soft)", "border-color: var(--accent-fg)", "color: var(--ink)", "font-weight: 600", "position: relative"]) expect(p, d).toContain(d);
 });

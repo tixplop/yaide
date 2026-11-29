@@ -684,3 +684,30 @@ test("REQ204_AC9_premiere_date_lointaine_ne_boucle_pas_sur_les_requetes", async 
     document.body.replaceChildren();
   }
 });
+
+test("REQ213_AC7_AC8_palette_cartes_sept_radios_un_arret_un_coche", () => {
+  const c = champ({ libelle: "Couleur", type: "couleur", palette: "cartes" });
+  expect(c.tagName).toBe("FIELDSET");
+  expect(c.querySelector("legend").textContent).toBe("Couleur");
+  const radios = [...c.querySelectorAll("input[type=radio]")];
+  expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual(["Aucune", "Bleu", "Vert", "Jaune", "Orange", "Rouge", "Violet"]);
+  expect(radios.map((r) => r.value)).toEqual(["none", "blue", "green", "yellow", "orange", "red", "purple"]);
+  expect(new Set(radios.map((r) => r.name)).size).toBe(1);
+  // « Aucune » par défaut ; un seul coché.
+  expect(radios.filter((r) => r.checked).map((r) => r.value)).toEqual(["none"]);
+  expect(radios[0].nextElementSibling.classList.contains("ya-swatch-aucune")).toBe(true);
+  expect(radios[1].nextElementSibling.style.getPropertyValue("--c")).toBe("var(--boite-bleu-trait)");
+  expect(radios[6].nextElementSibling.style.getPropertyValue("--c")).toBe("var(--boite-violet-trait)");
+  radios[3].click();
+  expect(radios.filter((r) => r.checked).map((r) => r.value)).toEqual(["yellow"]);
+  expect(champ({ libelle: "Couleur", type: "couleur", palette: "cartes", valeur: "red" }).querySelector("input:checked").value).toBe("red");
+  expect(() => champ({ libelle: "Couleur", type: "couleur", palette: "cartes", valeur: "rose" })).toThrow(/couleur/);
+  expect(() => champ({ libelle: "Couleur", type: "couleur", palette: "x" })).toThrow(/palette/);
+  expect(() => champ({ libelle: "Nom", palette: "cartes" })).toThrow(/palette/);
+  // Aspect : coche `--bg-200`, « Aucune » barré, rond `--bg-300` et contour `--line-strong`.
+  expect(regle(".ya-swatches-cartes .ya-swatch span")).toContain("color: var(--bg-200)");
+  const aucune = regle(".ya-swatches-cartes .ya-swatch-aucune");
+  for (const d of ["background-color: var(--bg-300)", "1px solid var(--line-strong)", "var(--ink-muted)"]) expect(aucune, d).toContain(d);
+  expect(regle(".ya-swatches-cartes .ya-swatch input:checked + .ya-swatch-aucune")).toContain("background-image: none");
+  expect(regle(".ya-swatches-cartes .ya-swatch-aucune svg")).toContain("color: var(--ink)");
+});

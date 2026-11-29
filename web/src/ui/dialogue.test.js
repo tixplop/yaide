@@ -576,3 +576,16 @@ test("REQ189_AC12_focus_initial_sur_copier_puis_ordre_de_tab_copier_copier_ferme
   expect(d.element.dataset.modal).toBe("oui");
   d.fermer();
 });
+
+test("REQ213_AC7_AC8_action_destructive_a_gauche_puis_annuler_et_principal", () => {
+  const supprimer = bouton({ libelle: "Supprimer la carte", variante: "danger" });
+  const annuler = bouton({ libelle: "Annuler" });
+  const valider = bouton({ libelle: "Valider", variante: "principal" });
+  const d = dialogue({ titre: "Modifier la carte", actions: [supprimer, annuler, valider], focusInitial: annuler, surAnnuler: vi.fn() });
+  const pied = d.element.querySelector(".dialogue-actions");
+  expect([...pied.children].map((b) => b.textContent)).toEqual(["Supprimer la carte", "Annuler", "Valider"]);
+  expect(supprimer.type).toBe("button");
+  expect(supprimer.classList.contains("ya-btn-danger")).toBe(true);
+  const css = readFileSync("web/src/ui/composants.css", "utf8");
+  expect(css).toMatch(/\.dialogue-actions > \.ya-btn-danger:first-child\s*{[^}]*margin-right:\s*auto/);
+});
