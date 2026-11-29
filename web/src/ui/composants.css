@@ -1220,6 +1220,9 @@ mark.ya-occurrence { background: linear-gradient(var(--occurrence), var(--occurr
 .ya-wf-panneau .ya-input[readonly] { background: var(--bg-100); }
 
 /* C-020 : kanban (REQ-211, REQ-212). */
+.ya-kanban-zone { box-sizing: border-box; flex: 1; height: 100%; min-width: 0; min-height: 0; display: flex; }
+.ya-kanban-zone[hidden] { display: none; }
+.ya-kanban-zone > .ya-kanban { flex: 1; min-width: 0; }
 .ya-kanban { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; overflow: auto; padding: var(--space-4); background: var(--bg-200); color: var(--ink); font-family: var(--font-sans); }
 .ya-kanban:focus-visible { outline: 1px solid var(--accent-fg); outline-offset: -1px; }
 .ya-kanban-aide { margin: 0 0 var(--space-3); color: var(--ink-muted); font: var(--texte-petit) var(--font-sans); }

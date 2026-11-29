@@ -72,6 +72,9 @@ vi.mock("./agent.js", () => ({
 }));
 vi.mock("../stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: vi.fn(async () => undefined) }));
 
+// jsdom n'a pas `CSS.escape`.
+globalThis.CSS ??= { escape: (s) => String(s).replace(/[^\w-]/g, "\\$&") };
+
 // jsdom n'a pas de mise en page : CodeMirror mesure avec ces deux méthodes.
 Range.prototype.getClientRects ??= () => [];
 Range.prototype.getBoundingClientRect ??= () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 });
@@ -3310,4 +3313,310 @@ test("REQ208_AC2_workflow_renomme_garde_son_icone_et_son_title", async () => {
   expect(t.title).toBe("Workflow .yaide/workflows/revue.json");
   expect(t.querySelector("svg[data-icone=waypoints]")).not.toBeNull();
   expect(croix("Ma revue")).not.toBeNull();
+});
+
+// ---- Onglet d'un kanban (REQ-211, REQ-212) ----
+
+const KB = (colonnes, cartes = [], lanes) => JSON.stringify({ version: 1, columns: colonnes.map(([id, name]) => ({ id, name })), ...(lanes ? { lanes: lanes.map(([id, name]) => ({ id, name })) } : {}), cards: cartes.map(([id, column, name, color, lane]) => ({ id, column, name, ...(color ? { color } : {}), ...(lane ? { lane } : {}) })) });
+const SUIVI = KB([["col1", "À faire"], ["col2", "Fait"]], [["card1", "col1", "Écrire la doc", "blue"], ["card2", "col2", "Relire"]]);
+
+// Faux serveur de fichiers : lit, écrit (version + 1) et donne les versions. `ecrits` garde chaque écriture.
+function serveurKb(fichiers) {
+  const ecrits = [];
+  vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+    const u = String(url);
+    if (u === "/api/fichiers/versions") {
+      const demandes = String(init.body).split("\n");
+      return { ok: true, status: 200, json: async () => Object.fromEntries(demandes.map((c) => [c, fichiers[c] ? fichiers[c].version : null])) };
+    }
+    const chemin = decodeURIComponent(u.match(/chemin=([^&]*)/)?.[1] ?? "");
+    if (init?.method === "PUT") {
+      ecrits.push({ chemin, contenu: init.body });
+      const v = String(Number(fichiers[chemin]?.version ?? 0) + 1);
+      fichiers[chemin] = { contenu: init.body, version: v };
+      return { ok: true, status: 200, json: async () => ({ version: v }) };
+    }
+    const f = fichiers[chemin];
+    if (!f) return { ok: false, status: 404, json: async () => ({ cause: "introuvable" }), text: async () => "" };
+    return { ok: true, status: 200, headers: new Headers({ "x-version": f.version }), text: async () => f.contenu };
+  }));
+  return ecrits;
+}
+const ouvrirKb = (e, chemin, contenu, version = "1") => e.ouvrir({ chemin, contenu, version });
+const sectionKb = () => document.querySelector(".ya-kanban-zone:not([hidden]) > section");
+const titresKb = () => [...sectionKb().querySelectorAll("h3")].map((h) => h.textContent);
+const cartesKb = () => [...sectionKb().querySelectorAll(".ya-kanban-carte")].map((c) => c.textContent);
+const boutonKb = (nom) => document.querySelector(`button[aria-label="${nom}"]`) ?? [...document.querySelectorAll("button")].find((b) => b.textContent === nom);
+const modeKb = () => [...document.querySelectorAll('[role=group][aria-label="Mode du kanban"] button')].map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+const toucheKb = (cible, init) => cible.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+const finGardes = async () => {
+  await vi.advanceTimersByTimeAsync(250);
+  vi.useRealTimers();
+};
+
+test("REQ211_AC1_AC7_clic_ouvre_le_tableau_sans_editeur_a_la_casse_pres_et_sans_doublon_focus_sur_la_zone", () => {
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", SUIVI);
+  expect(nomsOnglets()).toEqual(["suivi.jkbn"]);
+  expect(actifNom()).toBe("suivi.jkbn");
+  expect(titresKb()).toEqual(["À faire", "Fait"]);
+  expect(cartesKb()).toEqual(["Écrire la doc", "Relire"]);
+  expect(sectionKb().getAttribute("aria-label")).toBe("Kanban suivi.jkbn");
+  expect(document.activeElement).toBe(sectionKb());
+  expect(e.code.querySelector(".cm-editor")).toBeNull();
+  expect(e.code.textContent).not.toContain("pas un kanban lisible");
+  ouvrirKb(e, "SUIVI.JKBN", SUIVI);
+  expect(nomsOnglets()).toEqual(["suivi.jkbn", "SUIVI.JKBN"]);
+  expect(sectionKb().getAttribute("aria-label")).toBe("Kanban SUIVI.JKBN");
+  expect(titresKb()).toEqual(["À faire", "Fait"]);
+  ouvrirKb(e, "suivi.jkbn", SUIVI);
+  expect(nomsOnglets()).toEqual(["suivi.jkbn", "SUIVI.JKBN"]);
+  expect(actifNom()).toBe("suivi.jkbn");
+});
+
+test("REQ211_AC1_lien_de_conversation_et_citation_ouvrent_le_kanban_sans_doublon_meme_avec_une_ligne", async () => {
+  serveurKb({ "suivi.jkbn": { contenu: SUIVI, version: "1" } });
+  const { e } = monter();
+  e.ouvrirAgent({ equipe: [] });
+  await faux.ag.at(-1).ouvrirReference({ chemin: "suivi.jkbn" });
+  await faux.ag.at(-1).ouvrirReference({ chemin: "suivi.jkbn" });
+  expect(nomsOnglets().filter((n) => n === "suivi.jkbn")).toHaveLength(1);
+  expect(actifNom()).toBe("suivi.jkbn");
+  expect(titresKb()).toEqual(["À faire", "Fait"]);
+  e.ouvrirAgent({ equipe: [] });
+  await expect(e.ouvrirCitee({ chemin: "suivi.jkbn", ligne: 3 })).resolves.toBeUndefined();
+  expect(nomsOnglets().filter((n) => n === "suivi.jkbn")).toHaveLength(1);
+  expect(titresKb()).toEqual(["À faire", "Fait"]);
+});
+
+test("REQ211_AC3_deplacer_donne_le_point_Ctrl_S_ecrit_fermer_sans_enregistrer_revient_au_disque", async () => {
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI, version: "1" } });
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", SUIVI);
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  const carte = boutonKb("Écrire la doc");
+  carte.focus();
+  toucheKb(carte, { key: "ArrowRight", shiftKey: true });
+  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
+  expect(ecrits).toEqual([]);
+  ctrlS();
+  await vi.waitFor(() => expect(ecrits).toHaveLength(1));
+  expect(JSON.parse(ecrits[0].contenu).cards.find((c) => c.id === "card1").column).toBe("col2");
+  await vi.waitFor(() => expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined());
+  // Modifié de nouveau, puis fermé sans enregistrer : le disque n'a que le premier déplacement.
+  const c2 = boutonKb("Écrire la doc");
+  toucheKb(c2, { key: "ArrowLeft", shiftKey: true });
+  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
+  croix("suivi.jkbn").click();
+  await vi.waitFor(() => expect(dialogueOuvert()?.textContent).toContain("Sauvegarder suivi.jkbn ?"));
+  clicBouton("Abandonner");
+  await vi.waitFor(() => expect(nomsOnglets()).toEqual([]));
+  const disque = await (await fetch("/api/fichier?chemin=suivi.jkbn")).text();
+  ouvrirKb(e, "suivi.jkbn", disque, "2");
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  expect(sectionKb().querySelectorAll('[role=group][aria-label="Fait"] .ya-kanban-carte')).toHaveLength(2);
+});
+
+test("REQ211_AC3_brouillon_garde_et_rendu_au_rechargement_avec_son_point", async () => {
+  const { ecrire } = await import("../stockage.js");
+  ecrire.mockClear();
+  serveurKb({ "suivi.jkbn": { contenu: SUIVI, version: "1" } });
+  const { e } = monter();
+  vi.useFakeTimers();
+  await e.restaurer();
+  ouvrirKb(e, "suivi.jkbn", SUIVI);
+  const carte = boutonKb("Relire");
+  toucheKb(carte, { key: "ArrowLeft", shiftKey: true });
+  await finGardes();
+  const valeur = ecrire.mock.calls.filter(([c]) => c === "onglets").at(-1)[1];
+  expect(valeur.liste[0].texte).toContain('"column": "col1"');
+  expect(JSON.stringify(valeur)).not.toContain("mode");
+  document.body.replaceChildren();
+  gardes(valeur.liste, valeur.actif);
+  const { e: e2 } = monter();
+  await e2.restaurer();
+  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
+  expect(sectionKb().querySelectorAll('[role=group][aria-label="À faire"] .ya-kanban-carte')).toHaveLength(2);
+});
+
+test("REQ211_AC3_disque_qui_change_le_tableau_suit_sans_modification_et_la_question_avec", async () => {
+  const fichiers = { "suivi.jkbn": { contenu: SUIVI, version: "1" } };
+  serveurKb(fichiers);
+  const { e } = monter();
+  await e.restaurer();
+  ouvrirKb(e, "suivi.jkbn", SUIVI);
+  await e.relireDisque();
+  fichiers["suivi.jkbn"] = { contenu: KB([["col1", "À faire"], ["col2", "Fait"], ["col3", "Livré"]], [["card1", "col1", "Écrire la doc", "blue"]]), version: "2" };
+  await e.relireDisque();
+  await vi.waitFor(() => expect(titresKb()).toEqual(["À faire", "Fait", "Livré"]));
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  expect(e.question.textContent).not.toContain("a changé sur le disque");
+  // Modifié : le tableau reste celui de l'utilisateur, la question est posée.
+  const carte = boutonKb("Écrire la doc");
+  toucheKb(carte, { key: "ArrowRight", shiftKey: true });
+  fichiers["suivi.jkbn"] = { contenu: KB([["col1", "À faire"]]), version: "3" };
+  await e.relireDisque();
+  await vi.waitFor(() => expect(e.question.textContent).toContain("suivi.jkbn a changé sur le disque. Quelle version garder ?"));
+  expect(titresKb()).toEqual(["À faire", "Fait", "Livré"]);
+});
+
+test("REQ211_AC4_fichier_vide_est_un_kanban_vide_sans_point_ni_message_et_illisible_n_est_jamais_ecrit", async () => {
+  const ecrits = serveurKb({ "vide.jkbn": { contenu: "", version: "1" }, "casse.jkbn": { contenu: '{"cards": 3}', version: "1" } });
+  const { e } = monter();
+  ouvrirKb(e, "vide.jkbn", "");
+  expect(onglet("vide.jkbn").dataset.modifie).toBeUndefined();
+  expect(sectionKb().querySelector("[role=status]")).toBeNull();
+  expect(sectionKb().textContent).not.toContain("pas un kanban lisible");
+  expect(boutonKb("Ajouter une colonne")).not.toBeNull();
+  ouvrirKb(e, "casse.jkbn", '{"cards": 3}');
+  expect(sectionKb().querySelector("[role=status]").textContent).toBe("casse.jkbn n'est pas un kanban lisible.");
+  expect(sectionKb().querySelector("h3")).toBeNull();
+  ctrlS();
+  await new Promise((r) => setTimeout(r, 30));
+  expect(ecrits).toEqual([]);
+});
+
+test("REQ211_AC5_ni_apercu_ni_hybride_ni_format_ni_pdf_ni_recherche_renommage_suivi_suppression_ferme", async () => {
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", SUIVI);
+  expect(boutonApercu()).toBeNull();
+  expect(boutonHybride()).toBeNull();
+  expect(e.peutFormater()).toBe(false);
+  expect(e.peutExporter()).toBe(false);
+  const avant = document.body.innerHTML;
+  for (const key of ["f", "h"]) {
+    const ev = new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true });
+    sectionKb().dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+  }
+  expect(document.body.innerHTML).toBe(avant);
+  e.renomme({ de: "suivi.jkbn", vers: "docs/flux.jkbn" });
+  expect(nomsOnglets()).toEqual(["flux.jkbn"]);
+  expect(sectionKb().getAttribute("aria-label")).toBe("Kanban flux.jkbn");
+  expect(titresKb()).toEqual(["À faire", "Fait"]);
+  expect(cartesKb()).toEqual(["Écrire la doc", "Relire"]);
+  e.supprime({ chemin: "docs/flux.jkbn" });
+  expect(nomsOnglets()).toEqual([]);
+});
+
+test("REQ211_AC6_fil_d_ariane_barre_d_etat_et_illisible_sans_bouton_a_droite", () => {
+  const { e, surActif } = monter();
+  ouvrirKb(e, "docs/suivi.jkbn", SUIVI);
+  expect([...e.fil.querySelectorAll("span")].map((s) => s.textContent).filter(Boolean)).toEqual(["docs", "suivi.jkbn"]);
+  expect(dernier(surActif)).toEqual({ position: undefined, langage: undefined });
+  expect(document.querySelector(".onglets-droite [role=group]")).not.toBeNull();
+  ouvrirKb(e, "docs/casse.jkbn", "{");
+  const zone = sectionKb();
+  const statut = zone.querySelector("[role=status]");
+  expect(statut.textContent).toBe("casse.jkbn n'est pas un kanban lisible.");
+  const phrase = [...zone.querySelectorAll("p")].find((p) => p.textContent === "Pour le corriger, renommez-le en .json : il s'ouvrira en texte.");
+  expect(phrase).toBeDefined();
+  expect(statut.contains(phrase)).toBe(false);
+  expect(document.querySelector(".onglets-droite")).toBeNull();
+  expect(modeKb()).toEqual([]);
+});
+
+test("REQ212_AC1_AC7_mode_a_l_ouverture_a_droite_des_onglets_sans_point_ni_ecriture_et_pas_garde", async () => {
+  const { ecrire } = await import("../stockage.js");
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI, version: "1" }, "vide.jkbn": { contenu: "", version: "1" } });
+  const { e } = monter();
+  vi.useFakeTimers();
+  await e.restaurer();
+  ouvrirKb(e, "suivi.jkbn", SUIVI);
+  expect(document.querySelector(".onglets-droite").contains(document.querySelector('[role=group][aria-label="Mode du kanban"]'))).toBe(true);
+  expect(modeKb()).toEqual([["Édition", "false"], ["Utilisation", "true"]]);
+  expect(sectionKb().querySelector(".ya-kanban-aide")).toBeNull();
+  ouvrirKb(e, "vide.jkbn", "");
+  expect(modeKb()).toEqual([["Édition", "true"], ["Utilisation", "false"]]);
+  onglet("suivi.jkbn").click();
+  await Promise.resolve();
+  boutonKb("Édition").focus();
+  boutonKb("Édition").click();
+  expect(modeKb()).toEqual([["Édition", "true"], ["Utilisation", "false"]]);
+  expect(document.activeElement.textContent).toBe("Édition");
+  expect(sectionKb().querySelector(".ya-kanban-aide")).not.toBeNull();
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  boutonKb("Utilisation").click();
+  expect(modeKb()[1]).toEqual(["Utilisation", "true"]);
+  expect(ecrits).toEqual([]);
+  await finGardes();
+  expect(JSON.stringify(ecrire.mock.calls.filter(([c]) => c === "onglets").at(-1)[1])).not.toMatch(/mode|edition|utilisation/i);
+  // Rechargement : le mode de l'ouverture, pas celui choisi.
+  boutonKb("Édition").click();
+  const valeur = ecrire.mock.calls.filter(([c]) => c === "onglets").at(-1)[1];
+  document.body.replaceChildren();
+  gardes(valeur.liste, valeur.actif);
+  const { e: e2 } = monter();
+  await e2.restaurer();
+  expect(modeKb()).toEqual([["Édition", "false"], ["Utilisation", "true"]]);
+});
+
+// Un kanban en mode Édition, avec la carte « Relire » dans « Fait » (et « Écrire la doc » dans « À faire »).
+function editionKb(contenu = SUIVI) {
+  const m = monter();
+  ouvrirKb(m.e, "suivi.jkbn", contenu);
+  boutonKb("Édition").click();
+  return m;
+}
+const confirmation = () => dialogueOuvert();
+
+test("REQ212_AC4_AC7_colonne_avec_cartes_demande_confirmation_Annuler_ne_change_rien_Supprimer_retire", async () => {
+  editionKb();
+  boutonKb("Supprimer la colonne Fait").click();
+  await vi.waitFor(() => expect(confirmation()).not.toBeNull());
+  expect(confirmation().textContent).toBe("Supprimer la colonne « Fait » et sa carte ?AnnulerSupprimer");
+  expect(confirmation().open).toBe(true);
+  expect(document.activeElement.textContent).toBe("Annuler");
+  expect([...confirmation().querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Annuler", "Supprimer"]);
+  document.activeElement.click();
+  await vi.waitFor(() => expect(confirmation()).toBeNull());
+  expect(titresKb()).toEqual([]);
+  expect(sectionKb().querySelectorAll('input[data-cle^="nom-col"]')).toHaveLength(2);
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  expect(document.activeElement).toBe(boutonKb("Supprimer la colonne Fait"));
+  // Échap fait comme « Annuler » et rend le focus au bouton de suppression.
+  boutonKb("Supprimer la colonne Fait").click();
+  await vi.waitFor(() => expect(confirmation()).not.toBeNull());
+  confirmation().dispatchEvent(new Event("cancel", { cancelable: true }));
+  await vi.waitFor(() => expect(confirmation()).toBeNull());
+  expect(document.activeElement).toBe(boutonKb("Supprimer la colonne Fait"));
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  // Supprimer : la colonne et sa carte partent, le reste ne change pas.
+  boutonKb("Supprimer la colonne Fait").click();
+  await vi.waitFor(() => expect(confirmation()).not.toBeNull());
+  clicBouton("Supprimer");
+  await vi.waitFor(() => expect(sectionKb().querySelectorAll('input[data-cle^="nom-col"]')).toHaveLength(1));
+  expect(cartesKb()).toEqual(["Écrire la doc"]);
+  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
+});
+
+test("REQ212_AC4_colonne_a_deux_cartes_dit_ses_2_cartes_et_colonne_vide_part_sans_question", async () => {
+  editionKb(KB([["col1", "À faire"], ["col2", "Fait"], ["col3", "Vide"]], [["card1", "col2", "A"], ["card2", "col2", "B"]]));
+  boutonKb("Supprimer la colonne Fait").click();
+  await vi.waitFor(() => expect(confirmation()).not.toBeNull());
+  expect(confirmation().querySelector("h2").textContent).toBe("Supprimer la colonne « Fait » et ses 2 cartes ?");
+  clicBouton("Annuler");
+  await vi.waitFor(() => expect(confirmation()).toBeNull());
+  boutonKb("Supprimer la colonne Vide").click();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(confirmation()).toBeNull();
+  expect(sectionKb().querySelectorAll('input[data-cle^="nom-col"]')).toHaveLength(2);
+});
+
+test("REQ212_AC5_swimlane_avec_carte_demande_confirmation_la_derniere_part_sans_question", async () => {
+  editionKb(KB([["col1", "À faire"]], [["card1", "col1", "A", undefined, "lane1"], ["card2", "col1", "B", undefined, "lane2"]], [["lane1", "Swimlane 1"], ["lane2", "Swimlane 2"]]));
+  boutonKb("Supprimer la swimlane Swimlane 2").click();
+  await vi.waitFor(() => expect(confirmation()).not.toBeNull());
+  expect(confirmation().querySelector("h2").textContent).toBe("Supprimer la swimlane « Swimlane 2 » et sa carte ?");
+  clicBouton("Supprimer");
+  await vi.waitFor(() => expect(confirmation()).toBeNull());
+  await vi.waitFor(() => expect(sectionKb().querySelectorAll('input[data-cle^="nom-lane"]')).toHaveLength(1));
+  boutonKb("Utilisation").click();
+  expect(cartesKb()).toEqual(["A"]);
+  boutonKb("Édition").click();
+  boutonKb("Supprimer la swimlane Swimlane 1").click();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(confirmation()).toBeNull();
+  expect(sectionKb().querySelector('input[data-cle^="nom-lane"]')).toBeNull();
+  expect(cartesKb()).toEqual(["A"]);
 });

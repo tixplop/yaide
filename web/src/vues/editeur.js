@@ -3,13 +3,15 @@ import { decider, texteAttente } from "../brouillons.js";
 import { decisionDisque } from "../disque.js";
 import { formatable, formater as formaterTexte } from "../formatage.js";
 import { couper, feuilles, poserPart, retirerGroupe } from "../disposition.js";
-import { apresFermeture, cheminWorkflow, estImage, estSous, estWhiteboard, garder, libelles, nomDe, plusPetitNumeroLibre, retrouver, suivreRenommage } from "../onglets-fichiers.js";
-import { bouton } from "../ui/bouton.js";
+import { apresFermeture, cheminWorkflow, estImage, estKanban, estSous, estWhiteboard, garder, libelles, nomDe, plusPetitNumeroLibre, retrouver, suivreRenommage } from "../onglets-fichiers.js";
+import { bouton, groupeBoutons } from "../ui/bouton.js";
 import { dialogue } from "../ui/dialogue.js";
 import { indication } from "../ui/indication.js";
 import { icone } from "../ui/icones.js";
 import { image } from "../ui/image.js";
 import { lireJdiag, ecrireJdiag } from "../jdiag.js";
+import { ecrireJkbn, lireJkbn } from "../jkbn.js";
+import { kanban } from "../ui/kanban.js";
 import { tableau } from "../ui/tableau.js";
 import { changerThemeTableur, changerThemeWhiteboard, themeCourant, themeTableur, themeWhiteboard } from "../ui/theme.js";
 import { langagePourFichier, nomLangage } from "../ui/langages.js";
@@ -371,7 +373,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       return surActif({});
     }
     const grille = o !== diff && o.zone?.grilleAffichee?.();
-    const etat = o.image || o.whiteboard || grille ? undefined : (o === diff ? diff.el : o.zone).vue?.state;
+    const etat = o.image || o.whiteboard || o.kanban || grille ? undefined : (o === diff ? diff.el : o.zone).vue?.state;
     let position;
     if (etat) {
       const tete = etat.selection.main.head;
@@ -379,7 +381,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       position = `Ln ${l.number}, Col ${tete - l.from + 1}`;
     }
     surCourant(o === diff ? null : o.chemin);
-    surActif({ position, langage: o === diff || o.image || o.whiteboard || grille ? undefined : nomLangage(nomDe(o.chemin)) });
+    surActif({ position, langage: o === diff || o.image || o.whiteboard || o.kanban || grille ? undefined : nomLangage(nomDe(o.chemin)) });
   }
 
   // Seuls M, A et U colorent un onglet.
@@ -453,6 +455,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     }
     if (o !== diff && o.whiteboard && !o.zone.illisible()) actionsDroite = barreWhiteboard(o);
     if (o !== diff && o.workflow && !o.zone.illisible()) actionsDroite = barreWorkflow(o);
+    if (o !== diff && o.kanban && !o.zone.illisible()) actionsDroite = [barreKanban(o)];
     const ongl = onglets({
       onglets: ongletsDe(g).map((x) => x === diff ? { id: DIFF, libelle: diff.nomDonne ?? nomDiffOrigine(), titre: diff.chemin, fermable: true } : x.workflow ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "waypoints", titre: `Workflow ${x.chemin}`, modifie: x.modifie, fermable: true } : x.claude ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "asterisk", titre: `Claude Code dans ${cheminProjet}`, fermable: true } : x.conversationAgent ? { id: x.chemin, ...noms.get(x), titre: `Agent dans ${cheminProjet}`, fermable: true } : x.opencode ? ongletOpencode(x, noms.get(x).libelle) : ({
         id: x.chemin,
@@ -604,7 +607,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       o.alerteTexte = o.alerteCsv.querySelector(".message-texte");
       o.alerteTexte.textContent = "";
     }
-    o.zone = estWhiteboard(chemin) ? zoneWhiteboard(o, texte ?? contenu, surChangement) : zoneCode({
+    o.zone = estKanban(chemin) ? zoneKanban(o, texte ?? contenu, surChangement) : estWhiteboard(chemin) ? zoneWhiteboard(o, texte ?? contenu, surChangement) : zoneCode({
       contenu: texte ?? contenu,
       langage: langagePourFichier(nomDe(chemin)) ?? undefined,
       nom: nomDe(chemin),
@@ -716,6 +719,100 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     z.tableurContient = (noeud) => z.contains(noeud);
     z.vue = { focus: () => (z.querySelector("[role=application]") ?? z).focus() };
     return z;
+  }
+
+  /**
+   * La zone d'un onglet de kanban (REQ-211, REQ-212) : C-020 à la place de la zone de code, avec le même texte courant, `contenu()` et `remplacer(texte)`.
+   * Le texte de l'onglet est réécrit à chaque changement du kanban. Le mode (`o.mode`) est propre à l'onglet, jamais écrit.
+   * Le tableau est refait (défilement et focus gardés) quand le texte vient du disque, que le nom ou le mode change.
+   */
+  function zoneKanban(o, texteInitial, surTexte) {
+    o.kanban = true;
+    let courantTexte = texteInitial;
+    let nom = nomDe(o.chemin);
+    let section = null;
+    const z = document.createElement("div");
+    z.className = "ya-kanban-zone";
+    const illisible = () => lireJkbn(courantTexte) === null;
+    function construire() {
+      const doc = lireJkbn(courantTexte);
+      o.mode = doc ? (o.mode ?? (doc.columns.length > 0 ? "utilisation" : "edition")) : undefined;
+      const ancienne = section;
+      const cle = ancienne?.contains(document.activeElement) ? (document.activeElement === ancienne ? "" : document.activeElement.dataset?.cle) : undefined;
+      section = kanban({
+        nom,
+        document: doc,
+        mode: o.mode ?? "utilisation",
+        surChangement(d) {
+          courantTexte = ecrireJkbn(d);
+          surTexte(courantTexte);
+        },
+        surCarte() {}, // le dialogue d'une carte vient avec REQ-213
+        surSupprimer: confirmerSuppressionKanban,
+      });
+      if (!ancienne) return z.append(section);
+      const { scrollLeft, scrollTop } = ancienne;
+      ancienne.replaceWith(section);
+      section.scrollLeft = scrollLeft;
+      section.scrollTop = scrollTop;
+      if (cle !== undefined) (cle ? (section.querySelector(`[data-cle="${CSS.escape(cle)}"]`) ?? section) : section).focus();
+    }
+    construire();
+    z.detruire = () => {};
+    z.definirCoupe = () => {};
+    z.rechargerApercu = () => {};
+    z.contenu = () => courantTexte;
+    z.illisible = illisible;
+    z.remplacer = (texte) => {
+      courantTexte = texte;
+      construire();
+    };
+    z.definirNom = (n) => {
+      nom = n;
+      construire();
+    };
+    z.definirMode = (mode) => {
+      o.mode = mode;
+      construire();
+    };
+    z.vue = { focus: () => section.focus() };
+    return z;
+  }
+
+  /** Le dialogue de suppression d'une colonne ou d'une swimlane qui a des cartes (REQ-212) : vrai si l'utilisateur confirme. */
+  function confirmerSuppressionKanban({ sorte, nom, cartes }) {
+    return new Promise((resolve) => {
+      const annuler = bouton({ libelle: "Annuler" });
+      const supprimer = bouton({ libelle: "Supprimer", variante: "danger" });
+      const fin = (oui) => {
+        dlg.fermer({ rendreFocus: false });
+        resolve(oui);
+      };
+      const dlg = dialogue({
+        titre: `Supprimer la ${sorte} « ${nom || "Sans nom"} » et ${cartes === 1 ? "sa carte" : `ses ${cartes} cartes`} ?`,
+        actions: [annuler, supprimer],
+        focusInitial: annuler,
+        surAnnuler: () => fin(false),
+      });
+      annuler.addEventListener("click", () => fin(false));
+      supprimer.addEventListener("click", () => fin(true));
+      dlg.ouvrir();
+    });
+  }
+
+  /** Le groupe « Mode du kanban » de l'onglet `o` (C-005 `actionsDroite`) : le mode est propre à l'onglet, sans point. */
+  function barreKanban(o) {
+    const edition = bouton({ libelle: "Édition", presse: o.mode === "edition" });
+    const utilisation = bouton({ libelle: "Utilisation", presse: o.mode === "utilisation" });
+    const choisirMode = (mode) => {
+      if (o.mode === mode) return;
+      o.zone.definirMode(mode);
+      edition.setAttribute("aria-pressed", String(mode === "edition"));
+      utilisation.setAttribute("aria-pressed", String(mode === "utilisation"));
+    };
+    edition.addEventListener("click", () => choisirMode("edition"));
+    utilisation.addEventListener("click", () => choisirMode("utilisation"));
+    return groupeBoutons({ nom: "Mode du kanban", boutons: [edition, utilisation] });
   }
 
   const themeClairTableur = () => (themeTableur() ?? themeCourant()) === "light";
@@ -1067,7 +1164,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     }
     activer(chemin);
     afficher();
-    if (Number.isInteger(ligne) && !trouver(chemin).image && !trouver(chemin).whiteboard) trouver(chemin).zone.aller(ligne);
+    if (Number.isInteger(ligne) && !trouver(chemin).image && !trouver(chemin).whiteboard && !trouver(chemin).kanban) trouver(chemin).zone.aller(ligne);
     // Un menu ouvert hors de l'éditeur (arborescence) garde le focus : la lecture tardive ne le reprend pas.
     const menu = document.activeElement?.closest?.("[role=menu]");
     if (!menu || code.contains(menu)) trouver(chemin).zone.vue.focus();
@@ -1102,7 +1199,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
         renommerImage(o);
         continue;
       }
-      if (o.whiteboard) {
+      if (o.whiteboard || o.kanban) {
         o.zone.definirNom(nomDe(nouveau));
         continue;
       }
@@ -1464,7 +1561,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     // Une écriture en cours finit d'abord : la suivante part avec la version qu'elle rend.
     while (o.ecriture) await o.ecriture;
     if (o.question) return SANS_SUITE;
-    if (o.whiteboard && o.zone.illisible()) return SANS_SUITE; // Yaide n'écrit jamais dans un whiteboard illisible
+    if ((o.whiteboard || o.kanban) && o.zone.illisible()) return SANS_SUITE; // Yaide n'écrit jamais dans un whiteboard ou un kanban illisible
     const texte = o.whiteboard ? o.zone.pourEcriture() : o.zone.contenu();
     let r = await ecrire(o, texte);
     if (r.cause === "conflit" && !detruit) {
@@ -1678,13 +1775,13 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   // REQ-118 : le formatage ne s'applique qu'à un fichier de l'éditeur dont le type sait se formater.
   const langageFormatable = () => {
     const o = trouver(actif);
-    if (!o || !estTexte(o) || o.whiteboard) return null;
+    if (!o || !estTexte(o) || o.whiteboard || o.kanban) return null;
     const langage = langagePourFichier(nomDe(o.chemin));
     return formatable(langage) ? langage : null;
   };
   const ongletExportable = () => {
     const o = trouver(actif);
-    return o && estTexte(o) && !o.whiteboard ? o : null;
+    return o && estTexte(o) && !o.whiteboard && !o.kanban ? o : null;
   };
   let alerteFormatage = null;
   function formater() {

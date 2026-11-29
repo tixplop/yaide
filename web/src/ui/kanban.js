@@ -50,7 +50,7 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     doc = d;
     surChangement(d);
   };
-  const trouver = (cle) => section.querySelector(`[data-cle="${cle}"]`);
+  const trouver = (cle) => section.querySelector(`[data-cle="${CSS.escape(cle)}"]`);
   const montrer = (e) => e?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 
   function champNom(id, libelle, classe) {

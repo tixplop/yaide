@@ -3,6 +3,9 @@ import { expect, test, vi } from "vitest";
 import { lireJkbn } from "../jkbn.js";
 import { kanban } from "./kanban.js";
 
+// jsdom n'a pas `CSS.escape`.
+globalThis.CSS ??= { escape: (s) => String(s).replace(/[^\w-]/g, "\\$&") };
+
 const COLS = [{ id: "col1", name: "À faire" }, { id: "col2", name: "Fait" }];
 const SANS = { columns: COLS, lanes: [], cards: [{ id: "card1", column: "col1", name: "Écrire la doc", description: "", color: "blue" }, { id: "card2", column: "col2", name: "Relire", description: "", color: "none" }] };
 const LANES = {
