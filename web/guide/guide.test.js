@@ -43,3 +43,31 @@ test("REQ217_AC5_le_bundle_du_guide_pese_moins_de_8_Mo_et_contient_textes_et_ima
   expect(js).toContain("Démarrer et se connecter");
   expect(js).toContain("data:image/png;base64");
 });
+
+const TITRES = [
+  "Démarrer et se connecter",
+  "L'écran de Yaide",
+  "Les fichiers du projet",
+  "L'éditeur et ses onglets",
+  "Écrire en markdown",
+  "Rechercher et remplacer",
+  "Les fichiers CSV en tableur",
+  "Les whiteboards",
+  "Les kanbans",
+  "Les shells",
+  "Git et les worktrees",
+  "L'agent de Yaide",
+  "Les agents personnalisés",
+  "Claude Code et opencode",
+  "La base de connaissance",
+  "Les serveurs MCP",
+  "Les workflows",
+  "Configuration et environnements",
+  "Les logs",
+];
+
+test("REQ217_AC2_les_19_chapitres_ont_pour_titre_h1_ceux_de_REQ_217_dans_l_ordre", () => {
+  expect(fichiers).toHaveLength(19);
+  expect(fichiers.map((f) => lire(f).match(/^# (.+)$/m)[1])).toEqual(TITRES);
+  expect(fichiers.map((f) => f.slice(0, 2))).toEqual(Array.from({ length: 19 }, (_, k) => String(k + 1).padStart(2, "0")));
+});

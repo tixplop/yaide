@@ -248,3 +248,5 @@ export async function retarder(page, chemin) {
   });
   return liberer;
 }
+
+export { fauxClaude, fauxOpencode } from "./faux-binaires.js";

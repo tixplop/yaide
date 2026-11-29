@@ -17,8 +17,9 @@ import * as git from "./git.mjs";
 import { configuration, logs } from "./outils.mjs";
 import { agent, agentsPerso, mcp } from "./agents.mjs";
 import { kanbans, tableur, whiteboards } from "./documents.mjs";
+import { claudeOpencode, connaissance, workflows } from "./sessions.mjs";
 
-export const CHAPITRES = { demarrer, ecran, fichiers, editeur, markdown, recherche, tableur, whiteboards, kanbans, shells, git, agent, agentsPerso, mcp, configuration, logs };
+export const CHAPITRES = { demarrer, ecran, fichiers, editeur, markdown, recherche, tableur, whiteboards, kanbans, shells, git, agent, agentsPerso, claudeOpencode, connaissance, mcp, workflows, configuration, logs };
 export const NOMS = Object.values(CHAPITRES).flatMap((c) => c.noms);
 
 const IMAGES = path.resolve("web/guide/images");
@@ -32,12 +33,20 @@ async function main(choisis) {
   const { chromium } = await import("@playwright/test");
   const { lancerYaide, depotExemple, ouvrirYaide } = await import("../aides.js");
   const yaide = await lancerYaide({ dossier: depotExemple("exemple") });
+  const lances = [];
+  // Une instance de plus, sur un projet d'exemple à elle (faux `claude` ou `opencode`, selon `options`), arrêtée à la fin.
+  const lancer = async (options) => {
+    const y = await lancerYaide({ dossier: depotExemple("exemple"), ...options });
+    lances.push(y);
+    return y;
+  };
   const navigateur = await chromium.launch();
   try {
     for (const c of choisis) {
       const contexte = await navigateur.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
       const page = await contexte.newPage();
       await page.addInitScript(() => localStorage.setItem("yaide-theme", "dark"));
+      const ouvrirSur = (y, options) => ouvrirYaide(page, y.origine, "mdp", { shell: false, ...options });
       const ecrire = async (nom, cible) => {
         if (!CHAPITRES[c].noms.includes(nom)) throw new Error(`capture inconnue « ${nom} »`);
         // `cible` : un locator, ou `{ clip }` (une partie de la page), ou rien (la page entière).
@@ -45,12 +54,13 @@ async function main(choisis) {
         if (cible?.clip) await page.screenshot({ path: fichier, clip: cible.clip });
         else await (cible ?? page).screenshot({ path: fichier });
       };
-      await CHAPITRES[c].jouer({ page, yaide, ecrire, ouvrir: (options) => ouvrirYaide(page, yaide.origine, "mdp", { shell: false, ...options }) });
+      await CHAPITRES[c].jouer({ page, yaide, ecrire, lancer, ouvrirSur, ouvrir: (options) => ouvrirSur(yaide, options) });
       await contexte.close();
     }
   } finally {
     await navigateur.close();
     await yaide.arreter();
+    await Promise.all(lances.map((y) => y.arreter().catch(() => {})));
   }
 }
 

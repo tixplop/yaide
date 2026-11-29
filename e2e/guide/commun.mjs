@@ -27,3 +27,13 @@ export async function clipHaut(locator, hauteur) {
   const b = await locator.boundingBox();
   return { x: b.x, y: b.y, width: b.width, height: Math.min(b.height, hauteur) };
 }
+
+/** Appel de l'API de Yaide depuis la page : rend le statut HTTP. */
+export const api = (page, methode, chemin, corps) =>
+  page.evaluate(
+    async ([m, c, b]) => {
+      const r = await fetch(c, { method: m, headers: { "content-type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
+      return r.status;
+    },
+    [methode, chemin, corps],
+  );

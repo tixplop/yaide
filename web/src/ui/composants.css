@@ -727,7 +727,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-guide-tete h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); }
 .ya-guide-texte { flex: 1 1 auto; min-height: 0; box-sizing: border-box; overflow-y: auto; padding: var(--space-4) var(--space-6) var(--space-6); }
 .ya-guide-texte:focus-visible { outline: var(--trait-fort) solid var(--accent-fg); outline-offset: -2px; }
-.ya-guide-texte img { display: block; max-width: 100%; height: auto; border: var(--trait) solid var(--line); border-radius: var(--radius-sm); margin: var(--space-3) 0; }
+.ya-guide-texte img { display: block; box-sizing: border-box; max-width: 100%; height: auto; border: var(--trait) solid var(--line); border-radius: var(--radius-sm); margin: var(--space-3) 0; }
 
 /* C-013 : bouton d'en-tête dont le menu est ouvert. */
 .ya-icon-btn[aria-expanded="true"] { background: var(--bg-400); color: var(--ink); }

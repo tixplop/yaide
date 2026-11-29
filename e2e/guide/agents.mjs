@@ -3,17 +3,8 @@
 // Aucun appel réel à un provider. Les réglages vont dans le `XDG_CONFIG_HOME` et le projet d'exemple de `captures.mjs`.
 import fs from "node:fs";
 import path from "node:path";
-import { clipHaut, ecrireFichier } from "./commun.mjs";
+import { api, clipHaut, ecrireFichier } from "./commun.mjs";
 import { lancerFauxProvider, reponse } from "../faux-provider.js";
-
-const api = (page, methode, chemin, corps) =>
-  page.evaluate(
-    async ([m, c, b]) => {
-      const r = await fetch(c, { method: m, headers: { "content-type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
-      return r.status;
-    },
-    [methode, chemin, corps],
-  );
 
 async function ouvrirPalette(page, commande) {
   await page.keyboard.press("Control+p");
