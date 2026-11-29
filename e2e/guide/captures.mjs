@@ -15,9 +15,10 @@ import * as recherche from "./recherche.mjs";
 import * as shells from "./shells.mjs";
 import * as git from "./git.mjs";
 import { configuration, logs } from "./outils.mjs";
+import { agent, agentsPerso, mcp } from "./agents.mjs";
 import { kanbans, tableur, whiteboards } from "./documents.mjs";
 
-export const CHAPITRES = { demarrer, ecran, fichiers, editeur, markdown, recherche, tableur, whiteboards, kanbans, shells, git, configuration, logs };
+export const CHAPITRES = { demarrer, ecran, fichiers, editeur, markdown, recherche, tableur, whiteboards, kanbans, shells, git, agent, agentsPerso, mcp, configuration, logs };
 export const NOMS = Object.values(CHAPITRES).flatMap((c) => c.noms);
 
 const IMAGES = path.resolve("web/guide/images");

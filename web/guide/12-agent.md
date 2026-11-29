@@ -1,0 +1,61 @@
+# L'agent de Yaide
+
+L'agent est un assistant qui lit, écrit et modifie les fichiers de votre projet, et lance des commandes, à votre demande. Il passe par le modèle de langage du provider que vous choisissez : Yaide n'envoie rien tant que vous n'avez pas écrit un message.
+
+## Choisir un provider
+
+Tapez Ctrl+P, puis `>Providers LLM`. Six providers sont proposés : OpenAI, Anthropic, Google, OpenRouter, LiteLLM et Ollama.
+
+![Le dialogue « Providers LLM » : la liste des six providers, l'adresse d'Anthropic et le champ « Clé d'API ».](images/agent-providers.png)
+
+Choisissez un provider dans la liste. Son adresse est déjà remplie : changez-la seulement pour passer par un autre service. Saisissez votre clé dans « Clé d'API », puis cliquez sur « Enregistrer ». La clé est obligatoire pour OpenAI, Anthropic, Google et OpenRouter, facultative pour LiteLLM et Ollama.
+
+Une clé enregistrée ne revient jamais dans la page : le dialogue dit seulement qu'elle existe. Pour la remplacer, saisissez-en une autre. Pour l'effacer, cliquez sur « Supprimer la clé ».
+
+## Créer un profil
+
+Un profil dit quel modèle utiliser : son provider, le nom du modèle et ses réglages. Tapez Ctrl+P, puis `>Profils de modèle`.
+
+![Le dialogue « Profils de modèle » : les champs « Nom », « Provider », « Modèle », « Effort », « Température », « Sortie max. » et « Fenêtre de contexte ».](images/agent-profils.png)
+
+Seuls « Nom », « Provider » et « Modèle » sont obligatoires. Écrivez le nom du modèle tel que le provider le donne, par exemple `claude-sonnet-4-5`. Un champ laissé vide n'est pas envoyé au provider. « Fenêtre de contexte » règle le compteur de la conversation.
+
+Le premier profil créé devient le profil par défaut. Cochez « Profil par défaut » sur un autre pour changer.
+
+## Ouvrir une conversation
+
+Cliquez sur « Agent » dans le rail de droite, ou tapez A quand le focus est sur un rail. Une conversation s'ouvre dans un onglet de l'éditeur, avec le focus dans le champ de message. Chaque clic sur « Agent » ouvre une nouvelle conversation.
+
+![Une conversation : le message, un raisonnement replié, un appel d'outil « read », la réponse, le champ de message et le choix du profil.](images/agent-conversation.png)
+
+Écrivez votre demande, puis tapez Entrée pour l'envoyer. Pour aller à la ligne, tapez Maj+Entrée. Le menu sous le champ choisit le profil de la conversation. À droite, le compteur dit la place prise dans la fenêtre de contexte.
+
+Les réponses sont rendues en markdown. Tant que l'agent travaille, une ligne dit où il en est : « L'agent attend Anthropic… », « L'agent raisonne… » ou « L'agent répond… ». Cliquez sur « Arrêter » pour interrompre le tour.
+
+Les boutons du haut de l'onglet sont « Nouvelle conversation » et « Conversations ». Ce dernier rouvre une ancienne conversation avec tout son historique. Le titre d'une conversation est le début de son premier message.
+
+## Ce que l'agent sait faire
+
+L'agent agit avec des outils : `read`, `write`, `edit`, `bash`, `glob`, `websearch` et `webfetch`. Il les lance sans vous demander de confirmation. Chaque appel apparaît dans la conversation, avec son résultat.
+
+Cliquez sur un appel d'outil pour le déplier et voir sa sortie. Si l'outil échoue, l'erreur part au modèle, qui peut essayer autre chose.
+
+Les chemins de l'agent partent du dossier du projet. `read`, `write`, `edit` et `glob` refusent d'en sortir. `bash` fait tout ce que ferait un shell de Yaide : donnez-lui des demandes précises.
+
+L'agent lit le fichier de racine `AGENTS.md` au premier message : mettez-y les consignes de votre projet. Il voit les fichiers du disque, pas le texte non sauvegardé de l'éditeur. Pensez à sauvegarder avec Ctrl+S avant de lui demander de les relire.
+
+Pour un travail en plusieurs parties, l'agent peut lancer un sous-agent avec l'outil `subagent`. Cliquez sur l'appel pour suivre ce que fait le sous-agent.
+
+## Lire le raisonnement
+
+Quand le provider rend le raisonnement du modèle, il apparaît sous « Raisonnement », avant le texte de son étape. Il est replié.
+
+![Le même échange avec le raisonnement déplié : « Je dois d'abord lire le fichier pour répondre. ».](images/agent-raisonnement.png)
+
+Cliquez sur « Raisonnement » pour le déplier, pendant qu'il arrive ou après. Avec Anthropic, un modèle qui refuse ce réglage demande une température dans son profil. OpenAI et Google ne rendent pas le raisonnement : rien ne s'affiche.
+
+## Ouvrir les fichiers cités
+
+Quand l'agent nomme un fichier, comme `src/main.rs`, ou donne un lien vers un fichier, cliquez dessus : le fichier s'ouvre dans l'éditeur. Avec un numéro de ligne (`src/main.rs:42`), le curseur va à cette ligne. Un fichier hors du projet ne s'ouvre pas, et un message le dit.
+
+Pour travailler à plusieurs agents, voir le chapitre « Les agents personnalisés ». Pour brancher des outils de plus, voir le chapitre « Les serveurs MCP ».
