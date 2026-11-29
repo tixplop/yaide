@@ -2,6 +2,7 @@ import * as apiReelle from "../api.js";
 import { COULEURS, avatar, compterCaracteres } from "../ui/avatar.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
+import { estKanban } from "../onglets-fichiers.js";
 import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
 import { menu } from "../ui/menu.js";
@@ -15,6 +16,7 @@ const ERREURS = {
   avatar: "Avatar : deux caractères au plus.",
 };
 const ERREUR_CHEMIN = "Donnez un chemin dans le projet.";
+const ERREUR_KANBAN = "Donnez le chemin d'un fichier .jkbn du projet.";
 const ERREUR_COMMANDE = "Donnez le texte de la commande.";
 const ERREUR_CRON = "Donnez une expression cron à cinq champs, par exemple 0 9 * * 1-5.";
 // Types de déclencheur (REQ-163) : `type` écrit dans `agent.json`, titre, réglage, aide.
@@ -25,6 +27,7 @@ const TYPES = [
   { type: "commande", titre: "Commande shell", reglage: "texte", aide: "Une commande d'un shell de Yaide qui contient ce texte. Les majuscules comptent." },
   { type: "configuration", titre: "Configuration de Yaide", aide: "À chaque changement des providers, des profils, des serveurs MCP ou des préférences." },
   { type: "planification", titre: "Planification", reglage: "cron", aide: "Expression cron : minute, heure, jour du mois, mois, jour de la semaine, à l'heure de la machine de Yaide." },
+  { type: "kanban", titre: "Kanban", reglage: "chemin", aide: "Un fichier .jkbn, depuis la racine du projet." },
 ];
 // Champs d'une expression cron : bornes, et noms anglais acceptés (REQ-174).
 const NOMS_MOIS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -341,7 +344,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
     if (f.resultat) f.formulaire.append(message({ texte: f.resultat.texte, variante: f.resultat.variante }));
   }
 
-  /** Le `fieldset` « Déclencheurs » : aide, liste d'éléments, bouton qui ouvre le menu des six types. */
+  /** Le `fieldset` « Déclencheurs » : aide, liste d'éléments, bouton qui ouvre le menu des sept types. */
   function sectionDeclencheurs(f, entrer, effacerResultat) {
     const section = document.createElement("fieldset");
     section.className = "agents-declencheurs";
@@ -411,7 +414,8 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
     for (const d of fiche.declencheurs) {
       const reglage = TYPES.find((t) => t.type === d.type).reglage;
       const refus =
-        reglage === "chemin" ? !cheminDuProjet(d.valeur) && ERREUR_CHEMIN
+        d.type === "kanban" ? !(cheminDuProjet(d.valeur) && estKanban(d.valeur.trim())) && ERREUR_KANBAN
+        : reglage === "chemin" ? !cheminDuProjet(d.valeur) && ERREUR_CHEMIN
         : reglage === "texte" ? !d.valeur.trim() && ERREUR_COMMANDE
         : reglage === "cron" && !cronValide(d.valeur) && ERREUR_CRON;
       if (refus) (e.declencheurs ??= {})[d.id] = refus;

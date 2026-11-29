@@ -339,6 +339,7 @@ const AIDES = {
   "Commande shell": "Une commande d'un shell de Yaide qui contient ce texte. Les majuscules comptent.",
   "Configuration de Yaide": "À chaque changement des providers, des profils, des serveurs MCP ou des préférences.",
   Planification: "Expression cron : minute, heure, jour du mois, mois, jour de la semaine, à l'heure de la machine de Yaide.",
+  Kanban: "Un fichier .jkbn, depuis la racine du projet.",
 };
 const REFUS_CRON = "Donnez une expression cron à cinq champs, par exemple 0 9 * * 1-5.";
 
@@ -511,8 +512,8 @@ test("REQ174_AC1_AC163_6_planification_derniere_du_menu_champ_nomme_focus_aide_e
   ajouter.focus();
   ajouter.click();
   const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((x) => x.textContent);
-  expect(items).toHaveLength(6);
-  expect(items.at(-1)).toBe("Planification");
+  expect(items).toHaveLength(7);
+  expect(items.at(-2)).toBe("Planification");
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   choisir("Planification");
   const ol = c.querySelector('ol[aria-label="Déclencheurs"]');
@@ -589,4 +590,36 @@ test("REQ205_AC7_trois_fichiers_dans_l_ordre_et_memoire_ouvre_son_chemin", async
   expect(bouton("MEMOIRE.md").querySelector("svg")).not.toBeNull();
   bouton("MEMOIRE.md").click();
   expect(surFichier.mock.calls).toEqual([[".yaide/agents/relecteur/MEMOIRE.md"]]);
+});
+
+test("REQ215_AC1_AC6_AC7_AC163_6_kanban_apres_planification_champ_nomme_focus_aide_enregistrement_et_refus", async () => {
+  const { api, c, ajouter, choisir, bouton } = await ficheRelecteur();
+  ajouter.focus();
+  ajouter.click();
+  const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((x) => x.textContent);
+  expect(items.slice(-2)).toEqual(["Planification", "Kanban"]);
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+  expect(document.activeElement.textContent).toBe("Kanban");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  choisir("Kanban");
+  const ol = c.querySelector('ol[aria-label="Déclencheurs"]');
+  const champ = () => c.querySelector("ol input");
+  expect(ol.children[0].querySelector(".ya-element-titre").textContent).toBe("Déclencheur 1 : Kanban");
+  expect(champ().labels[0].textContent).toBe("Déclencheur 1 : Kanban");
+  expect(document.activeElement).toBe(champ());
+  expect(document.getElementById(champ().getAttribute("aria-describedby")).textContent).toBe(AIDES.Kanban);
+  for (const mauvais of ["docs/a.md", "", "../x.jkbn", "/etc/a.jkbn", "."]) {
+    taper(champ(), mauvais);
+    bouton("Enregistrer").click();
+    await attendre();
+    const message = document.getElementById(champ().getAttribute("aria-describedby"));
+    expect(message.textContent, mauvais).toBe("Donnez le chemin d'un fichier .jkbn du projet.");
+    expect(message.getAttribute("role")).toBe("alert");
+    expect(champ().getAttribute("aria-invalid")).toBe("true");
+  }
+  expect(api.enregistrerAgent).not.toHaveBeenCalled();
+  taper(champ(), " suivi.JKBN ");
+  bouton("Enregistrer").click();
+  await attendre();
+  expect(api.etat.envoyes[0].declencheurs).toEqual([{ type: "kanban", chemin: "suivi.JKBN" }]);
 });

@@ -19,7 +19,7 @@ const EVENEMENTS = [
 ];
 const ENTREE = "{{entree}} y est remplacé par l'entrée.";
 const CHEMIN = "Depuis la racine du projet.";
-const DECLENCHEURS = ["dossier", "planification", "appel"];
+const DECLENCHEURS = ["dossier", "planification", "appel", "kanban"];
 const ACTIONS = ["agent", "shell", "claude", "fichier", "trace"];
 let compteur = 0;
 
@@ -30,6 +30,8 @@ function champsDe(n) {
       return [["dossier", "Dossier", "Depuis la racine du projet, sous-dossiers compris. « . » : tout le projet."]];
     case "planification":
       return [["cron", "Expression cron", "Expression cron : minute, heure, jour du mois, mois, jour de la semaine, à l'heure de la machine de Yaide."]];
+    case "kanban":
+      return [["chemin", "Kanban", "Un fichier .jkbn, depuis la racine du projet."]];
     case "agent":
       return [["message", "Message", `${ENTREE} La sortie est la dernière réponse de l'agent.`, true]];
     case "shell":

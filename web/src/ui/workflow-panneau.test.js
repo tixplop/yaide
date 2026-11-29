@@ -41,7 +41,7 @@ test("REQ191_AC1_AC7_le_panneau_liste_les_types_en_deux_groupes_decrits", () => 
   expect(p.querySelector(".ya-wf-aide").textContent).toBe("Cliquez sur un type pour l'ajouter, ou glissez-le sur la surface. Chaque action reçoit la sortie du nœud d'avant.");
   const groupes = [...p.querySelectorAll('[role="group"]')];
   expect(groupes.map((g) => document.getElementById(g.getAttribute("aria-labelledby")).textContent)).toEqual(["Déclencheurs", "Actions"]);
-  expect([...groupes[0].querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Fichiers d'un dossier", "Planification", "Appel par un agent"]);
+  expect([...groupes[0].querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Fichiers d'un dossier", "Planification", "Appel par un agent", "Kanban"]);
   expect([...groupes[1].querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Agent", "Commande shell", "Session Claude", "Fichier", "Trace"]);
   for (const b of p.querySelectorAll("button")) {
     expect(b.draggable).toBe(true);
@@ -115,7 +115,7 @@ test("REQ191_AC4_apres_aucun_retire_le_lien_retirer_le_noeud_et_echap_rendent_le
 
 test("REQ191_AC8_nœud_choisi_reglages_ajout_apres_et_focus_dans_le_premier_champ", () => {
   const m = monter();
-  const attendu = { "Fichiers d'un dossier": "dossier", Planification: "cron", "Appel par un agent": "titre", Agent: "agent", "Commande shell": "commande", "Session Claude": "demande", Fichier: "operation", Trace: "message" };
+  const attendu = { "Fichiers d'un dossier": "dossier", Planification: "cron", "Appel par un agent": "titre", Kanban: "chemin", Agent: "agent", "Commande shell": "commande", "Session Claude": "demande", Fichier: "operation", Trace: "message" };
   for (const [nom, cle] of Object.entries(attendu)) {
     m.w.maj({ document: vide(), choix: null });
     m.type(nom).click();
@@ -341,4 +341,21 @@ test("REQ204_AC6_noeud_publie_modeles_desactives_et_prochaines_fois_affichees", 
   expect(m.champ("cron").readOnly).toBe(true);
   expect(prochaines).toHaveBeenCalledWith("0 9 * * 1-5");
   expect([...m.p.querySelectorAll(".ya-cron-dates li")]).toHaveLength(3);
+});
+
+test("REQ215_AC6_AC7_AC191_1_AC191_8_noeud_kanban_type_phrase_champ_focus_sans_apres_et_forme_declencheur", () => {
+  const m = monter();
+  const b = m.type("Kanban");
+  expect(b.querySelector("svg").dataset.icone).toBe("square-kanban");
+  expect(document.getElementById(b.getAttribute("aria-describedby")).textContent).toBe("Une carte d'un kanban est créée, modifiée, déplacée ou supprimée.");
+  b.click();
+  expect(m.libelles()).toEqual(["Titre", "Kanban"]);
+  expect(document.activeElement.dataset.champ).toBe("chemin");
+  expect(m.p.querySelector(".champ-aide").textContent).toBe("Un fichier .jkbn, depuis la racine du projet.");
+  expect(m.champ("apres")).toBeNull();
+  expect(m.w.querySelector(".ya-noeud-choisi .ya-noeud-titre").textContent).toBe("Kanban 1");
+  m.saisir("chemin", "suivi.jkbn");
+  expect(m.docs.at(-1).noeuds[0]).toMatchObject({ type: "kanban", reglages: { chemin: "suivi.jkbn" } });
+  expect(m.w.querySelector(".ya-wf-statut").textContent).toBe("Kanban 1, déclencheur.");
+  expect(m.w.querySelector(".ya-noeud-choisi").className).toMatch(/declencheur/);
 });
