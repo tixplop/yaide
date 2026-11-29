@@ -245,6 +245,7 @@ function ligneCron(saisie, n, lectureSeule, desactive) {
     const mien = numero;
     minuteur = setTimeout(async () => {
       minuteur = null;
+      if (!saisie.isConnected) return;
       const r = await prochainesFoisCron(expression);
       if (mien === numero) afficher(r);
     }, delai);

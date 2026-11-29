@@ -587,6 +587,24 @@ test("REQ204_AC9_trois_dates_en_francais_liste_aria_describedby_apres_laide", as
   }
 });
 
+test("REQ204_AC9_champ_retire_de_la_page_avant_la_fin_du_delai_ne_demande_rien", async () => {
+  vi.useFakeTimers();
+  prochaines.mockReset();
+  prochaines.mockResolvedValue({ dates: [] });
+  try {
+    const c = cron();
+    await attendre(0);
+    prochaines.mockClear();
+    saisirCron(c, "0 9 * * 1");
+    c.remove();
+    await attendre(2000);
+    expect(prochaines).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    document.body.replaceChildren();
+  }
+});
+
 test("REQ204_AC5_AC9_illisible_aucune_vide_et_echec_sans_alerte", async () => {
   vi.useFakeTimers();
   prochaines.mockReset();

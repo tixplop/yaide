@@ -308,7 +308,12 @@ test("REQ195_AC11_trace_a_son_icone_partout_est_reliee_apres_le_choix_et_prend_l
 
 test("REQ204_AC4_modele_dans_le_panneau_remplit_l_expression_et_modifie_le_document", async () => {
   prochaines.mockClear();
-  prochaines.mockResolvedValue({ dates: ["2026-11-28T11:00", "2026-11-28T12:00", "2026-11-28T13:00"] });
+  const pad = (n) => String(n).padStart(2, "0");
+  const dans = (h) => {
+    const d = new Date(Date.now() + h * 3600000);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+  prochaines.mockResolvedValue({ dates: [dans(1), dans(2), dans(3)] });
   const m = monter();
   m.type("Planification").click();
   const modeles = [...m.p.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Modèles d'expression cron");
