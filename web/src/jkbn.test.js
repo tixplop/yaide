@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ecrireJkbn, lireJkbn, nouvelId } from "./jkbn.js";
+import { ajouterColonne, ajouterSwimlane, ecrireJkbn, lireJkbn, nouvelId, renommer, supprimerColonne, supprimerSwimlane } from "./jkbn.js";
 import { estKanban } from "./onglets-fichiers.js";
 
 const VIDE = '{\n  "version": 1,\n  "columns": [],\n  "cards": []\n}\n';
@@ -79,5 +79,41 @@ describe("jkbn", () => {
   test("estKanban par extension, casse ignorée", () => {
     expect(["a.jkbn", "d/B.JKBN"].map(estKanban)).toEqual([true, true]);
     expect(["a.jkbn.txt", "jkbn", "a.json"].map(estKanban)).toEqual([false, false, false]);
+  });
+
+  test("REQ212_AC2 ajouterColonne : « Colonne <n> » à droite, id libre", () => {
+    const d1 = ajouterColonne(lireJkbn(VIDE));
+    const d2 = ajouterColonne(d1);
+    expect(d2.columns).toEqual([{ id: "col1", name: "Colonne 1" }, { id: "col2", name: "Colonne 2" }]);
+    expect(ecrireJkbn(renommer(d2, "col2", "Fait"))).toContain('{"id": "col2", "name": "Fait"}');
+    expect(() => renommer(d2, "nope", "x")).toThrow(/renommer/);
+  });
+
+  test("REQ212_AC3 ajouterSwimlane : la première reçoit toutes les cartes, la suivante est vide", () => {
+    const d1 = ajouterSwimlane(lireJkbn(DEUX));
+    expect(d1.lanes).toEqual([{ id: "lane1", name: "Swimlane 1" }]);
+    expect(d1.cards.map((c) => [c.id, c.lane])).toEqual([["card1", "lane1"], ["card2", "lane1"]]);
+    const d2 = ajouterSwimlane(d1);
+    expect(d2.lanes[1]).toEqual({ id: "lane2", name: "Swimlane 2" });
+    expect(d2.cards).toEqual(d1.cards);
+    expect(lireJkbn(ecrireJkbn(d2))).not.toBeNull();
+  });
+
+  test("REQ212_AC4 supprimerColonne retire la colonne et ses cartes seulement", () => {
+    const d = supprimerColonne(lireJkbn(DEUX), "col2");
+    expect(d.columns.map((c) => c.id)).toEqual(["col1"]);
+    expect(d.cards.map((c) => c.id)).toEqual(["card1"]);
+    expect(() => supprimerColonne(d, "col2")).toThrow(/inconnue/);
+  });
+
+  test("REQ212_AC5 supprimerSwimlane : avec d'autres, ses cartes partent ; la dernière, les cartes restent sans lane", () => {
+    const d = supprimerSwimlane(lireJkbn(LANES), "lane2");
+    expect(d.lanes.map((l) => l.id)).toEqual(["lane1"]);
+    expect(d.cards.map((c) => c.id)).toEqual(["card1"]);
+    const seul = supprimerSwimlane(ajouterSwimlane(lireJkbn(DEUX)), "lane1");
+    expect(seul.lanes).toEqual([]);
+    expect(seul.cards).toEqual(lireJkbn(DEUX).cards);
+    expect(ecrireJkbn(seul)).toBe(DEUX);
+    expect(() => supprimerSwimlane(seul, "lane1")).toThrow(/inconnue/);
   });
 });

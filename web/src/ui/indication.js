@@ -1,10 +1,10 @@
 const VARIANTES = ["vide", "chargement"];
 
-export function indication({ texte, variante = "vide", action }) {
+export function indication({ texte, variante = "vide", action, centre = false }) {
   if (!texte) throw new Error("indication : texte requis");
   if (!VARIANTES.includes(variante)) throw new Error(`indication : variante inconnue « ${variante} »`);
   const i = document.createElement("div");
-  i.className = "indication";
+  i.className = centre ? "indication indication-centre" : "indication";
   i.setAttribute("role", "status");
   const t = document.createElement("span");
   t.textContent = texte;

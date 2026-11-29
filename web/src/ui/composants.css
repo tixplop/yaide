@@ -175,6 +175,7 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-occ-zero { color: var(--danger); }
 
 .indication { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-2); color: var(--ink-muted); font: var(--texte-base) var(--font-sans); font-family: var(--font-sans); }
+.indication-centre { margin: auto; align-items: center; text-align: center; }
 .indication[hidden] { display: none; }
 
 /* C-005 : onglets. Trois présentations : `ya-tabs` (fichiers), `ya-term-tabs` (shells), `ya-activity` (rail). */
@@ -1218,6 +1219,39 @@ mark.ya-occurrence { background: linear-gradient(var(--occurrence), var(--occurr
 .ya-wf-evenements legend { padding: 0; margin-bottom: var(--space-1); }
 .ya-wf-panneau .ya-input[readonly] { background: var(--bg-100); }
 
+/* C-020 : kanban (REQ-211, REQ-212). */
+.ya-kanban { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; overflow: auto; padding: var(--space-4); background: var(--bg-200); color: var(--ink); font-family: var(--font-sans); }
+.ya-kanban:focus-visible { outline: 1px solid var(--accent-fg); outline-offset: -1px; }
+.ya-kanban-aide { margin: 0 0 var(--space-3); color: var(--ink-muted); font: var(--texte-petit) var(--font-sans); }
+.ya-kanban-grille { flex: none; display: grid; column-gap: var(--space-3); align-items: start; justify-content: start; align-content: start; }
+.ya-kanban-grille-colonnes { grid-template-columns: repeat(var(--kanban-colonnes), var(--largeur-colonne-kanban)); }
+.ya-kanban-grille-colonnes.ya-kanban-grille-edition { grid-template-columns: repeat(var(--kanban-colonnes), var(--largeur-colonne-kanban)) auto; }
+.ya-kanban-bloc { box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: var(--space-2); background: var(--bg-100); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.ya-kanban-grille-lanes { row-gap: 6px; }
+.ya-kanban-bloc-tete { position: sticky; top: 0; z-index: 1; box-shadow: 0 -1px 0 0 var(--bg-200); }
+.ya-kanban-tete { box-sizing: border-box; display: flex; align-items: center; gap: var(--space-1); min-height: 28px; margin: 0; font: 600 13px/20px var(--font-sans); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ya-kanban-tete > .ya-kanban-nom { flex: 1; min-width: 0; }
+.ya-kanban-sans-nom { color: var(--ink-muted); }
+.ya-kanban-bande { grid-column: 1 / -1; box-sizing: border-box; display: flex; align-items: center; gap: var(--space-1); min-height: 28px; margin-top: var(--space-3); border-top: 1px solid var(--line); }
+.ya-kanban-bande h3 { position: sticky; left: 0; margin: 0; font: 600 11px/16px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
+.ya-kanban-nom-bande { width: 240px; }
+.ya-kanban-ajout-colonne { justify-self: start; }
+.ya-kanban-ajout-swimlane { margin-top: var(--space-3); }
+.ya-kanban-case ul { min-height: 40px; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.ya-kanban-carte { box-sizing: border-box; display: block; width: 100%; margin: 0; padding: 6px 10px; text-align: left; font: var(--texte-base) var(--font-sans); color: var(--ink); background: var(--bg-300); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); cursor: grab; }
+.ya-kanban-carte-nom { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.ya-kanban-carte:hover { border-color: var(--ink-muted); }
+.ya-kanban-carte:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+.ya-kanban-carte[aria-disabled="true"] { cursor: default; }
+.ya-kanban-carte[aria-disabled="true"]:hover { border-color: var(--line-strong); }
+.ya-kanban-carte[data-couleur] { padding-left: 14px; box-shadow: inset 4px 0 0 var(--carte-trait); background: var(--carte-fond); }
+.ya-kanban-carte[data-couleur="blue"] { --carte-fond: var(--boite-bleu-fond); --carte-trait: var(--boite-bleu-trait); }
+.ya-kanban-carte[data-couleur="green"] { --carte-fond: var(--boite-vert-fond); --carte-trait: var(--boite-vert-trait); }
+.ya-kanban-carte[data-couleur="yellow"] { --carte-fond: var(--boite-jaune-fond); --carte-trait: var(--boite-jaune-trait); }
+.ya-kanban-carte[data-couleur="orange"] { --carte-fond: var(--boite-orange-fond); --carte-trait: var(--boite-orange-trait); }
+.ya-kanban-carte[data-couleur="red"] { --carte-fond: var(--boite-rouge-fond); --carte-trait: var(--boite-rouge-trait); }
+.ya-kanban-carte[data-couleur="purple"] { --carte-fond: var(--boite-violet-fond); --carte-trait: var(--boite-violet-trait); }
+@media (forced-colors: active) { .ya-kanban-carte[data-couleur] { box-shadow: none; border-left: 4px solid CanvasText; } }
 .zone-code {
   display: flex;
   height: 100%;

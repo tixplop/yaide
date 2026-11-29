@@ -28,3 +28,8 @@ test("REQ028_AC3_indication_variante_inconnue_refusee", () => {
   expect(() => indication({ texte: "a", variante: "x" })).toThrow(/variante/);
   expect(() => indication({ texte: "" })).toThrow(/texte/);
 });
+
+test("indication centrée dans sa zone (option centre)", () => {
+  expect(indication({ texte: "x", centre: true }).classList.contains("indication-centre")).toBe(true);
+  expect(indication({ texte: "x" }).classList.contains("indication-centre")).toBe(false);
+});

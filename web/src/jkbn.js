@@ -86,3 +86,43 @@ export function nouvelId(doc, prefixe) {
   while (pris.has(prefixe + n)) n++;
   return prefixe + n;
 }
+
+/** Colonne « Colonne <n> » ajoutée à droite (n : le nombre de colonnes après l'ajout). */
+export function ajouterColonne(doc) {
+  const columns = [...doc.columns, { id: nouvelId(doc, "col"), name: `Colonne ${doc.columns.length + 1}` }];
+  return { ...doc, columns };
+}
+
+/** Swimlane « Swimlane <n> » ajoutée en bas ; la première reçoit toutes les cartes, dans leur ordre. */
+export function ajouterSwimlane(doc) {
+  const lanes = doc.lanes ?? [];
+  const id = nouvelId(doc, "lane");
+  const cards = lanes.length === 0 ? doc.cards.map((c) => ({ ...c, lane: id })) : doc.cards;
+  return { ...doc, lanes: [...lanes, { id, name: `Swimlane ${lanes.length + 1}` }], cards };
+}
+
+/** Nouveau nom d'une colonne ou d'une swimlane ; `Error` si l'id n'existe pas. */
+export function renommer(doc, id, nom) {
+  const colonne = doc.columns.some((c) => c.id === id);
+  if (!colonne && !(doc.lanes ?? []).some((l) => l.id === id)) throw new Error(`renommer : « ${id} » n'est ni une colonne ni une swimlane`);
+  const nommer = (o) => (o.id === id ? { ...o, name: nom } : o);
+  return colonne ? { ...doc, columns: doc.columns.map(nommer) } : { ...doc, lanes: doc.lanes.map(nommer) };
+}
+
+/** Colonne retirée, avec ses cartes. */
+export function supprimerColonne(doc, id) {
+  if (!doc.columns.some((c) => c.id === id)) throw new Error(`supprimerColonne : colonne « ${id} » inconnue`);
+  return { ...doc, columns: doc.columns.filter((c) => c.id !== id), cards: doc.cards.filter((c) => c.column !== id) };
+}
+
+/** Swimlane retirée, avec ses cartes ; la dernière part seule : les cartes restent, sans `lane`. */
+export function supprimerSwimlane(doc, id) {
+  const lanes = doc.lanes ?? [];
+  if (!lanes.some((l) => l.id === id)) throw new Error(`supprimerSwimlane : swimlane « ${id} » inconnue`);
+  if (lanes.length === 1) return { ...doc, lanes: [], cards: doc.cards.map((c) => {
+    const sans = { ...c };
+    delete sans.lane;
+    return sans;
+  }) };
+  return { ...doc, lanes: lanes.filter((l) => l.id !== id), cards: doc.cards.filter((c) => c.lane !== id) };
+}
