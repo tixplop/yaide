@@ -63,23 +63,29 @@ async function retablir(page) {
   await avancer(page, () => expect(bandeau(page)).toHaveCount(0, { timeout: 300 }));
 }
 
-test("REQ015_AC2_AC6_pendant_la_coupure_on_tape_et_le_bandeau_ne_prend_pas_le_focus", async ({ page }) => {
+test("REQ015_AC2_AC3_AC4_AC6_coupure_sans_focus_vole_retour_sans_ecriture_puis_ctrl_s_ecrit", async ({ page }) => {
   await ouvrirMain(page);
+  await page.evaluate(() => (window.__sans_rechargement = true));
   await couper(page);
-  await expect(editeur(page)).toBeFocused();
-  await taper(page, "// coupure\n");
-  await expect(editeur(page)).toContainText("// coupure");
-  await expect(onglet(page, "main.rs, non sauvegardé")).toBeVisible();
-});
-
-test("REQ015_AC4_sans_ctrl_s_le_retour_n_ecrit_rien_et_le_point_reste", async ({ page }) => {
-  await ouvrirMain(page);
-  await couper(page);
-  await taper(page, "// coupure\n");
-  await gardeContient(page, "// coupure");
-  await retablir(page);
-  expect(fs.readFileSync(main(), "utf8")).toBe(ORIGINE);
-  await expect(onglet(page, "main.rs, non sauvegardé")).toBeVisible();
+  await test.step("REQ015_AC2_AC6_pendant_la_coupure_on_tape_et_le_bandeau_ne_prend_pas_le_focus", async () => {
+    await expect(editeur(page)).toBeFocused();
+    await taper(page, "// coupure\n");
+    await expect(editeur(page)).toContainText("// coupure");
+    await expect(onglet(page, "main.rs, non sauvegardé")).toBeVisible();
+  });
+  await test.step("REQ015_AC4_sans_ctrl_s_le_retour_n_ecrit_rien_et_le_point_reste", async () => {
+    await gardeContient(page, "// coupure");
+    await retablir(page);
+    expect(fs.readFileSync(main(), "utf8")).toBe(ORIGINE);
+    await expect(onglet(page, "main.rs, non sauvegardé")).toBeVisible();
+  });
+  await test.step("REQ015_AC3_apres_le_retour_sans_recharger_ctrl_s_ecrit_et_retire_le_point", async () => {
+    await editeur(page).click();
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => fs.readFileSync(main(), "utf8")).toContain("// coupure");
+    await expect(onglet(page, "main.rs, non sauvegardé")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__sans_rechargement)).toBe(true);
+  });
 });
 
 test("REQ015_AC3_AC5_AC7_ctrl_s_pendant_la_coupure_est_execute_au_retour", async ({ page }) => {
@@ -111,20 +117,6 @@ test("REQ015_AC7_deux_fichiers_en_attente", async ({ page }) => {
   await expect.poll(() => fs.readFileSync(path.join(dossier, "a.txt"), "utf8")).toBe("1a");
   await expect.poll(() => fs.readFileSync(main(), "utf8")).toContain("2fn main");
   await expect(page.getByRole("tab", { name: /non sauvegardé/ })).toHaveCount(0);
-});
-
-test("REQ015_AC3_apres_le_retour_sans_recharger_ctrl_s_ecrit_et_retire_le_point", async ({ page }) => {
-  await ouvrirMain(page);
-  await page.evaluate(() => (window.__sans_rechargement = true));
-  await couper(page);
-  await taper(page, "// tard\n");
-  await retablir(page);
-  await expect(onglet(page, "main.rs, non sauvegardé")).toBeVisible();
-  await editeur(page).click();
-  await page.keyboard.press("Control+s");
-  await expect.poll(() => fs.readFileSync(main(), "utf8")).toContain("// tard");
-  await expect(onglet(page, "main.rs, non sauvegardé")).toHaveCount(0);
-  expect(await page.evaluate(() => window.__sans_rechargement)).toBe(true);
 });
 
 test("REQ016_AC2_AC3_page_fermee_puis_sauvegarde_et_rechargement", async ({ page, browser }) => {
