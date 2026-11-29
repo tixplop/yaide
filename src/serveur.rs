@@ -434,20 +434,30 @@ async fn claude_disponible() -> Response {
 }
 
 async fn ouvrir_claude(State(etat): State<Partage>, corps: Bytes) -> Response {
+    // `reprise` : UUID d'une session à reprendre (REQ-216).
+    let reprise = match corps_json(&corps).map(|v| v["reprise"].clone()) {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(u)) if shells::est_uuid(&u) => Some(u.to_lowercase()),
+        Some(_) => return texte(StatusCode::BAD_REQUEST, "identifiant de session invalide"),
+    };
     let variables = match variables_demandees(&etat, &corps) {
         Ok(v) => v,
+        // Pour une reprise, un environnement disparu est ignoré (AC-216-5).
+        Err(r) if reprise.is_some() && r.status() == StatusCode::NOT_FOUND => Vec::new(),
         Err(r) => return r,
     };
     let registre = etat.shells.clone();
     let projet = etat.projet_dir.clone();
-    let r = tokio::task::spawn_blocking(move || registre.ouvrir_claude(&projet, &variables))
-        .await
-        .unwrap_or_else(|e| Err(e.to_string()));
+    let r = tokio::task::spawn_blocking(move || {
+        registre.ouvrir_claude(&projet, &variables, reprise.as_deref())
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
     match r {
-        Ok(id) => (
+        Ok((id, session)) => (
             StatusCode::CREATED,
             [(header::CONTENT_TYPE, "application/json")],
-            format!("{{\"id\":{id}}}"),
+            format!("{{\"id\":{id},\"session\":\"{session}\"}}"),
         )
             .into_response(),
         Err(raison) => (

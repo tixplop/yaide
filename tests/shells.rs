@@ -1004,11 +1004,7 @@ fn req167_ac4_session_claude_et_autre_shell_ne_declenchent_rien() {
     // Une session Claude (faux `claude`) qui lance `cargo test`.
     let (code, corps) = requete_json(&s, "POST", "/api/claude", "");
     assert_eq!(code, 201, "{corps}");
-    let cid: u32 = corps
-        .trim_start_matches("{\"id\":")
-        .trim_end_matches('}')
-        .parse()
-        .unwrap();
+    let cid = id_de(&corps);
     let mut wc = ws(&s, cid);
     let vu = lire_jusque(&mut wc, "CLAUDE-FINI", 20);
     assert!(vu.contains("RAN1"), "{vu}");
@@ -1022,10 +1018,12 @@ fn ouvrir_avec(s: &Serveur, chemin: &str, environnement: &str) -> u32 {
     let corps = format!("{{\"environnement\":\"{environnement}\"}}");
     let (code, rep) = requete_json(s, "POST", chemin, &corps);
     assert_eq!(code, 201, "{rep}");
-    rep.trim_start_matches("{\"id\":")
-        .trim_end_matches('}')
-        .parse()
-        .unwrap()
+    id_de(&rep)
+}
+
+fn id_de(corps: &str) -> u32 {
+    let v: serde_json::Value = serde_json::from_str(corps).unwrap();
+    v["id"].as_u64().unwrap() as u32
 }
 
 fn definir_env(s: &Serveur, nom: &str, variables: &str) {
@@ -1100,7 +1098,21 @@ fn req183_ac2_ac3_claude_avec_environnement_variables_de_l_environnement_l_empor
         .map(|t| t.contains("FINI"))
         .unwrap_or(false)));
     let t = std::fs::read_to_string(&temoin).unwrap();
-    assert!(t.starts_with("args=\n"), "{t}");
+    let ligne = t.lines().next().unwrap();
+    let uuid = ligne
+        .strip_prefix("args=--session-id ")
+        .unwrap_or_else(|| panic!("{t}"));
+    let p: Vec<&str> = uuid.split('-').collect();
+    assert!(
+        p.len() == 5
+            && [8, 4, 4, 4, 12].iter().zip(&p).all(|(n, x)| x.len() == *n)
+            && uuid
+                .chars()
+                .all(|c| c == '-' || c.is_ascii_digit() || ('a'..='f').contains(&c))
+            && p[2].starts_with('4')
+            && "89ab".contains(&p[3][..1]),
+        "{t}"
+    );
     assert!(t.contains(&format!("pwd={}\n", s.projet.display())), "{t}");
     for v in ["YA_ENV=prod", "LANG=C.UTF-8", "CLAUDECODE=1"] {
         assert!(t.lines().any(|l| l == v), "{v} : {t}");

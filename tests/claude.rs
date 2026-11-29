@@ -111,6 +111,7 @@ fn lancer_avec_env(nom: &str, path: &str, env: &[(&str, &str)]) -> Serveur {
         .env("HOME", &d)
         .stdout(Stdio::null());
     cmd.env("SHELL", "/bin/sh").env("PATH", path);
+    cmd.env_remove("CLAUDE_CONFIG_DIR");
     cmd.envs(env.iter().copied());
     let child = cmd.spawn().unwrap();
     let mut s = Serveur {
@@ -132,11 +133,12 @@ fn lancer_avec_env(nom: &str, path: &str, env: &[(&str, &str)]) -> Serveur {
 fn ouvrir(s: &Serveur) -> u32 {
     let (code, corps) = http(s.port, "POST", "/api/claude", &s.cookie, "");
     assert_eq!(code, 201, "{corps}");
-    corps
-        .trim_start_matches("{\"id\":")
-        .trim_end_matches('}')
-        .parse()
-        .unwrap()
+    id_de(&corps)
+}
+
+fn id_de(corps: &str) -> u32 {
+    let v: serde_json::Value = serde_json::from_str(corps).unwrap();
+    v["id"].as_u64().unwrap() as u32
 }
 
 fn liste(s: &Serveur) -> String {
@@ -349,7 +351,8 @@ fn req068_ac3_commande_arguments_et_dossier_du_projet() {
     let s = lancer("args", &path);
     let _id = ouvrir(&s);
     let t = lire_temoin(&temoin);
-    assert!(t.contains("args=\n"), "{t}");
+    let uuid = uuid_de(&t);
+    assert!(est_uuid_v4(&uuid), "{uuid}");
     assert!(t.contains(&format!("pwd={}\n", s.projet.display())), "{t}");
 }
 
@@ -686,4 +689,191 @@ fn req073_ac1_ac3_claude_et_processus_detache_arretes_par_term_int_hup() {
             }
         }
     });
+}
+
+/// UUID de la ligne `args=--session-id <uuid>` du témoin.
+fn uuid_de(t: &str) -> String {
+    let l = t.lines().find(|l| l.starts_with("args=")).unwrap();
+    l.strip_prefix("args=--session-id ")
+        .unwrap_or_else(|| panic!("{t}"))
+        .to_string()
+}
+
+fn est_uuid_v4(u: &str) -> bool {
+    let p: Vec<&str> = u.split('-').collect();
+    p.len() == 5
+        && [8, 4, 4, 4, 12].iter().zip(&p).all(|(n, x)| x.len() == *n)
+        && u.chars()
+            .all(|c| c == '-' || c.is_ascii_digit() || ('a'..='f').contains(&c))
+        && p[2].starts_with('4')
+        && "89ab".contains(&p[3][..1])
+}
+
+const UUID: &str = "0b9f3c1e-5d2a-4f6b-8a7c-123456789abc";
+
+fn reprise(s: &Serveur, corps: &str) -> (u16, String) {
+    http(s.port, "POST", "/api/claude", &s.cookie, corps)
+}
+
+/// Pose `<dossier>/projects/p/<UUID>.jsonl`.
+fn garder_conversation(dossier: &std::path::Path) {
+    let d = dossier.join("projects/p");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join(format!("{UUID}.jsonl")), "{}\n").unwrap();
+}
+
+#[test]
+fn req216_ac1_chaque_session_a_son_uuid_donne_a_claude() {
+    let (path, temoin) = faux_claude("uuid");
+    let s = lancer("uuid", &path);
+    let (code, corps) = reprise(&s, "");
+    assert_eq!(code, 201, "{corps}");
+    let v: serde_json::Value = serde_json::from_str(&corps).unwrap();
+    let t = lire_temoin(&temoin);
+    let premier = uuid_de(&t);
+    assert!(est_uuid_v4(&premier), "{premier}");
+    assert_eq!(v["session"], premier);
+    std::fs::remove_file(&temoin).unwrap();
+    let (code, corps) = reprise(&s, "");
+    assert_eq!(code, 201, "{corps}");
+    let t = lire_temoin(&temoin);
+    assert_ne!(uuid_de(&t), premier);
+}
+
+#[test]
+fn req216_ac2_reprise_avec_resume_si_la_conversation_est_gardee() {
+    let (path, temoin) = faux_claude("reprise");
+    let d = dossier("reprise-cfg");
+    garder_conversation(&d);
+    let s = lancer_avec_env(
+        "reprise",
+        &path,
+        &[("CLAUDE_CONFIG_DIR", d.to_str().unwrap())],
+    );
+    let (code, corps) = reprise(&s, &format!("{{\"reprise\":\"{UUID}\"}}"));
+    assert_eq!(code, 201, "{corps}");
+    let v: serde_json::Value = serde_json::from_str(&corps).unwrap();
+    assert_eq!(v["session"], UUID);
+    let t = lire_temoin(&temoin);
+    assert!(t.contains(&format!("args=--resume {UUID}\n")), "{t}");
+    assert!(t.contains(&format!("pwd={}\n", s.projet.display())), "{t}");
+    let mut w = ws(&s, id_de(&corps));
+    taper(&mut w, "echo A$((20+22))B\n");
+    lire_jusque(&mut w, "A42B\r\n", 10);
+}
+
+#[test]
+fn req216_ac2_sans_config_dir_le_dossier_est_home_claude() {
+    let (path, temoin) = faux_claude("reprise-home");
+    // `lancer` donne le dossier du test pour `HOME`.
+    let s = lancer("reprise-home", &path);
+    garder_conversation(&s.projet.parent().unwrap().join(".claude"));
+    let (code, corps) = reprise(&s, &format!("{{\"reprise\":\"{UUID}\"}}"));
+    assert_eq!(code, 201, "{corps}");
+    let t = lire_temoin(&temoin);
+    assert!(t.contains(&format!("args=--resume {UUID}\n")), "{t}");
+}
+
+#[test]
+fn req216_ac3_sans_conversation_gardee_session_id_et_meme_uuid() {
+    let (path, temoin) = faux_claude("reprise-vide");
+    let d = dossier("reprise-vide-cfg");
+    // Un fichier d'un autre UUID, et le bon nom trop profond : ne comptent pas.
+    std::fs::create_dir_all(d.join("projects/p/q")).unwrap();
+    std::fs::write(d.join("projects/p/autre.jsonl"), "{}").unwrap();
+    std::fs::write(d.join(format!("projects/p/q/{UUID}.jsonl")), "{}").unwrap();
+    let s = lancer_avec_env(
+        "reprise-vide",
+        &path,
+        &[("CLAUDE_CONFIG_DIR", d.to_str().unwrap())],
+    );
+    let (code, corps) = reprise(&s, &format!("{{\"reprise\":\"{}\"}}", UUID.to_uppercase()));
+    assert_eq!(code, 201, "{corps}");
+    let t = lire_temoin(&temoin);
+    assert!(t.contains(&format!("args=--session-id {UUID}\n")), "{t}");
+}
+
+#[test]
+fn req216_ac5_environnement_relu_a_la_reprise_ou_ignore_s_il_n_existe_plus() {
+    let (path, temoin) = faux_claude("reprise-env");
+    let s = lancer("reprise-env", &path);
+    let def = |v: &str| {
+        let c = format!("{{\"nom\":\"prod\",\"variables\":{{\"YA_ENV\":\"{v}\"}}}}");
+        assert_eq!(
+            http(s.port, "PUT", "/api/environnements", &s.cookie, &c).0,
+            200
+        );
+    };
+    def("prod2");
+    let corps = format!("{{\"reprise\":\"{UUID}\",\"environnement\":\"prod\"}}");
+    let (code, rep) = reprise(&s, &corps);
+    assert_eq!(code, 201, "{rep}");
+    let t = lire_temoin(&temoin);
+    assert!(t.lines().any(|l| l == "YA_ENV=prod2"), "{t}");
+    // Supprimé : la reprise se fait sans environnement. Un autre UUID, la première session vit.
+    let (c, _) = http(s.port, "DELETE", "/api/environnements/prod", &s.cookie, "");
+    assert!(c == 200 || c == 204, "{c}");
+    std::fs::remove_file(&temoin).unwrap();
+    let autre = "1b9f3c1e-5d2a-4f6b-8a7c-123456789abc";
+    let corps = format!("{{\"reprise\":\"{autre}\",\"environnement\":\"prod\"}}");
+    let (code, rep) = reprise(&s, &corps);
+    assert_eq!(code, 201, "{rep}");
+    let t = lire_temoin(&temoin);
+    assert!(!t.contains("YA_ENV="), "{t}");
+    // Un nouveau lancement avec un environnement absent reste refusé (AC-183-5).
+    let (code, _) = reprise(&s, "{\"environnement\":\"prod\"}");
+    assert_eq!(code, 404);
+}
+
+#[test]
+fn req216_ac6_deux_reprises_du_meme_uuid_ne_lancent_qu_un_claude() {
+    let (path, _) = faux_claude("reprise-double");
+    let s = lancer("reprise-double", &path);
+    let corps = format!("{{\"reprise\":\"{UUID}\"}}");
+    let reponses: Vec<(u16, String)> = std::thread::scope(|sc| {
+        let h: Vec<_> = (0..2).map(|_| sc.spawn(|| reprise(&s, &corps))).collect();
+        h.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (c, r) in &reponses {
+        assert_eq!(*c, 201, "{r}");
+    }
+    assert_eq!(reponses[0].1, reponses[1].1);
+    // Un seul terminal : la session suivante reçoit l'id suivant.
+    let id = id_de(&reponses[0].1);
+    assert_eq!(ouvrir(&s), id + 1);
+}
+
+#[test]
+fn req216_ac7_identifiant_invalide_400_sans_rien_lancer_et_acces_refuses() {
+    let (path, temoin) = faux_claude("reprise-refus");
+    let s = lancer("reprise-refus", &path);
+    for mauvais in [
+        "\"abc\"",
+        "42",
+        "\"../../etc/passwd\"",
+        "\"0b9f3c1e-5d2a-4f6b-8a7c-123456789abg\"",
+        "\"\"",
+    ] {
+        let (code, corps) = reprise(&s, &format!("{{\"reprise\":{mauvais}}}"));
+        assert_eq!(
+            (code, corps.as_str()),
+            (400, "identifiant de session invalide"),
+            "{mauvais}"
+        );
+    }
+    let corps = format!("{{\"reprise\":\"{UUID}\"}}");
+    assert_eq!(http(s.port, "POST", "/api/claude", "", &corps).0, 401);
+    let sortie = Command::new("curl")
+        .args(["-sk", "-o", "/dev/null", "-w", "%{http_code}", "-X", "POST"])
+        .arg(format!("https://127.0.0.1:{}/api/claude", s.port))
+        .args(["-H", "Origin: https://autre.example"])
+        .args(["-H", &format!("Cookie: {}", s.cookie)])
+        .args(["--data-binary", &corps])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&sortie.stdout), "403");
+    assert!(!temoin.exists(), "claude a été lancé");
+    let bonne = format!("https://127.0.0.1:{}", s.port);
+    assert_eq!(essayer_ws(s.port, &s.cookie, &bonne, 1).err(), Some(404));
+    assert!(liste(&s).contains("\"shells\":[]"));
 }

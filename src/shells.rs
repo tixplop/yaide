@@ -202,6 +202,8 @@ pub struct Shell {
     terminal: Mutex<Box<dyn MasterPty + Send>>,
     fini: AtomicBool,
     claude: bool,
+    /// UUID de la session d'une session Claude (REQ-216).
+    session: Option<String>,
     /// Code de sortie de l'enfant, -1 tant qu'il n'est pas connu.
     code: AtomicI64,
     registre: Arc<Registre>,
@@ -221,6 +223,8 @@ pub struct Registre {
     clients: AtomicUsize,
     /// Commandes terminées, en attente des déclencheurs (REQ-167).
     commandes: Mutex<Vec<Commande>>,
+    /// Sérialise les reprises de session Claude : un seul `claude` par UUID (AC-216-6).
+    reprises: Mutex<()>,
 }
 
 /// Connexion WebSocket en cours : `Registre::arreter` attend qu'elle soit libérée.
@@ -334,6 +338,54 @@ const VARIABLES_CLAUDE_CODE: &[&str] = &[
     "CLAUDE_PID",
     "AI_AGENT",
 ];
+
+/// UUID v4 aléatoire, en minuscules 8-4-4-4-12.
+fn uuid_v4() -> Result<String, String> {
+    use ring::rand::SecureRandom;
+    let mut o = [0u8; 16];
+    ring::rand::SystemRandom::new()
+        .fill(&mut o)
+        .map_err(|_| "tirage au sort impossible")?;
+    o[6] = (o[6] & 0x0f) | 0x40;
+    o[8] = (o[8] & 0x3f) | 0x80;
+    let h: String = o.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..]
+    ))
+}
+
+/// Vrai si `texte` est un UUID écrit 8-4-4-4-12 en hexadécimal.
+pub fn est_uuid(texte: &str) -> bool {
+    let parties: Vec<&str> = texte.split('-').collect();
+    parties.len() == 5
+        && parties
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(p, n)| p.len() == n && p.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Vrai si Claude Code a gardé la conversation `uuid` : `<uuid>.jsonl` dans un sous-dossier
+/// direct de `projects/` de `$CLAUDE_CONFIG_DIR`, sinon de `~/.claude`.
+fn conversation_gardee(uuid: &str) -> bool {
+    let base = match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+        Some(d) => std::path::PathBuf::from(d),
+        None => match std::env::var_os("HOME") {
+            Some(h) => std::path::PathBuf::from(h).join(".claude"),
+            None => return false,
+        },
+    };
+    let Ok(dossiers) = std::fs::read_dir(base.join("projects")) else {
+        return false;
+    };
+    dossiers
+        .flatten()
+        .any(|d| d.path().join(format!("{uuid}.jsonl")).is_file())
+}
 
 /// Premier fichier exécutable `claude` dans les dossiers du `PATH`, cherché à chaque appel.
 pub fn trouver_claude() -> Option<std::path::PathBuf> {
@@ -453,34 +505,56 @@ impl Registre {
                 None
             }
         };
-        self.lancer(projet, &programme, false, &[], variables, reglage.as_ref())
+        self.lancer(projet, &programme, None, &[], variables, reglage.as_ref())
     }
 
-    /// Session Claude : `claude` sans argument dans le dossier du projet, sans les variables
-    /// d'une session Claude Code parente (sinon Claude Code refuse de démarrer).
+    /// Session Claude dans le dossier du projet, sans les variables d'une session Claude Code
+    /// parente (sinon Claude Code refuse de démarrer). Sans `reprise`, un UUID neuf :
+    /// `claude --session-id <uuid>`. Avec `reprise` (UUID en minuscules), la session encore
+    /// vivante de cet UUID, sinon `--resume` si Claude Code a gardé la conversation, sinon
+    /// `--session-id` (REQ-216). Rend l'id du terminal et l'UUID.
     pub fn ouvrir_claude(
         self: &Arc<Self>,
         projet: &Path,
         variables: &[(String, String)],
-    ) -> Result<u32, String> {
+        reprise: Option<&str>,
+    ) -> Result<(u32, String), String> {
         let chemin = trouver_claude().ok_or("la commande claude est introuvable dans le PATH")?;
         let programme = chemin.to_string_lossy().into_owned();
-        self.lancer(
-            projet,
-            &programme,
-            true,
-            VARIABLES_CLAUDE_CODE,
-            variables,
-            None,
-        )
+        let _verrou = self.reprises.lock().unwrap();
+        let (uuid, option) = match reprise {
+            None => (uuid_v4()?, "--session-id"),
+            Some(u) => {
+                let vivante = self
+                    .liste
+                    .lock()
+                    .unwrap()
+                    .shells
+                    .values()
+                    .find(|s| s.claude && !s.est_fini() && s.session.as_deref() == Some(u))
+                    .map(|s| s.id);
+                if let Some(id) = vivante {
+                    return Ok((id, u.to_string()));
+                }
+                let option = if conversation_gardee(u) {
+                    "--resume"
+                } else {
+                    "--session-id"
+                };
+                (u.to_string(), option)
+            }
+        };
+        let args = [option.to_string(), uuid.clone()];
+        let id = self.lancer(projet, &programme, Some(&uuid), &args, variables, None)?;
+        Ok((id, uuid))
     }
 
     fn lancer(
         self: &Arc<Self>,
         projet: &Path,
         programme: &str,
-        claude: bool,
-        retirer: &[&str],
+        session: Option<&str>,
+        args: &[String],
         variables: &[(String, String)],
         integration: Option<&Integration>,
     ) -> Result<u32, String> {
@@ -492,10 +566,12 @@ impl Registre {
                 pixel_height: 0,
             })
             .map_err(|e| e.to_string())?;
+        let claude = session.is_some();
         let mut cmd = CommandBuilder::new(programme);
         cmd.cwd(projet);
+        cmd.args(args);
         cmd.env("TERM", "xterm-256color");
-        for v in retirer {
+        for v in if claude { VARIABLES_CLAUDE_CODE } else { &[] } {
             cmd.env_remove(v);
         }
         if claude {
@@ -535,6 +611,7 @@ impl Registre {
             terminal: Mutex::new(paire.master),
             fini: AtomicBool::new(false),
             claude,
+            session: session.map(str::to_string),
             code: AtomicI64::new(-1),
             registre: self.clone(),
             id,
