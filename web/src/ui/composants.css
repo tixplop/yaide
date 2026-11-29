@@ -705,6 +705,30 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 /* V-012 : l'aide du dialogue est à 12 px du titre et de la liste (le titre laisse 16 px). */
 .ya-reglages > .ya-aide-liste { margin: -4px 0 12px; }
 
+/* C-001 « Guide utilisateur » (REQ-217) : tant que son dialogue est ouvert, fond et icône du survol. */
+.ya-icon-btn[data-ouvert] { background: var(--bg-400); color: var(--ink); }
+
+/* C-006 : ligne de chapitre du guide (plate, REQ-217). `selection` : fonds de « États » ; `courant` : filet de 2 px. */
+.ya-guide-chapitres { box-sizing: border-box; min-height: 0; padding: var(--space-1); overflow: hidden; background: var(--bg-100); border-right: var(--trait) solid var(--line); }
+.ya-guide-chapitres .liste-ligne { position: relative; height: var(--size-row); padding: 0 var(--space-2) 0 var(--space-3); border-radius: var(--radius-xs); font-size: 12.5px; line-height: 16px; color: var(--ink); }
+.ya-guide-chapitres .liste-libelle { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ya-guide-chapitres .liste-ligne:hover { background: var(--hover); }
+.ya-guide-chapitres .liste-ligne[aria-selected="true"] { background: var(--bg-400); }
+.ya-guide-chapitres .liste:focus-within .liste-ligne[aria-selected="true"] { background: var(--list-focus); }
+.ya-guide-chapitres .liste:not(:focus-within) .liste-courante { background: var(--bg-400); outline: none; }
+.ya-guide-chapitres .liste-ligne[aria-current="true"] { box-shadow: none; }
+.ya-guide-chapitres .liste-ligne[aria-current="true"]::before { content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: var(--trait-fort); background: var(--accent-fg); }
+
+/* C-007 `guide` (REQ-217) : dialogue de lecture centré, deux colonnes, seul le texte défile. */
+.ya-guide { inset: 0; margin: auto; padding: 0; overflow: hidden; width: min(var(--largeur-guide), 100vw - 2 * var(--space-4)); height: min(var(--hauteur-guide), 100vh - 2 * var(--space-4)); max-width: none; border-radius: var(--radius-lg); box-shadow: var(--shadow-popover); grid-template-columns: var(--largeur-chapitres) 1fr; }
+.ya-guide[open] { display: grid; }
+.ya-guide-droite { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-200); }
+.ya-guide-tete { flex: none; box-sizing: border-box; height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-3) 0 var(--space-6); border-bottom: var(--trait) solid var(--line); }
+.ya-guide-tete h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.ya-guide-texte { flex: 1 1 auto; min-height: 0; box-sizing: border-box; overflow-y: auto; padding: var(--space-4) var(--space-6) var(--space-6); }
+.ya-guide-texte:focus-visible { outline: var(--trait-fort) solid var(--accent-fg); outline-offset: -2px; }
+.ya-guide-texte img { display: block; max-width: 100%; height: auto; border: var(--trait) solid var(--line); border-radius: var(--radius-sm); margin: var(--space-3) 0; }
+
 /* C-013 : bouton d'en-tête dont le menu est ouvert. */
 .ya-icon-btn[aria-expanded="true"] { background: var(--bg-400); color: var(--ink); }
 

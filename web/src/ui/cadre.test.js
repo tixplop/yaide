@@ -1224,7 +1224,7 @@ test("REQ101_AC12_regles_css_de_l_indication_du_pointeur_et_du_titre_atteint", (
 });
 
 test("REQ162_AC1_largeur_des_actions_de_la_barre_de_titre_des_deux_cotes", () => {
-  expect(tokens).toMatch(/--largeur-actions-titre:\s*128px;/);
+  expect(tokens).toMatch(/--largeur-actions-titre:\s*154px;/);
   expect(regle(".ya-titlebar")).toContain("grid-template-columns: minmax(var(--largeur-actions-titre), 1fr) minmax(240px, 560px) minmax(var(--largeur-actions-titre), 1fr)");
 });
 

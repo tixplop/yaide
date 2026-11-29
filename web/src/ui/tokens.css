@@ -195,7 +195,10 @@
   --largeur-menu-min: 220px;
   --largeur-info-bulle-max: 480px;
   --largeur-dialogue: 420px;
-  --largeur-actions-titre: 128px;
+  --largeur-guide: 1040px;
+  --hauteur-guide: 720px;
+  --largeur-chapitres: 240px;
+  --largeur-actions-titre: 154px;
   --largeur-toast: 360px;
   --largeur-noeuds: 280px;
   --largeur-colonne-kanban: 272px;

@@ -139,7 +139,15 @@ export function bouton({
   b.definirActif = (oui) => b.toggleAttribute("data-actif", Boolean(oui));
   if (actif !== undefined) b.definirActif(actif);
   // Lancement en cours (commande « opencode ») : le bouton reste actif et garde le focus.
-  b.definirOccupe = (oui) => (oui ? b.setAttribute("aria-busy", "true") : b.removeAttribute("aria-busy"));
+  // Une commande qui ouvre un dialogue (« Guide utilisateur », REQ-217) dit aussi `aria-disabled` : un clic de plus ne fait rien.
+  b.definirOccupe = (oui) => {
+    if (oui) b.setAttribute("aria-busy", "true");
+    else b.removeAttribute("aria-busy");
+    if (ouvreDialogue) {
+      if (oui) b.setAttribute("aria-disabled", "true");
+      else b.removeAttribute("aria-disabled");
+    }
+  };
   b.definirOuvert = (oui) => b.setAttribute("aria-expanded", String(Boolean(oui)));
   let badge = null;
   b.definirCompteur = (n) => {
@@ -184,7 +192,7 @@ export function bouton({
   b.definirInactif = (oui) => (oui ? b.setAttribute("aria-disabled", "true") : b.removeAttribute("aria-disabled"));
   if (inactif) b.definirInactif(true);
   b.addEventListener("click", (ev) => {
-    if (taille !== "barre" && b.getAttribute("aria-disabled") === "true" && !b.hasAttribute("aria-busy")) ev.stopImmediatePropagation();
+    if (taille !== "barre" && b.getAttribute("aria-disabled") === "true" && (ouvreDialogue || !b.hasAttribute("aria-busy"))) ev.stopImmediatePropagation();
   });
   if (taille === "barre") {
     // Taille « barre » : le bouton reste actif pour garder le focus ; en cours, `aria-disabled` et un clic sans effet.

@@ -533,6 +533,15 @@ export function liste({ variante = "plate", lignes, groupes, selection, multiple
     nommer(e, id, undefined);
   }
 
+  // Chapitre affiché (REQ-217) : `aria-current` change de ligne, la sélection ne bouge pas.
+  racine.definirCourant = (id) => {
+    if (!elements.has(id)) throw new Error(`liste : ligne inconnue « ${id} »`);
+    for (const [i, e] of elements) {
+      if (i === id) e.setAttribute("aria-current", "true");
+      else e.removeAttribute("aria-current");
+    }
+  };
+
   // Applique les seuls changements de `base` : les éléments de ligne, le focus, la sélection et le défilement restent.
   racine.mettreAJourBase = (nouvelles) => {
     for (const l of nouvelles) {

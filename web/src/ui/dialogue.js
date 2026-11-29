@@ -1,7 +1,7 @@
 import { bouton } from "./bouton.js";
 import { liste } from "./liste.js";
 
-const POSITIONS = ["centre", "milieu", "palette", "reglages"];
+const POSITIONS = ["centre", "milieu", "palette", "reglages", "guide"];
 let compteur = 0;
 
 export function dialogue({ titre, contenu = [], actions = [], focusInitial, position = "centre", sansChamp = false, aide, sections, focusFermeture, surAnnuler }) {
@@ -12,8 +12,9 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
   if (sections && position !== "reglages") throw new Error("dialogue : sections demande la position « reglages »");
   if (focusFermeture && position !== "milieu") throw new Error("dialogue : focusFermeture demande la position « milieu »");
   if (!POSITIONS.includes(position)) throw new Error(`dialogue : position inconnue « ${position} »`);
+  if (position === "guide" && (contenu.length !== 2 || actions.length !== 1)) throw new Error("dialogue : guide demande la liste, le texte et « Fermer » seul");
   const el = document.createElement("dialog");
-  el.className = { centre: "dialogue", milieu: "dialogue ya-milieu", palette: "dialogue ya-palette", reglages: "dialogue ya-reglages" }[position];
+  el.className = { centre: "dialogue", milieu: "dialogue ya-milieu", palette: "dialogue ya-palette", reglages: "dialogue ya-reglages", guide: "dialogue ya-guide" }[position];
   if (sansChamp) {
     el.classList.add("ya-palette-sans-champ");
     el.tabIndex = -1;
@@ -26,7 +27,31 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
     h.id = `dialogue-${++compteur}-titre`;
     h.textContent = titre;
     el.setAttribute("aria-labelledby", h.id);
-    el.append(h);
+    if (position === "guide") {
+      // Dialogue de lecture (REQ-217) : la liste à gauche ; à droite la tête (titre, « Fermer »), puis le texte, seul à défiler.
+      el.setAttribute("aria-modal", "true");
+      h.className = "";
+      const [chapitres, texte] = contenu;
+      const gauche = document.createElement("div");
+      gauche.className = "ya-guide-chapitres";
+      gauche.append(chapitres);
+      texte.classList.add("ya-guide-texte");
+      const tete = document.createElement("div");
+      tete.className = "ya-guide-tete";
+      tete.append(h, ...actions);
+      const droite = document.createElement("div");
+      droite.className = "ya-guide-droite";
+      droite.append(tete, texte);
+      el.append(gauche, droite);
+      // Tab boucle liste, texte, « Fermer » (le texte vient après la tête dans le DOM, pas à l'écran).
+      el.addEventListener("keydown", (e) => {
+        if (e.key !== "Tab") return;
+        e.preventDefault();
+        const ordre = [chapitres, texte, actions[0]];
+        const i = ordre.indexOf(document.activeElement);
+        ordre[(i + (e.shiftKey ? ordre.length - 1 : 1)) % ordre.length].focus();
+      });
+    } else el.append(h);
   }
   if (sections) {
     el.classList.add("ya-reglages-sections");
@@ -43,11 +68,13 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
   if (aide) poserAide(aide);
   const corps = document.createElement("div");
   corps.className = "dialogue-contenu";
-  corps.append(...contenu);
-  el.append(corps);
+  if (position !== "guide") {
+    corps.append(...contenu);
+    el.append(corps);
+  }
   // « Liste et fiche » : le C-003 de résultat est hors de la partie qui défile, entre elle et les actions.
   let resultat = null;
-  if (actions.length) {
+  if (actions.length && position !== "guide") {
     const pied = document.createElement("div");
     pied.className = "dialogue-actions";
     pied.append(...actions);
@@ -57,8 +84,8 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
     e.preventDefault();
     surAnnuler();
   });
-  // Palette sans champ : un clic sur le fond (hors du dialogue) vaut Échap.
-  if (sansChamp) {
+  // Palette sans champ, guide : un clic sur le fond (hors du dialogue) vaut Échap.
+  if (sansChamp || position === "guide") {
     el.addEventListener("click", (e) => {
       if (e.target !== el) return;
       const r = el.getBoundingClientRect();
@@ -84,7 +111,7 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
     element: el,
     ouvrir() {
       origine = document.activeElement;
-      document.body.append(el);
+      if (!el.isConnected) document.body.append(el);
       el.showModal();
       // Le contour de focus s'affiche dès l'ouverture, même après un clic à la souris.
       if (position === "milieu" && focusInitial.poserFocus) focusInitial.poserFocus();
@@ -92,7 +119,8 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
     },
     fermer({ rendreFocus = true } = {}) {
       el.close();
-      el.remove();
+      // Le guide est caché, pas détruit : il rouvre au même chapitre et au même défilement.
+      if (position !== "guide") el.remove();
       if (focusFermeture) focusFermeture.focus();
       else if (rendreFocus) origine?.focus?.({ preventScroll: true });
     },
