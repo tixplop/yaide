@@ -8,8 +8,12 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as demarrer from "./demarrer.mjs";
 import * as ecran from "./ecran.mjs";
+import * as editeur from "./editeur.mjs";
+import * as fichiers from "./fichiers.mjs";
+import * as markdown from "./markdown.mjs";
+import * as recherche from "./recherche.mjs";
 
-export const CHAPITRES = { demarrer, ecran };
+export const CHAPITRES = { demarrer, ecran, fichiers, editeur, markdown, recherche };
 export const NOMS = Object.values(CHAPITRES).flatMap((c) => c.noms);
 
 const IMAGES = path.resolve("web/guide/images");
@@ -21,7 +25,7 @@ async function main(choisis) {
   fs.mkdirSync(path.resolve(".test-data"), { recursive: true });
   process.env.TMPDIR = path.resolve(".test-data");
   const { chromium } = await import("@playwright/test");
-  const { lancerYaide, depotExemple } = await import("../aides.js");
+  const { lancerYaide, depotExemple, ouvrirYaide } = await import("../aides.js");
   const yaide = await lancerYaide({ dossier: depotExemple("exemple") });
   const navigateur = await chromium.launch();
   try {
@@ -36,7 +40,7 @@ async function main(choisis) {
         if (cible?.clip) await page.screenshot({ path: fichier, clip: cible.clip });
         else await (cible ?? page).screenshot({ path: fichier });
       };
-      await CHAPITRES[c].jouer({ page, yaide, ecrire });
+      await CHAPITRES[c].jouer({ page, yaide, ecrire, ouvrir: (options) => ouvrirYaide(page, yaide.origine, "mdp", { shell: false, ...options }) });
       await contexte.close();
     }
   } finally {

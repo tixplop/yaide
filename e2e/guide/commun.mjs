@@ -1,0 +1,29 @@
+// Aides communes aux scénarios de capture du guide (REQ-217, DEC-135).
+import fs from "node:fs";
+import path from "node:path";
+
+/** Écrit un fichier du projet d'exemple (dossiers créés au besoin). */
+export function ecrireFichier(yaide, chemin, texte) {
+  const f = path.join(yaide.dossier, chemin);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, texte);
+}
+
+export const NOTES = `# Notes de la semaine
+
+Un **texte** en gras, un peu d'*italique* et du \`code\`.
+
+| Jour | Tâche | Durée |
+| --- | --- | --- |
+| Lundi | Relire le guide | 2 h |
+| Mardi | Écrire les tests | 3 h |
+
+- [x] Ouvrir le projet
+- [ ] Rédiger la suite
+`;
+
+/** Le haut d'un élément, sur `hauteur` px au plus. */
+export async function clipHaut(locator, hauteur) {
+  const b = await locator.boundingBox();
+  return { x: b.x, y: b.y, width: b.width, height: Math.min(b.height, hauteur) };
+}
