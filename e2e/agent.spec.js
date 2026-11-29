@@ -175,7 +175,7 @@ test("REQ056_parcours_19_regler_l_agent_et_corriger_un_fichier", async ({ page }
   expect(premiere.chemin).toBe("/v1/messages");
   expect(premiere.entetes["x-api-key"]).toBe("sk-test");
   expect(JSON.stringify(premiere.corps)).toContain("regle-maison-42");
-  expect(premiere.corps.tools.map((t) => t.name).sort()).toEqual(["bash", "edit", "get_config", "glob", "list_agents", "read", "run_workflow", "save_agent", "save_interface", "save_mcp_server", "save_profile", "save_provider", "subagent", "webfetch", "websearch", "whiteboard_read", "whiteboard_write", "write"]);
+  expect(premiere.corps.tools.map((t) => t.name).sort()).toEqual(["bash", "edit", "get_config", "glob", "kanban_read", "kanban_write", "list_agents", "read", "run_workflow", "save_agent", "save_interface", "save_mcp_server", "save_profile", "save_provider", "subagent", "webfetch", "websearch", "whiteboard_read", "whiteboard_write", "write"]);
   expect(JSON.stringify(faux.recues[1].corps.messages)).toContain("Exit code: 101");
   expect(faux.recues).toHaveLength(4);
 });
@@ -1520,7 +1520,7 @@ test("REQ163_AC1_AC2_AC6_AC9_REQ204_AC7_REQ205_AC8_parcours_128_129_165_declench
   await expect(ajouter).toHaveAttribute("aria-expanded", "false");
   await ajouter.click();
   await expect(ajouter).toHaveAttribute("aria-expanded", "true");
-  await expect(menu.getByRole("menuitem")).toHaveText(["Fichier", "Dossier", "Commit", "Commande shell", "Configuration de Yaide", "Planification"]);
+  await expect(menu.getByRole("menuitem")).toHaveText(["Fichier", "Dossier", "Commit", "Commande shell", "Configuration de Yaide", "Planification", "Kanban"]);
   await expect(menu.getByRole("menuitem", { name: "Fichier" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
@@ -1694,7 +1694,7 @@ test("REQ163_AC1_AC2_AC6_AC9_REQ204_AC7_REQ205_AC8_parcours_128_129_165_declench
   expect(lire().declencheurs).toEqual([cinq[0], cinq[1], cinq[3], cinq[4]]);
 });
 
-test("REQ174_AC6_fiche_a_cinq_declencheurs_defilee_en_bas_le_menu_des_six_commandes_est_entier_au_dessus_du_bouton", async ({ page, browserName }) => {
+test("REQ174_AC6_fiche_a_cinq_declencheurs_defilee_en_bas_le_menu_des_sept_commandes_est_entier_au_dessus_du_bouton", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
   const dossier = depotAgent();
   const dossierAgent = path.join(dossier, ".yaide", "agents", "relecteur");
@@ -1723,15 +1723,15 @@ test("REQ174_AC6_fiche_a_cinq_declencheurs_defilee_en_bas_le_menu_des_six_comman
   await ajouter.click();
   const menu = page.getByRole("menu", { name: "Ajouter un déclencheur" });
   const items = menu.getByRole("menuitem");
-  await expect(items).toHaveCount(6);
-  await expect(items.last()).toHaveText("Planification");
+  await expect(items).toHaveCount(7);
+  await expect(items.last()).toHaveText("Kanban");
   const bouton = await ajouter.boundingBox();
   const boite = await menu.boundingBox();
   const fenetre = page.viewportSize();
   expect(boite.y).toBeGreaterThanOrEqual(0);
   expect(boite.y + boite.height).toBeLessThanOrEqual(fenetre.height);
   expect(boite.y + boite.height).toBeLessThanOrEqual(bouton.y + 1);
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     const m = await items.nth(i).boundingBox();
     expect(m.y).toBeGreaterThanOrEqual(boite.y - 1);
     expect(m.y + m.height).toBeLessThanOrEqual(boite.y + boite.height + 1);
