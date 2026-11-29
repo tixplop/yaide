@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { depotExemple, lancerYaide, nomLigne, ouvrirYaide, tailleStable, avancer, temoin } from "./aides.js";
+import { depotExemple, gardeContient, lancerYaide, nomLigne, ouvrirYaide, tailleStable, avancer, temoin, saisir } from "./aides.js";
 
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium seul (DEC-037)");
 
@@ -150,4 +150,63 @@ test("REQ068_parcours_31_erreur_puis_deux_sessions", async ({ page }) => {
 
   // 4. Menu des onglets, « Fermer tous les onglets » (AC-068-8, AC-068-19) :
   // editeur.test.js REQ068_AC8_croix_suppr_et_menu_ferment_et_arretent, REQ068_AC19_fermer_tous_claude_d_abord_puis_sauvegarder.
+});
+
+test("REQ216_AC2_AC4_onglet_claude_repris_apres_sigterm_puis_sigkill", async ({ page }) => {
+  const dossier = depotExemple();
+  const note = temoin();
+  // Le faux Claude garde sa conversation (`<uuid>.jsonl`) au premier lancement, note ses arguments et son dossier, puis ce qu'on lui tape.
+  const claude = fauxClaude(
+    `case "$1" in --session-id) mkdir -p "$HOME/.claude/projects/x"; : > "$HOME/.claude/projects/x/$2.jsonl";; esac
+echo "$(pwd -P) $*" >> "${note}"
+while read l; do echo "recu $l" >> "${note}"; done`,
+  );
+  yaide = await lancerYaide({ dossier, claude });
+  await page.setViewportSize({ width: 1700, height: 1000 });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await ligne(page, "README.md").click();
+  await boutonClaude(page).click();
+  await expect(onglet(page, "Claude 1")).toHaveAttribute("aria-selected", "true");
+  // « Claude 1 » dans le second groupe, nommé « revue ».
+  const premier = page.locator(".cadre-groupe").first();
+  const b = await premier.boundingBox();
+  const barre = await premier.getByRole("tablist").boundingBox();
+  await saisir(page, onglet(page, "Claude 1"));
+  await page.mouse.move(b.x + b.width - 12, barre.y + barre.height + (b.y + b.height - barre.y - barre.height) / 2, { steps: 8 });
+  await expect(premier.locator('[data-depot="droite"]')).toHaveCount(1);
+  await page.mouse.up();
+  await expect(page.locator(".cadre-groupe")).toHaveCount(2);
+  await onglet(page, "Claude 1").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Renommer l'onglet…" }).click();
+  await page.getByRole("textbox", { name: "Nom de l'onglet" }).fill("revue");
+  await page.keyboard.press("Enter");
+  await gardeContient(page, "revue");
+  const lancements = () => fs.readFileSync(note, "utf8").split("\n").filter((l) => l.includes("--"));
+  await expect.poll(lancements).toHaveLength(1);
+  const [, args] = lancements()[0].split(" ");
+  expect(args).toBe("--session-id");
+  const uuid = lancements()[0].split(" ")[2];
+  const reel = fs.realpathSync(dossier);
+
+  const verifier = async (n, mot) => {
+    await page.reload();
+    const second = page.locator(".cadre-groupe").nth(1);
+    await expect(second.getByRole("tab", { name: "revue" })).toBeVisible();
+    await expect(page.locator(".cadre-groupe").first().getByRole("tab", { name: "revue" })).toHaveCount(0);
+    await expect.poll(lancements).toHaveLength(n);
+    expect(lancements()[n - 1]).toBe(`${reel} --resume ${uuid}`);
+    await second.getByRole("tab", { name: "revue" }).click();
+    await expect(saisie(page)).toBeFocused();
+    await expect(page.locator(".claude .terminal-attente")).toBeHidden();
+    await page.keyboard.type(mot);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => fs.readFileSync(note, "utf8")).toContain(`recu ${mot}`);
+  };
+  // AC-216-2 : arrêt par SIGTERM.
+  yaide = await yaide.relancer();
+  await verifier(2, "un");
+  // AC-216-4 : arrêt par SIGKILL.
+  await yaide.tuer();
+  yaide = await yaide.relancer();
+  await verifier(3, "deux");
 });

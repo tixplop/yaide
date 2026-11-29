@@ -912,13 +912,93 @@ test("REQ068_AC17_rechargement_focus_sur_l_onglet", async () => {
   expect(document.activeElement).toBe(faux.vues[0].corps.querySelector("textarea"));
 });
 
-test("REQ068_AC9_instance_changee_onglet_retire", async () => {
-  gardes([fichierGarde("main.rs"), claudeGarde("a", 1, "ancienne")], "\0claude:a");
+const reprises = [];
+function brancherReprise(reponse) {
+  const base = fetch;
+  vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+    if (init?.method === "POST" && String(url).includes("/api/claude")) {
+      reprises.push(JSON.parse(init.body));
+      return reponse();
+    }
+    return base(url, init);
+  }));
+}
+const repondre = (corps) => () => ({ ok: true, status: 201, json: async () => corps, text: async () => "" });
+
+test("REQ068_AC9_REQ216_AC10_instance_changee_onglet_repris_meme_nom_titre_icone_et_focus_sur_l_onglet", async () => {
+  reprises.length = 0;
+  const ancien = { ...claudeGarde("a", 2, "ancienne"), session: "u-1", environnement: "prod", nomDonne: "revue" };
+  gardes([fichierGarde("main.rs"), ancien, claudeGarde("b", 1, "ancienne")], "\0claude:a");
   const { e } = monterClaude({}, true);
+  brancherReprise(repondre({ id: "n1", session: "u-1" }));
   await e.restaurer();
-  expect(nomsOnglets()).toEqual(["main.rs"]);
+  // La reprise est demandée avec l'UUID et l'environnement ; l'onglet sans session (d'avant) est retiré.
+  expect(reprises).toEqual([{ environnement: "prod", reprise: "u-1" }]);
+  expect(nomsOnglets()).toEqual(["main.rs", "revue"]);
+  expect(faux.vues.map((v) => [v.id, v.nom])).toEqual([["n1", "Claude 2"]]);
+  const t = onglet("revue");
+  expect(t.title).toBe("Claude Code dans ~/code/projet");
+  expect(t.querySelector("svg[data-icone=asterisk]")).not.toBeNull();
+  expect(actifNom()).toBe("revue");
+  expect(document.activeElement).toBe(t);
+  expect(faux.vues[0].focus).not.toHaveBeenCalled();
+  // L'onglet repris garde la session et l'environnement, avec la nouvelle instance.
+  const { ecrire } = await import("../stockage.js");
+  ecrire.mockClear();
+  e.ouvrirClaude({ id: "z" });
+  await vi.waitFor(() => expect(ecrire).toHaveBeenCalled());
+  expect(ecrire.mock.calls.at(-1)[1].liste).toContainEqual({ groupe: "g1", claude: true, id: "n1", numero: 2, instance: "i1", session: "u-1", environnement: "prod", nomDonne: "revue" });
+});
+
+test("REQ216_AC8_claude_quitte_avec_le_code_1_a_la_reprise_l_onglet_reste_et_le_reste_continue", async () => {
+  gardes([fichierGarde("main.rs"), { ...claudeGarde("a", 1, "ancienne"), session: "u-1" }], "main.rs");
+  const { e } = monterClaude({}, true);
+  brancherReprise(repondre({ id: "n1", session: "u-1" }));
+  await e.restaurer();
+  expect(nomsOnglets()).toEqual(["main.rs", "Claude 1"]);
+  // La vue pose le message d'AC-068-15 (claude.test.js) ; l'éditeur garde l'onglet, session non fermée.
+  faux.vues[0].surFin({ code: 1 });
+  expect(nomsOnglets()).toEqual(["main.rs", "Claude 1"]);
+  expect(fermes()).toEqual([]);
+  e.ouvrir({ chemin: "autre.rs", contenu: "x", version: "1" });
+  expect(nomsOnglets()).toEqual(["main.rs", "Claude 1", "autre.rs"]);
+});
+
+test("REQ216_reprise_refusee_ou_coupee_l_onglet_est_retire_et_le_reste_continue", async () => {
+  for (const reponse of [() => ({ ok: false, status: 503, text: async () => "claude a quitté" }), () => { throw new TypeError("coupure"); }]) {
+    document.body.replaceChildren();
+    gardes([fichierGarde("main.rs"), { ...claudeGarde("a", 1, "ancienne"), session: "u-1" }], "main.rs");
+    const { e } = monterClaude({}, true);
+    brancherReprise(reponse);
+    await e.restaurer();
+    expect(nomsOnglets()).toEqual(["main.rs"]);
+    expect(actifNom()).toBe("main.rs");
+  }
+});
+
+test("REQ216_AC9_onglet_cache_sans_reprise_puis_repris_a_sa_place", async () => {
+  reprises.length = 0;
+  const liste = [fichierGarde("a.rs"), { ...claudeGarde("a", 1, "ancienne"), session: "u-1" }, fichierGarde("b.rs")];
+  gardes(liste, "a.rs");
+  const { e } = monterClaude({ claude: false }, true);
+  brancherReprise(repondre({ id: "n1", session: "u-1" }));
+  await e.restaurer();
+  expect(nomsOnglets()).toEqual(["a.rs", "b.rs"]);
+  expect(reprises).toEqual([]);
   expect(faux.vues.length).toBe(0);
-  expect(actifNom()).toBe("main.rs");
+  const { ecrire } = await import("../stockage.js");
+  ecrire.mockClear();
+  e.ouvrir({ chemin: "c.rs", contenu: "x", version: "1" });
+  await vi.waitFor(() => expect(ecrire).toHaveBeenCalled());
+  expect(ecrire.mock.calls.at(-1)[1].liste.map((g) => g.chemin ?? `${g.id}:${g.session}`)).toEqual(["a.rs", "a:u-1", "b.rs", "c.rs"]);
+  // Claude réactivé, page rechargée : l'onglet revient à sa place, repris.
+  document.body.replaceChildren();
+  gardes(liste, "a.rs");
+  const { e: e2 } = monterClaude({}, true);
+  brancherReprise(repondre({ id: "n2", session: "u-1" }));
+  await e2.restaurer();
+  expect(nomsOnglets()).toEqual(["a.rs", "Claude 1", "b.rs"]);
+  expect(reprises).toEqual([{ reprise: "u-1" }]);
 });
 
 test("REQ018_fichiers_et_claude_restaures_dans_l_ordre", async () => {

@@ -61,6 +61,7 @@ export async function lancerYaide({ motDePasse = "mdp", dossier = depotExemple()
   const cwd = binaire ? path.dirname(binaire) : undefined;
   const exe = binaire ?? "target/debug/yaide";
   const env = { ...process.env, XDG_CONFIG_HOME: path.join(racine, "cfg"), HOME: home, PATH: pathSansAides(claude, opencode), YAIDE_URL_RELEASES: releases };
+  delete env.CLAUDE_CONFIG_DIR; // le dossier de Claude Code est celui de HOME, pas celui de la machine
   if (intervalle) env.YAIDE_INTERVALLE_BASE_MS = String(intervalle);
   if (outils) env.PATH = `${outils}${path.delimiter}${env.PATH}`;
   if (shell) env.SHELL = shell;
@@ -106,6 +107,11 @@ export async function lancerYaide({ motDePasse = "mdp", dossier = depotExemple()
     /** SIGTERM, puis attend la fin du processus. */
     arreter: async () => {
       proc.kill();
+      await sorti;
+    },
+    /** SIGKILL, puis attend la fin du processus : un arrêt sans aucune sortie propre. */
+    tuer: async () => {
+      proc.kill("SIGKILL");
       await sorti;
     },
     /** Arrête Yaide et le relance sur le même port, avec la même configuration. */

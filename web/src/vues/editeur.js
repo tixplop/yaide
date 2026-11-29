@@ -1,4 +1,4 @@
-import { adresseApercu, arreterWorkflow, depublierWorkflow, ecrireFichier, ecrireWorkflow, executionWorkflow, fermerShell, jetonApercu, lireFichier, lireWorkflow, listerAgents, listerChemins, oublierJetonApercu, listeShells, publierWorkflow, versionsFichiers } from "../api.js";
+import { adresseApercu, arreterWorkflow, ouvrirClaude as relancerClaude, depublierWorkflow, ecrireFichier, ecrireWorkflow, executionWorkflow, fermerShell, jetonApercu, lireFichier, lireWorkflow, listerAgents, listerChemins, oublierJetonApercu, listeShells, publierWorkflow, versionsFichiers } from "../api.js";
 import { decider, texteAttente } from "../brouillons.js";
 import { decisionDisque } from "../disque.js";
 import { formatable, formater as formaterTexte } from "../formatage.js";
@@ -78,7 +78,7 @@ const avecApercu = (chemin) => /\.(md|markdown|html|htm|svg|mmd)$/i.test(chemin)
  * Un onglet de workflow (REQ-191) l'est aussi : `{ workflow: true, fichier, nom, publie }`, sa clé `chemin` (`.yaide/workflows/<fichier>.json`) ne désigne aucun fichier lu par la route des fichiers.
  * Le champ `agent` d'un onglet désigne un sous-agent opencode : l'onglet Agent a son propre drapeau.
  * Chaque onglet a un `groupe` ; `barre`, `fil`, `code` et `question` sont ceux du premier groupe, `groupes()` rend l'arbre de tous.
- * Rend `{ definirStatuts(statuts), barre, fil, code, groupes(), questions(), deplacer(id, groupe, zone), lecture(oui), definirEtat(etat), ouvrir(…), ouvrirClaude({ id }), ouvrirAgent({ equipe, message }), relireReglagesAgents(), ouvrirOpencode({ sessionId, titre, environnement }), ouvrirWorkflow(fichier), workflowModifie(fichier), etatWorkflow(fichier, publie), renomme(…), supprime(…), restaurer(), detruire() }`.
+ * Rend `{ definirStatuts(statuts), barre, fil, code, groupes(), questions(), deplacer(id, groupe, zone), lecture(oui), definirEtat(etat), ouvrir(…), ouvrirClaude({ id, session, environnement }), ouvrirAgent({ equipe, message }), relireReglagesAgents(), ouvrirOpencode({ sessionId, titre, environnement }), ouvrirWorkflow(fichier), workflowModifie(fichier), etatWorkflow(fichier, publie), renomme(…), supprime(…), restaurer(), detruire() }`.
  */
 export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () => {}, surAttente = () => {}, surActif = () => {}, surCourant = () => {}, surSauvegarde = () => {}, surCtrlS = () => {}, surGroupes = () => {}, surLien = () => {}, claude = true, agents = true }) {
   const liste = []; // { chemin, groupe, zone, disque (texte de base), version (de base), apercu, hybride, modifie, question, supprime, avis }
@@ -311,7 +311,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   }
 
   function gardeSansNom(o) {
-    if (o.claude) return { groupe: o.groupe, claude: true, id: o.id, numero: o.numero, instance: o.instance };
+    if (o.claude) return { groupe: o.groupe, claude: true, id: o.id, numero: o.numero, instance: o.instance, ...(o.session === undefined ? {} : { session: o.session }), ...(o.environnement === undefined ? {} : { environnement: o.environnement }) };
     if (o.conversationAgent) return { groupe: o.groupe, conversationAgent: true, numero: o.numero, conversation: o.conversation };
     if (o.opencode) {
       const env = o.environnement === undefined ? {} : { environnement: o.environnement };
@@ -1297,8 +1297,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
 
   // ---- Onglets Claude (REQ-068) ----
 
-  function creerClaude({ id, numero, instance }) {
+  function creerClaude({ id, numero, instance, session, environnement }) {
     const o = { claude: true, id, numero, instance, groupe: courant, chemin: CLAUDE + id, modifie: false };
+    if (typeof session === "string") o.session = session; // UUID de la session de Claude Code, pour la reprise (REQ-216)
+    if (typeof environnement === "string" && environnement) o.environnement = environnement;
     o.vue = vueClaude({ id, nom: `Claude ${numero}`, surFin: (fin) => finClaude(o, fin) });
     // Le corps de la vue joue le rôle de la zone de code : masqué, détruit, retiré comme elle.
     o.zone = o.vue.corps;
@@ -1319,9 +1321,9 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   }
 
   /** Ouvre « Claude <n> » (plus petit numéro libre) à droite des onglets, actif, le focus dans son terminal. */
-  function ouvrirClaude({ id }) {
+  function ouvrirClaude({ id, session, environnement }) {
     dernierGeste++;
-    const o = creerClaude({ id, numero: plusPetitNumeroLibre(liste.filter((x) => x.claude).map((x) => x.numero)) });
+    const o = creerClaude({ id, session, environnement, numero: plusPetitNumeroLibre(liste.filter((x) => x.claude).map((x) => x.numero)) });
     actif = o.chemin;
     afficher();
     o.vue.focus();
@@ -2101,15 +2103,25 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   async function restaurer() {
     const gardes = await retrouver();
     const instance = claude && gardes.liste.some((g) => g.claude) ? (await listeShells())?.instance : undefined;
+    // Yaide relancé : chaque onglet Claude gardé avec sa session en demande la reprise, avec les autres lectures (REQ-216).
+    const reprisesEnCours = gardes.liste.map((g) => (g.claude && instance && g.instance && g.instance !== instance && typeof g.session === "string" ? relancerClaude({ environnement: g.environnement, reprise: g.session }) : null));
     const lus = await Promise.all(gardes.liste.map((g) => (g.claude || g.opencode || g.conversationAgent ? null : g.workflow ? lireGardeWorkflow(g) : estImage(g.chemin) ? null : lireGarde(g))));
     const jeton = gardes.liste.some((g) => g.chemin && estImage(g.chemin)) ? await jetonApercu() : null;
+    const reprises = await Promise.all(reprisesEnCours);
     if (detruit) return;
     lectures--;
+    // Un onglet repris prend le nouvel id ; sans reprise (refus, coupure, garde d'avant cette version) il garde son ancienne instance et est retiré plus bas.
+    const gardesLues = gardes.liste;
+    gardes.liste = gardes.liste.map((g, i) => (reprises[i]?.id === undefined ? g : { ...g, id: reprises[i].id, session: reprises[i].session, instance }));
     const aVerifier = [];
     let precedent = null;
     const prefere = actif === DIFF || trouver(actif) ? actif : null; // choisi par l'utilisateur pendant la lecture
     const dejaLa = new Set(liste);
     installerDisposition(gardes.disposition);
+    // L'onglet repris a un nouvel id : l'onglet actif des groupes le suit.
+    const anciens = new Map(reprises.flatMap((r, i) => (r?.id === undefined ? [] : [[CLAUDE + gardesLues[i].id, CLAUDE + r.id]])));
+    for (const g of groupes.values()) if (anciens.has(g.actif)) g.actif = anciens.get(g.actif);
+    actif = groupes.get(courant).actif;
     gardes.liste.forEach((g, i) => {
       if (g.claude && !claude) {
         cachees.push({ garde: g, apres: precedent });

@@ -69,9 +69,10 @@ export async function claudeDisponible() {
   return (await r.json()).disponible === true;
 }
 
-/** Renvoie `{ id }`, `{ erreur: raison }` (503) ; `{ coupure: true }` sans réponse. */
-export async function ouvrirClaude(environnement) {
-  const r = await appeler("/api/claude", avecEnvironnement(environnement));
+/** Renvoie `{ id, session }`, `{ erreur: raison }` (503) ; `{ coupure: true }` sans réponse. `reprise` : UUID de la session à reprendre après un redémarrage (REQ-216). */
+export async function ouvrirClaude({ environnement, reprise } = {}) {
+  const corps = { ...(environnement === undefined ? {} : { environnement }), ...(reprise === undefined ? {} : { reprise }) };
+  const r = await appeler("/api/claude", Object.keys(corps).length === 0 ? { method: "POST" } : json("POST", corps));
   if (!r) return { coupure: true };
   if (r.status === 201) return r.json();
   return { erreur: (await r.text()).trim() || `erreur ${r.status}` };

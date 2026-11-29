@@ -91,11 +91,11 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   });
   boutonClaude.addEventListener("click", async () => lancerClaude(await environnementParDefaut()));
   async function lancerClaude(environnement) {
-    const r = await ouvrirClaude(environnement);
+    const r = await ouvrirClaude({ environnement });
     if (detruite) return;
     if (r.coupure) return dire({ texte: TEXTE_COUPURE, variante: "alerte" });
     if (r.erreur !== undefined) return dire({ texte: `Impossible d'ouvrir une session Claude : ${String(r.erreur).replace(/\.$/, "")}.`, variante: "alerte" });
-    editeur.ouvrirClaude({ id: r.id });
+    editeur.ouvrirClaude({ id: r.id, session: r.session, environnement });
   }
   const boutonOpencode = bouton({
     icone: "code-xml",
