@@ -12,8 +12,9 @@ import * as editeur from "./editeur.mjs";
 import * as fichiers from "./fichiers.mjs";
 import * as markdown from "./markdown.mjs";
 import * as recherche from "./recherche.mjs";
+import { kanbans, tableur, whiteboards } from "./documents.mjs";
 
-export const CHAPITRES = { demarrer, ecran, fichiers, editeur, markdown, recherche };
+export const CHAPITRES = { demarrer, ecran, fichiers, editeur, markdown, recherche, tableur, whiteboards, kanbans };
 export const NOMS = Object.values(CHAPITRES).flatMap((c) => c.noms);
 
 const IMAGES = path.resolve("web/guide/images");
