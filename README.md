@@ -77,6 +77,8 @@ Yaide sert en HTTPS avec un certificat auto-signé, créé au premier lancement 
 
 Yaide écoute sur toutes les adresses de la machine. Le mot de passe est la seule protection, et le certificat auto-signé ne prouve pas l'identité du serveur. Quiconque atteint le port peut tenter de deviner le mot de passe, et quiconque se connecte donne accès à un shell et aux fichiers du dossier avec vos droits. Sur un réseau public, ce risque est accepté : choisissez un mot de passe long et unique, limitez l'accès avec un pare-feu ou un VPN si vous le pouvez, et ne lancez pas Yaide en administrateur.
 
+En plus du port de Yaide, un serveur MCP écoute sur `127.0.0.1`, à l'adresse de la ligne « Serveur MCP : … » affichée au lancement. Il ne demande pas de mot de passe. Tout programme ou utilisateur de cette machine peut y lancer des commandes en votre nom. Utilisez Yaide sur une machine que vous ne partagez pas.
+
 ## Agent
 
 Chaque conversation avec l'agent s'ouvre dans un onglet de l'éditeur, à côté de vos fichiers (« Agent 1 », « Agent 2 »…). Le bouton « Agent » du rail droit (ou la touche A quand le focus est sur l'un des rails) ouvre une nouvelle conversation dans un nouvel onglet, à chaque clic. Plusieurs conversations tournent en même temps, une par onglet. Fermer un onglet n'arrête pas son tour : la conversation reste dans « Conversations », en haut de l'onglet, d'où vous pouvez la rouvrir. La colonne à droite de l'éditeur ne montre que la vue « Agents » ; « Replier l'agent », en haut de la colonne, la referme.

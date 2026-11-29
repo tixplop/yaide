@@ -1081,3 +1081,23 @@ fn REQ196_AC4_agent_personnalise_et_sous_agent_recoivent_run_workflow() {
     drop(g);
     assert!(attendre_fichier(&s, "r.txt", "sa"));
 }
+
+#[test]
+#[allow(non_snake_case)]
+fn REQ189_AC16_readme_dit_le_risque_du_serveur_mcp() {
+    let readme =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md")).unwrap();
+    let debut = readme.find("## Réseau public : risque accepté").unwrap();
+    let section = &readme[debut..];
+    let section = &section[..section[3..].find("\n## ").map_or(section.len(), |i| i + 3)];
+    for texte in [
+        "serveur MCP écoute sur `127.0.0.1`",
+        "« Serveur MCP : … »",
+        "ne demande pas de mot de passe",
+        "Tout programme ou utilisateur de cette machine peut y lancer des commandes en votre nom",
+        "machine que vous ne partagez pas",
+    ] {
+        assert!(section.contains(texte), "manquant : {texte}");
+    }
+    assert!(!section.contains("DEC-125") && !section.contains("jeton"));
+}
