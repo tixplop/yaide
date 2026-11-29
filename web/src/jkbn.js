@@ -126,3 +126,52 @@ export function supprimerSwimlane(doc, id) {
   }) };
   return { ...doc, lanes: lanes.filter((l) => l.id !== id), cards: doc.cards.filter((c) => c.lane !== id) };
 }
+
+/** Carte `card<n>` ajoutée à la fin de `cards` (REQ-213) ; `lane` seulement s'il y a des swimlanes. `Error` si la case n'existe pas. */
+export function ajouterCarte(doc, { column, lane, name, description = "", color = "none" }) {
+  verifierCase(doc, column, lane, "ajouterCarte");
+  const carte = carteDans(doc, { id: nouvelId(doc, "card"), name, description, color }, column, lane);
+  return { ...doc, cards: [...doc.cards, carte] };
+}
+
+/** Nom, description et couleur d'une carte, le reste inchangé ; `Error` si l'id n'existe pas. */
+export function changerCarte(doc, id, { name, description, color }) {
+  if (!doc.cards.some((c) => c.id === id)) throw new Error(`changerCarte : carte « ${id} » inconnue`);
+  return { ...doc, cards: doc.cards.map((c) => (c.id === id ? { ...c, name, description, color } : c)) };
+}
+
+/** Carte retirée ; `Error` si l'id n'existe pas. */
+export function supprimerCarte(doc, id) {
+  if (!doc.cards.some((c) => c.id === id)) throw new Error(`supprimerCarte : carte « ${id} » inconnue`);
+  return { ...doc, cards: doc.cards.filter((c) => c.id !== id) };
+}
+
+/**
+ * Carte déplacée dans la case `{ column, lane }`, juste avant la carte `avant` (de cette case), sinon en fin de liste.
+ * Rend `doc` lui-même si la carte reste à sa place.
+ */
+export function deplacerCarte(doc, id, { column, lane, avant = null }) {
+  const carte = doc.cards.find((c) => c.id === id);
+  if (!carte) throw new Error(`deplacerCarte : carte « ${id} » inconnue`);
+  verifierCase(doc, column, lane, "deplacerCarte");
+  if (avant !== null && !doc.cards.some((c) => c.id === avant && c.column === column && c.lane === lane)) throw new Error(`deplacerCarte : « ${avant} » n'est pas une carte de la case`);
+  if (avant === id) return doc;
+  const deplacee = carteDans(doc, carte, column, lane);
+  const autres = doc.cards.filter((c) => c.id !== id);
+  const place = avant === null ? autres.length : autres.findIndex((c) => c.id === avant);
+  const cards = [...autres.slice(0, place), deplacee, ...autres.slice(place)];
+  const dansCase = (liste) => liste.filter((c) => c.column === column && c.lane === deplacee.lane).map((c) => c.id).join();
+  const identique = carte.column === column && carte.lane === deplacee.lane && dansCase(cards) === dansCase(doc.cards);
+  return identique ? doc : { ...doc, cards };
+}
+
+// Carte dans la case `{ column, lane }` : `lane` seulement s'il y a des swimlanes.
+function carteDans(doc, { id, name, description, color }, column, lane) {
+  return { id, column, ...((doc.lanes ?? []).length > 0 ? { lane } : {}), name, description, color };
+}
+
+function verifierCase(doc, column, lane, nom) {
+  if (!doc.columns.some((c) => c.id === column)) throw new Error(`${nom} : colonne « ${column} » inconnue`);
+  const lanes = doc.lanes ?? [];
+  if (lanes.length > 0 && !lanes.some((l) => l.id === lane)) throw new Error(`${nom} : swimlane « ${lane} » inconnue`);
+}

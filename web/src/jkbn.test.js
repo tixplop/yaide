@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ajouterColonne, ajouterSwimlane, ecrireJkbn, lireJkbn, nouvelId, renommer, supprimerColonne, supprimerSwimlane } from "./jkbn.js";
+import { ajouterCarte, ajouterColonne, ajouterSwimlane, changerCarte, deplacerCarte, ecrireJkbn, lireJkbn, nouvelId, renommer, supprimerCarte, supprimerColonne, supprimerSwimlane } from "./jkbn.js";
 import { estKanban } from "./onglets-fichiers.js";
 
 const VIDE = '{\n  "version": 1,\n  "columns": [],\n  "cards": []\n}\n';
@@ -115,5 +115,49 @@ describe("jkbn", () => {
     expect(seul.cards).toEqual(lireJkbn(DEUX).cards);
     expect(ecrireJkbn(seul)).toBe(DEUX);
     expect(() => supprimerSwimlane(seul, "lane1")).toThrow(/inconnue/);
+  });
+});
+
+describe("cartes (REQ-213)", () => {
+  const ids = (d) => d.cards.map((c) => c.id);
+
+  test("REQ213_AC1 ajouterCarte : card3 en fin de cards, écrite comme dans la spec", () => {
+    const doc = ajouterCarte(lireJkbn(DEUX), { column: "col1", name: "Tester", description: "Cas 1\nCas 2", color: "green" });
+    expect(doc.cards.at(-1)).toEqual({ id: "card3", column: "col1", name: "Tester", description: "Cas 1\nCas 2", color: "green" });
+    expect(ecrireJkbn(doc)).toContain('{"id": "card3", "column": "col1", "name": "Tester", "description": "Cas 1\\nCas 2", "color": "green"}');
+    expect(() => ajouterCarte(lireJkbn(DEUX), { column: "nope", name: "x" })).toThrow();
+    expect(() => ajouterCarte(lireJkbn(LANES), { column: "col1", name: "x" })).toThrow();
+  });
+
+  test("REQ213_AC3_AC4 changerCarte et supprimerCarte", () => {
+    const doc = changerCarte(lireJkbn(DEUX), "card1", { name: "Écrire le guide", description: "", color: "none" });
+    expect(ecrireJkbn(doc)).toContain('{"id": "card1", "column": "col1", "name": "Écrire le guide"}');
+    expect(ids(supprimerCarte(doc, "card1"))).toEqual(["card2"]);
+    expect(() => changerCarte(doc, "x", { name: "" })).toThrow();
+    expect(() => supprimerCarte(doc, "x")).toThrow();
+  });
+
+  test("REQ213_AC5 deplacerCarte : colonne et place dans cards, avant la carte qui suit", () => {
+    const doc = lireJkbn(DEUX);
+    const d = deplacerCarte(doc, "card1", { column: "col2", avant: "card2" });
+    expect(d.cards.map((c) => [c.id, c.column])).toEqual([["card1", "col2"], ["card2", "col2"]]);
+    const f = deplacerCarte(doc, "card1", { column: "col2" });
+    expect(ids(f)).toEqual(["card2", "card1"]);
+    expect(f.cards[1]).toMatchObject({ column: "col2", name: "Écrire la doc", color: "blue" });
+  });
+
+  test("REQ213_AC5 deplacerCarte : swimlane, et rien ne change à sa place", () => {
+    const doc = lireJkbn(LANES);
+    const d = deplacerCarte(doc, "card1", { column: "col2", lane: "lane2" });
+    expect(ids(d)).toEqual(["card2", "card1"]);
+    expect(d.cards[1]).toMatchObject({ column: "col2", lane: "lane2" });
+    expect(deplacerCarte(doc, "card1", { column: "col1", lane: "lane1" })).toBe(doc);
+    expect(deplacerCarte(doc, "card1", { column: "col1", lane: "lane1", avant: null })).toBe(doc);
+    const trois = { ...doc, cards: [...doc.cards, { id: "card3", column: "col1", lane: "lane1", name: "C", description: "", color: "none" }] };
+    expect(deplacerCarte(trois, "card1", { column: "col1", lane: "lane1", avant: "card3" })).toBe(trois);
+    expect(ids(deplacerCarte(trois, "card3", { column: "col1", lane: "lane1", avant: "card1" }))).toEqual(["card3", "card1", "card2"]);
+    expect(() => deplacerCarte(doc, "card1", { column: "col2", lane: "lane2", avant: "card1" })).toThrow();
+    expect(() => deplacerCarte(doc, "card1", { column: "col2", lane: "nope" })).toThrow();
+    expect(() => deplacerCarte(doc, "zzz", { column: "col2", lane: "lane2" })).toThrow();
   });
 });

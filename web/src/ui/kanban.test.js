@@ -188,6 +188,142 @@ test("REQ212_AC8_aide_cartes_inertes_et_ordre_de_tab_de_l_edition", () => {
 test("couleur de carte dite en mots, et lecture d'un fichier réel", () => {
   const { k } = monter(lireJkbn('{"version":1,"columns":[{"id":"c","name":"A"}],"cards":[{"id":"k","column":"c","name":"x","color":"red"}]}'), "utilisation");
   const b = k.querySelector(".ya-kanban-carte");
-  expect(globalThis.document.getElementById(b.getAttribute("aria-describedby")).textContent).toBe("Couleur : Rouge");
+  expect(globalThis.document.getElementById(b.getAttribute("aria-describedby").split(" ")[0]).textContent).toBe("Couleur : Rouge");
   expect(b.dataset.couleur).toBe("red");
+});
+
+// --- REQ-213 : cartes en Utilisation ---
+const TROIS = { ...SANS, cards: ["A", "B", "C"].map((n, i) => ({ id: `k${i + 1}`, column: "col1", name: n, description: "", color: "none" })) };
+const touche = (e, key, opts = {}) => e.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...opts }));
+const carteDe = (k, nom) => [...k.querySelectorAll(".ya-kanban-carte")].find((b) => b.textContent === nom);
+const noms = (k, groupe) => titres(k.querySelectorAll('[role="group"]')[groupe], ".ya-kanban-carte-nom");
+const status = (k) => [...k.querySelectorAll('[role="status"]')].at(-1);
+const evenement = (type, props = {}) => Object.assign(new Event(type, { bubbles: true, cancelable: true }), props);
+// Cartes de 20 px de haut, à 26 px les unes des autres : milieux à 10, 36, 62…
+function maquetter(g) {
+  [...g.querySelectorAll("ul > li:not(.ya-kanban-insertion)")].forEach((li, i) => {
+    li.getBoundingClientRect = () => ({ top: i * 26, bottom: i * 26 + 20, height: 20 });
+  });
+  g.querySelector("ul").getBoundingClientRect = () => ({ top: 0, bottom: 100, height: 100 });
+}
+
+test("REQ213_AC5_AC9_glisser_case_visee_marque_atténuée_et_dépôt_avant_Relire", async () => {
+  const { k, surChangement } = monter(SANS, "utilisation");
+  const [g1, g2] = k.querySelectorAll('[role="group"]');
+  maquetter(g2);
+  const doc = carteDe(k, "Écrire la doc");
+  expect(doc.draggable).toBe(true);
+  doc.dispatchEvent(evenement("dragstart", { dataTransfer: { setData: vi.fn(), effectAllowed: "" } }));
+  await vi.waitFor(() => expect(doc.classList.contains("ya-kanban-glissee")).toBe(true));
+  const survol = evenement("dragover", { clientY: 5 });
+  g2.dispatchEvent(survol);
+  expect(survol.defaultPrevented).toBe(true);
+  expect(g2.classList.contains("ya-kanban-case-visee")).toBe(true);
+  const marque = g2.querySelector(".ya-kanban-insertion");
+  expect(marque.getAttribute("aria-hidden")).toBe("true");
+  expect(marque.nextElementSibling.textContent).toBe("Relire");
+  expect(g1.querySelector(".ya-kanban-insertion")).toBeNull();
+  g2.dispatchEvent(evenement("dragover", { clientY: 60 }));
+  expect(g2.querySelector("ul").lastElementChild).toBe(marque);
+  g2.dispatchEvent(evenement("dragover", { clientY: 5 }));
+  g2.dispatchEvent(evenement("drop", { clientY: 5 }));
+  expect(dernier(surChangement).cards.map((c) => [c.id, c.column])).toEqual([["card1", "col2"], ["card2", "col2"]]);
+  expect(k.querySelector(".ya-kanban-insertion, .ya-kanban-case-visee")).toBeNull();
+  expect(noms(k, 1)).toEqual(["Écrire la doc", "Relire"]);
+});
+
+test("REQ213_AC5_lâcher_sous_Relire_dans_une_swimlane_et_lâchers_sans_effet", () => {
+  const { k, surChangement } = monter(LANES, "utilisation");
+  const groupes = k.querySelectorAll('[role="group"]');
+  const b = carteDe(k, "Écrire la doc");
+  maquetter(groupes[3]);
+  b.dispatchEvent(evenement("dragstart"));
+  groupes[3].dispatchEvent(evenement("drop", { clientY: 90 }));
+  expect(dernier(surChangement).cards.map((c) => [c.id, c.column, c.lane])).toEqual([["card2", "col2", "lane2"], ["card1", "col2", "lane2"]]);
+  // Sur sa place : rien. Hors d'une case, ou sans glisser : rien.
+  const m = monter(LANES, "utilisation");
+  const [a0] = m.k.querySelectorAll('[role="group"]');
+  maquetter(a0);
+  carteDe(m.k, "Écrire la doc").dispatchEvent(evenement("dragstart"));
+  a0.dispatchEvent(evenement("dragover", { clientY: 5 }));
+  a0.dispatchEvent(evenement("drop", { clientY: 5 }));
+  carteDe(m.k, "Écrire la doc").dispatchEvent(evenement("dragstart"));
+  carteDe(m.k, "Écrire la doc").dispatchEvent(evenement("dragend"));
+  m.k.querySelectorAll('[role="group"]')[1].dispatchEvent(evenement("drop", { clientY: 5 }));
+  m.k.querySelector(".ya-kanban-grille").dispatchEvent(evenement("drop"));
+  expect(m.surChangement).not.toHaveBeenCalled();
+  expect(m.k.querySelector(".ya-kanban-insertion, .ya-kanban-glissee")).toBeNull();
+});
+
+test("REQ213_AC6_AC9_Maj_flèches_dans_la_case_bords_focus_et_annonce", () => {
+  const { k, surChangement } = monter(TROIS, "utilisation");
+  touche(carteDe(k, "C"), "ArrowUp", { shiftKey: true });
+  expect(noms(k, 0)).toEqual(["A", "C", "B"]);
+  expect(document.activeElement).toBe(carteDe(k, "C"));
+  expect(status(k).textContent).toBe("C : À faire, place 2 sur 3.");
+  touche(carteDe(k, "C"), "ArrowDown", { shiftKey: true });
+  expect(noms(k, 0)).toEqual(["A", "B", "C"]);
+  touche(carteDe(k, "C"), "ArrowRight", { shiftKey: true });
+  expect(noms(k, 1)).toEqual(["C"]);
+  expect(status(k).textContent).toBe("C : Fait, place 1 sur 1.");
+  const appels = surChangement.mock.calls.length;
+  touche(carteDe(k, "C"), "ArrowRight", { shiftKey: true });
+  touche(carteDe(k, "C"), "ArrowDown", { shiftKey: true });
+  touche(carteDe(k, "A"), "ArrowUp", { shiftKey: true });
+  touche(carteDe(k, "A"), "ArrowLeft", { shiftKey: true });
+  expect(surChangement).toHaveBeenCalledTimes(appels);
+  expect(status(k).textContent).toBe("C : Fait, place 1 sur 1.");
+  touche(carteDe(k, "A"), "ArrowDown");
+  expect(surChangement).toHaveBeenCalledTimes(appels);
+});
+
+test("REQ213_AC6_AC9_Maj_Bas_et_Haut_changent_de_swimlane_Maj_Droite_annonce_la_swimlane", () => {
+  const cartes = ["A", "B"].map((n, i) => ({ id: `k${i + 1}`, column: "col1", lane: "lane1", name: n, description: "", color: "none" }));
+  const doc = { ...LANES, cards: [...cartes, { id: "k3", column: "col1", lane: "lane2", name: "D", description: "", color: "none" }] };
+  const { k } = monter(doc, "utilisation");
+  touche(carteDe(k, "B"), "ArrowDown", { shiftKey: true });
+  expect(noms(k, 0)).toEqual(["A"]);
+  expect(noms(k, 2)).toEqual(["B", "D"]);
+  expect(status(k).textContent).toBe("B : À faire, Équipe B, place 1 sur 2.");
+  expect(document.activeElement).toBe(carteDe(k, "B"));
+  touche(carteDe(k, "B"), "ArrowUp", { shiftKey: true });
+  expect(noms(k, 0)).toEqual(["A", "B"]);
+  expect(status(k).textContent).toBe("B : À faire, Équipe A, place 2 sur 2.");
+  touche(carteDe(k, "A"), "ArrowUp", { shiftKey: true });
+  touche(carteDe(k, "D"), "ArrowDown", { shiftKey: true });
+  expect(noms(k, 0)).toEqual(["A", "B"]);
+  const m = monter(LANES, "utilisation");
+  touche(carteDe(m.k, "Écrire la doc"), "ArrowRight", { shiftKey: true });
+  expect(status(m.k).textContent).toBe("Écrire la doc : Fait, Équipe A, place 1 sur 1.");
+  expect(dernier(m.surChangement).cards.find((c) => c.id === "card1")).toMatchObject({ id: "card1", column: "col2", lane: "lane1" });
+});
+
+test("REQ213_AC7_AC9_Tab_noms_descriptions_et_ajouter_une_carte", () => {
+  const surCarte = vi.fn();
+  const doc = { ...LANES, cards: [...LANES.cards, { id: "card3", column: "col1", lane: "lane1", name: "Autre", description: "", color: "none" }] };
+  const { k } = monter(doc, "utilisation", { surCarte });
+  expect(tabbables(k)).toEqual([
+    "Écrire la doc", "Autre", "Ajouter une carte dans À faire, Équipe A", "Ajouter une carte dans Fait, Équipe A",
+    "Ajouter une carte dans À faire, Équipe B", "Relire", "Ajouter une carte dans Fait, Équipe B",
+  ]);
+  const lire = (b) => b.getAttribute("aria-describedby").split(" ").map((id) => document.getElementById(id).textContent);
+  expect(lire(carteDe(k, "Écrire la doc"))).toEqual(["Couleur : Bleu", "Entrée : modifier la carte. Maj et flèches : la déplacer."]);
+  expect(lire(carteDe(k, "Relire"))).toEqual(["Entrée : modifier la carte. Maj et flèches : la déplacer."]);
+  bouton(k, "Ajouter une carte dans Fait, Équipe A").click();
+  expect(surCarte).toHaveBeenLastCalledWith({ column: "col2", lane: "lane1" });
+  monter(SANS, "utilisation", { surCarte });
+  bouton(document.body, "Ajouter une carte dans Fait").click();
+  expect(surCarte).toHaveBeenLastCalledWith({ column: "col2", lane: undefined });
+});
+
+test("REQ213_AC9_Entrée_Espace_et_double_clic_ouvrent_la_carte_au_bord_rien_de_nouveau", () => {
+  const surCarte = vi.fn();
+  const { k } = monter(SANS, "utilisation", { surCarte });
+  const b = carteDe(k, "Écrire la doc");
+  touche(b, "Enter");
+  touche(b, " ");
+  b.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  expect(surCarte.mock.calls).toEqual([["card1"], ["card1"], ["card1"]]);
+  expect(status(k).textContent).toBe("");
+  expect(status(k).getAttribute("role")).toBe("status");
 });

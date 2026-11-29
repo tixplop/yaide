@@ -42,7 +42,7 @@ Une ligne par fichier ou dossier : chemin — rôle — points d'entrée (3 au p
 - web/src/disposition.js — arbre des groupes de l'éditeur (diviser, tailles, place visée sur une barre d'onglets, REQ-200) — couper, retirerGroupe, placeVisee, valider
 - web/src/csv.js — lecture et écriture des fichiers CSV (champs, séparateur, modifications à l'octet près) — lireCsv, changerCellule, celluleA
 - web/src/onglets-fichiers.js — types et libellés des onglets de fichiers (`estKanban`, REQ-210) — nomDe, estImage, estWhiteboard, cheminWorkflow (REQ-191)
-- web/src/jkbn.js — format des kanbans, lecture, écriture, id nouveaux, opérations sur colonnes et swimlanes (REQ-212) — lireJkbn, ecrireJkbn, ajouterColonne ; `web/src/ui/kanban.js` : composant C-020, tableau d'un kanban, têtes, bandes de swimlanes, cases, cartes, mode Édition (champs de nom, ajout et suppression de colonnes et de swimlanes, REQ-211, REQ-212) — kanban
+- web/src/jkbn.js — format des kanbans, lecture, écriture, id nouveaux, opérations sur colonnes, swimlanes (REQ-212) et cartes (REQ-213) — lireJkbn, ecrireJkbn, ajouterColonne, deplacerCarte ; `web/src/ui/kanban.js` : composant C-020, tableau d'un kanban, têtes, bandes de swimlanes, cases, cartes, mode Édition (champs de nom, ajout et suppression de colonnes et de swimlanes, REQ-211, REQ-212), mode Utilisation (cartes : glisser natif et marque d'insertion, Maj+flèches avec annonce `role="status"`, « Ajouter une carte », REQ-213) — kanban
 - web/src/references.js — liens de documents, fichiers cités, titres — lienDeDocument, depuisProjet, estMac
 - web/src/statuts.js — mots du statut git — statutsDe
 - web/src/worktree.js — worktree choisi, partagé entre vues — choisir, abonner

@@ -1,11 +1,13 @@
 // C-020 : kanban d'un fichier `.jkbn`, colonnes, swimlanes et cartes (REQ-211, REQ-212).
-import { ajouterColonne, ajouterSwimlane, renommer, supprimerColonne, supprimerSwimlane } from "../jkbn.js";
+import { ajouterColonne, ajouterSwimlane, deplacerCarte, renommer, supprimerColonne, supprimerSwimlane } from "../jkbn.js";
 import { bouton } from "./bouton.js";
 import { champ } from "./champ.js";
 import { indication } from "./indication.js";
 
 const COULEURS = { blue: "Bleu", green: "Vert", yellow: "Jaune", orange: "Orange", red: "Rouge", purple: "Violet" };
 const SANS_NOM = "Sans nom";
+const AIDE_CARTE = "Entrée : modifier la carte. Maj et flèches : la déplacer.";
+const TYPE_CARTE = "application/x-yaide-carte";
 let compteur = 0;
 
 const affiche = (nom) => nom || SANS_NOM;
@@ -37,6 +39,10 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
   section.tabIndex = -1;
   let etiquettes = [];
   let entree = null;
+  let glisse = null; // id de la carte en cours de glisser
+  let annonce = "";
+  const statut = element("div", "masque");
+  statut.setAttribute("role", "status");
   const edition = () => mode === "edition";
   const lanes = () => doc.lanes ?? [];
   const nomDe = (id) => [...doc.columns, ...lanes()].find((o) => o.id === id)?.name ?? "";
@@ -102,38 +108,183 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     return t;
   }
 
+  const nomCase = (column, lane) => [nomDe(column), ...(lane ? [nomDe(lane)] : [])].map(affiche).join(", ");
+  const dansCase = (column, lane) => doc.cards.filter((c) => c.column === column && c.lane === lane);
+
+  // Déplace la carte, redessine et lui rend le focus ; faux si elle reste à sa place.
+  function deplacer(id, cible) {
+    const apres = deplacerCarte(doc, id, cible);
+    if (apres === doc) return false;
+    changer(apres);
+    dessiner();
+    const b = trouver(`carte-${id}`);
+    b?.focus();
+    montrer(b);
+    return true;
+  }
+
+  function annoncer(c, { column, lane }) {
+    const liste = dansCase(column, lane);
+    annonce = `${affiche(c.name)} : ${nomCase(column, lane)}, place ${liste.findIndex((x) => x.id === c.id) + 1} sur ${liste.length}.`;
+    statut.textContent = annonce;
+  }
+
+  // Maj+flèches : la cible de la carte, ou `null` au bord du kanban.
+  function cibleClavier(c, touche) {
+    const ici = dansCase(c.column, c.lane);
+    const i = ici.findIndex((x) => x.id === c.id);
+    const ls = lanes();
+    const l = ls.findIndex((x) => x.id === c.lane);
+    const col = doc.columns.findIndex((x) => x.id === c.column);
+    if (touche === "ArrowUp") {
+      if (i > 0) return { column: c.column, lane: c.lane, avant: ici[i - 1].id };
+      return l > 0 ? { column: c.column, lane: ls[l - 1].id } : null;
+    }
+    if (touche === "ArrowDown") {
+      if (i < ici.length - 1) return { column: c.column, lane: c.lane, avant: ici[i + 2]?.id ?? null };
+      if (l < 0 || l === ls.length - 1) return null;
+      return { column: c.column, lane: ls[l + 1].id, avant: dansCase(c.column, ls[l + 1].id)[0]?.id ?? null };
+    }
+    const voisine = doc.columns[col + (touche === "ArrowLeft" ? -1 : 1)];
+    return voisine ? { column: voisine.id, lane: c.lane } : null;
+  }
+
+  function surToucheCarte(ev, id) {
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      surCarte(id);
+      return;
+    }
+    if (!ev.shiftKey || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(ev.key)) return;
+    ev.preventDefault();
+    const c = doc.cards.find((x) => x.id === id);
+    const cible = cibleClavier(c, ev.key);
+    if (cible && deplacer(id, cible)) annoncer(c, cible);
+  }
+
   function carte(c) {
     const li = element("li");
     const b = element("button", "ya-kanban-carte");
     b.type = "button";
+    b.dataset.cle = `carte-${c.id}`;
     const t = element("span", "ya-kanban-carte-nom");
     texteNom(t, c.name);
     if (c.name) b.title = c.name;
     b.append(t);
+    const decrit = [];
     if (c.color !== "none" && COULEURS[c.color]) {
       b.dataset.couleur = c.color;
       const d = element("span", "masque", `Couleur : ${COULEURS[c.color]}`);
       d.id = `kanban-${n}-${c.id}-couleur`;
-      b.setAttribute("aria-describedby", d.id);
+      decrit.push(d.id);
       li.append(d);
     }
-    // Édition : la carte garde son aspect mais n'est ni un arrêt de Tab, ni ouvrable, ni déplaçable.
     if (edition()) {
+      // Édition : la carte garde son aspect mais n'est ni un arrêt de Tab, ni ouvrable, ni déplaçable.
       b.tabIndex = -1;
       b.setAttribute("aria-disabled", "true");
       b.draggable = false;
+    } else {
+      decrit.push(`kanban-${n}-aide`);
+      b.draggable = true;
+      b.addEventListener("dblclick", () => surCarte(c.id));
+      b.addEventListener("keydown", (ev) => surToucheCarte(ev, c.id));
+      b.addEventListener("dragstart", (ev) => {
+        glisse = c.id;
+        if (ev.dataTransfer) {
+          ev.dataTransfer.setData(TYPE_CARTE, c.id);
+          ev.dataTransfer.effectAllowed = "move";
+        }
+        // Après l'image que le navigateur fait de la carte : elle seule garde son plein relief.
+        setTimeout(() => glisse === c.id && b.classList.add("ya-kanban-glissee"), 0);
+      });
+      b.addEventListener("dragend", () => {
+        glisse = null;
+        b.classList.remove("ya-kanban-glissee");
+        effacerVisee();
+      });
     }
+    if (decrit.length > 0) b.setAttribute("aria-describedby", decrit.join(" "));
     li.prepend(b);
     return li;
+  }
+
+  // Place visée d'un glisser : la case sous le pointeur et la marque d'insertion.
+  let visee = null;
+  function effacerVisee() {
+    if (!visee) return;
+    visee.g.classList.remove("ya-kanban-case-visee");
+    visee.marque.remove();
+    visee = null;
+  }
+
+  function placeVisee(g, y) {
+    const ul = g.querySelector("ul");
+    const lis = [...ul.children].filter((li) => !li.classList.contains("ya-kanban-insertion"));
+    const k = lis.filter((li) => {
+      const r = li.getBoundingClientRect();
+      return r.top + r.height / 2 < y;
+    }).length;
+    const haut = ul.getBoundingClientRect().top;
+    let top = 0;
+    if (lis.length > 0) {
+      if (k === 0) top = lis[0].getBoundingClientRect().top - haut - 3;
+      else if (k === lis.length) top = lis[k - 1].getBoundingClientRect().bottom - haut + 3;
+      else top = (lis[k - 1].getBoundingClientRect().bottom + lis[k].getBoundingClientRect().top) / 2 - haut;
+    }
+    const col = g.dataset.column;
+    const lane = g.dataset.lane || undefined;
+    return { ul, avant: lis[k] ?? null, top, cible: { column: col, lane, avant: lis[k]?.dataset.carte ?? null } };
+  }
+
+  function glisserSur(ev, g) {
+    if (glisse === null) return;
+    ev.preventDefault();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
+    const { ul, avant, top } = placeVisee(g, ev.clientY);
+    if (visee?.g !== g) {
+      effacerVisee();
+      g.classList.add("ya-kanban-case-visee");
+      const marque = element("li", "ya-kanban-insertion");
+      marque.setAttribute("aria-hidden", "true");
+      visee = { g, marque };
+    }
+    visee.marque.style.top = `${top}px`;
+    ul.insertBefore(visee.marque, avant);
+  }
+
+  function lacherSur(ev, g) {
+    if (glisse === null) return;
+    ev.preventDefault();
+    const { cible } = placeVisee(g, ev.clientY);
+    const id = glisse;
+    glisse = null;
+    effacerVisee();
+    deplacer(id, cible);
   }
 
   function caseDe(col, lane) {
     const g = element("div", "ya-kanban-case");
     g.setAttribute("role", "group");
-    etiquettes.push(() => g.setAttribute("aria-label", lane ? `${affiche(nomDe(col.id))}, ${affiche(nomDe(lane.id))}` : affiche(nomDe(col.id))));
+    g.dataset.column = col.id;
+    g.dataset.lane = lane?.id ?? "";
+    etiquettes.push(() => g.setAttribute("aria-label", nomCase(col.id, lane?.id)));
     const ul = element("ul");
-    for (const c of doc.cards) if (c.column === col.id && (!lane || c.lane === lane.id)) ul.append(carte(c));
+    for (const c of dansCase(col.id, lane?.id)) {
+      const li = carte(c);
+      li.dataset.carte = c.id;
+      ul.append(li);
+    }
     g.append(ul);
+    if (!edition()) {
+      const a = bouton({ libelle: "Ajouter une carte", icone: "plus", variante: "discret", zone: true, nomAccessible: "Ajouter une carte" });
+      etiquettes.push(() => a.setAttribute("aria-label", `Ajouter une carte dans ${nomCase(col.id, lane?.id)}`));
+      a.addEventListener("click", () => surCarte({ column: col.id, lane: lane?.id }));
+      g.append(a);
+      g.addEventListener("dragover", (ev) => glisserSur(ev, g));
+      g.addEventListener("dragleave", (ev) => !g.contains(ev.relatedTarget) && visee?.g === g && effacerVisee());
+      g.addEventListener("drop", (ev) => lacherSur(ev, g));
+    }
     return g;
   }
 
@@ -211,6 +362,7 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
 
   function dessiner() {
     entree = null;
+    visee = null;
     etiquettes = [];
     section.replaceChildren();
     if (doc === null) {
@@ -224,6 +376,12 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
       section.append(indication({ texte: "Aucune colonne. Passez en mode Édition pour en créer.", centre: true }));
     } else section.append(grille());
     if (edition()) section.append(ajoutSwimlane());
+    else if (doc.columns.length > 0) {
+      const aide = element("span", "masque", AIDE_CARTE);
+      aide.id = `kanban-${n}-aide`;
+      statut.textContent = annonce;
+      section.append(aide, statut);
+    }
     for (const f of etiquettes) f();
   }
 
