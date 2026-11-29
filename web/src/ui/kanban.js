@@ -152,7 +152,8 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
   function surToucheCarte(ev, id) {
     if (ev.key === "Enter" || ev.key === " ") {
       ev.preventDefault();
-      surCarte(id);
+      const c = doc.cards.find((x) => x.id === id);
+      surCarte(id, nomCase(c.column, c.lane));
       return;
     }
     if (!ev.shiftKey || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(ev.key)) return;
@@ -187,7 +188,7 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     } else {
       decrit.push(`kanban-${n}-aide`);
       b.draggable = true;
-      b.addEventListener("dblclick", () => surCarte(c.id));
+      b.addEventListener("dblclick", () => surCarte(c.id, nomCase(c.column, c.lane)));
       b.addEventListener("keydown", (ev) => surToucheCarte(ev, c.id));
       b.addEventListener("dragstart", (ev) => {
         glisse = c.id;
@@ -279,7 +280,7 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     if (!edition()) {
       const a = bouton({ libelle: "Ajouter une carte", icone: "plus", variante: "discret", zone: true, nomAccessible: "Ajouter une carte" });
       etiquettes.push(() => a.setAttribute("aria-label", `Ajouter une carte dans ${nomCase(col.id, lane?.id)}`));
-      a.addEventListener("click", () => surCarte({ column: col.id, lane: lane?.id }));
+      a.addEventListener("click", () => surCarte({ column: col.id, lane: lane?.id }, nomCase(col.id, lane?.id)));
       g.append(a);
       g.addEventListener("dragover", (ev) => glisserSur(ev, g));
       g.addEventListener("dragleave", (ev) => !g.contains(ev.relatedTarget) && visee?.g === g && effacerVisee());

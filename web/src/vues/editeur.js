@@ -10,7 +10,7 @@ import { indication } from "../ui/indication.js";
 import { icone } from "../ui/icones.js";
 import { image } from "../ui/image.js";
 import { lireJdiag, ecrireJdiag } from "../jdiag.js";
-import { ecrireJkbn, lireJkbn } from "../jkbn.js";
+import { ajouterCarte, changerCarte, ecrireJkbn, lireJkbn, supprimerCarte } from "../jkbn.js";
 import { kanban } from "../ui/kanban.js";
 import { tableau } from "../ui/tableau.js";
 import { changerThemeTableur, changerThemeWhiteboard, themeCourant, themeTableur, themeWhiteboard } from "../ui/theme.js";
@@ -30,6 +30,7 @@ import { depotOnglets } from "./depot-onglets.js";
 import { vueClaude } from "./claude.js";
 import { vueOpencode } from "./opencode.js";
 import { renommerOnglet } from "./renommer-onglet.js";
+import { ouvrirCarte } from "./carte-kanban.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const DELAI_DETECTION = 4000;
@@ -734,6 +735,54 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const z = document.createElement("div");
     z.className = "ya-kanban-zone";
     const illisible = () => lireJkbn(courantTexte) === null;
+    let ouvert = null; // le dialogue d'une carte ouvert : { fermer, id, column, lane }
+    const trouverCarte = (id) => section.querySelector(`[data-cle="carte-${CSS.escape(id)}"]`);
+    const ajouter = (column, lane) => section.querySelector(`[data-column="${CSS.escape(column)}"][data-lane="${CSS.escape(lane ?? "")}"] > button`);
+    // Le dialogue d'une carte (REQ-213) : `cible` est l'id d'une carte à modifier, ou la case `{ column, lane }` d'une nouvelle carte.
+    function dialogueCarte(cible, caseNom) {
+      const doc = lireJkbn(courantTexte);
+      const carte = typeof cible === "string" ? doc.cards.find((c) => c.id === cible) : null;
+      const { column, lane } = carte ?? cible;
+      const appliquer = (d) => {
+        courantTexte = ecrireJkbn(d);
+        surTexte(courantTexte);
+        ouvert = null;
+        construire();
+      };
+      const courant = () => lireJkbn(courantTexte);
+      let creee = null;
+      let precedente = null; // la carte d'avant dans la case, au moment de la suppression
+      ouvert = {
+        id: carte?.id,
+        column,
+        lane,
+        ...ouvrirCarte({
+          carte,
+          caseNom,
+          surValider(valeurs) {
+            const d = courant();
+            if (carte) return appliquer(changerCarte(d, carte.id, valeurs));
+            const apres = ajouterCarte(d, { column, lane, ...valeurs });
+            creee = apres.cards.at(-1).id;
+            appliquer(apres);
+          },
+          surSupprimer() {
+            const d = courant();
+            const ici = d.cards.filter((c) => c.column === column && c.lane === lane);
+            precedente = ici[ici.findIndex((c) => c.id === carte.id) - 1]?.id ?? null;
+            appliquer(supprimerCarte(d, carte.id));
+          },
+          focusRetour(action) {
+            ouvert = null;
+            if (action === "valider") return trouverCarte(creee ?? carte.id);
+            if (action === "supprimer") {
+              return precedente ? trouverCarte(precedente) : ajouter(column, lane);
+            }
+            return carte ? trouverCarte(carte.id) : ajouter(column, lane);
+          },
+        }),
+      };
+    }
     function construire() {
       const doc = lireJkbn(courantTexte);
       o.mode = doc ? (o.mode ?? (doc.columns.length > 0 ? "utilisation" : "edition")) : undefined;
@@ -747,7 +796,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
           courantTexte = ecrireJkbn(d);
           surTexte(courantTexte);
         },
-        surCarte() {}, // le dialogue d'une carte vient avec REQ-213
+        surCarte: dialogueCarte,
         surSupprimer: confirmerSuppressionKanban,
       });
       if (!ancienne) return z.append(section);
@@ -766,6 +815,14 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     z.remplacer = (texte) => {
       courantTexte = texte;
       construire();
+      // Un dialogue dont la carte, ou la case, a disparu du disque se ferme sans rien changer.
+      const doc = lireJkbn(texte);
+      const existe = doc && (ouvert?.id ? doc.cards.some((c) => c.id === ouvert.id) : doc.columns.some((c) => c.id === ouvert?.column) && (!ouvert?.lane || (doc.lanes ?? []).some((l) => l.id === ouvert.lane)));
+      if (ouvert && !existe) {
+        ouvert.fermer();
+        ouvert = null;
+        section.focus();
+      }
     };
     z.definirNom = (n) => {
       nom = n;

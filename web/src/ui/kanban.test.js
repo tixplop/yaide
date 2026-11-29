@@ -313,10 +313,10 @@ test("REQ213_AC7_AC9_Tab_noms_descriptions_et_ajouter_une_carte", () => {
   expect(lire(carteDe(k, "Écrire la doc"))).toEqual(["Couleur : Bleu", "Entrée : modifier la carte. Maj et flèches : la déplacer."]);
   expect(lire(carteDe(k, "Relire"))).toEqual(["Entrée : modifier la carte. Maj et flèches : la déplacer."]);
   bouton(k, "Ajouter une carte dans Fait, Équipe A").click();
-  expect(surCarte).toHaveBeenLastCalledWith({ column: "col2", lane: "lane1" });
+  expect(surCarte).toHaveBeenLastCalledWith({ column: "col2", lane: "lane1" }, "Fait, Équipe A");
   monter(SANS, "utilisation", { surCarte });
   bouton(document.body, "Ajouter une carte dans Fait").click();
-  expect(surCarte).toHaveBeenLastCalledWith({ column: "col2", lane: undefined });
+  expect(surCarte).toHaveBeenLastCalledWith({ column: "col2", lane: undefined }, "Fait");
 });
 
 test("REQ213_AC9_Entrée_Espace_et_double_clic_ouvrent_la_carte_au_bord_rien_de_nouveau", () => {
@@ -326,7 +326,7 @@ test("REQ213_AC9_Entrée_Espace_et_double_clic_ouvrent_la_carte_au_bord_rien_de_
   touche(b, "Enter");
   touche(b, " ");
   b.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  expect(surCarte.mock.calls).toEqual([["card1"], ["card1"], ["card1"]]);
+  expect(surCarte.mock.calls).toEqual([["card1", "À faire"], ["card1", "À faire"], ["card1", "À faire"]]);
   expect(status(k).textContent).toBe("");
   expect(status(k).getAttribute("role")).toBe("status");
 });

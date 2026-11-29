@@ -3620,3 +3620,151 @@ test("REQ212_AC5_swimlane_avec_carte_demande_confirmation_la_derniere_part_sans_
   expect(sectionKb().querySelector('input[data-cle^="nom-lane"]')).toBeNull();
   expect(cartesKb()).toEqual(["A"]);
 });
+
+// ---- Dialogue d'une carte (REQ-213) ----
+
+const SUIVI_DESC = JSON.stringify({ version: 1, columns: [{ id: "col1", name: "À faire" }, { id: "col2", name: "Fait" }], cards: [{ id: "card1", column: "col1", name: "Écrire la doc", description: "Partie 1\nPartie 2", color: "blue" }, { id: "card2", column: "col2", name: "Relire", description: "" }] });
+const champKb = (nom) => [...dialogueOuvert().querySelectorAll("input:not([type=radio]), textarea")].find((i) => i.labels[0]?.textContent === nom);
+const taperKb = (c, v) => {
+  c.value = v;
+  c.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const couleurKb = () => dialogueOuvert().querySelector("input[type=radio]:checked").getAttribute("aria-label");
+const choisirCouleur = (nom) => dialogueOuvert().querySelector(`input[type=radio][aria-label="${nom}"]`).click();
+const cartesDe = (ecrit) => JSON.parse(ecrit).cards;
+
+test("REQ213_AC1_AC7_nouvelle_carte_verte_en_fin_de_case_point_Ctrl_S_ecrit_la_carte_focus_sur_elle", async () => {
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI_DESC, version: "1" } });
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", SUIVI_DESC);
+  const ajout = boutonKb("Ajouter une carte dans À faire");
+  ajout.click();
+  const d = dialogueOuvert();
+  expect(d.querySelector("h2").textContent).toBe("Nouvelle carte");
+  expect(d.getAttribute("aria-describedby")).toBeTruthy();
+  expect(document.getElementById(d.getAttribute("aria-describedby")).textContent).toBe("Dans À faire.");
+  expect(document.activeElement).toBe(champKb("Nom"));
+  expect(couleurKb()).toBe("Aucune");
+  taperKb(champKb("Nom"), "  Tester ");
+  taperKb(champKb("Description"), "Cas 1\nCas 2");
+  choisirCouleur("Vert");
+  clicBouton("Créer");
+  expect(dialogueOuvert()).toBeNull();
+  expect(cartesKb()).toEqual(["Écrire la doc", "Tester", "Relire"]);
+  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
+  expect(document.activeElement).toBe(boutonKb("Tester"));
+  ctrlS();
+  await vi.waitFor(() => expect(ecrits).toHaveLength(1));
+  expect(cartesDe(ecrits[0].contenu).at(-1)).toEqual({ id: "card3", column: "col1", name: "Tester", description: "Cas 1\nCas 2", color: "green" });
+});
+
+test("REQ213_AC2_nom_vide_ou_espaces_refuse_dialogue_ouvert_Echap_sans_point_focus_sur_Ajouter", () => {
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", SUIVI_DESC);
+  const ajout = boutonKb("Ajouter une carte dans Fait");
+  ajout.click();
+  taperKb(champKb("Nom"), "   ");
+  clicBouton("Créer");
+  expect(dialogueOuvert()).not.toBeNull();
+  const nom = champKb("Nom");
+  expect(nom.getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement).toBe(nom);
+  expect(dialogueOuvert().querySelector("[role=alert]").textContent).toBe("Donnez un nom à la carte.");
+  expect(cartesKb()).toEqual(["Écrire la doc", "Relire"]);
+  dialogueOuvert().dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(dialogueOuvert()).toBeNull();
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  expect(document.activeElement).toBe(ajout);
+});
+
+test("REQ213_AC3_AC7_modifier_remplit_valide_sans_couleur_Entree_ouvre_Annuler_sans_point", async () => {
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI_DESC, version: "1" } });
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", SUIVI_DESC);
+  const carte = boutonKb("Écrire la doc");
+  carte.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  expect(dialogueOuvert().querySelector("h2").textContent).toBe("Modifier la carte");
+  expect(champKb("Nom").value).toBe("Écrire la doc");
+  expect(champKb("Description").value).toBe("Partie 1\nPartie 2");
+  expect(couleurKb()).toBe("Bleu");
+  expect([...dialogueOuvert().querySelectorAll(".dialogue-actions button")].map((b) => b.textContent)).toEqual(["Supprimer la carte", "Annuler", "Valider"]);
+  // Annuler après des changements : rien ne change, le focus revient sur la carte.
+  taperKb(champKb("Nom"), "Autre");
+  clicBouton("Annuler");
+  expect(cartesKb()).toEqual(["Écrire la doc", "Relire"]);
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  expect(document.activeElement).toBe(boutonKb("Écrire la doc"));
+  // Entrée sur la carte qui a le focus : le même dialogue.
+  toucheKb(boutonKb("Écrire la doc"), { key: "Enter" });
+  expect(dialogueOuvert().querySelector("h2").textContent).toBe("Modifier la carte");
+  taperKb(champKb("Nom"), "Écrire le guide");
+  choisirCouleur("Aucune");
+  clicBouton("Valider");
+  expect(cartesKb()).toEqual(["Écrire le guide", "Relire"]);
+  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
+  expect(document.activeElement).toBe(boutonKb("Écrire le guide"));
+  ctrlS();
+  await vi.waitFor(() => expect(ecrits).toHaveLength(1));
+  const c1 = cartesDe(ecrits[0].contenu).find((c) => c.id === "card1");
+  expect(c1.name).toBe("Écrire le guide");
+  expect("color" in c1).toBe(false);
+});
+
+test("REQ213_AC4_AC7_supprimer_la_carte_la_retire_focus_sur_la_carte_d_avant_sinon_sur_Ajouter", async () => {
+  const deux = JSON.stringify({ version: 1, columns: [{ id: "col1", name: "À faire" }], cards: [{ id: "card1", column: "col1", name: "A", description: "" }, { id: "card2", column: "col1", name: "B", description: "" }] });
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: deux, version: "1" } });
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", deux);
+  boutonKb("B").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  clicBouton("Supprimer la carte");
+  expect(cartesKb()).toEqual(["A"]);
+  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
+  expect(document.activeElement).toBe(boutonKb("A"));
+  boutonKb("A").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  clicBouton("Supprimer la carte");
+  expect(cartesKb()).toEqual([]);
+  expect(document.activeElement).toBe(boutonKb("Ajouter une carte dans À faire"));
+  ctrlS();
+  await vi.waitFor(() => expect(ecrits).toHaveLength(1));
+  expect(cartesDe(ecrits[0].contenu)).toEqual([]);
+});
+
+test("REQ213_AC2_Entree_dans_Nom_valide_Entree_dans_Description_ne_valide_pas", () => {
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", SUIVI_DESC);
+  boutonKb("Ajouter une carte dans Fait").click();
+  taperKb(champKb("Nom"), "Z");
+  const ev = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  champKb("Description").dispatchEvent(ev);
+  expect(dialogueOuvert()).not.toBeNull();
+  expect(ev.defaultPrevented).toBe(false);
+  champKb("Nom").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  expect(dialogueOuvert()).toBeNull();
+  expect(cartesKb()).toEqual(["Écrire la doc", "Relire", "Z"]);
+});
+
+test("REQ213_AC7_dialogue_ouvert_se_ferme_sans_rien_changer_si_sa_carte_disparait_du_disque", async () => {
+  const fichiers = { "suivi.jkbn": { contenu: SUIVI_DESC, version: "1" } };
+  serveurKb(fichiers);
+  const { e } = monter();
+  await e.restaurer();
+  ouvrirKb(e, "suivi.jkbn", SUIVI_DESC);
+  boutonKb("Relire").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  expect(dialogueOuvert()).not.toBeNull();
+  fichiers["suivi.jkbn"] = { contenu: KB([["col1", "À faire"], ["col2", "Fait"]], [["card1", "col1", "Écrire la doc", "blue"]]), version: "2" };
+  await e.relireDisque();
+  await vi.waitFor(() => expect(dialogueOuvert()).toBeNull());
+  expect(cartesKb()).toEqual(["Écrire la doc"]);
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+});
+
+test("REQ213_AC8_nom_de_case_avec_swimlanes_decrit_le_dialogue_Annuler_rend_le_focus_a_Ajouter", () => {
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", KB([["col1", "À faire"], ["col2", "Fait"]], [["card1", "col1", "A", undefined, "lane1"]], [["lane1", "Équipe A"], ["lane2", "Équipe B"]]));
+  const ajout = boutonKb("Ajouter une carte dans À faire, Équipe A");
+  ajout.click();
+  expect(document.getElementById(dialogueOuvert().getAttribute("aria-describedby")).textContent).toBe("Dans À faire, Équipe A.");
+  clicBouton("Annuler");
+  expect(dialogueOuvert()).toBeNull();
+  expect(document.activeElement).toBe(ajout);
+});
