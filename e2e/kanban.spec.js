@@ -24,7 +24,7 @@ test("REQ209_AC1_REQ213_AC5_parcours_P172_nouveau_kanban_colonnes_swimlanes_cart
     await page.keyboard.type("suivi");
     await page.keyboard.press("Enter");
     const fichier = path.join(dossier, "docs/suivi.jkbn");
-    await expect.poll(() => fs.readFileSync(fichier, "utf8")).toBe('{\n  "version": 1,\n  "columns": [],\n  "cards": []\n}\n');
+    await expect.poll(() => (fs.existsSync(fichier) ? fs.readFileSync(fichier, "utf8") : null)).toBe('{\n  "version": 1,\n  "columns": [],\n  "cards": []\n}\n');
     await expect(ligne(page, "suivi.jkbn")).toBeVisible();
     await expect(page.getByRole("tab", { name: "suivi.jkbn" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tab", { name: "suivi.jkbn" })).not.toHaveAttribute("data-modifie", /.*/);

@@ -365,6 +365,16 @@ export function conversation({ entrees = [], enAttente = false, attente: attente
   const descendre = () => {
     el.scrollTop = el.scrollHeight;
   };
+  // Le fil caché (hauteur nulle) ne se mesure pas : on retient s'il était en bas quand il était visible, et on redescend à sa réapparition.
+  let colleAuBas = true;
+  el.addEventListener("scroll", () => {
+    if (el.clientHeight > 0) colleAuBas = auBas();
+  });
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(() => {
+      if (el.clientHeight > 0 && colleAuBas) descendre();
+    }).observe(el);
+  }
 
   function texteAttente(a) {
     const sujet = a.auteur ? a.auteur.nom : a.sousAgent ? "Le sous-agent" : "L'agent";
@@ -434,8 +444,9 @@ export function conversation({ entrees = [], enAttente = false, attente: attente
   }
 
   el.mettreAJour = (liste, enAttenteNouveau = false, attenteNouvelle = null) => {
-    const bas = auBas();
+    const bas = el.clientHeight > 0 ? auBas() : colleAuBas;
     appliquer(liste, enAttenteNouveau, attenteNouvelle);
+    colleAuBas = bas;
     if (bas) descendre();
   };
 
