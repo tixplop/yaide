@@ -413,6 +413,9 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-menu .menu-commande[aria-disabled="true"] .menu-libelle, .ya-menu .menu-commande[aria-disabled="true"] .menu-touche { opacity: .45; }
 .ya-menu .menu-commande[aria-disabled="true"]:focus { background: transparent; color: var(--ink); outline: var(--trait) solid var(--accent-fg); outline-offset: calc(-1 * var(--trait)); }
 .ya-menu .menu-commande[aria-disabled="true"]:focus .menu-touche { opacity: .45; }
+.ya-menu .menu-chevron { display: inline-flex; align-items: center; margin-left: var(--space-3); opacity: .75; }
+.ya-menu .menu-commande:focus .menu-chevron, .ya-menu .menu-commande[aria-expanded="true"] .menu-chevron { opacity: 1; }
+.ya-menu .menu-commande[aria-expanded="true"]:not(:focus) { background: var(--bg-400); color: var(--ink); }
 .ya-menu .menu-separateur { height: 0; margin: 4px 6px; border-top: var(--trait) solid var(--line); }
 
 /* Poignée (C-011) : occupe sa place dans la grille, ne recouvre rien. Au repos, un filet de 1 px au milieu. */

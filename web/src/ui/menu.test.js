@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
 import { liste } from "./liste.js";
-import { menu, menuDuRail, placer } from "./menu.js";
+import { menu, menuDuRail, placer, placerSousMenu } from "./menu.js";
 import { bouton } from "./bouton.js";
 
 const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
@@ -785,4 +785,252 @@ test("REQ208_AC9_menu_au_clavier_sous_la_cellule_de_l_onglet_puis_retourne_au_de
     espion.mockRestore();
     window.innerHeight = hauteur;
   }
+});
+
+// --- Commande à sous-menu (REQ-034, DEC-133) ---
+function ouvrirSous({ surChoix = vi.fn() } = {}) {
+  const m = menu({
+    nom: "Actions sur src/main.rs",
+    position: { x: 10, y: 10 },
+    surFermeture: vi.fn(),
+    groupes: [
+      [
+        {
+          libelle: "Nouveau…",
+          sousMenu: [
+            { libelle: "Nouveau fichier", surChoix: () => surChoix("nf") },
+            { libelle: "Nouveau dossier", surChoix: () => surChoix("nd") },
+            { libelle: "Nouveau whiteboard", surChoix: () => surChoix("nw") },
+          ],
+        },
+      ],
+      [{ libelle: "Copier", touche: "Ctrl+C", surChoix: () => surChoix("copier") }, { libelle: "Coller", surChoix: () => surChoix("coller") }],
+    ],
+  });
+  ouverts.push(m);
+  const [nouveau, copier, coller] = m.racine.querySelectorAll('[role="menuitem"]');
+  const sousMenu = () => document.querySelector('[role="menu"][aria-labelledby]');
+  const sousItems = () => [...(sousMenu()?.querySelectorAll('[role="menuitem"]') ?? [])];
+  return { m, nouveau, copier, coller, sousMenu, sousItems, surChoix };
+}
+
+test("REQ034_AC14_commande_a_sous_menu_roles_aria_chevron_sans_touche", () => {
+  const { nouveau, copier, sousMenu, sousItems } = ouvrirSous();
+  expect(nouveau.getAttribute("aria-haspopup")).toBe("menu");
+  expect(nouveau.getAttribute("aria-expanded")).toBe("false");
+  expect(copier.hasAttribute("aria-haspopup")).toBe(false);
+  expect(nouveau.querySelector(".menu-touche")).toBeNull();
+  expect(sousMenu()).toBeNull();
+  cle(nouveau, "ArrowRight");
+  expect(nouveau.getAttribute("aria-expanded")).toBe("true");
+  const s = sousMenu();
+  expect(s.getAttribute("role")).toBe("menu");
+  expect(s.getAttribute("aria-labelledby")).toBe(nouveau.id);
+  expect(sousItems().map((i) => i.textContent)).toEqual(["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard"]);
+  expect(sousItems().every((i) => i.tabIndex === -1)).toBe(true);
+  expect(s.querySelector('[role="separator"]')).toBeNull();
+  expect(s.getAttribute("popover")).toBe("manual");
+});
+
+test("REQ034_AC28_chevron_aria_hidden_nom_inchange_clic_focus_premiere_survol_focus_reste", () => {
+  const { nouveau, sousItems } = ouvrirSous();
+  const chevron = nouveau.querySelector(".menu-chevron");
+  expect(chevron.getAttribute("aria-hidden")).toBe("true");
+  expect(chevron.querySelector("svg").getAttribute("data-icone")).toBe("chevron");
+  expect(nouveau.querySelector(".menu-libelle").textContent).toBe("Nouveau…");
+  expect(nouveau.hasAttribute("aria-label")).toBe(false);
+  // Survol : le sous-menu s'ouvre, le focus reste sur « Nouveau… ».
+  evt(nouveau, "mouseenter");
+  expect(nouveau.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).toBe(nouveau);
+  // Clic : le focus va sur la première commande, et nouveau n'a plus le focus donc pas l'aplat.
+  nouveau.click();
+  expect(document.activeElement).toBe(sousItems()[0]);
+  expect(document.activeElement).not.toBe(nouveau);
+  expect(regle(".ya-menu .menu-chevron")).toContain("opacity: .75");
+  expect(regle(".ya-menu .menu-commande:focus .menu-chevron")).toContain("opacity: 1");
+});
+
+test("REQ034_AC20_un_seul_aplat_accent_et_etat_ouverte_sur_bg_400", () => {
+  const { nouveau, copier, sousItems } = ouvrirSous();
+  expect(regle('.ya-menu .menu-commande[aria-expanded="true"]:not(:focus)')).toContain("background: var(--bg-400)");
+  expect(regle('.ya-menu .menu-commande[aria-expanded="true"]:not(:focus)')).toContain("color: var(--ink)");
+  cle(nouveau, "Enter");
+  evt(sousItems()[1], "mouseenter");
+  // Un seul élément a le focus, menu et sous-menu confondus.
+  const focus = [...document.querySelectorAll('[role="menuitem"]')].filter((e) => e === document.activeElement);
+  expect(focus).toEqual([sousItems()[1]]);
+  expect(nouveau.getAttribute("aria-expanded")).toBe("true");
+  expect(document.activeElement).not.toBe(nouveau);
+  expect(document.activeElement).not.toBe(copier);
+});
+
+test("REQ034_AC26_clavier_ouverture_navigation_fermetures_et_choix", () => {
+  const { m, nouveau, sousMenu, sousItems, surChoix } = ouvrirSous();
+  for (const touche of ["ArrowRight", "Enter", " "]) {
+    cle(nouveau, touche);
+    expect(document.activeElement).toBe(sousItems()[0]);
+    cle(document.activeElement, "ArrowLeft");
+    expect(sousMenu()).toBeNull();
+    expect(document.activeElement).toBe(nouveau);
+    expect(nouveau.getAttribute("aria-expanded")).toBe("false");
+  }
+  nouveau.click();
+  const [a, b, c] = sousItems();
+  cle(a, "ArrowUp");
+  expect(document.activeElement).toBe(c);
+  cle(c, "ArrowDown");
+  expect(document.activeElement).toBe(a);
+  cle(a, "ArrowDown");
+  expect(document.activeElement).toBe(b);
+  cle(b, "End");
+  expect(document.activeElement).toBe(c);
+  cle(c, "Home");
+  expect(document.activeElement).toBe(a);
+  // Droite ne fait rien dans le sous-menu.
+  cle(a, "ArrowRight");
+  expect(document.activeElement).toBe(a);
+  // Échap ferme le seul sous-menu, le menu reste.
+  cle(a, "Escape");
+  expect(sousMenu()).toBeNull();
+  expect(document.body.contains(m.racine)).toBe(true);
+  expect(document.activeElement).toBe(nouveau);
+  // Tab depuis le sous-menu ferme les deux.
+  nouveau.click();
+  cle(document.activeElement, "Tab");
+  expect(sousMenu()).toBeNull();
+  expect(document.body.contains(m.racine)).toBe(false);
+  expect(surChoix).not.toHaveBeenCalled();
+});
+
+test("REQ034_AC26_choix_ferme_les_deux_puis_agit_et_un_seul_sous_menu", () => {
+  const ordre = [];
+  const { m, nouveau, sousMenu, sousItems } = ouvrirSous({ surChoix: (n) => ordre.push([n, document.body.contains(m.racine), sousMenu() !== null]) });
+  nouveau.click();
+  cle(sousItems()[0], "ArrowDown");
+  cle(sousItems()[1], "Enter");
+  expect(ordre).toEqual([["nd", false, false]]);
+  expect(document.querySelectorAll('[role="menu"]').length).toBe(0);
+  // Clic dans le sous-menu.
+  const r = ouvrirSous();
+  r.nouveau.click();
+  r.sousItems()[2].click();
+  expect(document.querySelectorAll('[role="menu"]').length).toBe(0);
+  // Un clic ailleurs ferme les deux ; un clic dans le sous-menu ne ferme rien.
+  const t = ouvrirSous();
+  t.nouveau.click();
+  evt(t.sousItems()[0], "pointerdown");
+  expect(t.sousMenu()).not.toBeNull();
+  evt(document.body, "pointerdown");
+  expect(document.querySelectorAll('[role="menu"]').length).toBe(0);
+});
+
+test("REQ034_AC26_Bas_depuis_le_menu_ferme_le_sous_menu_ouvert_au_survol", () => {
+  const { nouveau, copier, sousMenu } = ouvrirSous();
+  evt(nouveau, "mouseenter");
+  expect(sousMenu()).not.toBeNull();
+  cle(nouveau, "ArrowDown");
+  expect(document.activeElement).toBe(copier);
+  expect(sousMenu()).toBeNull();
+});
+
+test("REQ034_AC27_AC29_placerSousMenu_haut_aligne_retourne_et_remonte", () => {
+  const fenetre = { largeur: 1280, hauteur: 800 };
+  const taille = { largeur: 220, hauteur: 100 };
+  // Bord gauche au bord droit de la commande, 4 px plus haut.
+  expect(placerSousMenu({ left: 10, right: 230, top: 40, bottom: 66 }, taille, fenetre)).toEqual({ left: 230, top: 36 });
+  // Sans place à droite (à 4 px du bord) : retourné à gauche de la commande.
+  expect(placerSousMenu({ left: 900, right: 1100, top: 40, bottom: 66 }, taille, fenetre)).toEqual({ left: 680, top: 36 });
+  expect(placerSousMenu({ left: 900, right: 1056, top: 40, bottom: 66 }, taille, fenetre).left).toBe(1056);
+  expect(placerSousMenu({ left: 900, right: 1057, top: 40, bottom: 66 }, taille, fenetre).left).toBe(680);
+  // Dépasse en bas : remonté à 4 px du bas.
+  expect(placerSousMenu({ left: 10, right: 230, top: 760, bottom: 786 }, taille, fenetre)).toEqual({ left: 230, top: 696 });
+  // Jamais au-dessus de 4 px du haut.
+  expect(placerSousMenu({ left: 10, right: 230, top: 0, bottom: 26 }, taille, fenetre).top).toBe(4);
+});
+
+test("REQ034_AC29_sous_menu_place_par_la_commande_le_menu_immobile", () => {
+  const { m, nouveau, sousMenu } = ouvrirSous();
+  const avant = [m.racine.style.left, m.racine.style.top];
+  nouveau.getBoundingClientRect = () => ({ left: 14, right: 234, top: 40, bottom: 66, width: 220, height: 26 });
+  cle(nouveau, "ArrowRight");
+  expect(sousMenu().style.left).toBe("234px");
+  expect(sousMenu().style.top).toBe("36px");
+  expect([m.racine.style.left, m.racine.style.top]).toEqual(avant);
+});
+
+test("REQ034_AC30_survol_d_une_autre_commande_ferme_le_sous_menu_apres_300_ms_sauf_entree", () => {
+  vi.useFakeTimers();
+  try {
+    const { nouveau, copier, coller, sousMenu, sousItems } = ouvrirSous();
+    evt(nouveau, "mouseenter");
+    evt(copier, "mouseenter");
+    expect(document.activeElement).toBe(copier);
+    vi.advanceTimersByTime(200);
+    expect(sousMenu()).not.toBeNull();
+    vi.advanceTimersByTime(200);
+    expect(sousMenu()).toBeNull();
+    expect(nouveau.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(copier);
+    // Entrée dans le sous-menu avant 300 ms : il reste.
+    evt(nouveau, "mouseenter");
+    evt(copier, "mouseenter");
+    vi.advanceTimersByTime(100);
+    evt(sousItems()[2], "mouseenter");
+    vi.advanceTimersByTime(1000);
+    expect(sousMenu()).not.toBeNull();
+    expect(document.activeElement).toBe(sousItems()[2]);
+    // Entrée par le conteneur du sous-menu : il reste aussi.
+    evt(copier, "mouseenter");
+    vi.advanceTimersByTime(100);
+    evt(sousMenu(), "mouseenter");
+    vi.advanceTimersByTime(1000);
+    expect(sousMenu()).not.toBeNull();
+    // Sortie des deux menus sans survoler de commande : ils restent.
+    evt(sousMenu(), "mouseleave");
+    evt(document.body, "mouseleave");
+    vi.advanceTimersByTime(1000);
+    expect(sousMenu()).not.toBeNull();
+    // Un nouveau survol de « Nouveau… » annule la fermeture en attente.
+    evt(coller, "mouseenter");
+    vi.advanceTimersByTime(100);
+    evt(nouveau, "mouseenter");
+    vi.advanceTimersByTime(1000);
+    expect(sousMenu()).not.toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("REQ034_AC14_sousMenu_invalide_ou_avec_touche_est_refuse", () => {
+  const base = { nom: "n", position: { x: 0, y: 0 }, surFermeture: () => {} };
+  expect(() => menu({ ...base, groupes: [[{ libelle: "A", sousMenu: [] }]] })).toThrow(/sousMenu/);
+  expect(() => menu({ ...base, groupes: [[{ libelle: "A", touche: "x", sousMenu: [{ libelle: "B" }] }]] })).toThrow(/sousMenu/);
+});
+
+test("REQ034_AC26_Echap_sur_le_menu_avec_sous_menu_ouvert_au_survol_ferme_les_deux", () => {
+  const { m, nouveau, sousMenu } = ouvrirSous();
+  evt(nouveau, "mouseenter");
+  expect(sousMenu()).not.toBeNull();
+  cle(nouveau, "Escape");
+  expect(sousMenu()).toBeNull();
+  expect(document.body.contains(m.racine)).toBe(false);
+});
+
+test("REQ034_AC26_un_seul_sous_menu_a_la_fois", () => {
+  const m = menu({
+    nom: "n",
+    position: { x: 0, y: 0 },
+    surFermeture: vi.fn(),
+    groupes: [[{ libelle: "Un…", sousMenu: [{ libelle: "A" }] }, { libelle: "Deux…", sousMenu: [{ libelle: "B" }] }]],
+  });
+  ouverts.push(m);
+  const [un, deux] = m.racine.querySelectorAll('[role="menuitem"]');
+  evt(un, "mouseenter");
+  evt(deux, "mouseenter");
+  const menus = document.querySelectorAll('[role="menu"][aria-labelledby]');
+  expect(menus.length).toBe(1);
+  expect(menus[0].getAttribute("aria-labelledby")).toBe(deux.id);
+  expect(un.getAttribute("aria-expanded")).toBe("false");
+  expect(deux.getAttribute("aria-expanded")).toBe("true");
 });

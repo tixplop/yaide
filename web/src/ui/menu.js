@@ -1,4 +1,9 @@
+import { icone } from "./icones.js";
+
 let ouvert = null;
+let compteurSous = 0;
+// Délai avant la fermeture du sous-menu quand le pointeur survole une autre commande du menu (C-013, DEC-133).
+const DELAI_FERMETURE_SOUS_MENU = 300;
 let avalerClic = null;
 let avalerMouseDown = false;
 let ecoutes = false;
@@ -21,6 +26,17 @@ export function placer(position, taille, cadre, marge = 0) {
   };
 }
 
+/**
+ * Coin haut gauche d'un sous-menu : bord gauche au bord droit de la commande `r`, 4 px plus haut pour que sa première commande soit sur la même ligne ;
+ * retourné (bord droit au bord gauche de la commande) s'il passerait à moins de 4 px du bord droit de la fenêtre ; remonté jusqu'à 4 px du bas s'il dépasse.
+ */
+export function placerSousMenu(r, taille, fenetre) {
+  let left = r.right;
+  if (left + taille.largeur > fenetre.largeur - 4) left = r.left - taille.largeur;
+  const top = Math.max(4, Math.min(r.top - 4, fenetre.hauteur - taille.hauteur - 4));
+  return { left, top };
+}
+
 function arreter(e) {
   e.preventDefault();
   e.stopPropagation();
@@ -35,7 +51,7 @@ function surPointerDown(e) {
     avalerClic = null;
   }
   avalerMouseDown = false;
-  if (!ouvert || ouvert.racine.contains(e.target)) return;
+  if (!ouvert || ouvert.dans(e.target)) return;
   const droit = e.button === 2;
   ouvert.fermer();
   if (droit) return;
@@ -51,7 +67,7 @@ function surPointerDown(e) {
 
 // xterm.js et CodeMirror prennent le focus au `mousedown` : on l'arrête aussi.
 function surMouseDown(e) {
-  const dehors = ouvert && !ouvert.racine.contains(e.target) && e.button !== 2;
+  const dehors = ouvert && !ouvert.dans(e.target) && e.button !== 2;
   if (dehors || avalerMouseDown) arreter(e);
   avalerMouseDown = false;
   if (dehors) ouvert.fermer();
@@ -60,7 +76,9 @@ function surMouseDown(e) {
 function surEchap(e) {
   if (ouvert && e.key === "Escape") {
     arreter(e);
-    ouvert.fermer();
+    // Le focus dans le sous-menu : il se ferme seul et le menu reste. Sinon (même ouvert au survol), les deux se ferment.
+    if (ouvert.sousOuvert() && ouvert.dansSous(document.activeElement)) ouvert.fermerSous(true);
+    else ouvert.fermer();
   }
 }
 
@@ -80,6 +98,10 @@ export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone,
   const pleins = groupes.filter((g) => g.length > 0);
   for (const c of pleins.flat()) {
     if (!c.libelle) throw new Error("menu : libelle requis");
+    if (c.sousMenu !== undefined) {
+      if (!Array.isArray(c.sousMenu) || c.sousMenu.length === 0 || c.sousMenu.some((x) => !x.libelle)) throw new Error("menu : sousMenu demande une liste de commandes avec libelle");
+      if (c.touche || c.detail || c.surChoix) throw new Error("menu : une commande à sousMenu n'a ni touche, ni detail, ni surChoix");
+    }
   }
   if (zone !== undefined && typeof zone.getBoundingClientRect !== "function") throw new Error("menu : zone doit être un élément");
   ouvert?.fermer();
@@ -122,6 +144,17 @@ export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone,
         e.append(d);
         racine.classList.add("ya-menu-detail");
       }
+      if (c.sousMenu) {
+        // Le chevron est le seul dessin d'un menu ; il n'est pas lu.
+        e.id = `menu-sous-${++compteurSous}`;
+        e.setAttribute("aria-haspopup", "menu");
+        e.setAttribute("aria-expanded", "false");
+        const k = document.createElement("span");
+        k.className = "menu-chevron";
+        k.setAttribute("aria-hidden", "true");
+        k.append(icone("chevron", 14));
+        e.append(k);
+      }
       if (c.touche) {
         const k = document.createElement("span");
         k.className = "menu-touche";
@@ -130,7 +163,17 @@ export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone,
         e.append(k);
       }
       // Le survol donne le focus à la commande : une seule a l'aplat à la fois.
-      e.addEventListener("mouseenter", () => e.focus());
+      e.addEventListener("mouseenter", () => {
+        e.focus();
+        if (c.sousMenu && !c.desactive) {
+          annulerFermetureSous();
+          if (sous?.commande !== e) ouvrirSous(c, e, false);
+        } else if (sous) {
+          // Le pointeur peut traverser cette commande en diagonale : le sous-menu se ferme 300 ms plus tard, sauf si le pointeur y entre.
+          annulerFermetureSous();
+          minuteSous = setTimeout(() => fermerSous(false), DELAI_FERMETURE_SOUS_MENU);
+        }
+      });
       // Une commande n'agit qu'au `click` du bouton principal.
       e.addEventListener("click", (ev) => {
         if (ev.button === 0 && !c.desactive) choisir(c);
@@ -142,14 +185,104 @@ export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone,
   });
 
   function choisir(c) {
+    if (c.sousMenu) {
+      ouvrirSous(c, commandes[donnees.indexOf(c)], true);
+      return;
+    }
     fermer();
     c.surChoix?.();
+  }
+
+  // Sous-menu : un second `ya-menu`, un seul à la fois.
+  let sous = null;
+  let minuteSous = null;
+  function annulerFermetureSous() {
+    clearTimeout(minuteSous);
+    minuteSous = null;
+  }
+  function fermerSous(rendreFocus) {
+    annulerFermetureSous();
+    if (!sous) return;
+    const { racine: r, commande } = sous;
+    sous = null;
+    commande.setAttribute("aria-expanded", "false");
+    r.hidePopover?.();
+    r.remove();
+    if (rendreFocus) commande.focus();
+  }
+  function ouvrirSous(c, commande, avecFocus) {
+    annulerFermetureSous();
+    if (sous?.commande !== commande) fermerSous(false);
+    if (!sous) {
+      const r = document.createElement("div");
+      r.className = "menu ya-menu";
+      r.setAttribute("role", "menu");
+      r.setAttribute("aria-labelledby", commande.id);
+      r.setAttribute("popover", "manual");
+      r.addEventListener("contextmenu", (ev) => ev.preventDefault());
+      r.addEventListener("mouseenter", annulerFermetureSous);
+      const items = c.sousMenu.map((x) => {
+        const e = document.createElement("div");
+        e.className = "menu-commande";
+        e.setAttribute("role", "menuitem");
+        e.tabIndex = -1;
+        const t = document.createElement("span");
+        t.className = "menu-libelle";
+        t.textContent = x.libelle;
+        e.append(t);
+        e.addEventListener("mouseenter", () => {
+          annulerFermetureSous();
+          e.focus();
+        });
+        e.addEventListener("click", (ev) => {
+          if (ev.button !== 0) return;
+          fermer();
+          x.surChoix?.();
+        });
+        return e;
+      });
+      r.append(...items);
+      r.addEventListener("keydown", (ev) => {
+        const i = items.indexOf(document.activeElement);
+        let cible;
+        if (ev.key === "ArrowDown") cible = items[(i + 1) % items.length];
+        else if (ev.key === "ArrowUp") cible = items[(i - 1 + items.length) % items.length];
+        else if (ev.key === "Home") cible = items[0];
+        else if (ev.key === "End") cible = items.at(-1);
+        else if (ev.key === "ArrowLeft") {
+          arreter(ev);
+          fermerSous(true);
+          return;
+        } else if (ev.key === "Tab") {
+          arreter(ev);
+          fermer();
+          return;
+        } else if ((ev.key === "Enter" || ev.key === " ") && i >= 0) {
+          arreter(ev);
+          fermer();
+          c.sousMenu[i].surChoix?.();
+          return;
+        } else return;
+        ev.preventDefault();
+        cible.focus();
+      });
+      (zone ?? document.body).append(r);
+      r.showPopover?.();
+      const taille = { largeur: r.offsetWidth, hauteur: r.offsetHeight };
+      const p = placerSousMenu(commande.getBoundingClientRect(), taille, { largeur: window.innerWidth, hauteur: window.innerHeight });
+      r.style.left = `${p.left}px`;
+      r.style.top = `${p.top}px`;
+      commande.setAttribute("aria-expanded", "true");
+      sous = { racine: r, commande, items };
+    }
+    if (avecFocus) sous.items[0].focus();
   }
 
   let ferme = false;
   function fermer() {
     if (ferme) return;
     ferme = true;
+    fermerSous(false);
     if (ouvert?.racine === racine) {
       ouvert = null;
       document.removeEventListener("keydown", surEchap, true);
@@ -171,7 +304,11 @@ export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone,
     else if (e.key === "ArrowUp") cible = commandes[(i - 1 + commandes.length) % commandes.length];
     else if (e.key === "Home") cible = commandes[0];
     else if (e.key === "End") cible = commandes.at(-1);
-    else if (e.key === "Tab") {
+    else if (e.key === "ArrowRight" && i >= 0 && donnees[i].sousMenu && !donnees[i].desactive) {
+      arreter(e);
+      choisir(donnees[i]);
+      return;
+    } else if (e.key === "Tab") {
       arreter(e);
       fermer();
       return;
@@ -181,6 +318,7 @@ export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone,
       return;
     } else return;
     e.preventDefault();
+    fermerSous(false);
     cible.focus();
   });
 
@@ -223,6 +361,7 @@ export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone,
     if (i < 0) return;
     const avaitLeFocus = document.activeElement === commandes[i];
     const e = commandes[i];
+    if (sous?.commande === e) fermerSous(false);
     commandes.splice(i, 1);
     donnees.splice(i, 1);
     e.remove();
@@ -239,7 +378,7 @@ export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone,
     if (avaitLeFocus) commandes[Math.min(i, commandes.length - 1)].focus();
   }
 
-  ouvert = { racine, fermer };
+  ouvert = { racine, fermer, dans: (n) => racine.contains(n) || !!sous?.racine.contains(n), sousOuvert: () => !!sous, dansSous: (n) => !!sous?.racine.contains(n), fermerSous };
   if (!ecoutes) {
     ecoutes = true;
     document.addEventListener("pointerdown", surPointerDown, true);
