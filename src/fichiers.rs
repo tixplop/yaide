@@ -420,14 +420,15 @@ pub fn remplacer(racine: &Path, de: &str, vers: &str, deplacer: bool) -> Result<
 }
 
 /// Importe un élément venu de l'extérieur dans le dossier `dans` (la racine si vide), sous le
-/// premier nom libre : un dossier vide, ou un fichier écrit par temporaire puis renommage.
+/// premier nom libre : un dossier vide, ou un fichier écrit par temporaire puis renommage, au fil
+/// de la lecture de `contenu` (une erreur de lecture supprime le temporaire).
 /// Rend le chemin créé, au format de l'arbre.
 pub fn importer(
     racine: &Path,
     dans: &str,
     nom: &str,
     dossier: bool,
-    contenu: &[u8],
+    mut contenu: impl Read,
 ) -> Result<String, Erreur> {
     if nom.is_empty() || nom == "." || nom == ".." || nom.contains(['/', '\\', '\0']) {
         return Err(Erreur::Invalide("Nom invalide."));
@@ -452,7 +453,7 @@ pub fn importer(
                 .write(true)
                 .create_new(true)
                 .open(&temp)?;
-            f.write_all(contenu)?;
+            std::io::copy(&mut contenu, &mut f)?;
             f.sync_all()?;
             fs::rename(&temp, &chemin)?;
             Ok(())

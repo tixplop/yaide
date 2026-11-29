@@ -893,6 +893,108 @@ fn req180_ac1_binaire_identique_a_l_octet_pres() {
     assert!(restes.is_empty());
 }
 
+fn motif_pseudo_aleatoire(n: usize) -> Vec<u8> {
+    let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut v = Vec::with_capacity(n);
+    while v.len() < n {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v.truncate(n);
+    v
+}
+
+/// Lance `curl -T -` en `Transfer-Encoding: chunked` vers l'import d'un fichier.
+fn curl_flux(s: &Serveur, dans: &str, nom: &str) -> Child {
+    Command::new("curl")
+        .args(["-sk", "--max-time", "60", "-X", "POST", "-H", "Expect:"])
+        .args(["-H", &format!("Origin: https://127.0.0.1:{}", s.port)])
+        .args(["-H", &format!("Cookie: {}", s.cookie)])
+        .args(["-T", "-"])
+        .arg(format!(
+            "https://127.0.0.1:{}/api/fichiers/importer?dans={}&nom={}&type=fichier",
+            s.port,
+            enc(dans),
+            enc(nom)
+        ))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+#[test]
+fn req180_ac13_corps_en_flux_de_64_mo_identique() {
+    let s = lancer("ac180-13");
+    s.ecrire_disque("src/.gardien", b"");
+    let octets = motif_pseudo_aleatoire(64 * 1024 * 1024);
+    std::fs::write(
+        std::env::temp_dir().join(format!("flux-{}.bin", std::process::id())),
+        &octets,
+    )
+    .unwrap();
+    let mut enfant = curl_flux(&s, "src", "gros.bin");
+    let mut stdin = enfant.stdin.take().unwrap();
+    let a_ecrire = octets.clone();
+    let fil = std::thread::spawn(move || {
+        let _ = stdin.write_all(&a_ecrire);
+    });
+    let sortie = enfant.wait_with_output().unwrap();
+    fil.join().unwrap();
+    let texte = String::from_utf8_lossy(&sortie.stdout);
+    assert!(texte.contains("\"chemin\":\"src/gros.bin\""), "{texte}");
+    assert!(
+        std::fs::read(s.projet.join("src/gros.bin")).unwrap() == octets,
+        "contenu différent"
+    );
+    let _ =
+        std::fs::remove_file(std::env::temp_dir().join(format!("flux-{}.bin", std::process::id())));
+}
+
+#[test]
+fn req180_ac14_envoi_interrompu_ne_laisse_rien() {
+    let s = lancer("ac180-14");
+    s.ecrire_disque("src/.gardien", b"");
+    let dossier = s.projet.join("src");
+    let noms = || -> Vec<String> {
+        std::fs::read_dir(&dossier)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .filter(|n| n != ".gardien")
+            .collect()
+    };
+    let mut enfant = curl_flux(&s, "src", "coupe.bin");
+    let mut stdin = enfant.stdin.take().unwrap();
+    stdin
+        .write_all(&motif_pseudo_aleatoire(3 * 1024 * 1024))
+        .unwrap();
+    stdin.flush().unwrap();
+    // le serveur écrit au fil de l'arrivée : un temporaire apparaît avant la fin du corps
+    let debut = std::time::Instant::now();
+    while !noms().iter().any(|n| n.ends_with(".tmp")) {
+        assert!(
+            debut.elapsed() < Duration::from_secs(10),
+            "aucun temporaire écrit"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    enfant.kill().unwrap();
+    let _ = enfant.wait();
+    let debut = std::time::Instant::now();
+    while !noms().is_empty() {
+        assert!(
+            debut.elapsed() < Duration::from_secs(10),
+            "restes : {:?}",
+            noms()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(stdin);
+    assert!(!dossier.join("coupe.bin").exists());
+}
+
 #[test]
 fn req180_ac3_noms_libres_sans_ecraser() {
     let s = lancer("ac180-3");

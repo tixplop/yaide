@@ -861,10 +861,34 @@ async fn copier_fichier(State(etat): State<Partage>, Query(q): Requete) -> Respo
     }
 }
 
+/// Lecteur des morceaux du corps envoyés par `importer_fichier` : une liste vide marque la fin ;
+/// un canal fermé sans cette marque (requête abandonnée) est une erreur, jamais une fin.
+struct CorpsRecu {
+    morceaux: tokio::sync::mpsc::Receiver<std::io::Result<axum::body::Bytes>>,
+    courant: axum::body::Bytes,
+    fini: bool,
+}
+
+impl std::io::Read for CorpsRecu {
+    fn read(&mut self, tampon: &mut [u8]) -> std::io::Result<usize> {
+        while self.courant.is_empty() && !self.fini {
+            match self.morceaux.blocking_recv() {
+                Some(Ok(m)) if m.is_empty() => self.fini = true,
+                Some(Ok(m)) => self.courant = m,
+                Some(Err(e)) => return Err(e),
+                None => return Err(std::io::ErrorKind::BrokenPipe.into()),
+            }
+        }
+        let n = tampon.len().min(self.courant.len());
+        tampon[..n].copy_from_slice(&self.courant.split_to(n));
+        Ok(n)
+    }
+}
+
 async fn importer_fichier(
     State(etat): State<Partage>,
     Query(q): Requete,
-    corps: axum::body::Bytes,
+    corps: axum::body::Body,
 ) -> Response {
     let (dans, nom) = (param(&q, "dans").to_string(), param(&q, "nom").to_string());
     let dossier = match param(&q, "type") {
@@ -872,11 +896,45 @@ async fn importer_fichier(
         "fichier" => false,
         _ => return erreur_fichier(fichiers::Erreur::Invalide("Type invalide.")),
     };
-    match sur_disque(&etat, move |p| {
-        fichiers::importer(p, &dans, &nom, dossier, &corps)
-    })
-    .await
-    {
+    let (envoi, morceaux) = tokio::sync::mpsc::channel(4);
+    let lecteur: Box<dyn std::io::Read + Send> = if dossier {
+        Box::new(std::io::empty())
+    } else {
+        Box::new(CorpsRecu {
+            morceaux,
+            courant: axum::body::Bytes::new(),
+            fini: false,
+        })
+    };
+    let ecriture = sur_disque(&etat, move |p| {
+        fichiers::importer(p, &dans, &nom, dossier, lecteur)
+    });
+    // Les morceaux passent au fil de leur arrivée ; un dossier ignore le corps.
+    let arrivee = async move {
+        if dossier {
+            return;
+        }
+        let mut corps = std::pin::pin!(corps);
+        loop {
+            let suite =
+                std::future::poll_fn(|cx| axum::body::HttpBody::poll_frame(corps.as_mut(), cx))
+                    .await;
+            let morceau = match suite {
+                None => Ok(axum::body::Bytes::new()),
+                Some(Ok(trame)) => match trame.into_data() {
+                    Ok(m) if !m.is_empty() => Ok(m),
+                    _ => continue,
+                },
+                Some(Err(e)) => Err(std::io::Error::other(e)),
+            };
+            let fin = morceau.as_ref().map_or(true, |m| m.is_empty());
+            if envoi.send(morceau).await.is_err() || fin {
+                return;
+            }
+        }
+    };
+    let (resultat, ()) = tokio::join!(ecriture, arrivee);
+    match resultat {
         Ok(chemin) => (
             StatusCode::CREATED,
             [(header::CONTENT_TYPE, "application/json")],
