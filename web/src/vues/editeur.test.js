@@ -3439,6 +3439,22 @@ test("REQ211_AC3_brouillon_garde_et_rendu_au_rechargement_avec_son_point", async
   expect(sectionKb().querySelectorAll('[role=group][aria-label="À faire"] .ya-kanban-carte')).toHaveLength(2);
 });
 
+test("REQ209_AC5_kanban_cree_par_Nouveau_kanban_a_le_focus_sur_Ajouter_une_colonne_Entree_cree_Colonne_1_selectionnee", () => {
+  const { e } = monter();
+  e.ouvrir({ chemin: "suivi.jkbn", contenu: '{\n  "version": 1,\n  "columns": [],\n  "cards": []\n}\n', version: "1", nouveau: true });
+  expect(sectionKb().querySelector(".ya-kanban-aide").textContent).toBe("Mode Édition : créez et nommez les colonnes et les swimlanes. Les cartes se gèrent en mode Utilisation.");
+  expect(boutonKb("Ajouter une swimlane")).not.toBeNull();
+  expect(document.activeElement).toBe(boutonKb("Ajouter une colonne"));
+  document.activeElement.click();
+  const saisie = document.activeElement;
+  expect(saisie.value).toBe("Colonne 1");
+  expect(saisie.selectionStart).toBe(0);
+  expect(saisie.selectionEnd).toBe(9);
+  // Ouvert autrement, le focus reste sur la zone.
+  e.ouvrir({ chemin: "autre.jkbn", contenu: "", version: "1" });
+  expect(document.activeElement).toBe(sectionKb());
+});
+
 test("REQ211_AC3_disque_qui_change_le_tableau_suit_sans_modification_et_la_question_avec", async () => {
   const fichiers = { "suivi.jkbn": { contenu: SUIVI, version: "1" } };
   serveurKb(fichiers);

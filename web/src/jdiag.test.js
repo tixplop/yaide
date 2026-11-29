@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { avecExtensionJdiag, ecrireJdiag, idLibre, lireJdiag, FORMES_PLEINES, normaliserSpans, positionTexte, SYMBOLES, TAILLES } from "./jdiag.js";
+import { ecrireJdiag, idLibre, lireJdiag, FORMES_PLEINES, normaliserSpans, positionTexte, SYMBOLES, TAILLES } from "./jdiag.js";
 
 const VIDE = '{\n  "version": 1,\n  "boxes": [],\n  "links": []\n}\n';
 const DEUX =
@@ -73,12 +73,6 @@ describe("jdiag", () => {
     const texte = 'dit "oui" \\ non\nligne é';
     const relu = lireJdiag(ecrireJdiag({ version: 1, boxes: [{ ...b("b1"), text: texte }], links: [] }));
     expect(relu.boxes[0].text).toBe(texte);
-  });
-
-  test("REQ127_AC2 : extension .jdiag", () => {
-    expect(avecExtensionJdiag("docs/plan")).toBe("docs/plan.jdiag");
-    expect(avecExtensionJdiag("docs/plan.jdiag")).toBe("docs/plan.jdiag");
-    expect(avecExtensionJdiag("docs/Plan.JDIAG")).toBe("docs/Plan.JDIAG");
   });
 
   const GRAND =

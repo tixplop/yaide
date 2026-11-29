@@ -39,6 +39,7 @@ test("REQ127_AC1_REQ129_AC1_REQ130_AC1_AC13_REQ133_AC8_REQ134_AC1_AC7_REQ136_AC1
     // AC-127-1 : création depuis le menu de l'arborescence.
     await ligne(page, "docs").click();
     await ligne(page, "a.md").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Nouveau…" }).click();
     await page.getByRole("menuitem", { name: "Nouveau whiteboard" }).click();
     const dialogue = page.getByRole("dialog", { name: "Nouveau whiteboard" });
     await expect(dialogue.getByRole("textbox", { name: "Chemin" })).toHaveValue("docs/");

@@ -6,9 +6,10 @@ import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
 import { menu } from "../ui/menu.js";
 import { message } from "../ui/message.js";
-import { estImage } from "../onglets-fichiers.js";
+import { avecExtension, estImage } from "../onglets-fichiers.js";
 import { REFUS_LECTURE, lireElements } from "./explorateur.js";
-import { avecExtensionJdiag, ecrireJdiag } from "../jdiag.js";
+import { ecrireJdiag } from "../jdiag.js";
+import { ecrireJkbn } from "../jkbn.js";
 import { estMac } from "../references.js";
 import * as worktree from "../worktree.js";
 import { mettreAJourFichiers, ouvrirAjoutConnaissance } from "./ajout-connaissance.js";
@@ -33,6 +34,9 @@ function texteErreur(r) {
   if (r.cause === "existe" || r.cause === "interdit") return r.message;
   return `Action impossible : ${raisonDe(r)}.`;
 }
+
+const WHITEBOARD = { titre: "Nouveau whiteboard", extension: ".jdiag", contenu: () => ecrireJdiag({ boxes: [], links: [] }) };
+const KANBAN = { titre: "Nouveau kanban", extension: ".jkbn", nouveau: true, contenu: () => ecrireJkbn({ columns: [], lanes: [], cards: [] }) };
 
 /**
  * V-003. `dire({ texte, variante, detail })` affiche un toast.
@@ -361,7 +365,8 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
     else replier(id);
   }
 
-  async function ouvrirFichier(chemin) {
+  /** `nouveau` : le fichier vient d'être créé par « Nouveau kanban » (le focus va sur « Ajouter une colonne »). */
+  async function ouvrirFichier(chemin, nouveau = false) {
     const nom = nomDe(chemin);
     const geste = surLecture(true);
     if (estImage(chemin)) {
@@ -371,7 +376,7 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
     const r = await lireFichier(chemin);
     if (detruit) return;
     if (r.contenu !== undefined) {
-      surOuvrir({ chemin, contenu: r.contenu, version: r.version, geste });
+      surOuvrir({ chemin, contenu: r.contenu, version: r.version, geste, nouveau });
       return surLecture(false);
     }
     let texte;
@@ -713,9 +718,15 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
       position,
       groupes: [
         [
-          { libelle: "Nouveau fichier", surChoix: () => ouvrirCreation(false, base) },
-          { libelle: "Nouveau dossier", surChoix: () => ouvrirCreation(true, base) },
-          { libelle: "Nouveau whiteboard", surChoix: () => ouvrirWhiteboard(base) },
+          {
+            libelle: "Nouveau…",
+            sousMenu: [
+              { libelle: "Nouveau fichier", surChoix: () => ouvrirCreation(false, base) },
+              { libelle: "Nouveau dossier", surChoix: () => ouvrirCreation(true, base) },
+              { libelle: "Nouveau whiteboard", surChoix: () => ouvrirFormat(base, WHITEBOARD) },
+              { libelle: "Nouveau kanban", surChoix: () => ouvrirFormat(base, KANBAN) },
+            ],
+          },
         ],
         vide
           ? [{ libelle: "Coller", touche: mac ? "Cmd+V" : "Ctrl+V", desactive: copies.length === 0, surChoix: () => coller(base) }]
@@ -900,25 +911,26 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
     });
   }
 
-  function ouvrirWhiteboard(depuisMenu) {
+  /** « Nouveau whiteboard » et « Nouveau kanban » : même dialogue, titre, extension et contenu vide propres au format. */
+  function ouvrirFormat(depuisMenu, { titre, extension, contenu, nouveau }) {
     origineArbre = false;
     const rel = worktree.dansWorktree(depuisMenu);
     formulaire({
-      titre: "Nouveau whiteboard",
+      titre,
       libelle: "Chemin",
       valeur: rel ? `${rel}/` : "",
       libelleBouton: "Créer",
-      aide: "L'extension .jdiag s'ajoute si elle manque.",
+      aide: `L'extension ${extension} s'ajoute si elle manque.`,
       async envoyer(brut, dlg) {
-        const chemin = avecExtensionJdiag(brut);
+        const chemin = avecExtension(brut, extension);
         const r = await creerChemin(chemin, "fichier");
         if (r.coupure || r.cause) return r;
-        // Une coupure ici laisse un fichier vide, qui s'ouvre comme un whiteboard vide.
-        await ecrireFichier(chemin, ecrireJdiag({ boxes: [], links: [] }));
+        // Une coupure ici laisse un fichier vide, qui s'ouvre comme un document vide.
+        await ecrireFichier(chemin, contenu());
         montrerChemin(chemin);
         dlg.fermer({ rendreFocus: false });
         await rafraichir();
-        ouvrirFichier(chemin);
+        ouvrirFichier(chemin, nouveau);
         return { fait: true };
       },
     });

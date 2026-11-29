@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { apresFermeture, estSous, estWhiteboard, garder, libelles, plusPetitNumeroLibre, retrouver, suivreRenommage } from "./onglets-fichiers.js";
+import { apresFermeture, avecExtension, estSous, estWhiteboard, garder, libelles, plusPetitNumeroLibre, retrouver, suivreRenommage } from "./onglets-fichiers.js";
 import { ecrire, lire } from "./stockage.js";
 
 vi.mock("./stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: vi.fn(async () => undefined) }));
@@ -73,4 +73,11 @@ test("REQ205_AC8_l_onglet_de_la_memoire_d_un_agent_montre_son_dossier_les_autres
     { libelle: "PERSONA.md", detail: undefined },
     { libelle: "MEMOIRE.md", detail: undefined },
   ]);
+});
+
+test("REQ127_AC2_REQ209_AC2_extension_ajoutee_ou_gardee_casse_ignoree", () => {
+  expect(avecExtension("docs/plan", ".jdiag")).toBe("docs/plan.jdiag");
+  expect(avecExtension("docs/Plan.JDIAG", ".jdiag")).toBe("docs/Plan.JDIAG");
+  expect(avecExtension("notes.v2", ".jkbn")).toBe("notes.v2.jkbn");
+  expect(avecExtension("Taches.JKBN", ".jkbn")).toBe("Taches.JKBN");
 });

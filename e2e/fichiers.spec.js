@@ -123,7 +123,7 @@ test("REQ007_AC1_AC2_AC3_AC5_AC6_AC8_REQ008_AC5_REQ009_AC5_REQ034_AC1_AC4_AC14_A
     await ligne(page, "README.md").click({ button: "right" });
     const m = menu(page, "Actions sur README.md");
     await expect(m).toBeVisible();
-    await expect(m.getByRole("menuitem")).toHaveText(["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard", "CopierCtrl+C", "CollerCtrl+V", "RenommerF2", "SupprimerSuppr", "Indexer", "Commit", "Ajouter à la base de connaissance…", "Mettre à jour dans la base de connaissance", "Soumettre à un agent…"]);
+    await expect(m.getByRole("menuitem")).toHaveText(["Nouveau…", "CopierCtrl+C", "CollerCtrl+V", "RenommerF2", "SupprimerSuppr", "Indexer", "Commit", "Ajouter à la base de connaissance…", "Mettre à jour dans la base de connaissance", "Soumettre à un agent…"]);
     await expect(m.getByRole("menuitem", { name: "Renommer", exact: true })).toBeVisible();
     await expect(m.getByRole("separator")).toHaveCount(4);
     await expect(ligne(page, "README.md")).toHaveAttribute("aria-selected", "true");
@@ -178,11 +178,11 @@ test("REQ007_AC4_REQ034_AC9_groupe_hors_depot_git", async ({ page }) => {
   await test.step("REQ034_AC9_hors_depot_ni_indexer_ni_commit", async () => {
     await ligne(page, "a.txt").click({ button: "right" });
     const m = menu(page, "Actions sur a.txt");
-    await expect(m.getByRole("menuitem")).toHaveText(["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard", "CopierCtrl+C", "CollerCtrl+V", "RenommerF2", "SupprimerSuppr", "Ajouter à la base de connaissance…", "Mettre à jour dans la base de connaissance", "Soumettre à un agent…"]);
+    await expect(m.getByRole("menuitem")).toHaveText(["Nouveau…", "CopierCtrl+C", "CollerCtrl+V", "RenommerF2", "SupprimerSuppr", "Ajouter à la base de connaissance…", "Mettre à jour dans la base de connaissance", "Soumettre à un agent…"]);
     await expect(m.getByRole("separator")).toHaveCount(3);
     await page.keyboard.press("Escape");
     await clicVide(page);
-    await expect(menu(page, "Actions sur le projet").getByRole("menuitem")).toHaveText(["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard", "CollerCtrl+V"]);
+    await expect(menu(page, "Actions sur le projet").getByRole("menuitem")).toHaveText(["Nouveau…", "CollerCtrl+V"]);
   });
 });
 
@@ -199,7 +199,7 @@ test("REQ007_AC7_REQ010_REQ034_AC2_groupe_projet_vide_apres_la_derniere_suppress
   });
   await test.step("REQ034_AC2_projet_vide_le_menu_s_ouvre_sur_Dossier_vide", async () => {
     await page.getByText("Dossier vide.").click({ button: "right" });
-    await expect(menu(page, "Actions sur le projet").getByRole("menuitem")).toHaveText(["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard", "CollerCtrl+V"]);
+    await expect(menu(page, "Actions sur le projet").getByRole("menuitem")).toHaveText(["Nouveau…", "CollerCtrl+V"]);
     await page.keyboard.press("Escape");
     await expect(menu(page, "Actions sur le projet")).toHaveCount(0);
   });
@@ -369,10 +369,11 @@ test("REQ034_AC2_AC3_AC16_AC19_REQ049_AC2_AC9_AC12_menu_du_projet_nouveau_depuis
     await expect(page.locator(".cm-content")).toBeFocused(); // la lecture du fichier est finie : elle ne prendra plus le focus au menu
     await clicVide(page);
     const m = menu(page, "Actions sur le projet");
-    await expect(m.getByRole("menuitem")).toHaveText(["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard", "CollerCtrl+V", "Commit"]);
+    await expect(m.getByRole("menuitem")).toHaveText(["Nouveau…", "CollerCtrl+V", "Commit"]);
     await expect(m.getByRole("separator")).toHaveCount(2);
     await expect(ligne(page, "main.rs")).toHaveAttribute("aria-selected", "true");
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter"); // « Nouveau… » ouvre le sous-menu
+    await page.keyboard.press("Enter"); // « Nouveau fichier »
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(page.getByLabel("Chemin")).toHaveValue("");
   });
@@ -382,10 +383,12 @@ test("REQ034_AC2_AC3_AC16_AC19_REQ049_AC2_AC9_AC12_menu_du_projet_nouveau_depuis
   await test.step("REQ034_AC3_nouveau_fichier_depuis_une_ligne_remplit_le_dossier_visé", async () => {
     await ligne(page, "src").click();
     await ligne(page, "main.rs").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Nouveau…" }).click();
     await page.getByRole("menuitem", { name: "Nouveau fichier" }).click();
     await expect(page.getByLabel("Chemin")).toHaveValue("src/");
     await page.keyboard.press("Escape");
     await ligne(page, "a.txt").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Nouveau…" }).click();
     await page.getByRole("menuitem", { name: "Nouveau dossier" }).click();
     await expect(page.getByLabel("Chemin")).toHaveValue("");
   });
@@ -571,14 +574,14 @@ test("REQ034_AC12_REQ050_AC12_REQ009_AC9_AC10_groupe_avec_shell_menu_depot_et_en
   });
 });
 
-test("REQ034_AC17_a_800_x_480_le_menu_reste_entier_sur_la_derniere_ligne_visible_et_s_ouvre_sous_la_ligne_au_clavier", async ({ page }) => {
+test("REQ034_AC17_AC27_a_800_x_480_le_menu_et_son_sous_menu_restent_entiers_sur_la_derniere_ligne_visible_et_s_ouvrent_sous_la_ligne_au_clavier", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 480 });
   const dossier = await demarrer();
   for (let i = 0; i < 40; i++) fs.writeFileSync(path.join(dossier, `f${String(i).padStart(2, "0")}.txt`), "x");
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await expect(ligne(page, "f39.txt")).toBeAttached();
-  const entier = async () => {
-    const b = await page.getByRole("menu").boundingBox();
+  const entier = async (menu = page.getByRole("menu").first()) => {
+    const b = await menu.boundingBox();
     expect(b.x).toBeGreaterThanOrEqual(0);
     expect(b.y).toBeGreaterThanOrEqual(0);
     expect(b.x + b.width).toBeLessThanOrEqual(800);
@@ -597,16 +600,24 @@ test("REQ034_AC17_a_800_x_480_le_menu_reste_entier_sur_la_derniere_ligne_visible
   const bas = await entier();
   // Il ne tient pas sous la ligne : il est retourné au-dessus du point.
   expect(bas.y).toBeLessThan(visibles.at(-1).b.y);
+  // AC-034-27 : le sous-menu de « Nouveau… » reste entier, à côté du menu.
+  await page.getByRole("menuitem", { name: "Nouveau…" }).click();
+  const sousBas = await entier(page.getByRole("menu", { name: "Nouveau…" }));
+  expect(sousBas.x).toBeGreaterThanOrEqual(bas.x + bas.width - 8);
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   // Le clic droit sur la dernière ligne a pu faire défiler l'arbre : on remonte en haut, puis on attend que la première ligne y soit.
   await lignes.first().scrollIntoViewIfNeeded();
   await lignes.first().focus();
   await expect.poll(async () => (await lignes.first().boundingBox())?.y).toBe(zone.y);
-  // Le menu a une commande de plus : seule la première ligne laisse la place dessous.
+  // Seule la première ligne laisse la place dessous (10 commandes, DEC-133).
   const hauteB = await lignes.first().boundingBox();
   await page.keyboard.press("ContextMenu");
   const m = await entier();
   expect(Math.abs(m.y - (hauteB.y + hauteB.height))).toBeLessThanOrEqual(2);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("menu", { name: "Nouveau…" })).toBeVisible();
+  await entier(page.getByRole("menu", { name: "Nouveau…" }));
 });
 
 // ---- T-037 : statut git dans l'arborescence et les onglets (REQ-039) ----
@@ -790,9 +801,7 @@ test("REQ125_AC1_parcours_de_copie_menu_en_tete_ctrl_c_ctrl_v_refuse_et_coller_s
   await expect(m.getByRole("menuitem").first()).toBeFocused(); // l'éditeur ne reprend pas le focus
   await page.keyboard.press("Home");
   await expect(m.getByRole("menuitem").first()).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown"); // « Copier », juste après « Nouveau… »
   await page.keyboard.press("Enter");
   await expect(m).toHaveCount(0);
   await expect(ligne(page, "b.txt")).toBeFocused();

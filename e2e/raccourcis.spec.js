@@ -80,7 +80,7 @@ test.describe("avec un shell", () => {
       await ligne.focus();
       await page.keyboard.press(touche);
       await expect(page.getByRole("menu")).toHaveCount(1);
-      await expect(page.getByRole("menuitem", { name: "Nouveau fichier" })).toBeFocused();
+      await expect(page.getByRole("menuitem", { name: "Nouveau…" })).toBeFocused();
       await deuxImages(page);
       await expect(page.getByRole("menu")).toHaveCount(1);
       await page.keyboard.press("Escape");

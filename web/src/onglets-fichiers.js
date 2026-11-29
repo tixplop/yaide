@@ -71,3 +71,8 @@ export async function retrouver() {
   const courant = feuilles(d.arbre).some((f) => f.id === d.courant) ? d.courant : feuilles(d.arbre)[0].id;
   return { liste: v.liste, actif, disposition: { arbre: d.arbre, courant } };
 }
+
+// Ajoute `extension` (`.jdiag`, `.jkbn`) au chemin si elle manque (casse ignorée).
+export function avecExtension(chemin, extension) {
+  return chemin.toLowerCase().endsWith(extension) ? chemin : chemin + extension;
+}

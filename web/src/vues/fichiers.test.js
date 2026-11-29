@@ -337,7 +337,8 @@ HTMLDialogElement.prototype.close ??= function () {
 };
 const ctrl = (vue, chemin) => ligne(vue, chemin).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }));
 const choisies = (vue) => lignes(vue).filter((e) => e.getAttribute("aria-selected") === "true").map((e) => e.dataset.chemin);
-const touche = (vue, chemin, key) => ligne(vue, chemin).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+const frappeMenu = (cible, key) => cible.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+const touche = (vue, chemin, key) => frappeMenu(ligne(vue, chemin), key);
 
 test("REQ009_AC5_REQ049_AC4_boutons_et_touches_inactifs_a_plusieurs", async () => {
   const { vue, surOuvrir } = await monter({ "": [f("a.txt"), f("b.txt")] }, { surOuvrir: vi.fn() });
@@ -393,12 +394,21 @@ const menuSur = (vue, chemin, touche) => {
   else ligne(vue, chemin).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
   return document.querySelector("[role=menu]");
 };
-const commande = (menu, debut) => [...menu.querySelectorAll("[role=menuitem]")].find((i) => i.textContent.startsWith(debut));
+// Les quatre créations sont dans le sous-menu de « Nouveau… » (DEC-133) : il s'ouvre au clic, à la première recherche d'une de ses commandes.
+const sousNouveau = (menu, trouve) => {
+  const nouveau = [...menu.querySelectorAll("[role=menuitem]")].find((i) => i.textContent === "Nouveau…");
+  if (!nouveau) return undefined;
+  if (nouveau.getAttribute("aria-expanded") !== "true") nouveau.click();
+  return [...document.querySelectorAll("[role=menu][aria-labelledby] [role=menuitem]")].find(trouve);
+};
+const commande = (menu, debut) => [...menu.querySelectorAll("[role=menuitem]")].find((i) => i.textContent.startsWith(debut)) ?? (debut.startsWith("Nouveau ") ? sousNouveau(menu, (i) => i.textContent.startsWith(debut)) : undefined);
+const textesSousMenu = () => [...document.querySelectorAll("[role=menu][aria-labelledby] [role=menuitem]")].map((i) => i.textContent);
+const SOUS = ["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard", "Nouveau kanban"];
 
 test("REQ034_AC1_AC14_REQ104_AC1_REQ049_AC13_menu_a_quatre_groupes_dont_la_base_de_connaissance", async () => {
   const { vue } = await monter({ "": [f("a.txt")] }, { estDepot: () => true, agents: true });
   const m = menuSur(vue, "a.txt");
-  expect([...m.querySelectorAll("[role=menuitem]")].map((i) => i.textContent)).toEqual(["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard", "CopierCtrl+C", "CollerCtrl+V", "RenommerF2", "SupprimerSuppr", "Indexer", "Commit", "Ajouter à la base de connaissance…", "Mettre à jour dans la base de connaissance", "Soumettre à un agent…"]);
+  expect([...m.querySelectorAll("[role=menuitem]")].map((i) => i.textContent)).toEqual(["Nouveau…", "CopierCtrl+C", "CollerCtrl+V", "RenommerF2", "SupprimerSuppr", "Indexer", "Commit", "Ajouter à la base de connaissance…", "Mettre à jour dans la base de connaissance", "Soumettre à un agent…"]);
   expect(m.querySelectorAll("[role=separator]").length).toBe(4);
   expect(m.querySelectorAll("[aria-disabled]").length).toBe(2); // Coller : rien de copié ; Mettre à jour : aucun fichier de la base
 });
@@ -406,7 +416,7 @@ test("REQ034_AC1_AC14_REQ104_AC1_REQ049_AC13_menu_a_quatre_groupes_dont_la_base_
 test("REQ034_AC21_hors_depot_deux_separateurs_avec_la_base", async () => {
   const { vue } = await monter({ "": [f("a.txt")] }, { estDepot: () => false, agents: true });
   const m = menuSur(vue, "a.txt");
-  expect([...m.querySelectorAll("[role=menuitem]")].map((i) => i.textContent)).toEqual(["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard", "CopierCtrl+C", "CollerCtrl+V", "RenommerF2", "SupprimerSuppr", "Ajouter à la base de connaissance…", "Mettre à jour dans la base de connaissance", "Soumettre à un agent…"]);
+  expect([...m.querySelectorAll("[role=menuitem]")].map((i) => i.textContent)).toEqual(["Nouveau…", "CopierCtrl+C", "CollerCtrl+V", "RenommerF2", "SupprimerSuppr", "Ajouter à la base de connaissance…", "Mettre à jour dans la base de connaissance", "Soumettre à un agent…"]);
   expect(m.querySelectorAll("[role=separator]").length).toBe(3);
 });
 
@@ -433,7 +443,7 @@ test("REQ049_AC3_AC4_AC13_AC14_selection_gardee_commandes_desactivees_et_touche_
   expect(m.getAttribute("aria-label")).toBe("Actions sur CHANGELOG.md");
   expect(choisies(vue)).toEqual(["CHANGELOG.md", "README.md"]);
   for (const nom of ["Renommer", "Supprimer", "Indexer"]) expect(commande(m, nom).getAttribute("aria-disabled")).toBe("true");
-  for (const nom of ["Nouveau fichier", "Commit", "Ajouter"]) expect(commande(m, nom).hasAttribute("aria-disabled")).toBe(false);
+  for (const nom of ["Nouveau…", "Commit", "Ajouter"]) expect(commande(m, nom).hasAttribute("aria-disabled")).toBe(false);
   commande(m, "Renommer").click();
   expect(document.querySelector("[role=menu]")).toBe(m); // le clic sur une commande désactivée ne ferme rien
   expect(document.querySelector("dialog")).toBeNull();
@@ -1307,7 +1317,7 @@ test("REQ034_AC2_projet_vide_dans_un_depot_propose_aussi_commit", async () => {
   vue.corps.querySelector(".fichiers-arbre").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
   const m = document.querySelector("[role=menu]");
   expect(m.getAttribute("aria-label")).toBe("Actions sur le projet");
-  expect([...m.querySelectorAll("[role=menuitem]")].map((i) => i.textContent)).toEqual(["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard", "CollerCtrl+V", "Commit"]);
+  expect([...m.querySelectorAll("[role=menuitem]")].map((i) => i.textContent)).toEqual(["Nouveau…", "CollerCtrl+V", "Commit"]);
   expect(m.querySelectorAll("[role=separator]").length).toBe(2);
 });
 
@@ -1599,7 +1609,7 @@ const menuDe = (cible) => {
   cible.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
   return document.querySelector("[role=menu]");
 };
-const commandeMenu = (m, nom) => [...m.querySelectorAll("[role=menuitem]")].find((i) => i.textContent === nom);
+const commandeMenu = (m, nom) => [...m.querySelectorAll("[role=menuitem]")].find((i) => i.textContent === nom) ?? (nom.startsWith("Nouveau ") ? sousNouveau(m, (i) => i.textContent === nom) : undefined);
 
 async function montrerWhiteboard(disque, options = {}) {
   const ecritures = [];
@@ -1748,6 +1758,190 @@ test("REQ127_AC5_coupure_dit_de_reessayer_rien_cree_puis_Entree_au_retour_cree",
   await attendre();
   await attendre();
   expect(ecritures.length).toBe(1);
+});
+
+// ---- REQ-209 : « Nouveau kanban » ----
+
+const KANBAN_VIDE = '{\n  "version": 1,\n  "columns": [],\n  "cards": []\n}\n';
+const items = (m) => [...m.querySelectorAll("[role=menuitem]")].map((i) => i.textContent);
+
+test("REQ034_AC1_AC3_AC14_AC15_AC23_AC24_focus_sur_Nouveau_sous_menu_Droite_Bas_Bas_whiteboard_Entree_dernier_groupe_sans_touche", async () => {
+  const { vue } = await monter({ "": [f("a.md")] }, { estDepot: () => true, agents: true });
+  const m = menuSur(vue, "a.md");
+  const cmds = [...m.querySelectorAll("[role=menuitem]")];
+  expect(document.activeElement).toBe(cmds[0]);
+  expect(cmds[0].textContent).toBe("Nouveau…");
+  expect(cmds[0].getAttribute("aria-haspopup")).toBe("menu");
+  expect(cmds[0].getAttribute("aria-expanded")).toBe("false");
+  expect(cmds[0].hasAttribute("aria-disabled")).toBe(false);
+  expect(cmds[0].querySelector("[aria-hidden]").querySelector("svg")).not.toBeNull(); // le chevron seul, aucune touche
+  frappeMenu(document.activeElement, "ArrowDown");
+  expect(document.activeElement).toBe(cmds[1]);
+  frappeMenu(document.activeElement, "ArrowUp");
+  frappeMenu(document.activeElement, "ArrowUp");
+  expect(document.activeElement).toBe(cmds.at(-1)); // Haut depuis la première boucle
+  frappeMenu(document.activeElement, "Home");
+  expect(document.activeElement).toBe(cmds[0]);
+  frappeMenu(document.activeElement, "End");
+  const derniere = commandeMenu(m, "Soumettre à un agent…");
+  expect(document.activeElement).toBe(derniere);
+  expect(derniere.hasAttribute("aria-disabled")).toBe(false);
+  for (const nom of ["Ajouter à la base de connaissance…", "Mettre à jour dans la base de connaissance", "Soumettre à un agent…"]) expect(commandeMenu(m, nom).querySelector("[aria-hidden]")).toBeNull();
+  frappeMenu(document.activeElement, "Home");
+  frappeMenu(cmds[0], "ArrowRight");
+  const sous = document.querySelector("[role=menu][aria-labelledby]");
+  expect(sous.getAttribute("aria-labelledby")).toBe(cmds[0].id);
+  expect(cmds[0].getAttribute("aria-expanded")).toBe("true");
+  expect(sous.querySelectorAll("[role=separator]").length).toBe(0);
+  expect(textesSousMenu()).toEqual(SOUS);
+  expect(document.activeElement.textContent).toBe("Nouveau fichier");
+  frappeMenu(document.activeElement, "ArrowDown");
+  frappeMenu(document.activeElement, "ArrowDown");
+  const w = document.activeElement;
+  expect(w.textContent).toBe("Nouveau whiteboard");
+  expect(w.hasAttribute("aria-disabled")).toBe(false);
+  expect(w.querySelector("[aria-hidden]")).toBeNull();
+  frappeMenu(w, "Enter");
+  expect(document.querySelector("[role=menu]")).toBeNull();
+  expect(dialogue().querySelector(`#${dialogue().getAttribute("aria-labelledby")}`).textContent).toBe("Nouveau whiteboard");
+});
+
+test("REQ034_AC22_menu_de_la_partie_vide_a_nouveau_kanban_avec_deux_separateurs_ou_un_hors_depot", async () => {
+  const { vue } = await monter({ "": [f("a.md")] }, { estDepot: () => true });
+  let m = menuDe(vue.corps.querySelector(".fichiers-arbre"));
+  expect(items(m)).toEqual(["Nouveau…", "CollerCtrl+V", "Commit"]);
+  expect(m.querySelectorAll("[role=separator]").length).toBe(2);
+  commandeMenu(m, "Nouveau…").click();
+  expect(textesSousMenu()).toEqual(SOUS);
+  frappeMenu(document.activeElement, "Escape");
+  frappeMenu(m.querySelector("[role=menuitem]"), "Escape");
+  const hors = await monter({ "": [f("a.md")] }, { estDepot: () => false });
+  m = menuDe(hors.vue.corps.querySelector(".fichiers-arbre"));
+  expect(items(m)).toEqual(["Nouveau…", "CollerCtrl+V"]);
+  expect(m.querySelectorAll("[role=separator]").length).toBe(1);
+});
+
+test("REQ034_AC25_nouveau_kanban_sans_touche_jamais_desactive_Entree_Bas_Bas_Bas_focus_Entree_ouvre_le_dialogue", async () => {
+  const { vue } = await monter({ "": [f("a.md")] }, { estDepot: () => false, agents: false });
+  const m = menuSur(vue, "a.md");
+  expect(m.getAttribute("aria-label")).toBe("Actions sur a.md");
+  frappeMenu(document.activeElement, "Enter");
+  expect(document.activeElement.textContent).toBe("Nouveau fichier");
+  frappeMenu(document.activeElement, "ArrowDown");
+  frappeMenu(document.activeElement, "ArrowDown");
+  frappeMenu(document.activeElement, "ArrowDown");
+  const k = document.activeElement;
+  expect(k.textContent).toBe("Nouveau kanban");
+  expect(k.querySelector("[aria-hidden]")).toBeNull();
+  expect(k.hasAttribute("aria-disabled")).toBe(false);
+  frappeMenu(k, "Enter");
+  expect(document.querySelector("[role=menu]")).toBeNull();
+  expect(dialogue().querySelector(`#${dialogue().getAttribute("aria-labelledby")}`).textContent).toBe("Nouveau kanban");
+  expect(vue.entete.querySelector("button[aria-label='Nouveau kanban']")).toBeNull();
+  expect(vue.entete.textContent).not.toContain("Nouveau kanban");
+});
+
+test("REQ034_AC25_projet_vide_Entree_Entree_ouvre_Nouveau_fichier_chemin_vide", async () => {
+  const { vue } = await monter({ "": [] });
+  menuDe(vue.corps.querySelector(".fichiers-arbre"));
+  frappeMenu(document.activeElement, "Enter");
+  frappeMenu(document.activeElement, "Enter");
+  expect(document.querySelector("[role=menu]")).toBeNull();
+  expect(dialogue().querySelector(`#${dialogue().getAttribute("aria-labelledby")}`).textContent).toBe("Nouveau fichier");
+  expect(dialogue().querySelector("input").value).toBe("");
+});
+
+test("REQ209_AC4_dialogue_nomme_champ_chemin_aide_reliee_boutons_Annuler_et_Echap_rendent_le_focus", async () => {
+  const { vue, appels, ecritures } = await montrerWhiteboard({ "": [d("docs")], docs: [f("a.md")] });
+  ligne(vue, "docs").click();
+  await attendre();
+  for (const fermer of ["Annuler", "Echap"]) {
+    commandeMenu(menuDe(ligne(vue, "docs/a.md")), "Nouveau kanban").click();
+    const dlg = dialogue();
+    expect(dlg.getAttribute("aria-labelledby")).toBeTruthy();
+    expect(dlg.querySelector(`#${dlg.getAttribute("aria-labelledby")}`).textContent).toBe("Nouveau kanban");
+    const saisie = dlg.querySelector("input");
+    expect(saisie.value).toBe("docs/");
+    expect(document.activeElement).toBe(saisie);
+    expect(saisie.selectionStart).toBe(5);
+    expect(dlg.querySelector("label").textContent).toBe("Chemin");
+    const aide = dlg.querySelector(".champ-aide");
+    expect(aide.textContent).toBe("L'extension .jkbn s'ajoute si elle manque.");
+    expect(saisie.getAttribute("aria-describedby")).toContain(aide.id);
+    expect([...dlg.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Annuler", "Créer"]);
+    if (fermer === "Annuler") [...dlg.querySelectorAll("button")].find((b) => b.textContent === "Annuler").click();
+    else dlg.dispatchEvent(new Event("cancel", { cancelable: true }));
+    await attendre();
+    expect(dialogue()?.open ?? false).toBe(false);
+    expect(document.activeElement).toBe(ligne(vue, "docs/a.md"));
+  }
+  expect(appels.some((u) => String(u).includes("/creer"))).toBe(false);
+  expect(ecritures.length).toBe(0);
+});
+
+test("REQ209_AC2_AC1_partie_vide_champ_vide_extension_ajoutee_ou_gardee_contenu_d_un_kanban_vide_ouvert", async () => {
+  const { vue, ecritures, surOuvrir } = await montrerWhiteboard({ "": [f("a.md")] });
+  const chemins = [];
+  for (const [saisi, attendu] of [["taches.jkbn", "taches.jkbn"], ["Taches.JKBN", "Taches.JKBN"], ["notes.v2", "notes.v2.jkbn"]]) {
+    commandeMenu(menuDe(vue.corps.querySelector(".fichiers-arbre")), "Nouveau kanban").click();
+    expect(dialogue().querySelector("input").value).toBe("");
+    saisir(saisi);
+    await attendre();
+    await attendre();
+    await attendre();
+    chemins.push([attendu, decodeURIComponent(ecritures.at(-1).url).split("chemin=")[1]]);
+    expect(ecritures.at(-1).corps).toBe(KANBAN_VIDE);
+  }
+  for (const [attendu, recu] of chemins) expect(recu).toBe(attendu);
+  expect(surOuvrir).toHaveBeenCalledWith(expect.objectContaining({ chemin: "notes.v2.jkbn", nouveau: true }));
+});
+
+test("REQ209_AC2_worktree_essai_cree_le_kanban_dans_le_worktree", async () => {
+  const ecritures = [];
+  const { vue } = await montrerWorktree({ "../essai": [f("x.rs")] });
+  const base = fetch;
+  vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+    if (init?.method === "PUT") {
+      ecritures.push(decodeURIComponent(String(url)));
+      return { ok: true, status: 200, json: async () => ({ version: "v" }) };
+    }
+    return base(url, init);
+  }));
+  commandeMenu(menuDe(vue.corps.querySelector(".fichiers-arbre")), "Nouveau kanban").click();
+  expect(dialogue().querySelector("input").value).toBe("");
+  saisir("suivi");
+  await attendre();
+  await attendre();
+  await attendre();
+  expect(ecritures.some((u) => u.includes("chemin=../essai/suivi.jkbn"))).toBe(true);
+});
+
+test("REQ209_AC3_AC4_nom_pris_refus_en_alerte_entre_champ_et_aide_puis_coupure_rien_cree", async () => {
+  const disque = { "": [d("docs")], docs: [f("suivi.jkbn")] };
+  const { vue, ecritures } = await montrerWhiteboard(disque);
+  ligne(vue, "docs").click();
+  await attendre();
+  commandeMenu(menuDe(ligne(vue, "docs/suivi.jkbn")), "Nouveau kanban").click();
+  disque.refus = true;
+  saisir("docs/suivi");
+  await attendre();
+  await attendre();
+  const dlg = dialogue();
+  expect(dlg).not.toBeNull();
+  expect(ecritures.length).toBe(0);
+  const saisie = dlg.querySelector("input");
+  expect(document.activeElement).toBe(saisie);
+  expect(saisie.getAttribute("aria-invalid")).toBe("true");
+  const alerte = dlg.querySelector("[role=alert]");
+  expect(alerte.textContent).toBe("Ce nom est déjà pris. Choisissez-en un autre.");
+  expect(alerte.compareDocumentPosition(dlg.querySelector(".champ-aide")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  disque.refus = false;
+  disque.coupure = true;
+  saisie.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await attendre();
+  await attendre();
+  expect(dialogue().querySelector("[role=alert]").textContent).toBe("Connexion perdue. Réessayez au retour.");
+  expect(ecritures.length).toBe(0);
 });
 
 // ---- REQ-180 : coller depuis l'explorateur ----

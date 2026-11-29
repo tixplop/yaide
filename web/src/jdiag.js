@@ -279,8 +279,3 @@ export function idLibre(prefixe, doc) {
   while (pris.has(prefixe + n)) n++;
   return prefixe + n;
 }
-
-// Ajoute `.jdiag` au chemin s'il manque (casse ignorée).
-export function avecExtensionJdiag(chemin) {
-  return /\.jdiag$/i.test(chemin) ? chemin : chemin + ".jdiag";
-}
