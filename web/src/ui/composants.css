@@ -725,7 +725,6 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-guide-droite { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-200); }
 .ya-guide-tete { flex: none; box-sizing: border-box; height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-3) 0 var(--space-6); border-bottom: var(--trait) solid var(--line); }
 .ya-guide-tete h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); }
-.ya-guide-texte { flex: 1 1 auto; min-height: 0; box-sizing: border-box; overflow-y: auto; padding: var(--space-4) var(--space-6) var(--space-6); }
 .ya-guide-texte:focus-visible { outline: var(--trait-fort) solid var(--accent-fg); outline-offset: -2px; }
 .ya-guide-texte img { display: block; box-sizing: border-box; max-width: 100%; height: auto; border: var(--trait) solid var(--line); border-radius: var(--radius-sm); margin: var(--space-3) 0; }
 
@@ -1315,6 +1314,8 @@ mark.ya-occurrence { background: linear-gradient(var(--occurrence), var(--occurr
   font-family: var(--font-sans);
   color: var(--ink);
 }
+/* Après C-008 : même spécificité, `flex: 0 0 50%` de l'aperçu l'emporterait (AC-217-8). */
+.ya-guide-texte { flex: 1 1 auto; min-height: 0; box-sizing: border-box; overflow-y: auto; padding: var(--space-4) var(--space-6) var(--space-6); }
 .zone-code-cadre {
   flex: 0 0 50%;
   box-sizing: border-box;

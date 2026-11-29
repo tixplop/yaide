@@ -37,6 +37,15 @@ async function mesurer(page, dialogue, taille) {
   for (const d of r.dialogue) expect(d).toBeLessThanOrEqual(0);
 }
 
+// AC-217-8 : le texte va du bas de la tête au bas du dialogue (V-019), à 1 px près.
+async function texteJusquAuBas(dialogue) {
+  const d = await dialogue.boundingBox();
+  const t = await dialogue.getByRole("article").boundingBox();
+  const tete = await dialogue.locator(".ya-guide-tete").boundingBox();
+  expect(Math.abs(t.y + t.height - (d.y + d.height))).toBeLessThanOrEqual(1);
+  expect(Math.abs(t.y - (tete.y + tete.height))).toBeLessThanOrEqual(1);
+}
+
 test("REQ217_AC2_AC5_AC8_parcours_176_ouvrir_le_guide_choisir_les_kanbans_fermer_rouvrir_a_deux_tailles_sans_requete_hors_origine", async ({ page }) => {
   yaide = await lancerYaide();
   const requetes = [];
@@ -69,6 +78,7 @@ test("REQ217_AC2_AC5_AC8_parcours_176_ouvrir_le_guide_choisir_les_kanbans_fermer
   expect(await texte.evaluate((e) => e.scrollTop)).toBe(0);
   await expect(liste).toBeFocused();
   await mesurer(page, dialogue, { width: 1280, height: 800 });
+  await texteJusquAuBas(dialogue);
   expect((await dialogue.boundingBox()).width).toBe(1040);
 
   // Étape 4 : le texte défile jusqu'en bas, Échap ferme, le focus revient au bouton.
@@ -86,6 +96,7 @@ test("REQ217_AC2_AC5_AC8_parcours_176_ouvrir_le_guide_choisir_les_kanbans_fermer
   expect(await texte.evaluate((e) => e.scrollTop)).toBe(defile);
   await page.setViewportSize({ width: 800, height: 480 });
   await mesurer(page, dialogue, { width: 800, height: 480 });
+  await texteJusquAuBas(dialogue);
   const petit = await dialogue.boundingBox();
   expect([petit.width, petit.height]).toEqual([768, 448]);
   await expect(liste.getByRole("option")).toHaveCount(19);
