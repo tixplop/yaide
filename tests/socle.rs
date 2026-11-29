@@ -107,6 +107,20 @@ fn req122_ac2_mermaid_js_est_servi_sans_connexion_et_la_page_ne_le_charge_pas() 
 }
 
 #[test]
+fn req217_ac5_guide_js_est_servi_depuis_le_binaire_sans_connexion_et_la_page_ne_le_charge_pas() {
+    let (exe, d) = binaire_seul("guide");
+    let s = lancer(&exe, &d);
+    let r = reponse(s.port, "/guide.js");
+    assert_eq!(r.0, "200");
+    assert!(r.1.starts_with("text/javascript"));
+    let js = get(s.port, "/guide.js").unwrap();
+    assert!(js.contains("yaideGuide"));
+    assert!(js.contains("Démarrer et se connecter"));
+    assert!(js.contains("data:image/png;base64"));
+    assert!(!get(s.port, "/").unwrap().contains("guide.js"));
+}
+
+#[test]
 fn req029_ac1_la_feuille_main_css_de_xterm_est_servie_dans_le_binaire() {
     let (exe, d) = binaire_seul("css");
     let s = lancer(&exe, &d);

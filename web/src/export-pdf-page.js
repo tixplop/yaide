@@ -1,5 +1,6 @@
 // Export en PDF, partie navigateur (REQ-177, DEC-115) : charge `/pdf.js`, rassemble les images et les diagrammes du markdown,
 // appelle `export-pdf.js`, télécharge le fichier, et dit l'attente ou l'échec par des toasts.
+import { chargerScript } from "./charger-script.js";
 import { adresseApercu, jetonApercu, listerChemins } from "./api.js";
 import { lire as lireCouleurs } from "./couleurs-markdown.js";
 import { definitionMarkdown, definitionTexte, nomPdf } from "./export-pdf.js";
@@ -16,23 +17,7 @@ const ECHELLE_DIAGRAMME = 2;
 const coupure = () => new Error(COUPURE);
 const estMarkdown = (chemin) => /\.(md|markdown)$/i.test(chemin);
 
-let chargement = null;
-function chargerPdf() {
-  if (window.yaidePdf) return Promise.resolve(window.yaidePdf);
-  if (chargement) return chargement;
-  chargement = new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = "/pdf.js";
-    s.onload = () => resolve(window.yaidePdf);
-    s.onerror = () => {
-      s.remove();
-      chargement = null;
-      reject(coupure());
-    };
-    document.head.append(s);
-  });
-  return chargement;
-}
+const chargerPdf = () => (window.yaidePdf ? Promise.resolve(window.yaidePdf) : chargerScript("/pdf.js", "yaidePdf").catch(() => Promise.reject(coupure())));
 
 // Valeurs claires des tokens, lues sur un élément en thème clair : le thème de Yaide ne change pas.
 function tokensClairs() {

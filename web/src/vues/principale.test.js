@@ -20,11 +20,32 @@ test("REQ037_AC2_barre_de_titre_symbole_ouverture_rapide_theme_et_deconnexion", 
   const barre = vue.querySelector("header");
   expect(barre.querySelector("svg[aria-hidden=true]")).not.toBeNull();
   const noms = [...barre.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
-  expect(noms).toEqual(["Ouverture rapide", "Replier le panneau", "Replier les shells", "Thème clair", "Déconnexion", "Arrêter Yaide"]);
+  expect(noms).toEqual(["Ouverture rapide", "Guide utilisateur", "Replier le panneau", "Replier les shells", "Thème clair", "Déconnexion", "Arrêter Yaide"]);
   expect(barre.querySelector("button").textContent).toBe("projet");
   expect(barre.textContent).toBe("projet");
   expect(barre.querySelector("[aria-label=Déconnexion]").textContent).toBe("");
   expect(barre.querySelector("nav, [role=menubar]")).toBeNull();
+});
+
+test("REQ217_AC1_Guide_utilisateur_juste_avant_Replier_le_panneau_icone_sans_texte_ni_title_actif_meme_sans_aucune_fonction_et_ouvre_le_dialogue", async () => {
+  window.yaideGuide = { chapitres: ["# Démarrer et se connecter\n\nTexte.\n"], images: {} };
+  try {
+    const { vue } = monter({ reglages: { fonctions: { recherche: false, git: false, shells: false, agents: false, claude: false } } });
+    const barre = vue.querySelector("header");
+    const noms = [...barre.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+    expect(noms.indexOf("Guide utilisateur")).toBe(noms.indexOf("Replier le panneau") - 1);
+    const b = barre.querySelector("[aria-label='Guide utilisateur']");
+    expect(b.querySelector("svg").getAttribute("data-icone")).toBe("circle-help");
+    expect(b.textContent).toBe("");
+    expect(b.hasAttribute("title")).toBe(false);
+    expect(b.disabled).toBe(false);
+    expect(b.className).toBe(barre.querySelector("[aria-label=Déconnexion]").className);
+    b.click();
+    await vi.waitFor(() => expect(document.querySelector("dialog.ya-guide[open]")).not.toBeNull());
+    expect(b.hasAttribute("data-ouvert")).toBe(true);
+  } finally {
+    delete window.yaideGuide;
+  }
 });
 
 test("REQ162_AC1_AC11_Arreter_Yaide_juste_apres_Deconnexion_icone_power_sans_texte_ni_title_ni_desactive", () => {

@@ -7,6 +7,7 @@ import { afficher, changerTexte, retirer } from "../ui/toasts.js";
 import { envoyerEnAttente, gravite, relire as relireJournalPage, suivre as suivreJournal } from "../journal.js";
 import { onglets } from "../ui/onglets.js";
 import { reprendreDernierChoix } from "../opencode.js";
+import { vueGuide } from "./guide.js";
 import { vueConnaissance } from "./connaissance.js";
 import { vueEnvironnements } from "./environnements.js";
 import { vueServeurMcpYaide } from "./serveur-mcp-yaide.js";
@@ -163,6 +164,10 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   });
   // Panneau replié par `.yaide/interface.json` : replié dès le montage, jamais affiché puis replié (AC-069-11).
   let panneauReplie = Boolean(imposes.panneau);
+  // « Guide utilisateur » (REQ-217) : toujours là, quelles que soient les fonctions ; `data-ouvert` porte le fond tant que le dialogue est ouvert.
+  const boutonGuide = bouton({ icone: "circle-help", nomAccessible: "Guide utilisateur", ouvreDialogue: true });
+  const guide = vueGuide({ declencheur: boutonGuide, dire, coupe: () => etat === "coupe" });
+  boutonGuide.addEventListener("click", () => guide.ouvrir());
   const boutonPanneau = bouton(panneauReplie ? { icone: "panel-left-open", nomAccessible: "Déplier le panneau" } : { icone: "panel-left-close", nomAccessible: "Replier le panneau" });
   let agentReplie = true;
   boutonPanneau.addEventListener("click", () => {
@@ -429,7 +434,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   const choisies = {};
   let detruite = false;
   racine = cadre({
-    barreTitre: { projet: nomDuDossier(chemin), chemin, surOuvrir: () => ouverture.ouvrir(), actions: [boutonPanneau.enveloppe, avec.shells ? shells.repli.enveloppe : null, theme.enveloppe, sortir.enveloppe, boutonArret.enveloppe].filter(Boolean) },
+    barreTitre: { projet: nomDuDossier(chemin), chemin, surOuvrir: () => ouverture.ouvrir(), actions: [boutonGuide.enveloppe, boutonPanneau.enveloppe, avec.shells ? shells.repli.enveloppe : null, theme.enveloppe, sortir.enveloppe, boutonArret.enveloppe].filter(Boolean) },
     rail: { onglets: rail, commandes: avec.shells ? shells.commandes : [] },
     panneau: { titre: "Fichiers", repli: repliEntete.enveloppe, entete: fichiers.entete, corps: [fichiers.corps, recherche?.corps, git.corps].filter(Boolean) },
     agent: { titre: "Agents", repli: repliAgent.enveloppe, corps: avec.agents ? [agents.corps] : [] },

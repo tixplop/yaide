@@ -170,7 +170,7 @@ test("REQ070_AC4_AC9_AC18_parcours_32_alleger_avec_faute_de_frappe", async ({ pa
 
   // 5. Ordre de Tab, touches R, G, A sans effet, palette sans commande.
   await enteteBouton(page, "Ouverture rapide").focus();
-  for (const nom of ["Replier le panneau", "Thème clair", "Déconnexion", "Arrêter Yaide"]) {
+  for (const nom of ["Guide utilisateur", "Replier le panneau", "Thème clair", "Déconnexion", "Arrêter Yaide"]) {
     await page.keyboard.press("Tab");
     await expect(enteteBouton(page, nom)).toBeFocused();
   }
@@ -326,7 +326,7 @@ test("REQ070_AC12_AC15_chaque_fonction_desactivee_seule_rails_entiers_et_ouvertu
     await page.reload();
     await expect(enteteBouton(page, "Ouverture rapide")).toBeVisible();
     const noms = await page.locator("header button").evaluateAll((l) => l.map((b) => b.getAttribute("aria-label")));
-    expect(noms.slice(-4)).toEqual(["Replier le panneau", "Thème clair", "Déconnexion", "Arrêter Yaide"]);
+    expect(noms.slice(-5)).toEqual(["Guide utilisateur", "Replier le panneau", "Thème clair", "Déconnexion", "Arrêter Yaide"]);
     const b = await enteteBouton(page, "Ouverture rapide").boundingBox();
     expect(Math.abs(b.x + b.width / 2 - largeur / 2)).toBeLessThanOrEqual(2);
   }

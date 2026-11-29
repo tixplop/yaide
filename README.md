@@ -18,6 +18,10 @@ La barre d'état affiche, tout à droite, la version lancée (« v0.9.1 »). Le 
 
 À gauche de la version, la barre d'état dit « Connecté » ou « Déconnecté » selon que le serveur répond : elle suit la même détection que le bandeau « Connexion perdue », sans requête de plus.
 
+## Guide utilisateur
+
+Le bouton « Guide utilisateur » (un « ? » dans un cercle), en tête des boutons de droite de la barre de titre, ouvre le guide : un chapitre par fonction, en français. Il est dans le binaire (`web/dist/guide.js`, lu au premier clic). Les chapitres sont des fichiers markdown dans `web/guide/` ; leurs images sont des captures de la vraie interface, refaites par `npm run captures-guide` (ou `npm run captures-guide demarrer ecran` pour des chapitres précis), qui lance Yaide sur un projet d'exemple sous `.test-data/`.
+
 ## Compiler
 
 Il faut Rust, Node.js, npm et gcc.

@@ -602,7 +602,7 @@ test("REQ070_AC11_ordre_de_tab_sans_les_fonctions_absentes", async () => {
   await vi.waitFor(() => expect(boutonClaudeDe(vue)).not.toBeNull());
   const arrets = [...vue.querySelectorAll("button, [role=tab], [tabindex]")].filter((e) => e.tabIndex >= 0 && !e.closest("[hidden]"));
   const noms = arrets.map((e) => e.getAttribute("aria-label")).filter(Boolean);
-  expect(noms.slice(0, 5)).toEqual(["Ouverture rapide", "Replier le panneau", "Thème clair", "Déconnexion", "Arrêter Yaide"]);
+  expect(noms.slice(0, 6)).toEqual(["Ouverture rapide", "Guide utilisateur", "Replier le panneau", "Thème clair", "Déconnexion", "Arrêter Yaide"]);
   expect(noms).not.toContain("Recherche");
   expect(noms).not.toContain("Git");
   expect(noms).not.toContain("Agent");
@@ -891,5 +891,5 @@ test("REQ070_AC15_shells_desactives_boutons_de_la_barre_de_titre_dans_l_ordre", 
   await attendre();
   const noms = [...vue.querySelectorAll("header button")].map((b) => b.getAttribute("aria-label"));
   expect(noms.some((n) => /shells/.test(n ?? ""))).toBe(false);
-  expect(noms.filter((n) => n && !/shells/.test(n)).slice(-4)).toEqual(["Replier le panneau", "Thème clair", "Déconnexion", "Arrêter Yaide"]);
+  expect(noms.filter((n) => n && !/shells/.test(n)).slice(-5)).toEqual(["Guide utilisateur", "Replier le panneau", "Thème clair", "Déconnexion", "Arrêter Yaide"]);
 });

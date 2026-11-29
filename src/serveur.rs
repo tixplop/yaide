@@ -102,6 +102,7 @@ fn est_publique(m: &Method, chemin: &str) -> bool {
         "/" | "/main.js"
             | "/mermaid.js"
             | "/pdf.js"
+            | "/guide.js"
             | "/main.css"
             | "/tokens.css"
             | "/composants.css"
@@ -1327,6 +1328,7 @@ const INDEX: &[u8] = include_bytes!("../web/dist/index.html");
 const MAIN_JS: &[u8] = include_bytes!("../web/dist/main.js");
 const MERMAID_JS: &[u8] = include_bytes!("../web/dist/mermaid.js");
 const PDF_JS: &[u8] = include_bytes!("../web/dist/pdf.js");
+const GUIDE_JS: &[u8] = include_bytes!("../web/dist/guide.js");
 
 async fn chercher(State(etat): State<Partage>, Query(q): Requete) -> Response {
     let requete = param(&q, "q").to_string();
@@ -1402,6 +1404,13 @@ async fn pdf_js() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
         PDF_JS,
+    )
+}
+
+async fn guide_js() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        GUIDE_JS,
     )
 }
 
@@ -2669,6 +2678,7 @@ pub async fn servir(
         .route("/main.js", get(main_js))
         .route("/mermaid.js", get(mermaid_js))
         .route("/pdf.js", get(pdf_js))
+        .route("/guide.js", get(guide_js))
         .route("/main.css", get(|| async { css(MAIN_CSS) }))
         .route("/tokens.css", get(|| async { css(TOKENS_CSS) }))
         .route("/composants.css", get(|| async { css(COMPOSANTS_CSS) }))

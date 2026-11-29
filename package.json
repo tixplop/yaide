@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node esbuild.mjs"
+    "build": "node esbuild.mjs",
+    "captures-guide": "node e2e/guide/captures.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9",

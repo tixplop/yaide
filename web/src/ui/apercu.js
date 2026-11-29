@@ -32,7 +32,12 @@ function colorer(code, mot) {
 function creerMarkdown(options) {
   const m = new MarkdownIt({ html: false, highlight: colorer, ...options });
   // Une image n'est jamais chargée : son texte de remplacement la remplace.
-  m.renderer.rules.image = (tokens, i) => m.utils.escapeHtml(tokens[i].content);
+  // Exception, le guide (REQ-217) : `env.imagesGuide` donne la data URL de chaque image qu'il cite ; elle s'affiche, sans lien ni zoom.
+  m.renderer.rules.image = (tokens, i, o, env) => {
+    const src = env?.imagesGuide?.[tokens[i].attrGet("src")];
+    if (!src) return m.utils.escapeHtml(tokens[i].content);
+    return `<img src="${m.utils.escapeHtml(src)}" alt="${m.utils.escapeHtml(tokens[i].content)}" draggable="false">`;
+  };
   return m;
 }
 
@@ -129,8 +134,9 @@ md.renderer.rules.link_open = (tokens, i, options, env, self) => {
 // Le HTML brut est échappé (html: false) et les liens javascript: sont refusés par markdown-it.
 // `document` : chemin du fichier affiché, pour résoudre les liens relatifs.
 // `images` : nom écrit dans `![[nom]]` → adresse de l'image, ou null (la balise reste du texte).
-export function rendreMarkdown(texte, { document, images } = {}) {
-  return md.render(String(texte ?? ""), { document, images });
+// `imagesGuide` : `![alt](chemin)` → data URL, pour le guide seulement (REQ-217).
+export function rendreMarkdown(texte, { document, images, imagesGuide } = {}) {
+  return md.render(String(texte ?? ""), { document, images, imagesGuide });
 }
 
 /** Jetons de `texte` avec les règles de l'aperçu, pour l'export en PDF (REQ-177) : `![[nom]]` y devient toujours un jeton `image_md`. */

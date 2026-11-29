@@ -202,7 +202,7 @@ test("REQ046_AC14_AC17_REQ048_AC5_AC8_AC9_a_800_par_480_quatre_boutons_info_bull
   await page.setViewportSize({ width: 800, height: 480 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await test.step("REQ046_AC14_AC17_a_800_par_480_quatre_boutons_sans_chevauchement_et_info_bulle", async () => {
-    const noms = ["Ouverture rapide", "Replier le panneau", "Replier les shells", "Thème clair", "Déconnexion", "Arrêter Yaide"];
+    const noms = ["Ouverture rapide", "Guide utilisateur", "Replier le panneau", "Replier les shells", "Thème clair", "Déconnexion", "Arrêter Yaide"];
     const boites = [];
     for (const nom of noms) boites.push(await bouton(page, nom).boundingBox());
     for (let i = 1; i < boites.length; i++) {

@@ -1,0 +1,51 @@
+// `npm run captures-guide [chapitre…]` : refait les images du guide utilisateur (REQ-217, DEC-135).
+// Construit le binaire de debug si besoin, lance Yaide sur un projet d'exemple sous `.test-data/` (port libre, `XDG_CONFIG_HOME` de test,
+// thème sombre, 1280 × 800), joue les scénarios `e2e/guide/<chapitre>.mjs` et écrit les PNG dans `web/guide/images/`.
+// Ne fait pas partie de la suite. Exporte `NOMS`, la liste des captures de tous les chapitres.
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import * as demarrer from "./demarrer.mjs";
+import * as ecran from "./ecran.mjs";
+
+export const CHAPITRES = { demarrer, ecran };
+export const NOMS = Object.values(CHAPITRES).flatMap((c) => c.noms);
+
+const IMAGES = path.resolve("web/guide/images");
+
+async function main(choisis) {
+  for (const c of choisis) if (!CHAPITRES[c]) throw new Error(`chapitre inconnu « ${c} » (${Object.keys(CHAPITRES).join(", ")})`);
+  const r = spawnSync("sh", ["-c", "npm run build && cargo build -q"], { stdio: "inherit" });
+  if (r.status !== 0) throw new Error("la construction a échoué");
+  fs.mkdirSync(path.resolve(".test-data"), { recursive: true });
+  process.env.TMPDIR = path.resolve(".test-data");
+  const { chromium } = await import("@playwright/test");
+  const { lancerYaide, depotExemple } = await import("../aides.js");
+  const yaide = await lancerYaide({ dossier: depotExemple("exemple") });
+  const navigateur = await chromium.launch();
+  try {
+    for (const c of choisis) {
+      const contexte = await navigateur.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
+      const page = await contexte.newPage();
+      await page.addInitScript(() => localStorage.setItem("yaide-theme", "dark"));
+      const ecrire = async (nom, cible) => {
+        if (!CHAPITRES[c].noms.includes(nom)) throw new Error(`capture inconnue « ${nom} »`);
+        // `cible` : un locator, ou `{ clip }` (une partie de la page), ou rien (la page entière).
+        const fichier = path.join(IMAGES, `${nom}.png`);
+        if (cible?.clip) await page.screenshot({ path: fichier, clip: cible.clip });
+        else await (cible ?? page).screenshot({ path: fichier });
+      };
+      await CHAPITRES[c].jouer({ page, yaide, ecrire });
+      await contexte.close();
+    }
+  } finally {
+    await navigateur.close();
+    await yaide.arreter();
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const demandes = process.argv.slice(2);
+  await main(demandes.length ? demandes : Object.keys(CHAPITRES));
+}

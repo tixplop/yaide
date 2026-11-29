@@ -5,6 +5,7 @@ fn main() {
         "main.js",
         "mermaid.js",
         "pdf.js",
+        "guide.js",
         "tokens.css",
         "composants.css",
         "theme.js",

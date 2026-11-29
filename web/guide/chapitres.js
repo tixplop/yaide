@@ -1,0 +1,3 @@
+// Les fichiers de chapitre du guide utilisateur, dans l'ordre du guide (REQ-217, DEC-135).
+// Lu par `esbuild.mjs` (bundle `guide.js`), par les tests et par `e2e/guide/captures.mjs`.
+export const fichiers = ["01-demarrer.md", "02-ecran.md"];
