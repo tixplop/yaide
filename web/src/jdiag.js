@@ -228,11 +228,11 @@ function valeur(cle, v) {
   return "[" + v.map((p) => "{" + Object.entries(p).map(([c, x]) => `${JSON.stringify(c)}: ${JSON.stringify(x)}`).join(", ") + "}").join(", ") + "]";
 }
 
-function ligne(objet, cles) {
+export function ligne(objet, cles) {
   return "    {" + cles.map((c) => `${JSON.stringify(c)}: ${valeur(c, objet[c])}`).join(", ") + "}";
 }
 
-function liste(nom, objets) {
+export function liste(nom, objets) {
   if (objets.length === 0) return `  "${nom}": []`;
   return `  "${nom}": [\n${objets.join(",\n")}\n  ]`;
 }

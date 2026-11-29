@@ -10,8 +10,7 @@ Une ligne par fichier ou dossier : chemin — rôle — points d'entrée (3 au p
 - src/workflows/mod.rs — workflows du projet, un fichier `.yaide/workflows/<fichier>.json` par workflow (`nom`, `publie`, `noeuds`, `liens`) : liste, lecture, création, enregistrement (refusé si publié), publication, dépublication (REQ-190, REQ-191, REQ-192) — Workflows ; `src/workflows/verification.rs` : vérification avant publication (REQ-192, REQ-193, REQ-195) — verifier ; `src/workflows/execution.rs` : surveillance des déclencheurs des workflows publiés (dossier, planification), exécution en tâche tokio, actions « Agent », « Commande shell », « Session Claude », « Fichier » et « Trace » (entrée du dossier rangée par sorte « Créés », « Modifiés », « Supprimés »), journal des logs, lancement de l'outil `run_workflow`, nœud en cours et signal d'arrêt par exécution (REQ-193, REQ-194, REQ-195, REQ-196, REQ-197, REQ-198) — verifier, passer, lancer_par_agent
 - src/windows.rs — presse-papiers de Windows rempli par powershell.exe dans WSL (REQ-181) — disponible, copier
 - src/fichiers.rs — arborescence et opérations sur les fichiers du projet  — lister, lire, ecrire, importer (REQ-180), remplacer (copie ou déplacement vers un chemin, REQ-195)
-- src/depot.rs — dépôt git, `.gitignore`, worktrees — est_un_depot, worktrees
-- src/git.rs — état, diff, index, commit, branches, pull/push — etat, commit, synchroniser
+- src/depot.rs, git.rs — dépôt git, `.gitignore`, worktrees ; état, diff, index, commit, branches, pull/push — est_un_depot, etat, commit
 - src/recherche.rs — recherche dans les fichiers et ouverture rapide — chercher, lister
 - src/shells.rs — shells et sessions Claude en pseudo-terminal, survie aux coupures, variables d'un environnement ; session Claude lancée avec CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1 (REQ-102, DEC-122) ; intégration à bash et zsh (séquence retirée de la sortie, commandes terminées remises aux déclencheurs, REQ-167) — abonner, ecrire, prendre_commandes (intégration impossible : avertissement au journal REQ-186)
 - src/integration-shell/ — fichiers de démarrage embarqués : `bash-rc` (`--rcfile`) et `zsh/` (`ZDOTDIR`), écrits dans le dossier de configuration au lancement d'un shell (REQ-167)
@@ -19,8 +18,7 @@ Une ligne par fichier ou dossier : chemin — rôle — points d'entrée (3 au p
 - src/apercu.rs — jetons et service de l'aperçu HTML — nouveau_jeton, jeton_ok, charger ; `src/decoupage.rs` : découpage des fichiers en passages — decouper, valider
 - src/version.rs — version, nouvelle version, `yaide update` — etat_maj, demarrer_maj, derniere
 - src/connaissance.rs — base de connaissance vectorielle (collections, pointeurs, mise à jour, dossiers suivis REQ-176) — valider, lire_config, ecrire_config (échec de mise à jour automatique au journal REQ-186)
-- src/agent/mod.rs — déclare les modules de l'agent
-- src/agent/provider.rs — providers LLM (formats OpenAI et Anthropic, requêtes en `stream`), embeddings — client, envoyer, embeddings
+- src/agent/provider.rs — (`src/agent/mod.rs` déclare les modules de l'agent) providers LLM (formats OpenAI et Anthropic, requêtes en `stream`), embeddings — client, envoyer, embeddings
 - src/agent/provider_flux.rs — lecture des réponses en flux Server-Sent Events (REQ-085), suivi `Progres` — lire
 - src/agent/reglages.rs — providers, profils, réglages du projet et communs — provider, vue, reprendre_du_projet (reprise des réglages en échec au journal REQ-186) ; `src/agent/secrets.rs` : clés d'API chiffrées (AES-256-GCM)
 - src/agent/agents.rs — agents personnalisés (AGENTS.md, PERSONA.md) et leurs déclencheurs (clé `declencheurs`, validée à l'enregistrement) — lister, lire, enregistrer
@@ -43,7 +41,8 @@ Une ligne par fichier ou dossier : chemin — rôle — points d'entrée (3 au p
 - web/src/stockage.js, brouillons.js, disque.js — IndexedDB, modifications gardées, décision face au disque — lire/ecrire, decider, decisionDisque
 - web/src/disposition.js — arbre des groupes de l'éditeur (diviser, tailles, place visée sur une barre d'onglets, REQ-200) — couper, retirerGroupe, placeVisee, valider
 - web/src/csv.js — lecture et écriture des fichiers CSV (champs, séparateur, modifications à l'octet près) — lireCsv, changerCellule, celluleA
-- web/src/onglets-fichiers.js — types et libellés des onglets de fichiers — nomDe, estImage, estWhiteboard, cheminWorkflow (REQ-191)
+- web/src/onglets-fichiers.js — types et libellés des onglets de fichiers (`estKanban`, REQ-210) — nomDe, estImage, estWhiteboard, cheminWorkflow (REQ-191)
+- web/src/jkbn.js — format des kanbans, lecture, écriture, id nouveaux — lireJkbn, ecrireJkbn, nouvelId
 - web/src/references.js — liens de documents, fichiers cités, titres — lienDeDocument, depuisProjet, estMac
 - web/src/statuts.js — mots du statut git — statutsDe
 - web/src/worktree.js — worktree choisi, partagé entre vues — choisir, abonner
@@ -121,6 +120,7 @@ Une ligne par fichier ou dossier : chemin — rôle — points d'entrée (3 au p
 - REQ-026, REQ-027 recherche et ouverture rapide → src/recherche.rs, web/src/vues/recherche.js, ouverture.js ; la liste de l’ouverture rapide défile (composants.css, `.ouverture-liste`)
 - REQ-028 à REQ-033, REQ-036 à REQ-038, REQ-046, REQ-048, REQ-059 disposition, design system, thèmes → web/src/ui/, vues/principale.js
 - REQ-079, REQ-080, REQ-200 groupes de l'éditeur → web/src/disposition.js, vues/depot-onglets.js, vues/editeur.js
+- REQ-210 format des kanbans → web/src/jkbn.js, web/src/jdiag.js, web/src/onglets-fichiers.js
 - REQ-029, REQ-030, REQ-060, REQ-082, REQ-092, REQ-093 binaire, aide, mise à jour → build.rs, esbuild.mjs, src/cli.rs, version.rs, web/src/version.js
 - REQ-051, REQ-069 à REQ-071, REQ-116 `.yaide/`, interface, Configuration → web/src/reglages-interface.js, vues/configuration.js, src/agent/outils_config.rs
 - REQ-085 état de la requête et raisonnement replié, dépliable pendant l'arrivée → src/agent/provider.rs, conversation.rs, web/src/ui/conversation.js, vues/agent.js
