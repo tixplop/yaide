@@ -161,13 +161,6 @@ async function tousReduitsRecharge(page) {
   await expect(poignee(page)).toHaveAttribute("aria-valuenow", hauteur);
 }
 
-test("REQ040_AC22_AC9_taille_gardee_puis_tous_reduits_apres_rechargement", async ({ page }) => {
-  await ouvrirYaide(page, yaide.origine);
-  await test.step("REQ040_AC22_la_taille_d_avant_la_reduction_est_gardee_et_un_rechargement_n_impose_pas_80_par_24", () => tailleAvantReduction(page));
-  await test.step("REQ040_AC9_tous_reduits_puis_rechargement_la_zone_reste_absente_et_la_hauteur_est_gardee", () => tousReduitsRecharge(page));
-});
-
-
 test("REQ040_AC10_AC19_un_shell_reduit_qui_se_termine_quitte_le_menu_sans_deplacer_le_focus", async ({ page }) => {
   await ouvrirYaide(page, yaide.origine);
   const nouveau = async (numero, commande) => {
@@ -310,30 +303,34 @@ test("REQ040_AC5_stty_size_juste_apres_un_changement_de_fenetre_pendant_la_reduc
   await test.step("REQ040_AC5_stty_size_est_juste_apres_un_changement_de_fenetre_pendant_la_reduction", () => sttyApresChangementDeFenetre(page));
 });
 
-test("REQ047_AC5_AC6_pastille_de_Nouveau_shell_fond_et_texte_lus_a_l_ecran_et_douze_shells_dans_le_bouton", async ({ page }) => {
-  await page.setViewportSize({ width: 800, height: 480 });
+test("REQ040_AC22_AC9_REQ047_AC5_AC6_taille_gardee_tous_reduits_apres_rechargement_puis_pastille_de_Nouveau_shell", async ({ page }) => {
   await ouvrirYaide(page, yaide.origine);
-  const nouveau = bouton(page, "Nouveau shell");
-  const pastille = nouveau.locator(".ya-badge");
-  await expect(pastille).toHaveText("1");
-  const attendu = await page.evaluate(() => {
-    const lire = (prop, v) => {
-      const e = document.createElement("span");
-      e.style[prop] = `var(${v})`;
-      document.body.append(e);
-      const r = getComputedStyle(e)[prop];
-      e.remove();
-      return r;
-    };
-    return { fond: lire("backgroundColor", "--bg-400"), texte: lire("color", "--ink") };
+  await test.step("REQ040_AC22_la_taille_d_avant_la_reduction_est_gardee_et_un_rechargement_n_impose_pas_80_par_24", () => tailleAvantReduction(page));
+  await test.step("REQ040_AC9_tous_reduits_puis_rechargement_la_zone_reste_absente_et_la_hauteur_est_gardee", () => tousReduitsRecharge(page));
+  await test.step("REQ047_AC5_AC6_pastille_de_Nouveau_shell_fond_et_texte_lus_a_l_ecran_et_douze_shells_dans_le_bouton", async () => {
+    await page.setViewportSize({ width: 800, height: 480 });
+    const nouveau = bouton(page, "Nouveau shell");
+    const pastille = nouveau.locator(".ya-badge");
+    await expect(pastille).toHaveText("1");
+    const attendu = await page.evaluate(() => {
+      const lire = (prop, v) => {
+        const e = document.createElement("span");
+        e.style[prop] = `var(${v})`;
+        document.body.append(e);
+        const r = getComputedStyle(e)[prop];
+        e.remove();
+        return r;
+      };
+      return { fond: lire("backgroundColor", "--bg-400"), texte: lire("color", "--ink") };
+    });
+    expect(await pastille.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(attendu.fond);
+    expect(await pastille.evaluate((e) => getComputedStyle(e).color)).toBe(attendu.texte);
+    for (let i = 0; i < 11; i++) await nouveau.click();
+    await expect(pastille).toHaveText("12");
+    const [b, p] = await Promise.all([nouveau.boundingBox(), pastille.boundingBox()]);
+    expect(p.x).toBeGreaterThanOrEqual(b.x);
+    expect(p.y).toBeGreaterThanOrEqual(b.y);
+    expect(p.x + p.width).toBeLessThanOrEqual(b.x + b.width);
+    expect(p.y + p.height).toBeLessThanOrEqual(b.y + b.height);
   });
-  expect(await pastille.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe(attendu.fond);
-  expect(await pastille.evaluate((e) => getComputedStyle(e).color)).toBe(attendu.texte);
-  for (let i = 0; i < 11; i++) await nouveau.click();
-  await expect(pastille).toHaveText("12");
-  const [b, p] = await Promise.all([nouveau.boundingBox(), pastille.boundingBox()]);
-  expect(p.x).toBeGreaterThanOrEqual(b.x);
-  expect(p.y).toBeGreaterThanOrEqual(b.y);
-  expect(p.x + p.width).toBeLessThanOrEqual(b.x + b.width);
-  expect(p.y + p.height).toBeLessThanOrEqual(b.y + b.height);
 });

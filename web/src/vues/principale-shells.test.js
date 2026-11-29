@@ -118,9 +118,11 @@ test("REQ040_AC9_la_poignee_reprend_la_hauteur_gardee_au_retour_de_la_zone", asy
 test("REQ040_AC11_un_redemarrage_vide_les_reduits_et_les_compte_dans_le_message", async () => {
   simulerShells({ ids: [1, 2, 3], instance: "i2", precedent: { instance: "i1", nombre: 3, reduits: [2] } });
   const { vue } = monter();
-  await vi.waitFor(() => expect(onglets(vue)).toEqual(["shell 1", "shell 2", "shell 3"]));
+  await vi.waitFor(() => {
+    expect(onglets(vue)).toEqual(["shell 1", "shell 2", "shell 3"]);
+    expect(vue.textContent).toContain("Yaide a été arrêté. 3 shells ont été fermés.");
+  });
   expect(bout(vue, "Shells réduits").disabled).toBe(true);
-  expect(vue.textContent).toContain("Yaide a été arrêté. 3 shells ont été fermés.");
 });
 
 test("REQ040_AC6_ouvrir_un_shell_ne_rend_pas_un_shell_reduit", async () => {

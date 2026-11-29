@@ -95,7 +95,7 @@ Une ligne par fichier ou dossier : chemin — rôle — points d'entrée (3 au p
 ## Construction
 - build.rs — vérifie que `web/dist/` existe avant la compilation Rust
 - esbuild.mjs — empaquette `main.js`, `mermaid.js`, `pdf.js` et `guide.js` (module virtuel `guide:chapitres` : `.md` en texte, `.png` en data URL, REQ-217), copie index, CSS, polices vers `web/dist/`
-- Cargo.toml, package.json, playwright.config.js, vitest.config.js, eslint.config.js — configuration des outils ; install.sh — installation ; .jscpd.json : détecteur de duplication du lint (jscpd, 10 lignes, seuil 0), fichiers à duplication existante exclus
+- Cargo.toml, package.json, playwright.config.js, vitest.config.js, eslint.config.js — configuration des outils ; web/src/test-attentes.js : attente des tests Vitest, `vi.waitFor` sonde toutes les 5 ms hors fausse horloge (`setupFiles`) ; install.sh — installation ; .jscpd.json : détecteur de duplication du lint (jscpd, 10 lignes, seuil 0), fichiers à duplication existante exclus
 
 ## Fonctionnalités
 - REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006 mot de passe, lancement, HTTPS, session → src/cli.rs, config.rs, tls.rs, auth.rs, serveur.rs, web/src/vues/connexion.js
