@@ -197,101 +197,96 @@ test("REQ046_AC12_rechargement_les_deux_replis_restent", async ({ page }) => {
   await expect(ecran(page)).toContainText(stable);
 });
 
-test("REQ046_AC14_AC17_a_800_par_480_quatre_boutons_sans_chevauchement_et_info_bulle", async ({ page }) => {
+test("REQ046_AC14_AC17_REQ048_AC5_AC8_AC9_a_800_par_480_quatre_boutons_info_bulle_puis_en_tete_a_240_et_280_px", async ({ page }) => {
   await page.clock.install();
   await page.setViewportSize({ width: 800, height: 480 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
-  const noms = ["Ouverture rapide", "Replier le panneau", "Replier les shells", "Thème clair", "Déconnexion", "Arrêter Yaide"];
-  const boites = [];
-  for (const nom of noms) boites.push(await bouton(page, nom).boundingBox());
-  for (let i = 1; i < boites.length; i++) {
-    expect(boites[i].x, noms[i]).toBeGreaterThanOrEqual(boites[i - 1].x + boites[i - 1].width - 0.5);
-    expect(boites[i].width).toBeGreaterThanOrEqual(24);
-  }
-  expect(boites.at(-1).x + boites.at(-1).width).toBeLessThanOrEqual(800);
-  const b = bouton(page, "Replier le panneau");
-  await b.hover();
-  await page.clock.fastForward(400);
-  const bulle = page.getByRole("tooltip");
-  await expect(bulle).toHaveText("Replier le panneau");
-  const t = await bulle.boundingBox();
-  expect(t.x).toBeGreaterThanOrEqual(0);
-  expect(t.x + t.width).toBeLessThanOrEqual(800);
-  await b.click();
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
-  await page.mouse.move(400, 300);
-  await bouton(page, "Déplier le panneau").hover();
-  await page.clock.fastForward(400);
-  await expect(page.getByRole("tooltip")).toHaveText("Déplier le panneau");
-});
-
-
-
-// ---- T-060 : replier le panneau depuis son en-tête ----
-
-test("REQ048_AC5_AC8_AC9_en_tete_a_240_et_280_px", async ({ page }) => {
-  await page.clock.install();
-  await page.setViewportSize({ width: 1100, height: 700 });
-  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
-  const poignee = page.getByRole("separator", { name: "Largeur du panneau" });
-  const aside = page.locator("aside.cadre-panneau");
-  const repli = aside.getByRole("button", { name: "Replier le panneau", exact: true });
-  for (const largeur of ["240", "280"]) {
-    await poignee.focus();
-    if (largeur === "240") for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowLeft");
-    else {
-      const p = await poignee.boundingBox();
-      await page.mouse.move(p.x + p.width / 2, 300);
-      await page.mouse.down();
-      await page.mouse.move(p.x + p.width / 2 + 40, 300, { steps: 5 });
-      await page.mouse.up();
+  await test.step("REQ046_AC14_AC17_a_800_par_480_quatre_boutons_sans_chevauchement_et_info_bulle", async () => {
+    const noms = ["Ouverture rapide", "Replier le panneau", "Replier les shells", "Thème clair", "Déconnexion", "Arrêter Yaide"];
+    const boites = [];
+    for (const nom of noms) boites.push(await bouton(page, nom).boundingBox());
+    for (let i = 1; i < boites.length; i++) {
+      expect(boites[i].x, noms[i]).toBeGreaterThanOrEqual(boites[i - 1].x + boites[i - 1].width - 0.5);
+      expect(boites[i].width).toBeGreaterThanOrEqual(24);
     }
-    await expect(poignee).toHaveAttribute("aria-valuenow", largeur);
-    for (const vue of ["Fichiers", "Recherche", "Git"]) {
-      await page.getByRole("tab", { name: vue, exact: true }).click();
-      const tete = await boite(page, "aside.cadre-panneau .ya-panel-head");
-      expect(tete.h, `${vue} ${largeur}`).toBe(35);
-      const b = await repli.boundingBox();
-      const a = await boite(page, "aside.cadre-panneau");
-      expect(Math.round(a.x + a.w - (b.x + b.width)), `${vue} ${largeur}`).toBe(4);
-      if (vue === "Fichiers") {
-        const s = await aside.getByRole("button", { name: "Suivre le fichier actif", exact: true }).boundingBox();
-        expect(Math.round(s.x + s.width)).toBe(Math.round(b.x + b.width));
+    expect(boites.at(-1).x + boites.at(-1).width).toBeLessThanOrEqual(800);
+    const b = bouton(page, "Replier le panneau");
+    await b.hover();
+    await page.clock.fastForward(400);
+    const bulle = page.getByRole("tooltip");
+    await expect(bulle).toHaveText("Replier le panneau");
+    const t = await bulle.boundingBox();
+    expect(t.x).toBeGreaterThanOrEqual(0);
+    expect(t.x + t.width).toBeLessThanOrEqual(800);
+    await b.click();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await page.mouse.move(400, 300);
+    await bouton(page, "Déplier le panneau").hover();
+    await page.clock.fastForward(400);
+    await expect(page.getByRole("tooltip")).toHaveText("Déplier le panneau");
+  });
+  await test.step("REQ048_AC5_AC8_AC9_en_tete_a_240_et_280_px", async () => {
+    await bouton(page, "Déplier le panneau").click();
+    await page.setViewportSize({ width: 1100, height: 700 });
+    const poignee = page.getByRole("separator", { name: "Largeur du panneau" });
+    const aside = page.locator("aside.cadre-panneau");
+    const repli = aside.getByRole("button", { name: "Replier le panneau", exact: true });
+    for (const largeur of ["240", "280"]) {
+      await poignee.focus();
+      if (largeur === "240") for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowLeft");
+      else {
+        const p = await poignee.boundingBox();
+        await page.mouse.move(p.x + p.width / 2, 300);
+        await page.mouse.down();
+        await page.mouse.move(p.x + p.width / 2 + 40, 300, { steps: 5 });
+        await page.mouse.up();
       }
-      if (largeur === "240" && vue === "Recherche") {
-        const h = await aside.locator("h2").evaluate((e) => {
-          const r = document.createRange();
-          r.selectNodeContents(e);
-          const q = r.getBoundingClientRect();
-          return { droite: q.right, large: e.scrollWidth <= e.clientWidth };
-        });
-        expect(h.droite).toBeLessThan(b.x);
-        expect(h.large).toBe(true);
+      await expect(poignee).toHaveAttribute("aria-valuenow", largeur);
+      for (const vue of ["Fichiers", "Recherche", "Git"]) {
+        await page.getByRole("tab", { name: vue, exact: true }).click();
+        const tete = await boite(page, "aside.cadre-panneau .ya-panel-head");
+        expect(tete.h, `${vue} ${largeur}`).toBe(35);
+        const b = await repli.boundingBox();
+        const a = await boite(page, "aside.cadre-panneau");
+        expect(Math.round(a.x + a.w - (b.x + b.width)), `${vue} ${largeur}`).toBe(4);
+        if (vue === "Fichiers") {
+          const s = await aside.getByRole("button", { name: "Suivre le fichier actif", exact: true }).boundingBox();
+          expect(Math.round(s.x + s.width)).toBe(Math.round(b.x + b.width));
+        }
+        if (largeur === "240" && vue === "Recherche") {
+          const h = await aside.locator("h2").evaluate((e) => {
+            const r = document.createRange();
+            r.selectNodeContents(e);
+            const q = r.getBoundingClientRect();
+            return { droite: q.right, large: e.scrollWidth <= e.clientWidth };
+          });
+          expect(h.droite).toBeLessThan(b.x);
+          expect(h.large).toBe(true);
+        }
+        const verifierBulle = async (mode) => {
+          if (mode === "survol") await repli.hover();
+          else {
+            await page.keyboard.press("Shift");
+            await repli.focus();
+          }
+          await page.clock.fastForward(400);
+          const bulle = page.getByRole("tooltip");
+          await expect(bulle, `${vue} ${largeur} ${mode}`).toHaveText("Replier le panneau");
+          const t = await bulle.boundingBox();
+          expect(t.x).toBeGreaterThanOrEqual(b.x + b.width - 1);
+          for (const autre of await aside.getByRole("button").all()) {
+            const o = await autre.boundingBox();
+            if (!o || (o.x === b.x && o.y === b.y)) continue;
+            const separes = t.x + t.width <= o.x || o.x + o.width <= t.x || t.y + t.height <= o.y || o.y + o.height <= t.y;
+            expect(separes, `${vue} ${largeur} ${mode} bulle sur un bouton`).toBe(true);
+          }
+          await repli.blur();
+          await page.mouse.move(600, 600);
+          await expect(page.getByRole("tooltip")).toHaveCount(0);
+        };
+        await verifierBulle("survol");
+        await verifierBulle("focus");
       }
-      const verifierBulle = async (mode) => {
-        if (mode === "survol") await repli.hover();
-        else {
-          await page.keyboard.press("Shift");
-          await repli.focus();
-        }
-        await page.clock.fastForward(400);
-        const bulle = page.getByRole("tooltip");
-        await expect(bulle, `${vue} ${largeur} ${mode}`).toHaveText("Replier le panneau");
-        const t = await bulle.boundingBox();
-        expect(t.x).toBeGreaterThanOrEqual(b.x + b.width - 1);
-        for (const autre of await aside.getByRole("button").all()) {
-          const o = await autre.boundingBox();
-          if (!o || (o.x === b.x && o.y === b.y)) continue;
-          const separes = t.x + t.width <= o.x || o.x + o.width <= t.x || t.y + t.height <= o.y || o.y + o.height <= t.y;
-          expect(separes, `${vue} ${largeur} ${mode} bulle sur un bouton`).toBe(true);
-        }
-        await repli.blur();
-        await page.mouse.move(600, 600);
-        await expect(page.getByRole("tooltip")).toHaveCount(0);
-      };
-      await verifierBulle("survol");
-      await verifierBulle("focus");
     }
-  }
+  });
 });
-

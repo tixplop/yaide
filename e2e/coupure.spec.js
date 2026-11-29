@@ -88,35 +88,44 @@ test("REQ015_AC2_AC3_AC4_AC6_coupure_sans_focus_vole_retour_sans_ecriture_puis_c
   });
 });
 
-test("REQ015_AC3_AC5_AC7_ctrl_s_pendant_la_coupure_est_execute_au_retour", async ({ page }) => {
-  await ouvrirMain(page);
-  await couper(page);
-  await taper(page, "// attente\n");
-  await page.keyboard.press("Control+s");
-  await expect(page.getByRole("alert").filter({ hasText: "main.rs sera sauvegardé au retour." })).toBeVisible();
-  expect(fs.readFileSync(main(), "utf8")).toBe(ORIGINE);
-  await retablir(page);
-  await expect.poll(() => fs.readFileSync(main(), "utf8")).toContain("// attente");
-  await expect(onglet(page, "main.rs")).toBeVisible();
-  await expect(onglet(page, "main.rs, non sauvegardé")).toHaveCount(0);
-});
-
-test("REQ015_AC7_deux_fichiers_en_attente", async ({ page }) => {
+test("REQ015_AC3_AC5_AC7_AC8_ctrl_s_pendant_la_coupure_deux_fichiers_en_attente_et_arbre_gardé", async ({ page }) => {
   fs.writeFileSync(path.join(dossier, "a.txt"), "a");
   await ouvrirMain(page);
-  await ligne(page, "a.txt").click();
-  await expect(page.getByRole("textbox", { name: "Éditeur a.txt" })).toBeFocused();
-  await couper(page);
-  await page.keyboard.type("1");
-  await page.keyboard.press("Control+s");
-  await onglet(page, "main.rs").click();
-  await page.keyboard.type("2");
-  await page.keyboard.press("Control+s");
-  await expect(page.getByText("2 fichiers seront sauvegardés au retour.")).toBeVisible();
-  await retablir(page);
-  await expect.poll(() => fs.readFileSync(path.join(dossier, "a.txt"), "utf8")).toBe("1a");
-  await expect.poll(() => fs.readFileSync(main(), "utf8")).toContain("2fn main");
-  await expect(page.getByRole("tab", { name: /non sauvegardé/ })).toHaveCount(0);
+  await test.step("REQ015_AC3_AC5_AC7_ctrl_s_pendant_la_coupure_est_execute_au_retour", async () => {
+    await couper(page);
+    await taper(page, "// attente\n");
+    await page.keyboard.press("Control+s");
+    await expect(page.getByRole("alert").filter({ hasText: "main.rs sera sauvegardé au retour." })).toBeVisible();
+    expect(fs.readFileSync(main(), "utf8")).toBe(ORIGINE);
+    await retablir(page);
+    await expect.poll(() => fs.readFileSync(main(), "utf8")).toContain("// attente");
+    await expect(onglet(page, "main.rs")).toBeVisible();
+    await expect(onglet(page, "main.rs, non sauvegardé")).toHaveCount(0);
+  });
+  await test.step("REQ015_AC7_deux_fichiers_en_attente", async () => {
+    await ligne(page, "a.txt").click();
+    await expect(page.getByRole("textbox", { name: "Éditeur a.txt" })).toBeFocused();
+    await couper(page);
+    await page.keyboard.type("1");
+    await page.keyboard.press("Control+s");
+    await onglet(page, "main.rs").click();
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.type("2");
+    await page.keyboard.press("Control+s");
+    await expect(page.getByText("2 fichiers seront sauvegardés au retour.")).toBeVisible();
+    await retablir(page);
+    await expect.poll(() => fs.readFileSync(path.join(dossier, "a.txt"), "utf8")).toBe("1a");
+    await expect.poll(() => fs.readFileSync(main(), "utf8")).toContain("2fn main");
+    await expect(page.getByRole("tab", { name: /non sauvegardé/ })).toHaveCount(0);
+  });
+  await test.step("REQ015_AC8_pendant_la_coupure_changer_de_panneau_garde_l_arbre", async () => {
+    await expect(ligne(page, "README.md")).toBeVisible();
+    await couper(page);
+    await page.getByRole("tab", { name: "Recherche" }).click();
+    await page.getByRole("tab", { name: "Fichiers" }).click();
+    await expect(ligne(page, "README.md")).toBeVisible();
+    await expect(page.getByText("Impossible de lire ce dossier")).toHaveCount(0);
+  });
 });
 
 test("REQ016_AC2_AC3_page_fermee_puis_sauvegarde_et_rechargement", async ({ page, browser }) => {
@@ -150,29 +159,37 @@ test("REQ016_AC2_AC3_page_fermee_puis_sauvegarde_et_rechargement", async ({ page
   });
 });
 
-test("REQ015_AC8_pendant_la_coupure_changer_de_panneau_garde_l_arbre", async ({ page }) => {
-  await ouvrirYaide(page, relais.origine, "mdp", { shell: false });
-  await expect(ligne(page, "README.md")).toBeVisible();
-  await couper(page);
-  await page.getByRole("tab", { name: "Recherche" }).click();
-  await page.getByRole("tab", { name: "Fichiers" }).click();
-  await expect(ligne(page, "README.md")).toBeVisible();
-  await expect(page.getByText("Impossible de lire ce dossier")).toHaveCount(0);
-});
-
-test("REQ016_AC1_coupure_puis_retour_puis_rechargement_le_texte_est_la_et_ctrl_s_l_ecrit", async ({ page }) => {
-  await ouvrirMain(page);
-  await couper(page);
-  await taper(page, "// gardé\n");
-  await gardeContient(page, "// gardé");
-  await retablir(page);
-  await page.reload();
-  await expect(onglet(page, "main.rs, non sauvegardé")).toBeVisible();
-  await expect(editeur(page)).toContainText("// gardé");
-  await editeur(page).click();
-  await page.keyboard.press("Control+s");
-  await expect.poll(() => fs.readFileSync(main(), "utf8")).toContain("// gardé");
-  await expect(onglet(page, "main.rs, non sauvegardé")).toHaveCount(0);
+test("REQ016_AC1_REQ044_AC5_coupure_puis_retour_puis_rechargement_puis_le_bloc_se_colore_a_la_frappe", async ({ page }) => {
+  fs.writeFileSync(path.join(dossier, "README.md"), "```inconnu\nfn main() {}\n```\n");
+  await test.step("REQ016_AC1_coupure_puis_retour_puis_rechargement_le_texte_est_la_et_ctrl_s_l_ecrit", async () => {
+    await ouvrirMain(page);
+    await couper(page);
+    await taper(page, "// gardé\n");
+    await gardeContient(page, "// gardé");
+    await retablir(page);
+    await page.reload();
+    await expect(onglet(page, "main.rs, non sauvegardé")).toBeVisible();
+    await expect(editeur(page)).toContainText("// gardé");
+    await editeur(page).click();
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => fs.readFileSync(main(), "utf8")).toContain("// gardé");
+    await expect(onglet(page, "main.rs, non sauvegardé")).toHaveCount(0);
+  });
+  await test.step("REQ044_AC5_pendant_la_coupure_le_bloc_se_colore_a_la_frappe", async () => {
+    await ligne(page, "README.md").click();
+    await page.getByRole("button", { name: "Aperçu", exact: true }).click();
+    const apercu = page.getByRole("region", { name: "Aperçu" });
+    await expect(apercu.locator("pre")).toContainText("fn main() {}");
+    await expect(apercu.locator("pre span")).toHaveCount(0);
+    await couper(page);
+    await page.getByLabel("Éditeur README.md").click();
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.press("End");
+    for (let i = 0; i < 7; i++) await page.keyboard.press("Backspace");
+    await page.keyboard.type("rs");
+    await expect(apercu.locator("pre span", { hasText: /^fn$/ })).toHaveCount(1);
+    await expect(bandeau(page)).toBeVisible();
+  });
 });
 
 test("REQ005_AC8_deconnexion_avec_du_texte_non_sauvegarde_sans_question_puis_le_texte_revient", async ({ page }) => {
@@ -190,24 +207,6 @@ test("REQ005_AC8_deconnexion_avec_du_texte_non_sauvegarde_sans_question_puis_le_
   await expect(onglet(page, "main.rs, non sauvegardé")).toBeVisible();
   await expect(editeur(page)).toContainText("// avant sortie");
   expect(fs.readFileSync(main(), "utf8")).toBe(ORIGINE);
-});
-
-test("REQ044_AC5_pendant_la_coupure_le_bloc_se_colore_a_la_frappe", async ({ page }) => {
-  fs.writeFileSync(path.join(dossier, "README.md"), "```inconnu\nfn main() {}\n```\n");
-  await ouvrirYaide(page, relais.origine, "mdp", { shell: false });
-  await ligne(page, "README.md").click();
-  await page.getByRole("button", { name: "Aperçu", exact: true }).click();
-  const apercu = page.getByRole("region", { name: "Aperçu" });
-  await expect(apercu.locator("pre")).toContainText("fn main() {}");
-  await expect(apercu.locator("pre span")).toHaveCount(0);
-  await couper(page);
-  await page.getByLabel("Éditeur README.md").click();
-  await page.keyboard.press("Control+Home");
-  await page.keyboard.press("End");
-  for (let i = 0; i < 7; i++) await page.keyboard.press("Backspace");
-  await page.keyboard.type("rs");
-  await expect(apercu.locator("pre span", { hasText: /^fn$/ })).toHaveCount(1);
-  await expect(bandeau(page)).toBeVisible();
 });
 
 test("REQ094_AC1_AC2_AC3_AC4_parcours_65_badge_de_connexion_a_800_x_480", async ({ page }) => {
