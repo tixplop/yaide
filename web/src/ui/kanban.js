@@ -186,16 +186,21 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     }
     if (c.complexity) decrire("complexite", `Complexité : ${c.complexity}`);
     if (c.due) decrire("echeance", `Échéance : ${formaterEcheance(c.due)}`);
-    if (c.due) {
-      const badge = element("span", "ya-kanban-echeance");
-      badge.setAttribute("aria-hidden", "true");
-      badge.append(icone("calendar", 12), element("span", undefined, formaterEcheance(c.due)));
-      b.append(badge);
-    }
-    if (c.complexity) {
-      const x = element("span", "ya-kanban-complexite", c.complexity);
-      x.setAttribute("aria-hidden", "true");
-      b.append(x);
+    if (c.due || c.complexity) {
+      const bas = element("span", "ya-kanban-bas");
+      bas.setAttribute("aria-hidden", "true");
+      if (c.due) {
+        const badge = element("span", "ya-kanban-echeance");
+        badge.setAttribute("aria-hidden", "true");
+        badge.append(icone("calendar", 12), element("span", undefined, formaterEcheance(c.due)));
+        bas.append(badge);
+      }
+      if (c.complexity) {
+        const x = element("span", "ya-kanban-complexite", c.complexity);
+        x.setAttribute("aria-hidden", "true");
+        bas.append(x);
+      }
+      b.append(bas);
     }
     if (edition()) {
       // Édition : la carte garde son aspect mais n'est ni un arrêt de Tab, ni ouvrable, ni déplaçable.

@@ -1281,9 +1281,10 @@ mark.ya-occurrence { background: linear-gradient(var(--occurrence), var(--occurr
 .ya-kanban-case-visee { background: var(--accent-soft); outline: 1px solid var(--accent-fg); }
 .ya-kanban-insertion { position: absolute; left: 0; right: 0; height: 6px; margin-top: -3px; pointer-events: none; background-repeat: no-repeat; background-image: linear-gradient(var(--accent-fg), var(--accent-fg)), linear-gradient(var(--accent-fg), var(--accent-fg)), linear-gradient(var(--accent-fg), var(--accent-fg)); background-size: 100% 2px, 2px 100%, 2px 100%; background-position: center, left, right; }
 .ya-kanban-glissee { opacity: .4; cursor: grabbing; }
-.ya-kanban-echeance { align-self: flex-end; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--space-1); height: 18px; margin-top: var(--space-1); padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--carte-fond, var(--bg-300)); color: var(--ink); font: 11.5px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
+.ya-kanban-bas { display: flex; justify-content: flex-end; align-items: center; gap: 8px; height: 18px; margin-top: var(--space-1); }
+.ya-kanban-echeance { box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--space-1); height: 18px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--carte-fond, var(--bg-300)); color: var(--ink); font: 11.5px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
 .ya-kanban-echeance svg { color: var(--ink-muted); }
-.ya-kanban-complexite { align-self: flex-end; margin-top: 2px; font: 600 11px/16px var(--font-sans); letter-spacing: .04em; color: var(--ink-muted); }
+.ya-kanban-complexite { font: 600 11px/16px var(--font-sans); letter-spacing: .04em; color: var(--ink-muted); }
 .ya-kanban-carte-nom { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .ya-kanban-carte:hover { border-color: var(--ink-muted); }
 .ya-kanban-carte:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }

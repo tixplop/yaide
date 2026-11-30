@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { bouton, groupeBoutons } from "./bouton.js";
+import { icone } from "./icones.js";
 
 test("REQ028_AC3_bouton_secondaire_par_defaut_et_variantes", () => {
   const b = bouton({ libelle: "Annuler" });
@@ -823,4 +824,16 @@ test("REQ212_AC7_groupe_mode_du_kanban_deux_boutons_a_texte_un_seul_presse", () 
   expect(regle(".ya-btn-groupe > .ya-btn + .ya-btn")).toContain("margin-left: -1px");
   const p = regle('.ya-btn-groupe > .ya-btn[aria-pressed="true"]');
   for (const d of ["background: var(--accent-soft)", "border-color: var(--accent-fg)", "color: var(--ink)", "font-weight: 600", "position: relative"]) expect(p, d).toContain(d);
+});
+
+test("REQ212_AC7_bouton_mode_edition_icone_settings_normale_presse", () => {
+  const b = bouton({ icone: "settings", nomAccessible: "Mode Édition", presse: true });
+  expect(b.getAttribute("aria-pressed")).toBe("true");
+  expect(b.textContent).toBe("");
+  expect(b.getAttribute("aria-label")).toBe("Mode Édition");
+  expect([...b.classList]).not.toContain("ya-icon-btn-ligne");
+  expect([...b.classList]).not.toContain("ya-icon-btn-onglet");
+  expect(b.querySelector("svg").getAttribute("data-icone")).toBe("settings");
+  expect(b.querySelector("svg").innerHTML).toBe(icone("symbole-settings").innerHTML);
+  expect(b.querySelector("svg").innerHTML).not.toBe("");
 });

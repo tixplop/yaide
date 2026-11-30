@@ -103,7 +103,7 @@ test.describe("P-178", () => {
       await expect(page.getByRole("button", { name: "Utilisation" })).toHaveAttribute("aria-pressed", "true");
       const rect = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width, h: r.height }; });
 
-      // AC-218-4 : badge sous le nom, à droite ; « M » en bas à droite ; hauteurs.
+      // AC-218-4 : sur une même ligne sous le nom, « M » dans le coin en bas à droite, badge à sa gauche ; hauteurs.
       const doc = page.getByRole("button", { name: "Écrire la doc" });
       const relire = page.getByRole("button", { name: "Relire" });
       const cd = await rect(doc);
@@ -118,15 +118,15 @@ test.describe("P-178", () => {
       const b = await rect(badge);
       const m = await rect(taille);
       const nom = await rect(doc.locator(".ya-kanban-carte-nom"));
-      expect(Math.abs(b.r - intérieur.droite)).toBeLessThanOrEqual(1);
       expect(b.y).toBeGreaterThanOrEqual(nom.b);
       expect(Math.abs(m.r - intérieur.droite)).toBeLessThanOrEqual(1);
       expect(Math.abs(m.b - intérieur.bas)).toBeLessThanOrEqual(1);
-      expect(m.y).toBeGreaterThanOrEqual(b.b);
+      expect(b.r).toBeLessThanOrEqual(m.x);
+      expect(Math.abs(b.y + b.h / 2 - (m.y + m.h / 2))).toBeLessThanOrEqual(1);
       expect(cr.h).toBe(32);
       expect(cd.w).toBe(cr.w);
-      expect(cd.h - cr.h).toBeGreaterThanOrEqual(38);
-      expect(cd.h - cr.h).toBeLessThanOrEqual(42);
+      expect(cd.h - cr.h).toBeGreaterThanOrEqual(20);
+      expect(cd.h - cr.h).toBeLessThanOrEqual(24);
       await expect(relire.locator(".ya-kanban-echeance, .ya-kanban-complexite")).toHaveCount(0);
 
       // AC-219-2 : traits d'un pixel entre les colonnes, avec swimlanes.

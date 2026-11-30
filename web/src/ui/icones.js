@@ -21,6 +21,7 @@ Icônes Lucide (ISC) de la barre « Mise en forme » (REQ-170) : heading, code, 
 Icônes Lucide (ISC) des workflows (REQ-190, REQ-191) : waypoints, folder-search, clock, webhook, bot-message-square, square-terminal, square-asterisk, file-cog ; scroll-text (REQ-195).
 Icône Lucide (ISC) des kanbans (REQ-215) : square-kanban ; calendar (REQ-218).
 Icône Lucide (ISC) du guide (REQ-217) : circle-help.
+Icône Lucide (ISC) du bouton « Mode Édition » (REQ-212) : settings.
 Icônes Lucide (ISC) du panneau de recherche (REQ-206, REQ-207) : case-sensitive, regex, replace, replace-all.
 Dessinées pour Yaide : info, triangle-alert-plein, circle-alert-plein (REQ-187), liste-puces, couleur-texte, opacite-100, opacite-75, opacite-50, opacite-25, opacite-0, taille-petit, taille-normal, taille-grand, taille-tres-grand, epaisseur-fin, epaisseur-moyen, epaisseur-epais, position-haut, position-milieu, position-bas ; les vingt-cinq contenus `symbole-<shape>` (REQ-149) sont de Lucide (database, user-round, users-round, lock, lock-open, circle-check, circle-x, network, wifi, ethernet-port, server, cloud, monitor, smartphone, file-text, mail, settings, triangle-alert, brick-wall, hard-drive, globe, smile, meh, frown), sauf `symbole-pipe`, dessiné pour Yaide ; `forme-point` et `forme-barre` (REQ-156) sont pleins, dessinés pour Yaide.
 
@@ -229,6 +230,7 @@ const CHEMINS = {
   "forme-point": "<circle cx=\"12\" cy=\"12\" r=\"5\" fill=\"currentColor\"/>",
   "forme-barre": "<rect x=\"3\" y=\"10\" width=\"18\" height=\"4\" fill=\"currentColor\" stroke-linejoin=\"miter\"/>",
 };
+CHEMINS.settings = CHEMINS["symbole-settings"]; // « Mode Édition » (REQ-212) : le même engrenage
 
 export const NOMS = Object.keys(CHEMINS);
 

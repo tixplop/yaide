@@ -340,11 +340,23 @@ test("REQ218_AC4_description_accessible_dans_l_ordre_et_badge_sous_le_nom", () =
   const { k } = monter({ ...SANS, cards: [CARTE_PLEINE, SANS.cards[1]] }, "utilisation");
   const [pleine, relire] = [...k.querySelectorAll(".ya-kanban-carte")];
   expect(decrit(pleine)).toEqual(["Couleur : Bleu", "Complexité : M", "Échéance : 12/03/2026", "Entrée : modifier la carte. Maj et flèches : la déplacer."]);
-  expect([...pleine.children].map((e) => e.className)).toEqual(["ya-kanban-carte-nom", "ya-kanban-echeance", "ya-kanban-complexite"]);
+  expect([...pleine.children].map((e) => e.className)).toEqual(["ya-kanban-carte-nom", "ya-kanban-bas"]);
+  expect([...pleine.querySelector(".ya-kanban-bas").children].map((e) => e.className)).toEqual(["ya-kanban-echeance", "ya-kanban-complexite"]);
   expect(pleine.querySelector(".ya-kanban-echeance").textContent).toBe("12/03/2026");
   expect(pleine.querySelector(".ya-kanban-complexite").textContent).toBe("M");
   expect(relire.querySelector(".ya-kanban-echeance, .ya-kanban-complexite")).toBeNull();
   expect(decrit(relire)).toEqual(["Entrée : modifier la carte. Maj et flèches : la déplacer."]);
+});
+
+test("REQ218_AC8_css_ligne_du_bas_18px_a_droite_4px_sous_le_nom_8px_entre_les_deux", () => {
+  const css = readFileSync("web/src/ui/composants.css", "utf8");
+  const r = css.match(/\.ya-kanban-bas \{([^}]*)\}/)[1];
+  expect(r).toMatch(/display: flex/);
+  expect(r).toMatch(/justify-content: flex-end/);
+  expect(r).toMatch(/align-items: center/);
+  expect(r).toMatch(/gap: 8px/);
+  expect(r).toMatch(/height: 18px/);
+  expect(r).toMatch(/margin-top: var\(--space-1\)/);
 });
 
 test("REQ218_AC8_badge_ecrit_depuis_le_texte_sans_decalage_et_aria_hidden", () => {
@@ -364,6 +376,10 @@ test("REQ218_AC8_badge_ecrit_depuis_le_texte_sans_decalage_et_aria_hidden", () =
   const [a, b] = [...k.querySelectorAll(".ya-kanban-carte")];
   expect(a.querySelector(".ya-kanban-echeance").textContent).toBe("01/01/2026");
   expect(a.querySelector(".ya-kanban-echeance").getAttribute("aria-hidden")).toBe("true");
+  // Badge seul : la ligne du bas ne contient que lui, aria-hidden, et la description reste celle de la carte.
+  expect([...a.querySelector(".ya-kanban-bas").children].map((e) => e.className)).toEqual(["ya-kanban-echeance"]);
+  expect(a.querySelector(".ya-kanban-bas").getAttribute("aria-hidden")).toBe("true");
+  expect(a.querySelector(".ya-kanban-bas").parentElement).toBe(a);
   expect(a.querySelector(".ya-kanban-complexite")).toBeNull();
   expect(decrit(a)[0]).toBe("Échéance : 01/01/2026");
   expect(b.querySelector(".ya-kanban-echeance")).toBeNull();
