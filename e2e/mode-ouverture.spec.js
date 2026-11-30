@@ -136,7 +136,7 @@ test("REQ083_AC1_AC7_AC9_P053_ouvrir_une_note_et_une_page", async ({ page, brows
   await expect(hybride(page)).toHaveCount(0);
 });
 
-test("REQ058_AC27_REQ083_P054_recherche_fichiers_vides_rechargement", async ({ page, browserName }) => {
+test("REQ058_AC10_AC27_REQ083_P054_recherche_fichiers_vides_rechargement", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
   await page.setViewportSize({ width: 1280, height: 800 });
   await ouvrir(page);
