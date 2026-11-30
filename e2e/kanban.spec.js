@@ -89,10 +89,10 @@ test("REQ209_AC1_REQ213_AC5_parcours_P172_nouveau_kanban_colonnes_swimlanes_cart
 test.describe("P-178", () => {
   test.use({ locale: "fr-FR", timezoneId: "Pacific/Honolulu" });
 
-  test("REQ212_AC10_REQ218_AC4_AC7_AC9_REQ219_AC1_AC2_AC3_AC4_parcours_P178_cartes_dialogue_traits_et_fonds_mesures", async ({ page }) => {
+  test("REQ212_AC10_REQ218_AC4_AC7_AC9_REQ219_AC1_AC2_AC3_AC4_REQ220_AC1_AC3_parcours_P178_cartes_dialogue_traits_et_fonds_mesures", async ({ page }) => {
     const dossier = depotExemple();
     fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
-    const colonnes = [{ id: "col1", name: "À faire" }, { id: "col2", name: "En cours" }, { id: "col3", name: "Fait" }];
+    const colonnes = [{ id: "col1", name: "à faire" }, { id: "col2", name: "En cours" }, { id: "col3", name: "Fait" }];
     const lanes = [{ id: "lane1", name: "Équipe A" }, { id: "lane2", name: "Équipe B" }];
     const carte = (id, name, extra) => ({ id, column: "col1", name, description: "", color: "blue", ...extra });
     const cards = [
@@ -105,6 +105,7 @@ test.describe("P-178", () => {
     ecrire("long.jkbn", { columns: colonnes, cards: [{ id: "card1", column: "col1", name: nomLong, complexity: "XXL", due: "2026-11-30" }] });
     fs.writeFileSync(path.join(dossier, "docs", "a.md"), "# A\n");
     fs.writeFileSync(path.join(dossier, "docs", "casse.jkbn"), "{");
+    ecrire("vide.jkbn", { columns: [{ id: "col1", name: "" }], cards: [] });
     ecrire("sans.jkbn", { columns: colonnes, cards: cards.map((c) => ({ ...c, lane: undefined })) });
     const yaide = await lancerYaide({ dossier });
     try {
@@ -114,6 +115,17 @@ test.describe("P-178", () => {
       await ligne(page, "suivi.jkbn").dblclick();
       await expect(page.getByRole("button", { name: "Mode Édition" })).toHaveAttribute("aria-pressed", "false");
       const rect = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width, h: r.height }; });
+
+      // REQ-220 AC-1, AC-3 : titres « À faire » (nom enregistré `à faire`), 16 / 22 px, 600, centrés ; nom de swimlane à 11 px.
+      const titre = page.locator(".ya-kanban-tete:visible").first();
+      await expect(titre).toHaveText("À faire");
+      await expect(titre).toHaveAttribute("title", "À faire");
+      expect(await titre.evaluate((e) => e.tagName)).toBe("H3");
+      const styleTitre = await titre.evaluate((e) => { const s = getComputedStyle(e); return { taille: s.fontSize, ligne: s.lineHeight, graisse: s.fontWeight, align: s.textAlign }; });
+      expect(styleTitre).toEqual({ taille: "16px", ligne: "22px", graisse: "600", align: "center" });
+      expect(await page.locator(".ya-kanban-bande h3").first().evaluate((e) => getComputedStyle(e).fontSize)).toBe("11px");
+      const centres = await page.locator(".ya-kanban-tete:visible").evaluateAll((l) => l.map((h) => { const r = document.createRange(); r.selectNodeContents(h); const t = r.getBoundingClientRect(); const c = h.getBoundingClientRect(); return Math.abs(t.x + t.width / 2 - (c.x + c.width / 2)); }));
+      centres.forEach((d) => expect(d).toBeLessThanOrEqual(1));
 
       // AC-218-4 : sur la ligne du bas, « M » dans le coin en bas à droite, badge à sa gauche ; hauteurs.
       const doc = page.getByRole("button", { name: "Écrire la doc" });
@@ -160,7 +172,7 @@ test.describe("P-178", () => {
       const verifierTraits = async (suffixe) => {
         const { g, t, bas } = await traits();
         expect(t).toHaveLength(2);
-        const gauche = await rect(page.locator(`[role=group][aria-label="À faire${suffixe}"]`));
+        const gauche = await rect(page.locator(`[role=group][aria-label="à faire${suffixe}"]`));
         const milieu = await rect(page.locator(`[role=group][aria-label="En cours${suffixe}"]`));
         const droite = await rect(page.locator(`[role=group][aria-label="Fait${suffixe}"]`));
         t.forEach((x) => {
@@ -176,6 +188,22 @@ test.describe("P-178", () => {
         return g;
       };
       await verifierTraits(", Équipe A");
+
+      // REQ-220 AC-1, AC-3 : en Édition, champ « Nom de la colonne 1 » tel qu'enregistré, 16 px, 600, centré ; nom de 60 caractères coupé par « … » dans les deux modes.
+      await page.getByRole("button", { name: "Mode Édition" }).click();
+      const champ1 = page.getByRole("textbox", { name: "Nom de la colonne 1" });
+      await expect(champ1).toHaveValue("à faire");
+      expect(await champ1.evaluate((e) => { const s = getComputedStyle(e); return { taille: s.fontSize, graisse: s.fontWeight, align: s.textAlign }; })).toEqual({ taille: "16px", graisse: "600", align: "center" });
+      const champ3 = page.getByRole("textbox", { name: "Nom de la colonne 3" });
+      await champ3.fill("n".repeat(60));
+      expect(await champ3.evaluate((e) => { e.blur(); const s = getComputedStyle(e); return { coupe: e.scrollWidth > e.clientWidth, points: s.textOverflow }; })).toEqual({ coupe: true, points: "ellipsis" });
+      await page.getByRole("button", { name: "Mode Édition" }).click();
+      const long60 = page.locator(".ya-kanban-tete:visible").nth(2);
+      await expect(long60).toHaveText("N" + "n".repeat(59));
+      expect(await long60.evaluate((e) => { const s = getComputedStyle(e); return { coupe: e.scrollWidth > e.clientWidth, points: s.textOverflow, espace: s.whiteSpace, h: e.getBoundingClientRect().height }; })).toEqual({ coupe: true, points: "ellipsis", espace: "nowrap", h: 28 });
+      await page.getByRole("button", { name: "Mode Édition" }).click();
+      await champ3.fill("Fait");
+      await page.getByRole("button", { name: "Mode Édition" }).click();
 
       // AC-219-3 et AC-219-4 : fonds calculés et contraste du nom, dans les deux thèmes.
       const lire = () => page.evaluate(() => {
@@ -225,6 +253,22 @@ test.describe("P-178", () => {
       await expect(page.getByRole("button", { name: "Mode Édition" })).toHaveAttribute("aria-pressed", "false");
       await expect(page.locator(".ya-kanban-trait:visible")).toHaveCount(2);
 
+      // REQ-220 AC-3 : colonne au nom vide, « Sans nom » centré dans les deux modes.
+      await ligne(page, "vide.jkbn").dblclick();
+      await expect(page.getByRole("tab", { name: "vide.jkbn" })).toHaveAttribute("aria-selected", "true");
+      const sansNom = page.locator(".ya-kanban-tete:visible");
+      await expect(sansNom).toHaveText("Sans nom");
+      expect(await sansNom.evaluate((h) => getComputedStyle(h).textAlign)).toBe("center");
+      expect(await sansNom.evaluate((h) => { const r = document.createRange(); r.selectNodeContents(h); const t = r.getBoundingClientRect(); const c = h.getBoundingClientRect(); return Math.abs(t.x + t.width / 2 - (c.x + c.width / 2)); })).toBeLessThanOrEqual(1);
+      await page.getByRole("button", { name: "Mode Édition" }).click();
+      const champVide = page.getByRole("textbox", { name: "Nom de la colonne 1" });
+      await expect(champVide).toHaveValue("");
+      await expect(champVide).toHaveAttribute("placeholder", "Sans nom");
+      expect(await champVide.evaluate((e) => getComputedStyle(e).textAlign)).toBe("center");
+      await champVide.fill("à faire");
+      await page.getByRole("button", { name: "Mode Édition" }).click();
+      await expect(page.locator(".ya-kanban-tete:visible")).toHaveText("À faire");
+
       // AC-218-9 : nom de trois lignes terminé par « … », puis badge et « XXL » entiers sur une seule ligne.
       await ligne(page, "long.jkbn").dblclick();
       await expect(page.getByRole("tab", { name: "long.jkbn" })).toHaveAttribute("aria-selected", "true");
@@ -244,7 +288,7 @@ test.describe("P-178", () => {
       const entiers = await longue.evaluate((c) => [...c.querySelectorAll(".ya-kanban-echeance, .ya-kanban-complexite")].map((e) => e.scrollWidth <= e.clientWidth));
       expect(entiers).toEqual([true, true]);
       const lc = await rect(longue);
-      const case1 = await rect(page.locator('[role=group][aria-label="À faire"]:visible'));
+      const case1 = await rect(page.locator('[role=group][aria-label="à faire"]:visible'));
       expect(lc.x).toBeGreaterThanOrEqual(case1.x);
       expect(lc.r).toBeLessThanOrEqual(case1.r);
       expect(lc.w).toBeGreaterThanOrEqual(case1.w - 24);

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
-import { lireJkbn } from "../jkbn.js";
+import { ecrireJkbn, lireJkbn } from "../jkbn.js";
 import { kanban } from "./kanban.js";
 
 // jsdom n'a pas `CSS.escape`.
@@ -420,4 +420,54 @@ test("REQ219_AC4_traits_et_fonds_absents_de_l_arbre_d_accessibilite", () => {
     expect(d.textContent).toBe("");
   }
   expect(k.querySelector(".ya-kanban-ajout-swimlane").closest(".ya-kanban-grille")).toBeNull();
+});
+
+// --- REQ-220 : noms des colonnes ---
+const MINUSCULES = {
+  columns: [{ id: "col1", name: "à faire" }, { id: "col2", name: "fait en cours" }, { id: "col3", name: "2026" }, { id: "col4", name: "" }],
+  lanes: [{ id: "lane1", name: "Équipe A" }],
+  cards: [{ id: "card1", column: "col1", lane: "lane1", name: "Écrire la doc", description: "", color: "none" }],
+};
+
+test("REQ220_AC2_titres_en_majuscule_fichier_intact_champ_tel_qu_enregistre", () => {
+  const { k, surChangement } = monter(MINUSCULES, "utilisation");
+  const h = [...k.querySelectorAll(".ya-kanban-tete")];
+  expect(h.map((e) => e.tagName)).toEqual(["H3", "H3", "H3", "H3"]);
+  expect(h.map((e) => e.textContent)).toEqual(["À faire", "Fait en cours", "2026", "Sans nom"]);
+  expect(h.map((e) => e.getAttribute("title"))).toEqual(["À faire", "Fait en cours", "2026", null]);
+  expect(h[3].classList.contains("ya-kanban-sans-nom")).toBe(true);
+  expect(titres(k, ".ya-kanban-bande h3")).toEqual(["Équipe A"]);
+  // Un déplacement remis en place : le fichier écrit garde les noms d'origine.
+  touche(carteDe(k, "Écrire la doc"), "ArrowRight", { shiftKey: true });
+  touche(carteDe(k, "Écrire la doc"), "ArrowLeft", { shiftKey: true });
+  expect(surChangement).toHaveBeenCalled();
+  expect(lireJkbn(ecrireJkbn(dernier(surChangement))).columns.map((c) => c.name)).toEqual(["à faire", "fait en cours", "2026", ""]);
+  const e = monter(MINUSCULES, "edition").k;
+  expect(champ(e, "Nom de la colonne 1").value).toBe("à faire");
+  expect(champ(e, "Nom de la colonne 2").value).toBe("fait en cours");
+});
+
+test("REQ220_AC2_champ_suit_la_frappe_en_gardant_le_nom_enregistre", () => {
+  const e = monter(MINUSCULES, "edition");
+  taper(champ(e.k, "Nom de la colonne 1"), "été");
+  expect(dernier(e.surChangement).columns[0].name).toBe("été");
+  expect(champ(e.k, "Nom de la colonne 1").value).toBe("été");
+});
+
+test("REQ220_AC2_emoji_reste_tel_quel_lettre_accentuee_en_majuscule", () => {
+  const doc = { columns: [{ id: "a", name: "🚀 lancement" }, { id: "b", name: "école" }], lanes: [], cards: [] };
+  const { k } = monter(doc, "utilisation");
+  expect(titres(k, "h3")).toEqual(["🚀 lancement", "École"]);
+});
+
+test("REQ220_AC4_noms_accessibles_et_annonce_gardent_le_nom_enregistre", () => {
+  const u = monter(MINUSCULES, "utilisation").k;
+  const groupes = [...u.querySelectorAll('[role="group"]')].map((g) => g.getAttribute("aria-label"));
+  expect(groupes[0]).toBe("à faire, Équipe A");
+  expect(u.querySelector('[aria-label="Ajouter une carte dans à faire, Équipe A"]')).toBeTruthy();
+  touche(carteDe(u, "Écrire la doc"), "ArrowRight", { shiftKey: true });
+  touche(carteDe(u, "Écrire la doc"), "ArrowLeft", { shiftKey: true });
+  expect(status(u).textContent).toBe("Écrire la doc : à faire, Équipe A, place 1 sur 1.");
+  const e = monter(MINUSCULES, "edition").k;
+  expect(e.querySelector('[aria-label="Supprimer la colonne à faire"]')).toBeTruthy();
 });

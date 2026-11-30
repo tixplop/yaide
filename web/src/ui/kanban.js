@@ -13,6 +13,12 @@ let compteur = 0;
 
 const affiche = (nom) => nom || SANS_NOM;
 
+// Titre d'une colonne (REQ-220) : première lettre en majuscule, par point de code ; le fichier garde le nom écrit.
+function nomAffiche(nom) {
+  const [premier = ""] = nom;
+  return premier.toLocaleUpperCase("fr") + nom.slice(premier.length);
+}
+
 function element(balise, classe, texte) {
   const e = document.createElement(balise);
   if (classe) e.className = classe;
@@ -21,10 +27,11 @@ function element(balise, classe, texte) {
 }
 
 // Un nom qui peut être vide : « Sans nom » en `--ink-muted`, le nom entier en `title`.
-function texteNom(e, nom) {
-  e.textContent = affiche(nom);
+function texteNom(e, nom, majuscule = false) {
+  const texte = majuscule ? nomAffiche(nom) : nom;
+  e.textContent = affiche(texte);
   e.classList.toggle("ya-kanban-sans-nom", nom === "");
-  if (nom) e.title = nom;
+  if (nom) e.title = texte;
   else e.removeAttribute("title");
 }
 
@@ -100,8 +107,8 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
   function enTete(col, i) {
     if (!edition()) {
       const h = element("h3", "ya-kanban-tete");
-      texteNom(h, col.name);
-      etiquettes.push(() => texteNom(h, nomDe(col.id)));
+      texteNom(h, col.name, true);
+      etiquettes.push(() => texteNom(h, nomDe(col.id), true));
       return h;
     }
     const t = element("div", "ya-kanban-tete");
