@@ -4,7 +4,7 @@ import { decisionDisque } from "../disque.js";
 import { formatable, formater as formaterTexte } from "../formatage.js";
 import { couper, feuilles, poserPart, retirerGroupe } from "../disposition.js";
 import { apresFermeture, cheminWorkflow, estImage, estKanban, estSous, estWhiteboard, garder, libelles, nomDe, plusPetitNumeroLibre, retrouver, suivreRenommage } from "../onglets-fichiers.js";
-import { bouton, groupeBoutons } from "../ui/bouton.js";
+import { bouton } from "../ui/bouton.js";
 import { dialogue } from "../ui/dialogue.js";
 import { indication } from "../ui/indication.js";
 import { icone } from "../ui/icones.js";
@@ -857,19 +857,16 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     });
   }
 
-  /** Le groupe « Mode du kanban » de l'onglet `o` (C-005 `actionsDroite`) : le mode est propre à l'onglet, sans point. */
+  /** Le bouton « Mode Édition » de l'onglet `o` (C-005 `actionsDroite`, C-001 pressé à icône) : le mode est propre à l'onglet, sans point. */
   function barreKanban(o) {
-    const edition = bouton({ libelle: "Édition", presse: o.mode === "edition" });
-    const utilisation = bouton({ libelle: "Utilisation", presse: o.mode === "utilisation" });
-    const choisirMode = (mode) => {
-      if (o.mode === mode) return;
+    const b = bouton({ icone: "settings", variante: "discret", nomAccessible: "Mode Édition", positionInfoBulle: "dessous", presse: o.mode === "edition" });
+    b.classList.add("ya-mode-kanban");
+    b.addEventListener("click", () => {
+      const mode = o.mode === "edition" ? "utilisation" : "edition";
       o.zone.definirMode(mode);
-      edition.setAttribute("aria-pressed", String(mode === "edition"));
-      utilisation.setAttribute("aria-pressed", String(mode === "utilisation"));
-    };
-    edition.addEventListener("click", () => choisirMode("edition"));
-    utilisation.addEventListener("click", () => choisirMode("utilisation"));
-    return groupeBoutons({ nom: "Mode du kanban", boutons: [edition, utilisation] });
+      b.setAttribute("aria-pressed", String(mode === "edition"));
+    });
+    return b;
   }
 
   const themeClairTableur = () => (themeTableur() ?? themeCourant()) === "light";

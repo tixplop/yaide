@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
-import { bouton, groupeBoutons } from "./bouton.js";
+import { bouton } from "./bouton.js";
 import { icone } from "./icones.js";
 
 test("REQ028_AC3_bouton_secondaire_par_defaut_et_variantes", () => {
@@ -803,29 +803,6 @@ test("REQ213_AC7_bouton_discret_a_icone_et_libelle_ajouter_une_carte", () => {
   expect(regle(".ya-btn-discret:active")).toContain("inset 0 0 0 1px var(--ink)");
 });
 
-test("REQ212_AC7_groupe_mode_du_kanban_deux_boutons_a_texte_un_seul_presse", () => {
-  const edition = bouton({ libelle: "Édition", presse: false });
-  const utilisation = bouton({ libelle: "Utilisation", presse: true });
-  const g = groupeBoutons({ nom: "Mode du kanban", boutons: [edition, utilisation] });
-  expect(g.tagName).toBe("DIV");
-  expect(g.getAttribute("role")).toBe("group");
-  expect(g.getAttribute("aria-label")).toBe("Mode du kanban");
-  expect([...g.children]).toEqual([edition, utilisation]);
-  expect([...g.children].map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
-  expect([...g.children].every((b) => b.tabIndex === 0 && b.textContent && !b.querySelector("svg"))).toBe(true);
-  expect(() => groupeBoutons({ nom: "", boutons: [edition] })).toThrow(/nom/);
-  expect(() => groupeBoutons({ nom: "Mode", boutons: [bouton({ libelle: "a" })] })).toThrow(/presse/);
-  // Un seul pressé.
-  expect(() => groupeBoutons({ nom: "Mode", boutons: [bouton({ libelle: "a", presse: true }), bouton({ libelle: "b", presse: true })] })).toThrow(/un seul/);
-  expect(regle(".ya-btn-groupe")).toContain("display: inline-flex");
-  expect(regle(".ya-btn-groupe > .ya-btn")).toContain("border-radius: 0");
-  expect(regle(".ya-btn-groupe > .ya-btn:first-child")).toContain("border-radius: var(--radius-sm) 0 0 var(--radius-sm)");
-  expect(regle(".ya-btn-groupe > .ya-btn:last-child")).toContain("border-radius: 0 var(--radius-sm) var(--radius-sm) 0");
-  expect(regle(".ya-btn-groupe > .ya-btn + .ya-btn")).toContain("margin-left: -1px");
-  const p = regle('.ya-btn-groupe > .ya-btn[aria-pressed="true"]');
-  for (const d of ["background: var(--accent-soft)", "border-color: var(--accent-fg)", "color: var(--ink)", "font-weight: 600", "position: relative"]) expect(p, d).toContain(d);
-});
-
 test("REQ212_AC7_bouton_mode_edition_icone_settings_normale_presse", () => {
   const b = bouton({ icone: "settings", nomAccessible: "Mode Édition", presse: true });
   expect(b.getAttribute("aria-pressed")).toBe("true");
@@ -836,4 +813,11 @@ test("REQ212_AC7_bouton_mode_edition_icone_settings_normale_presse", () => {
   expect(b.querySelector("svg").getAttribute("data-icone")).toBe("settings");
   expect(b.querySelector("svg").innerHTML).toBe(icone("symbole-settings").innerHTML);
   expect(b.querySelector("svg").innerHTML).not.toBe("");
+});
+
+test("REQ212_AC7_mode_edition_kanban_pressé_en_couleurs_forcees_et_collant_a_droite", () => {
+  const forcees = regle('.ya-mode-kanban[aria-pressed="true"]');
+  expect(forcees).toContain("color: Highlight");
+  expect(forcees).toContain("box-shadow: inset 0 0 0 1px Highlight");
+  expect(regle(".onglets-droite:has(> .ya-mode-kanban)")).toContain("position: sticky");
 });

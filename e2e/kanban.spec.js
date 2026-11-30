@@ -28,7 +28,7 @@ test("REQ209_AC1_REQ213_AC5_parcours_P172_nouveau_kanban_colonnes_swimlanes_cart
     await expect(ligne(page, "suivi.jkbn")).toBeVisible();
     await expect(page.getByRole("tab", { name: "suivi.jkbn" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tab", { name: "suivi.jkbn" })).not.toHaveAttribute("data-modifie", /.*/);
-    await expect(page.getByRole("button", { name: "Édition" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Mode Édition" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText("Mode Édition : créez et nommez les colonnes et les swimlanes.")).toBeVisible();
     // Étapes 3 et 4 : deux colonnes et deux swimlanes.
     await expect(page.getByRole("button", { name: "Ajouter une colonne" })).toBeFocused();
@@ -42,7 +42,15 @@ test("REQ209_AC1_REQ213_AC5_parcours_P172_nouveau_kanban_colonnes_swimlanes_cart
     await page.getByRole("button", { name: "Ajouter une swimlane" }).click();
     await page.keyboard.type("Équipe B");
     // Étapes 5 et 6 : Utilisation, deux cartes.
-    await page.getByRole("button", { name: "Utilisation" }).click();
+    const mode = page.getByRole("button", { name: "Mode Édition" });
+    await mode.focus();
+    await page.keyboard.press("Enter");
+    await expect(mode).toHaveAttribute("aria-pressed", "false");
+    await expect(mode).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(mode).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Space");
+    await expect(mode).toHaveAttribute("aria-pressed", "false");
     await page.getByRole("button", { name: "Ajouter une carte dans À faire, Équipe A" }).click();
     await page.keyboard.type("Écrire la doc");
     await page.keyboard.press("Enter");
@@ -81,7 +89,7 @@ test("REQ209_AC1_REQ213_AC5_parcours_P172_nouveau_kanban_colonnes_swimlanes_cart
 test.describe("P-178", () => {
   test.use({ locale: "fr-FR", timezoneId: "Pacific/Honolulu" });
 
-  test("REQ218_AC4_AC7_REQ219_AC1_AC2_AC3_AC4_parcours_P178_cartes_dialogue_traits_et_fonds_mesures", async ({ page }) => {
+  test("REQ212_AC10_REQ218_AC4_AC7_AC9_REQ219_AC1_AC2_AC3_AC4_parcours_P178_cartes_dialogue_traits_et_fonds_mesures", async ({ page }) => {
     const dossier = depotExemple();
     fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
     const colonnes = [{ id: "col1", name: "À faire" }, { id: "col2", name: "En cours" }, { id: "col3", name: "Fait" }];
@@ -93,6 +101,10 @@ test.describe("P-178", () => {
     ];
     const ecrire = (nom, doc) => fs.writeFileSync(path.join(dossier, "docs", nom), JSON.stringify({ version: 1, ...doc }, null, 2) + "\n");
     ecrire("suivi.jkbn", { columns: colonnes, lanes, cards });
+    const nomLong = "Reprendre toute la partie sur les déclencheurs, avec les captures de la vue Agents et du workflow d'exemple, puis la relire";
+    ecrire("long.jkbn", { columns: colonnes, cards: [{ id: "card1", column: "col1", name: nomLong, complexity: "XXL", due: "2026-11-30" }] });
+    fs.writeFileSync(path.join(dossier, "docs", "a.md"), "# A\n");
+    fs.writeFileSync(path.join(dossier, "docs", "casse.jkbn"), "{");
     ecrire("sans.jkbn", { columns: colonnes, cards: cards.map((c) => ({ ...c, lane: undefined })) });
     const yaide = await lancerYaide({ dossier });
     try {
@@ -100,10 +112,10 @@ test.describe("P-178", () => {
       await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
       await ligne(page, "docs").click();
       await ligne(page, "suivi.jkbn").dblclick();
-      await expect(page.getByRole("button", { name: "Utilisation" })).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("button", { name: "Mode Édition" })).toHaveAttribute("aria-pressed", "false");
       const rect = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width, h: r.height }; });
 
-      // AC-218-4 : sur une même ligne sous le nom, « M » dans le coin en bas à droite, badge à sa gauche ; hauteurs.
+      // AC-218-4 : sur la ligne du bas, « M » dans le coin en bas à droite, badge à sa gauche ; hauteurs.
       const doc = page.getByRole("button", { name: "Écrire la doc" });
       const relire = page.getByRole("button", { name: "Relire" });
       const cd = await rect(doc);
@@ -123,6 +135,12 @@ test.describe("P-178", () => {
       expect(Math.abs(m.b - intérieur.bas)).toBeLessThanOrEqual(1);
       expect(b.r).toBeLessThanOrEqual(m.x);
       expect(Math.abs(b.y + b.h / 2 - (m.y + m.h / 2))).toBeLessThanOrEqual(1);
+      // La ligne du bas porte le badge et « M » ; elle est au bas du contenu de la carte, sur 18 px.
+      const bas = await rect(doc.locator(".ya-kanban-bas"));
+      expect(bas.h).toBe(18);
+      expect(Math.abs(bas.b - intérieur.bas)).toBeLessThanOrEqual(1);
+      expect(b.y).toBeGreaterThanOrEqual(bas.y - 1);
+      expect(b.b).toBeLessThanOrEqual(bas.b + 1);
       expect(cr.h).toBe(32);
       expect(cd.w).toBe(cr.w);
       expect(cd.h - cr.h).toBeGreaterThanOrEqual(20);
@@ -187,7 +205,7 @@ test.describe("P-178", () => {
       await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
 
       // AC-219-2 et AC-219-4 en Édition : « Ajouter une swimlane » sous le dernier fond, aucun trait ne le traverse.
-      await page.getByRole("button", { name: "Édition" }).click();
+      await page.getByRole("button", { name: "Mode Édition" }).click();
       await verifierTraits(", Équipe A");
       const ajout = await rect(page.getByRole("button", { name: "Ajouter une swimlane" }));
       const fonds = page.locator(".ya-kanban-fond");
@@ -200,16 +218,82 @@ test.describe("P-178", () => {
       await ligne(page, "sans.jkbn").dblclick();
       await expect(page.getByRole("tab", { name: "sans.jkbn" })).toHaveAttribute("aria-selected", "true");
       await expect(page.locator(".ya-kanban-fond:visible")).toHaveCount(0);
-      for (const mode of ["Édition", "Utilisation"]) {
-        await page.getByRole("button", { name: mode }).click();
+      for (let i = 0; i < 2; i++) {
+        await page.getByRole("button", { name: "Mode Édition" }).click();
         await verifierTraits("");
       }
-      await page.getByRole("button", { name: "Utilisation" }).click();
+      await expect(page.getByRole("button", { name: "Mode Édition" })).toHaveAttribute("aria-pressed", "false");
       await expect(page.locator(".ya-kanban-trait:visible")).toHaveCount(2);
+
+      // AC-218-9 : nom de trois lignes terminé par « … », puis badge et « XXL » entiers sur une seule ligne.
+      await ligne(page, "long.jkbn").dblclick();
+      await expect(page.getByRole("tab", { name: "long.jkbn" })).toHaveAttribute("aria-selected", "true");
+      const longue = page.locator(".ya-kanban-carte:visible").first();
+      const lnom = longue.locator(".ya-kanban-carte-nom");
+      const ln = await lnom.evaluate((e) => ({ h: e.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(e).lineHeight), tronque: e.scrollHeight > e.clientHeight }));
+      expect(ln.h).toBe(3 * ln.lh);
+      expect(ln.tronque).toBe(true);
+      const lb = await rect(longue.locator(".ya-kanban-echeance"));
+      const lm = await rect(longue.locator(".ya-kanban-complexite"));
+      await expect(longue.locator(".ya-kanban-echeance")).toHaveText("30/11/2026");
+      await expect(longue.locator(".ya-kanban-complexite")).toHaveText("XXL");
+      expect(lb.h).toBe(18);
+      expect(lb.r).toBeLessThanOrEqual(lm.x);
+      expect(Math.abs(lb.y + lb.h / 2 - (lm.y + lm.h / 2))).toBeLessThanOrEqual(1);
+      expect(lm.h).toBeLessThanOrEqual(18);
+      const entiers = await longue.evaluate((c) => [...c.querySelectorAll(".ya-kanban-echeance, .ya-kanban-complexite")].map((e) => e.scrollWidth <= e.clientWidth));
+      expect(entiers).toEqual([true, true]);
+      const lc = await rect(longue);
+      const case1 = await rect(page.locator('[role=group][aria-label="À faire"]:visible'));
+      expect(lc.x).toBeGreaterThanOrEqual(case1.x);
+      expect(lc.r).toBeLessThanOrEqual(case1.r);
+      expect(lc.w).toBeGreaterThanOrEqual(case1.w - 24);
+
+      // AC-212-10 : groupe de 320 px, « Mode Édition » entier à droite des onglets qui défilent, présent selon l'onglet actif.
+      await ligne(page, "a.md").dblclick();
+      await ligne(page, "casse.jkbn").dblclick();
+      const groupe = page.locator(".cadre-groupe").filter({ has: page.getByRole("tab", { name: "a.md" }) });
+      await groupe.evaluate((g) => { g.style.flex = "0 0 320px"; g.style.width = "320px"; g.style.maxWidth = "320px"; });
+      const modeBtn = groupe.getByRole("button", { name: "Mode Édition" });
+      await expect(modeBtn).toHaveCount(0);
+      await page.getByRole("tab", { name: "a.md" }).click();
+      await expect(modeBtn).toHaveCount(0);
+      await page.getByRole("tab", { name: "suivi.jkbn" }).click();
+      await expect(modeBtn).toHaveCount(1);
+      await expect(modeBtn).toHaveAttribute("aria-pressed", "true");
+      const rg = await rect(groupe);
+      expect(rg.w).toBeLessThanOrEqual(321);
+      const rb = await rect(modeBtn);
+      const rt = await rect(groupe.getByRole("tablist"));
+      expect(rb.w).toBe(24);
+      expect(rb.h).toBe(24);
+      expect(rb.x).toBeGreaterThanOrEqual(rg.x);
+      expect(rb.r).toBeLessThanOrEqual(rg.r + 1);
+      expect(rt.w).toBeLessThanOrEqual(rg.w);
+      // Les onglets défilent : on va au bout, le bouton reste entier, à droite et touché par le pointeur.
+      const liste = groupe.getByRole("tablist");
+      expect(await liste.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true);
+      await liste.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+      const apresDefil = await rect(modeBtn);
+      expect(apresDefil.x).toBeGreaterThanOrEqual(rg.x);
+      expect(apresDefil.r).toBeLessThanOrEqual(rg.r + 1);
+      expect(Math.abs(apresDefil.x - rb.x)).toBeLessThanOrEqual(1);
+      expect(await modeBtn.evaluate((e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e === h || e.contains(h); })).toBe(true);
+      const ombre = async () => { await page.mouse.move(0, 0); return modeBtn.evaluate((e) => getComputedStyle(e).boxShadow); };
+      expect(await ombre()).not.toBe("none");
+      await modeBtn.click();
+      await expect(modeBtn).toHaveAttribute("aria-pressed", "false");
+      expect(await ombre()).toBe("none");
+      await page.getByRole("tab", { name: "casse.jkbn" }).click();
+      await expect(modeBtn).toHaveCount(0);
+      await page.getByRole("tab", { name: "suivi.jkbn" }).click();
+      await expect(modeBtn).toHaveAttribute("aria-pressed", "false");
+      await modeBtn.click();
+      await expect(modeBtn).toHaveAttribute("aria-pressed", "true");
 
       // Dialogue (AC-219-1, AC-218-7) sur le premier kanban.
       await page.getByRole("tab", { name: "suivi.jkbn" }).click();
-      await page.getByRole("button", { name: "Utilisation" }).click();
+      await page.getByRole("button", { name: "Mode Édition" }).click();
       await page.getByRole("button", { name: "Ajouter une carte dans Fait, Équipe B" }).click();
       const dlg = page.getByRole("dialog", { name: "Nouvelle carte" });
       const description = dlg.getByRole("textbox", { name: "Description" });

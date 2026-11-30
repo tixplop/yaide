@@ -35,19 +35,6 @@ function classePastilles(liste) {
   return classes.get(cle);
 }
 
-// C-001, pressé à texte en groupe (« Mode du kanban », REQ-212) : des boutons à `presse`, dont un seul l'est.
-export function groupeBoutons({ nom, boutons }) {
-  if (!nom) throw new Error("bouton : nom requis pour un groupe");
-  if (boutons.some((b) => !b.hasAttribute("aria-pressed"))) throw new Error("bouton : un groupe demande des boutons à presse");
-  if (boutons.filter((b) => b.getAttribute("aria-pressed") === "true").length !== 1) throw new Error("bouton : un seul bouton du groupe est pressé");
-  const g = document.createElement("div");
-  g.className = "ya-btn-groupe";
-  g.setAttribute("role", "group");
-  g.setAttribute("aria-label", nom);
-  g.append(...boutons);
-  return g;
-}
-
 export function bouton({
   libelle,
   icone,

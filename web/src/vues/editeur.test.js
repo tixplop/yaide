@@ -3427,7 +3427,7 @@ const sectionKb = () => document.querySelector(".ya-kanban-zone:not([hidden]) > 
 const titresKb = () => [...sectionKb().querySelectorAll("h3")].map((h) => h.textContent);
 const cartesKb = () => [...sectionKb().querySelectorAll(".ya-kanban-carte")].map((c) => c.textContent);
 const boutonKb = (nom) => document.querySelector(`button[aria-label="${nom}"]`) ?? [...document.querySelectorAll("button")].find((b) => b.textContent === nom);
-const modeKb = () => [...document.querySelectorAll('[role=group][aria-label="Mode du kanban"] button')].map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+const modeKb = () => [...document.querySelectorAll('button[aria-label="Mode Édition"]')].map((b) => b.getAttribute("aria-pressed"));
 const toucheKb = (cible, init) => cible.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 const finGardes = async () => {
   await vi.advanceTimersByTimeAsync(250);
@@ -3600,7 +3600,7 @@ test("REQ211_AC6_fil_d_ariane_barre_d_etat_et_illisible_sans_bouton_a_droite", (
   ouvrirKb(e, "docs/suivi.jkbn", SUIVI);
   expect([...e.fil.querySelectorAll("span")].map((s) => s.textContent).filter(Boolean)).toEqual(["docs", "suivi.jkbn"]);
   expect(dernier(surActif)).toEqual({ position: undefined, langage: undefined });
-  expect(document.querySelector(".onglets-droite [role=group]")).not.toBeNull();
+  expect(document.querySelector(".onglets-droite button[aria-label=\"Mode Édition\"]")).not.toBeNull();
   ouvrirKb(e, "docs/casse.jkbn", "{");
   const zone = sectionKb();
   const statut = zone.querySelector("[role=status]");
@@ -3619,39 +3619,46 @@ test("REQ212_AC1_AC7_mode_a_l_ouverture_a_droite_des_onglets_sans_point_ni_ecrit
   vi.useFakeTimers();
   await e.restaurer();
   ouvrirKb(e, "suivi.jkbn", SUIVI);
-  expect(document.querySelector(".onglets-droite").contains(document.querySelector('[role=group][aria-label="Mode du kanban"]'))).toBe(true);
-  expect(modeKb()).toEqual([["Édition", "false"], ["Utilisation", "true"]]);
+  expect(document.querySelector(".onglets-droite").contains(boutonKb("Mode Édition"))).toBe(true);
+  expect(modeKb()).toEqual(["false"]);
+  // Un seul bouton de mode : ni groupe « Mode du kanban », ni « Édition » ni « Utilisation ».
+  expect(document.querySelector('[role=group][aria-label="Mode du kanban"]')).toBeNull();
+  expect([...document.querySelectorAll(".onglets-droite button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Mode Édition"]);
+  expect(boutonKb("Mode Édition").textContent).toBe("");
+  expect(boutonKb("Mode Édition").querySelector("svg").getAttribute("data-icone")).toBe("settings");
   expect(sectionKb().querySelector(".ya-kanban-aide")).toBeNull();
   ouvrirKb(e, "vide.jkbn", "");
-  expect(modeKb()).toEqual([["Édition", "true"], ["Utilisation", "false"]]);
+  expect(modeKb()).toEqual(["true"]);
   onglet("suivi.jkbn").click();
   await Promise.resolve();
-  boutonKb("Édition").focus();
-  boutonKb("Édition").click();
-  expect(modeKb()).toEqual([["Édition", "true"], ["Utilisation", "false"]]);
-  expect(document.activeElement.textContent).toBe("Édition");
+  boutonKb("Mode Édition").focus();
+  boutonKb("Mode Édition").click();
+  expect(modeKb()).toEqual(["true"]);
+  expect(document.activeElement).toBe(boutonKb("Mode Édition"));
   expect(sectionKb().querySelector(".ya-kanban-aide")).not.toBeNull();
   expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
-  boutonKb("Utilisation").click();
-  expect(modeKb()[1]).toEqual(["Utilisation", "true"]);
+  boutonKb("Mode Édition").click();
+  expect(modeKb()).toEqual(["false"]);
+  // Entrée et Espace sur un bouton natif font un clic : le navigateur le fait, jsdom non ; le clic suffit ici.
+  expect(document.activeElement).toBe(boutonKb("Mode Édition"));
   expect(ecrits).toEqual([]);
   await finGardes();
   expect(JSON.stringify(ecrire.mock.calls.filter(([c]) => c === "onglets").at(-1)[1])).not.toMatch(/mode|edition|utilisation/i);
   // Rechargement : le mode de l'ouverture, pas celui choisi.
-  boutonKb("Édition").click();
+  boutonKb("Mode Édition").click();
   const valeur = ecrire.mock.calls.filter(([c]) => c === "onglets").at(-1)[1];
   document.body.replaceChildren();
   gardes(valeur.liste, valeur.actif);
   const { e: e2 } = monter();
   await e2.restaurer();
-  expect(modeKb()).toEqual([["Édition", "false"], ["Utilisation", "true"]]);
+  expect(modeKb()).toEqual(["false"]);
 });
 
 // Un kanban en mode Édition, avec la carte « Relire » dans « Fait » (et « Écrire la doc » dans « À faire »).
 function editionKb(contenu = SUIVI) {
   const m = monter();
   ouvrirKb(m.e, "suivi.jkbn", contenu);
-  boutonKb("Édition").click();
+  boutonKb("Mode Édition").click();
   return m;
 }
 const confirmation = () => dialogueOuvert();
@@ -3707,9 +3714,9 @@ test("REQ212_AC5_swimlane_avec_carte_demande_confirmation_la_derniere_part_sans_
   clicBouton("Supprimer");
   await vi.waitFor(() => expect(confirmation()).toBeNull());
   await vi.waitFor(() => expect(sectionKb().querySelectorAll('input[data-cle^="nom-lane"]')).toHaveLength(1));
-  boutonKb("Utilisation").click();
+  boutonKb("Mode Édition").click();
   expect(cartesKb()).toEqual(["A"]);
-  boutonKb("Édition").click();
+  boutonKb("Mode Édition").click();
   boutonKb("Supprimer la swimlane Swimlane 1").click();
   await new Promise((r) => setTimeout(r, 20));
   expect(confirmation()).toBeNull();
