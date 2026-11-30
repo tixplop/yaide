@@ -76,3 +76,191 @@ test("REQ209_AC1_REQ213_AC5_parcours_P172_nouveau_kanban_colonnes_swimlanes_cart
     await yaide.arreter();
   }
 });
+
+// P-178 : cartes avec échéance et complexité, dialogue d'une carte, traits entre colonnes et fonds de swimlanes.
+test.describe("P-178", () => {
+  test.use({ locale: "fr-FR", timezoneId: "Pacific/Honolulu" });
+
+  test("REQ218_AC4_AC7_REQ219_AC1_AC2_AC3_AC4_parcours_P178_cartes_dialogue_traits_et_fonds_mesures", async ({ page }) => {
+    const dossier = depotExemple();
+    fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
+    const colonnes = [{ id: "col1", name: "À faire" }, { id: "col2", name: "En cours" }, { id: "col3", name: "Fait" }];
+    const lanes = [{ id: "lane1", name: "Équipe A" }, { id: "lane2", name: "Équipe B" }];
+    const carte = (id, name, extra) => ({ id, column: "col1", name, description: "", color: "blue", ...extra });
+    const cards = [
+      { ...carte("card1", "Écrire la doc", { complexity: "M", due: "2026-03-12" }), lane: "lane1" },
+      { ...carte("card2", "Relire", { color: "none" }), lane: "lane1" },
+    ];
+    const ecrire = (nom, doc) => fs.writeFileSync(path.join(dossier, "docs", nom), JSON.stringify({ version: 1, ...doc }, null, 2) + "\n");
+    ecrire("suivi.jkbn", { columns: colonnes, lanes, cards });
+    ecrire("sans.jkbn", { columns: colonnes, cards: cards.map((c) => ({ ...c, lane: undefined })) });
+    const yaide = await lancerYaide({ dossier });
+    try {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+      await ligne(page, "docs").click();
+      await ligne(page, "suivi.jkbn").dblclick();
+      await expect(page.getByRole("button", { name: "Utilisation" })).toHaveAttribute("aria-pressed", "true");
+      const rect = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width, h: r.height }; });
+
+      // AC-218-4 : badge sous le nom, à droite ; « M » en bas à droite ; hauteurs.
+      const doc = page.getByRole("button", { name: "Écrire la doc" });
+      const relire = page.getByRole("button", { name: "Relire" });
+      const cd = await rect(doc);
+      const cr = await rect(relire);
+      const badge = doc.locator(".ya-kanban-echeance");
+      const taille = doc.locator(".ya-kanban-complexite");
+      await expect(badge).toHaveText("12/03/2026");
+      await expect(taille).toHaveText("M");
+      await expect(badge).toHaveAttribute("aria-hidden", "true");
+      await expect(taille).toHaveAttribute("aria-hidden", "true");
+      const intérieur = await doc.evaluate((e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return { droite: r.right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth), bas: r.bottom - parseFloat(s.paddingBottom) - parseFloat(s.borderBottomWidth) }; });
+      const b = await rect(badge);
+      const m = await rect(taille);
+      const nom = await rect(doc.locator(".ya-kanban-carte-nom"));
+      expect(Math.abs(b.r - intérieur.droite)).toBeLessThanOrEqual(1);
+      expect(b.y).toBeGreaterThanOrEqual(nom.b);
+      expect(Math.abs(m.r - intérieur.droite)).toBeLessThanOrEqual(1);
+      expect(Math.abs(m.b - intérieur.bas)).toBeLessThanOrEqual(1);
+      expect(m.y).toBeGreaterThanOrEqual(b.b);
+      expect(cr.h).toBe(32);
+      expect(cd.w).toBe(cr.w);
+      expect(cd.h - cr.h).toBeGreaterThanOrEqual(38);
+      expect(cd.h - cr.h).toBeLessThanOrEqual(42);
+      await expect(relire.locator(".ya-kanban-echeance, .ya-kanban-complexite")).toHaveCount(0);
+
+      // AC-219-2 : traits d'un pixel entre les colonnes, avec swimlanes.
+      const traits = async () => {
+        const g = await rect(page.locator(".ya-kanban-grille:visible"));
+        const lesTraits = page.locator(".ya-kanban-trait:visible");
+        const t = [];
+        for (let i = 0; i < (await lesTraits.count()); i++) t.push(await rect(lesTraits.nth(i)));
+        const cases = page.locator(".ya-kanban-grille:visible .ya-kanban-bloc");
+        const bas = Math.max(...(await cases.evaluateAll((l) => l.map((e) => e.getBoundingClientRect().bottom))));
+        return { g, t, bas };
+      };
+      const verifierTraits = async (suffixe) => {
+        const { g, t, bas } = await traits();
+        expect(t).toHaveLength(2);
+        const gauche = await rect(page.locator(`[role=group][aria-label="À faire${suffixe}"]`));
+        const milieu = await rect(page.locator(`[role=group][aria-label="En cours${suffixe}"]`));
+        const droite = await rect(page.locator(`[role=group][aria-label="Fait${suffixe}"]`));
+        t.forEach((x) => {
+          expect(x.w).toBe(1);
+          expect(Math.abs(x.y - g.y)).toBeLessThanOrEqual(1);
+          expect(Math.abs(x.b - bas), JSON.stringify({ x, g, bas })).toBeLessThanOrEqual(1);
+        });
+        expect(t[0].x).toBeGreaterThanOrEqual(gauche.r);
+        expect(t[0].x + 1).toBeLessThanOrEqual(milieu.x);
+        expect(t[1].x).toBeGreaterThanOrEqual(milieu.r);
+        expect(t[1].x + 1).toBeLessThanOrEqual(droite.x);
+        await expect(page.locator(".ya-kanban-trait[aria-hidden=true]:visible")).toHaveCount(2);
+        return g;
+      };
+      await verifierTraits(", Équipe A");
+
+      // AC-219-3 et AC-219-4 : fonds calculés et contraste du nom, dans les deux thèmes.
+      const lire = () => page.evaluate(() => {
+        const css = (e, p) => getComputedStyle(e)[p];
+        const sonde = (v) => { const d = document.createElement("div"); d.style.color = `var(${v})`; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+        const lum = (c) => { const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map((x) => { const s = x / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const contraste = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+        const fonds = [...document.querySelectorAll(".ya-kanban-fond")];
+        const fond = css(fonds[0], "backgroundColor");
+        const nom = [...document.querySelectorAll(".ya-kanban-bande h3")].find((h) => h.textContent.trim().toLowerCase() === "équipe a");
+        return {
+          fonds: fonds.map((f) => css(f, "backgroundColor")),
+          cachés: fonds.map((f) => f.getAttribute("aria-hidden")),
+          zone: sonde("--bg-200"),
+          contraste: contraste(css(nom, "color"), fond),
+        };
+      });
+      const attendus = { dark: "rgb(37, 40, 45)", light: "rgb(240, 243, 247)" };
+      for (const theme of ["dark", "light"]) {
+        await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+        const v = await lire();
+        expect(v.fonds).toEqual([attendus[theme], attendus[theme]]);
+        expect(v.cachés).toEqual(["true", "true"]);
+        expect(v.fonds[0]).not.toBe(v.zone);
+        expect(v.contraste).toBeGreaterThanOrEqual(4.5);
+      }
+      await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+
+      // AC-219-2 et AC-219-4 en Édition : « Ajouter une swimlane » sous le dernier fond, aucun trait ne le traverse.
+      await page.getByRole("button", { name: "Édition" }).click();
+      await verifierTraits(", Équipe A");
+      const ajout = await rect(page.getByRole("button", { name: "Ajouter une swimlane" }));
+      const fonds = page.locator(".ya-kanban-fond");
+      const dernierFond = await rect(fonds.last());
+      expect(ajout.y).toBeGreaterThanOrEqual(dernierFond.b);
+      const tr = page.locator(".ya-kanban-trait:visible");
+      for (let i = 0; i < (await tr.count()); i++) expect((await rect(tr.nth(i))).b).toBeLessThanOrEqual(ajout.y);
+
+      // Sans swimlane : traits, aucun fond, en Édition puis en Utilisation.
+      await ligne(page, "sans.jkbn").dblclick();
+      await expect(page.getByRole("tab", { name: "sans.jkbn" })).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator(".ya-kanban-fond:visible")).toHaveCount(0);
+      for (const mode of ["Édition", "Utilisation"]) {
+        await page.getByRole("button", { name: mode }).click();
+        await verifierTraits("");
+      }
+      await page.getByRole("button", { name: "Utilisation" }).click();
+      await expect(page.locator(".ya-kanban-trait:visible")).toHaveCount(2);
+
+      // Dialogue (AC-219-1, AC-218-7) sur le premier kanban.
+      await page.getByRole("tab", { name: "suivi.jkbn" }).click();
+      await page.getByRole("button", { name: "Utilisation" }).click();
+      await page.getByRole("button", { name: "Ajouter une carte dans Fait, Équipe B" }).click();
+      const dlg = page.getByRole("dialog", { name: "Nouvelle carte" });
+      const description = dlg.getByRole("textbox", { name: "Description" });
+      const mesure = () => description.evaluate((e) => ({ ch: e.clientHeight, sh: e.scrollHeight, lh: parseFloat(getComputedStyle(e).lineHeight) }));
+      const avant = await rect(dlg);
+      const vide = await mesure();
+      expect(vide.ch).toBeGreaterThanOrEqual(6 * vide.lh);
+      await description.fill(["1", "2", "3", "4", "5", "6"].join("\n"));
+      const six = await mesure();
+      expect(six.sh).toBeLessThanOrEqual(six.ch);
+      await description.fill(Array.from({ length: 10 }, (_, i) => String(i + 1)).join("\n"));
+      const dix = await mesure();
+      expect(dix.sh).toBeGreaterThan(dix.ch);
+      expect(dix.ch).toBe(six.ch);
+      const apres = await rect(dlg);
+      expect(apres.w).toBe(avant.w);
+      expect(apres.h).toBe(avant.h);
+
+      // AC-218-7 : `20/03` saisi pour de vrai, `validity.badInput` réel.
+      await dlg.getByRole("textbox", { name: "Nom" }).fill("Tester");
+      const echeance = dlg.getByRole("textbox", { name: "Échéance" });
+      // Jour et mois sans l'année : « 03/03 » est incomplet quel que soit l'ordre des parties (jj/mm ou mm/jj) que le navigateur de test choisit.
+      await echeance.focus();
+      await page.keyboard.type("0303");
+      expect(await echeance.evaluate((e) => e.validity.badInput)).toBe(true);
+      await dlg.getByRole("button", { name: "Créer" }).click();
+      await expect(dlg.getByRole("alert")).toHaveText("Date incomplète ou impossible. Videz le champ ou corrigez-la.");
+      await expect(echeance).toHaveAttribute("aria-invalid", "true");
+      await expect(echeance).toBeFocused();
+      await expect(page.getByRole("button", { name: "Tester" })).toHaveCount(0);
+      await dlg.getByRole("button", { name: "Vider l'échéance" }).click();
+      await expect(dlg.getByRole("alert")).toHaveCount(0);
+      await expect(echeance).not.toHaveAttribute("aria-invalid", "true");
+      await expect(echeance).toBeFocused();
+      await expect(dlg.getByRole("button", { name: "Vider l'échéance" })).toBeDisabled();
+      await dlg.getByRole("textbox", { name: "Nom" }).fill("");
+      await echeance.focus();
+      await page.keyboard.type("0303");
+      await dlg.getByRole("button", { name: "Créer" }).click();
+      await expect(dlg.getByRole("alert")).toHaveText("Donnez un nom à la carte.");
+      await expect(dlg.getByRole("textbox", { name: "Nom" })).toBeFocused();
+      await dlg.getByRole("textbox", { name: "Nom" }).fill("Tester");
+      await dlg.getByRole("button", { name: "Vider l'échéance" }).click();
+      await dlg.getByRole("button", { name: "Créer" }).click();
+      await expect(dlg).toHaveCount(0);
+      await page.keyboard.press("Control+s");
+      await expect.poll(() => JSON.parse(fs.readFileSync(path.join(dossier, "docs/suivi.jkbn"), "utf8")).cards.at(-1)).toMatchObject({ name: "Tester", column: "col3", lane: "lane2" });
+      const dernier = JSON.parse(fs.readFileSync(path.join(dossier, "docs/suivi.jkbn"), "utf8")).cards.at(-1);
+      expect(dernier.due).toBeUndefined();
+    } finally {
+      await yaide.arreter();
+    }
+  });
+});

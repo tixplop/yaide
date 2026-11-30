@@ -166,12 +166,15 @@ function ligneDate(saisie, racine, n, desactive) {
   majVider();
   saisie.addEventListener("input", maj);
   saisie.addEventListener("change", maj);
+  // Une saisie à moitié faite ne lève ni `input` ni `change` : « Vider l'échéance » se met à jour aussi à la sortie du champ et à la validation.
+  saisie.addEventListener("blur", majVider);
   vider.addEventListener("click", () => {
     saisie.value = "";
     maj();
     saisie.focus();
   });
   racine.valider = () => {
+    majVider();
     const v = saisie.validity;
     if (!v.badInput && !v.rangeUnderflow && !v.rangeOverflow) return true;
     if (!racine.querySelector(".champ-erreur")) {

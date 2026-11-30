@@ -807,3 +807,12 @@ test("REQ219_AC1_multiligne_avec_lignes_a_rows_et_hauteur_de_128px_qui_defile", 
   expect(() => champ({ libelle: "D", lignes: 6 })).toThrow(/lignes/);
   expect(() => champ({ libelle: "D", type: "multiligne", lignes: 0 })).toThrow(/lignes/);
 });
+
+test("REQ218_AC7_Vider_l_echeance_s_active_a_la_sortie_d_une_date_incomplete_sans_evenement_input", () => {
+  const { c, saisie, vider } = dateAvecSaisie("");
+  expect(vider.disabled).toBe(true);
+  Object.defineProperty(saisie, "validity", { get: () => ({ badInput: true }), configurable: true });
+  saisie.dispatchEvent(new Event("blur"));
+  expect(vider.disabled).toBe(false);
+  c.remove();
+});
