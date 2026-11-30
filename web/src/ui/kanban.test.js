@@ -330,3 +330,78 @@ test("REQ213_AC9_Entrée_Espace_et_double_clic_ouvrent_la_carte_au_bord_rien_de_
   expect(status(k).textContent).toBe("");
   expect(status(k).getAttribute("role")).toBe("status");
 });
+
+// REQ-218, REQ-219 : badge d'échéance, complexité, traits entre les colonnes, fonds des swimlanes.
+const CARTE_PLEINE = { id: "card1", column: "col1", name: "Écrire la doc", description: "", color: "blue", complexity: "M", due: "2026-03-12" };
+const decrit = (b) => b.getAttribute("aria-describedby").split(" ").map((id) => globalThis.document.getElementById(id).textContent);
+const TROIS_COLS = [...COLS, { id: "col3", name: "Revue" }];
+
+test("REQ218_AC4_description_accessible_dans_l_ordre_et_badge_sous_le_nom", () => {
+  const { k } = monter({ ...SANS, cards: [CARTE_PLEINE, SANS.cards[1]] }, "utilisation");
+  const [pleine, relire] = [...k.querySelectorAll(".ya-kanban-carte")];
+  expect(decrit(pleine)).toEqual(["Couleur : Bleu", "Complexité : M", "Échéance : 12/03/2026", "Entrée : modifier la carte. Maj et flèches : la déplacer."]);
+  expect([...pleine.children].map((e) => e.className)).toEqual(["ya-kanban-carte-nom", "ya-kanban-echeance", "ya-kanban-complexite"]);
+  expect(pleine.querySelector(".ya-kanban-echeance").textContent).toBe("12/03/2026");
+  expect(pleine.querySelector(".ya-kanban-complexite").textContent).toBe("M");
+  expect(relire.querySelector(".ya-kanban-echeance, .ya-kanban-complexite")).toBeNull();
+  expect(decrit(relire)).toEqual(["Entrée : modifier la carte. Maj et flèches : la déplacer."]);
+});
+
+test("REQ218_AC8_badge_ecrit_depuis_le_texte_sans_decalage_et_aria_hidden", () => {
+  const seule = { id: "card1", column: "col1", name: "Échue", description: "", color: "none", due: "2026-01-01" };
+  const sans = { id: "card2", column: "col2", name: "Relire", description: "", color: "none", complexity: "S" };
+  // Aucun `Date` ne doit être construit pour écrire le badge : le fuseau ne peut alors décaler aucun jour.
+  const VraiDate = globalThis.Date;
+  globalThis.Date = Object.assign(function () {
+    throw new Error("Date interdit pour le badge");
+  }, { now: VraiDate.now });
+  let k;
+  try {
+    ({ k } = monter({ ...SANS, cards: [seule, sans] }, "utilisation"));
+  } finally {
+    globalThis.Date = VraiDate;
+  }
+  const [a, b] = [...k.querySelectorAll(".ya-kanban-carte")];
+  expect(a.querySelector(".ya-kanban-echeance").textContent).toBe("01/01/2026");
+  expect(a.querySelector(".ya-kanban-echeance").getAttribute("aria-hidden")).toBe("true");
+  expect(a.querySelector(".ya-kanban-complexite")).toBeNull();
+  expect(decrit(a)[0]).toBe("Échéance : 01/01/2026");
+  expect(b.querySelector(".ya-kanban-echeance")).toBeNull();
+  expect(b.querySelector(".ya-kanban-complexite").textContent).toBe("S");
+  expect(b.querySelector(".ya-kanban-complexite").getAttribute("aria-hidden")).toBe("true");
+  expect(a.querySelector(".ya-kanban-carte-nom").textContent).toBe("Échue");
+  expect(decrit(b)[0]).toBe("Complexité : S");
+});
+
+test("REQ219_AC2_un_trait_entre_chaque_paire_de_colonnes_voisines", () => {
+  for (const mode of ["utilisation", "edition"]) {
+    for (const lanes of [[], LANES.lanes]) {
+      const { k } = monter({ columns: TROIS_COLS, lanes, cards: [] }, mode);
+      const traits = [...k.querySelectorAll(".ya-kanban-trait")];
+      expect(traits.map((t) => t.style.getPropertyValue("--rang"))).toEqual(["1", "2"]);
+      expect(k.querySelector(".ya-kanban-grille").contains(traits[0])).toBe(true);
+    }
+  }
+  expect(monter({ columns: [COLS[0]], lanes: [], cards: [] }, "utilisation").k.querySelector(".ya-kanban-trait")).toBeNull();
+  expect(monter(VIDE, "edition").k.querySelector(".ya-kanban-trait")).toBeNull();
+});
+
+test("REQ219_AC3_un_fond_par_swimlane_aucun_sans_swimlane", () => {
+  const { k } = monter({ columns: TROIS_COLS, lanes: LANES.lanes, cards: [] }, "utilisation");
+  const fonds = [...k.querySelectorAll(".ya-kanban-fond")];
+  expect(fonds).toHaveLength(2);
+  expect(fonds.map((f) => f.style.gridRow)).toEqual(["2 / 4", "4 / 6"]);
+  expect(monter({ columns: TROIS_COLS, lanes: [], cards: [] }, "utilisation").k.querySelector(".ya-kanban-fond")).toBeNull();
+});
+
+test("REQ219_AC4_traits_et_fonds_absents_de_l_arbre_d_accessibilite", () => {
+  const { k } = monter({ columns: TROIS_COLS, lanes: LANES.lanes, cards: [] }, "edition");
+  const deco = [...k.querySelectorAll(".ya-kanban-trait, .ya-kanban-fond")];
+  expect(deco).toHaveLength(4);
+  for (const d of deco) {
+    expect(d.getAttribute("aria-hidden")).toBe("true");
+    expect(d.children).toHaveLength(0);
+    expect(d.textContent).toBe("");
+  }
+  expect(k.querySelector(".ya-kanban-ajout-swimlane").closest(".ya-kanban-grille")).toBeNull();
+});

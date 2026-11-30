@@ -195,3 +195,9 @@ function verifierCase(doc, column, lane, nom) {
   const lanes = doc.lanes ?? [];
   if (lanes.length > 0 && !lanes.some((l) => l.id === lane)) throw new Error(`${nom} : swimlane « ${lane} » inconnue`);
 }
+
+/** `"2026-03-12"` → `"12/03/2026"`, écrit depuis les trois parties du texte (jamais par un `Date` : pas de décalage de fuseau). */
+export function formaterEcheance(due) {
+  const [a, m, j] = due.split("-");
+  return `${j}/${m}/${a}`;
+}

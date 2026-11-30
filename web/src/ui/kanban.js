@@ -1,7 +1,8 @@
-// C-020 : kanban d'un fichier `.jkbn`, colonnes, swimlanes et cartes (REQ-211, REQ-212).
-import { ajouterColonne, ajouterSwimlane, deplacerCarte, renommer, supprimerColonne, supprimerSwimlane } from "../jkbn.js";
+// C-020 : kanban d'un fichier `.jkbn`, colonnes, swimlanes et cartes (REQ-211, REQ-212, REQ-218, REQ-219).
+import { ajouterColonne, formaterEcheance, ajouterSwimlane, deplacerCarte, renommer, supprimerColonne, supprimerSwimlane } from "../jkbn.js";
 import { bouton } from "./bouton.js";
 import { champ } from "./champ.js";
+import { icone } from "./icones.js";
 import { indication } from "./indication.js";
 
 const COULEURS = { blue: "Bleu", green: "Vert", yellow: "Jaune", orange: "Orange", red: "Rouge", purple: "Violet" };
@@ -173,12 +174,28 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     if (c.name) b.title = c.name;
     b.append(t);
     const decrit = [];
-    if (c.color !== "none" && COULEURS[c.color]) {
-      b.dataset.couleur = c.color;
-      const d = element("span", "masque", `Couleur : ${COULEURS[c.color]}`);
-      d.id = `kanban-${n}-${c.id}-couleur`;
+    const decrire = (cle, texte) => {
+      const d = element("span", "masque", texte);
+      d.id = `kanban-${n}-${c.id}-${cle}`;
       decrit.push(d.id);
       li.append(d);
+    };
+    if (c.color !== "none" && COULEURS[c.color]) {
+      b.dataset.couleur = c.color;
+      decrire("couleur", `Couleur : ${COULEURS[c.color]}`);
+    }
+    if (c.complexity) decrire("complexite", `Complexité : ${c.complexity}`);
+    if (c.due) decrire("echeance", `Échéance : ${formaterEcheance(c.due)}`);
+    if (c.due) {
+      const badge = element("span", "ya-kanban-echeance");
+      badge.setAttribute("aria-hidden", "true");
+      badge.append(icone("calendar", 12), element("span", undefined, formaterEcheance(c.due)));
+      b.append(badge);
+    }
+    if (c.complexity) {
+      const x = element("span", "ya-kanban-complexite", c.complexity);
+      x.setAttribute("aria-hidden", "true");
+      b.append(x);
     }
     if (edition()) {
       // Édition : la carte garde son aspect mais n'est ni un arrêt de Tab, ni ouvrable, ni déplaçable.
@@ -295,8 +312,15 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     return b;
   }
 
+  function decor(classe) {
+    const d = element("div", classe);
+    d.setAttribute("aria-hidden", "true");
+    return d;
+  }
+
   function bande(lane, i) {
-    const b = element("div", "ya-kanban-bande");
+    // La première bande est plus proche des têtes que les suivantes (12 px entre les têtes et le premier fond).
+    const b = element("div", i === 0 ? "ya-kanban-bande ya-kanban-bande-premiere" : "ya-kanban-bande");
     if (edition()) b.append(champNom(lane.id, `Nom de la swimlane ${i + 1}`, "ya-kanban-nom-bande"), boutonSupprimer("swimlane", lane.id));
     else {
       const h = element("h3");
@@ -343,6 +367,19 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
       g.append(bande(lane, i));
       for (const col of doc.columns) g.append(bloc(caseDe(col, lane)));
     });
+    // Décor (REQ-219) : un fond par swimlane, un trait entre deux colonnes voisines.
+    lanes().forEach((_, i) => {
+      const f = decor("ya-kanban-fond");
+      f.style.gridColumn = `1 / ${doc.columns.length + 1}`;
+      f.style.gridRow = `${2 + 2 * i} / ${4 + 2 * i}`;
+      f.classList.toggle("ya-kanban-fond-premier", i === 0);
+      g.append(f);
+    });
+    for (let k = 1; k < doc.columns.length; k++) {
+      const t = decor("ya-kanban-trait");
+      t.style.setProperty("--rang", String(k));
+      g.append(t);
+    }
     return g;
   }
 
