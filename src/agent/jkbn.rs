@@ -8,6 +8,8 @@ use std::collections::HashSet;
 
 pub const COULEURS: [&str; 7] = ["none", "blue", "green", "yellow", "orange", "red", "purple"];
 
+pub const COMPLEXITES: [&str; 6] = ["XS", "S", "M", "L", "XL", "XXL"];
+
 /// Colonne ou swimlane.
 pub struct Nomme {
     pub id: String,
@@ -21,6 +23,8 @@ pub struct Carte {
     pub name: String,
     pub description: String,
     pub color: String,
+    pub complexity: Option<String>,
+    pub due: Option<String>,
 }
 
 /// Un kanban lisible ; `lanes` vide : pas de swimlanes.
@@ -52,6 +56,20 @@ fn nommes(nom: &str, brut: &[Value]) -> Result<Vec<Nomme>, String> {
         .collect()
 }
 
+/// « AAAA-MM-JJ » qui existe au calendrier.
+fn date_valide(d: &str) -> bool {
+    let b = d.as_bytes();
+    b.len() == 10
+        && b.iter().enumerate().all(|(i, c)| {
+            if i == 4 || i == 7 {
+                *c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
+        && chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()
+}
+
 fn carte(i: usize, v: &Value, avec_lanes: bool) -> Result<Carte, String> {
     let pre = format!("cards[{i}]");
     let o = v
@@ -72,6 +90,16 @@ fn carte(i: usize, v: &Value, avec_lanes: bool) -> Result<Carte, String> {
         Some(Value::String(c)) if COULEURS.contains(&c.as_str()) => c,
         Some(_) => return Err(format!("{pre}: invalid color.")),
     };
+    let complexity = match o.get("complexity") {
+        None => None,
+        Some(Value::String(c)) if COMPLEXITES.contains(&c.as_str()) => Some(c.clone()),
+        Some(_) => return Err(format!("{pre}: invalid complexity.")),
+    };
+    let due = match o.get("due") {
+        None => None,
+        Some(Value::String(d)) if date_valide(d) => Some(d.clone()),
+        Some(_) => return Err(format!("{pre}: invalid due date.")),
+    };
     let lane = match (avec_lanes, o.get("lane")) {
         (false, None) => None,
         (false, Some(_)) => return Err(format!("{pre}: lane given but the kanban has no lanes.")),
@@ -84,6 +112,8 @@ fn carte(i: usize, v: &Value, avec_lanes: bool) -> Result<Carte, String> {
         name: name.into(),
         description: description.into(),
         color: color.into(),
+        complexity,
+        due,
     })
 }
 
@@ -159,6 +189,12 @@ fn objet_carte(c: &Carte) -> Objet {
     if c.color != "none" {
         o.push(("color".into(), json!(c.color)));
     }
+    if let Some(x) = &c.complexity {
+        o.push(("complexity".into(), json!(x)));
+    }
+    if let Some(d) = &c.due {
+        o.push(("due".into(), json!(d)));
+    }
     o
 }
 
@@ -226,6 +262,8 @@ pub fn comparer(avant: &Kanban, apres: &Kanban) -> Vec<String> {
             (a.name != c.name, "nom"),
             (a.description != c.description, "description"),
             (a.color != c.color, "couleur"),
+            (a.complexity != c.complexity, "complexité"),
+            (a.due != c.due, "échéance"),
         ]
         .into_iter()
         .filter_map(|(change, nom)| change.then_some(nom))
@@ -359,6 +397,85 @@ mod tests {
         assert_eq!(en_texte(&relire(&autre).unwrap()), KB_DEUX);
     }
 
+    const KB_ECHEANCE: &str = "{\n  \"version\": 1,\n  \"columns\": [\n    {\"id\": \"col1\", \"name\": \"À faire\"},\n    {\"id\": \"col2\", \"name\": \"Fait\"}\n  ],\n  \"cards\": [\n    {\"id\": \"card1\", \"column\": \"col1\", \"name\": \"Écrire la doc\", \"description\": \"Partie 1\\nPartie 2\", \"color\": \"blue\", \"complexity\": \"M\", \"due\": \"2026-03-12\"},\n    {\"id\": \"card2\", \"column\": \"col2\", \"name\": \"Relire\"}\n  ]\n}\n";
+
+    #[test]
+    fn REQ218_AC1_AC2_complexite_et_echeance_lues_ecrites_et_refusees() {
+        assert_eq!(relu(KB_ECHEANCE), KB_ECHEANCE);
+        let k = relire_texte(KB_ECHEANCE).unwrap();
+        assert_eq!(k.cards[0].complexity.as_deref(), Some("M"));
+        assert_eq!(k.cards[0].due.as_deref(), Some("2026-03-12"));
+        assert!(k.cards[1].complexity.is_none() && k.cards[1].due.is_none());
+        let autre = KB_ECHEANCE.replace(
+            "\"color\": \"blue\", \"complexity\": \"M\", \"due\": \"2026-03-12\"",
+            "\"due\": \"2026-03-12\", \"complexity\": \"M\", \"color\": \"blue\"",
+        );
+        assert_eq!(relu(&autre), KB_ECHEANCE);
+        for t in COMPLEXITES {
+            assert!(relire_texte(&KB_ECHEANCE.replace("\"M\"", &format!("\"{t}\""))).is_ok());
+        }
+        assert!(relire_texte(&KB_ECHEANCE.replace("2026-03-12", "2024-02-29")).is_ok());
+        let cas = [
+            (
+                "\"complexity\": \"M\"",
+                "\"complexity\": \"XXXL\"",
+                "cards[0]: invalid complexity.",
+            ),
+            (
+                "\"complexity\": \"M\"",
+                "\"complexity\": 2",
+                "cards[0]: invalid complexity.",
+            ),
+            (
+                "\"due\": \"2026-03-12\"",
+                "\"due\": \"12/03/2026\"",
+                "cards[0]: invalid due date.",
+            ),
+            (
+                "\"due\": \"2026-03-12\"",
+                "\"due\": \"2026-02-30\"",
+                "cards[0]: invalid due date.",
+            ),
+            (
+                "\"due\": \"2026-03-12\"",
+                "\"due\": \"2026-3-12\"",
+                "cards[0]: invalid due date.",
+            ),
+            (
+                "\"due\": \"2026-03-12\"",
+                "\"due\": \"2026-02-29\"",
+                "cards[0]: invalid due date.",
+            ),
+            (
+                "\"due\": \"2026-03-12\"",
+                "\"due\": 20260312",
+                "cards[0]: invalid due date.",
+            ),
+        ];
+        for (de, vers, cause) in cas {
+            assert_eq!(
+                relire_texte(&KB_ECHEANCE.replace(de, vers))
+                    .err()
+                    .as_deref(),
+                Some(cause)
+            );
+        }
+    }
+
+    #[test]
+    fn REQ218_AC6_comparer_complexite_et_echeance() {
+        let lu = |t: &str| relire_texte(t).unwrap();
+        let avant = lu(KB_DEUX);
+        let mut k = lu(KB_DEUX);
+        k.cards[1].complexity = Some("S".into());
+        k.cards[1].due = Some("2026-04-01".into());
+        assert_eq!(
+            comparer(&avant, &k),
+            ["- carte card2 « Relire » modifiée : complexité, échéance"]
+        );
+        assert!(comparer(&lu(KB_ECHEANCE), &lu(KB_ECHEANCE)).is_empty());
+    }
+
     #[test]
     fn REQ215_AC3_comparer_modifiee_supprimee_colonne_renommee_et_swimlanes() {
         let lu = |t: &str| relire_texte(t).unwrap();
@@ -398,6 +515,8 @@ mod tests {
             name: "Tester".into(),
             description: String::new(),
             color: "none".into(),
+            complexity: None,
+            due: None,
         });
         assert_eq!(
             comparer(&avant, &m),

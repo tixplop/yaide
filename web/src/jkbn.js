@@ -3,7 +3,16 @@ import { liste, ligne } from "./jdiag.js";
 
 export const COULEURS = ["none", "blue", "green", "yellow", "orange", "red", "purple"];
 
+export const COMPLEXITES = ["XS", "S", "M", "L", "XL", "XXL"];
+
 const estObjet = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+// Date « AAAA-MM-JJ » qui existe au calendrier.
+function dateValide(v) {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(v);
+}
 
 // Colonne ou swimlane : `{ id, name }`, ou `null`.
 function lireNomme(o) {
@@ -25,9 +34,11 @@ function lireCarte(o, avecLanes) {
   if (!estObjet(o) || typeof o.id !== "string" || typeof o.column !== "string" || typeof o.name !== "string") return null;
   if (o.description !== undefined && typeof o.description !== "string") return null;
   if (o.color !== undefined && !COULEURS.includes(o.color)) return null;
+  if (o.complexity !== undefined && !COMPLEXITES.includes(o.complexity)) return null;
+  if (o.due !== undefined && !dateValide(o.due)) return null;
   if (avecLanes !== (o.lane !== undefined)) return null;
   if (avecLanes && typeof o.lane !== "string") return null;
-  return { id: o.id, column: o.column, ...(avecLanes ? { lane: o.lane } : {}), name: o.name, description: o.description ?? "", color: o.color ?? "none" };
+  return { id: o.id, column: o.column, ...(avecLanes ? { lane: o.lane } : {}), name: o.name, description: o.description ?? "", color: o.color ?? "none", ...(o.complexity !== undefined ? { complexity: o.complexity } : {}), ...(o.due !== undefined ? { due: o.due } : {}) };
 }
 
 const uniques = (objets) => new Set(objets.map((o) => o.id)).size === objets.length;
@@ -67,6 +78,8 @@ function ligneCarte(c) {
   cles.push("name");
   if (c.description) cles.push("description");
   if (c.color && c.color !== "none") cles.push("color");
+  if (c.complexity) cles.push("complexity");
+  if (c.due) cles.push("due");
   return ligne(c, cles);
 }
 
@@ -128,16 +141,23 @@ export function supprimerSwimlane(doc, id) {
 }
 
 /** Carte `card<n>` ajoutée à la fin de `cards` (REQ-213) ; `lane` seulement s'il y a des swimlanes. `Error` si la case n'existe pas. */
-export function ajouterCarte(doc, { column, lane, name, description = "", color = "none" }) {
+export function ajouterCarte(doc, { column, lane, name, description = "", color = "none", complexity, due }) {
   verifierCase(doc, column, lane, "ajouterCarte");
-  const carte = carteDans(doc, { id: nouvelId(doc, "card"), name, description, color }, column, lane);
+  const carte = carteDans(doc, { id: nouvelId(doc, "card"), name, description, color, complexity, due }, column, lane);
   return { ...doc, cards: [...doc.cards, carte] };
 }
 
-/** Nom, description et couleur d'une carte, le reste inchangé ; `Error` si l'id n'existe pas. */
-export function changerCarte(doc, id, { name, description, color }) {
+/** Nom, description, couleur, et complexité et échéance si données (vides : clé retirée) ; le reste inchangé. `Error` si l'id n'existe pas. */
+export function changerCarte(doc, id, valeurs) {
   if (!doc.cards.some((c) => c.id === id)) throw new Error(`changerCarte : carte « ${id} » inconnue`);
-  return { ...doc, cards: doc.cards.map((c) => (c.id === id ? { ...c, name, description, color } : c)) };
+  const { name, description, color } = valeurs;
+  const change = (c) => {
+    const { complexity, due, ...base } = { ...c, name, description, color };
+    const cx = "complexity" in valeurs ? valeurs.complexity : complexity;
+    const du = "due" in valeurs ? valeurs.due : due;
+    return { ...base, ...(cx ? { complexity: cx } : {}), ...(du ? { due: du } : {}) };
+  };
+  return { ...doc, cards: doc.cards.map((c) => (c.id === id ? change(c) : c)) };
 }
 
 /** Carte retirée ; `Error` si l'id n'existe pas. */
@@ -166,8 +186,8 @@ export function deplacerCarte(doc, id, { column, lane, avant = null }) {
 }
 
 // Carte dans la case `{ column, lane }` : `lane` seulement s'il y a des swimlanes.
-function carteDans(doc, { id, name, description, color }, column, lane) {
-  return { id, column, ...((doc.lanes ?? []).length > 0 ? { lane } : {}), name, description, color };
+function carteDans(doc, { id, name, description, color, complexity, due }, column, lane) {
+  return { id, column, ...((doc.lanes ?? []).length > 0 ? { lane } : {}), name, description, color, ...(complexity ? { complexity } : {}), ...(due ? { due } : {}) };
 }
 
 function verifierCase(doc, column, lane, nom) {

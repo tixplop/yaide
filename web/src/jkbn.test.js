@@ -161,3 +161,43 @@ describe("cartes (REQ-213)", () => {
     expect(() => deplacerCarte(doc, "zzz", { column: "col2", lane: "lane2" })).toThrow();
   });
 });
+
+const ECHEANCE =
+  '{\n  "version": 1,\n  "columns": [\n    {"id": "col1", "name": "À faire"},\n    {"id": "col2", "name": "Fait"}\n  ],\n  "cards": [\n    {"id": "card1", "column": "col1", "name": "Écrire la doc", "description": "Partie 1\\nPartie 2", "color": "blue", "complexity": "M", "due": "2026-03-12"},\n    {"id": "card2", "column": "col2", "name": "Relire"}\n  ]\n}\n';
+
+describe("complexité et échéance (REQ-218)", () => {
+  test("REQ218_AC1 octet près, ordre canonique, valeurs refusées", () => {
+    const doc = lireJkbn(ECHEANCE);
+    expect(doc.cards[0]).toMatchObject({ complexity: "M", due: "2026-03-12" });
+    expect(doc.cards[1]).not.toHaveProperty("complexity");
+    expect(doc.cards[1]).not.toHaveProperty("due");
+    const [a, b] = doc.cards;
+    expect(ecrireJkbn({ ...doc, cards: [b, a] })).not.toBe(ECHEANCE);
+    expect(ecrireJkbn({ ...doc, cards: [a, b] })).toBe(ECHEANCE);
+    const autre = ECHEANCE.replace('"color": "blue", "complexity": "M", "due": "2026-03-12"', '"due": "2026-03-12", "complexity": "M", "color": "blue"');
+    expect(ecrireJkbn(lireJkbn(autre))).toBe(ECHEANCE);
+    for (const taille of ["XS", "S", "M", "L", "XL", "XXL"]) expect(lireJkbn(ECHEANCE.replace('"M"', `"${taille}"`))).not.toBeNull();
+    for (const [de, vers] of [
+      ['"complexity": "M"', '"complexity": "XXXL"'],
+      ['"complexity": "M"', '"complexity": 2'],
+      ['"due": "2026-03-12"', '"due": "12/03/2026"'],
+      ['"due": "2026-03-12"', '"due": "2026-02-30"'],
+      ['"due": "2026-03-12"', '"due": "2026-3-12"'],
+      ['"due": "2026-03-12"', '"due": 20260312'],
+    ]) expect(lireJkbn(ECHEANCE.replace(de, vers)), vers).toBeNull();
+    expect(lireJkbn(ECHEANCE.replace('"2026-03-12"', '"2024-02-29"'))).not.toBeNull();
+    expect(lireJkbn(ECHEANCE.replace('"2026-03-12"', '"2026-02-29"'))).toBeNull();
+  });
+
+  test("REQ218_AC3 ajouterCarte et changerCarte posent et retirent les clés", () => {
+    let doc = ajouterCarte(lireJkbn(DEUX), { column: "col1", name: "Tester", complexity: "L", due: "2026-03-12" });
+    expect(doc.cards.at(-1)).toEqual({ id: "card3", column: "col1", name: "Tester", description: "", color: "none", complexity: "L", due: "2026-03-12" });
+    expect(ecrireJkbn(doc)).toContain('{"id": "card3", "column": "col1", "name": "Tester", "complexity": "L", "due": "2026-03-12"}');
+    doc = changerCarte(doc, "card3", { name: "Tester", description: "", color: "none", complexity: "", due: "" });
+    expect(ecrireJkbn(doc)).toContain('{"id": "card3", "column": "col1", "name": "Tester"}');
+    expect(doc.cards.at(-1)).not.toHaveProperty("due");
+    const garde = changerCarte(lireJkbn(ECHEANCE), "card1", { name: "N", description: "", color: "none" });
+    expect(garde.cards[0]).toMatchObject({ complexity: "M", due: "2026-03-12" });
+    expect(ajouterCarte(lireJkbn(DEUX), { column: "col1", name: "T" }).cards.at(-1)).not.toHaveProperty("complexity");
+  });
+});

@@ -1552,9 +1552,17 @@ fn REQ214_AC1_outils_kanban_offerts_sans_agent_avec_agents_et_au_sous_agent() {
             carte["color"]["enum"],
             json!(["none", "blue", "green", "yellow", "orange", "red", "purple"])
         );
-        for cle in ["id", "column", "lane", "name", "description"] {
+        for cle in ["id", "column", "lane", "name", "description", "due"] {
             assert!(carte[cle].is_object(), "{cle}");
         }
+        assert_eq!(
+            carte["complexity"]["enum"],
+            json!(["XS", "S", "M", "L", "XL", "XXL"])
+        );
+        assert!(carte["due"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("YYYY-MM-DD"));
         assert!(k["properties"]["lanes"].is_object());
         let d = ecriture["description"].as_str().unwrap();
         assert!(

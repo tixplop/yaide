@@ -668,6 +668,47 @@ fn REQ214_AC1_AC6_kanban_par_le_serveur_mcp() {
     let (erreur, texte) = c.appeler("kanban_read", json!({"path": "docs/suivi.jkbn"}));
     assert!(!erreur);
     assert_eq!(texte, attendu);
+    // REQ218_AC2 : complexité et échéance écrites, relues, refusées ; schéma de `tools/list`.
+    let ecriture = outils.iter().find(|t| t["name"] == "kanban_write").unwrap();
+    let carte_schema = &ecriture["inputSchema"]["properties"]["kanban"]["properties"]["cards"]
+        ["items"]["properties"];
+    assert_eq!(
+        carte_schema["complexity"]["enum"],
+        json!(["XS", "S", "M", "L", "XL", "XXL"])
+    );
+    assert!(carte_schema["due"]["description"]
+        .as_str()
+        .unwrap()
+        .contains("YYYY-MM-DD"));
+    let avec = "{\n  \"version\": 1,\n  \"columns\": [\n    {\"id\": \"col1\", \"name\": \"À faire\"}\n  ],\n  \"cards\": [\n    {\"id\": \"card1\", \"column\": \"col1\", \"name\": \"Écrire la doc\", \"color\": \"blue\", \"complexity\": \"M\", \"due\": \"2026-03-12\"}\n  ]\n}\n";
+    let k218: Value = serde_json::from_str(avec).unwrap();
+    let (erreur, _) = c.appeler(
+        "kanban_write",
+        json!({"path": "docs/e.jkbn", "kanban": k218}),
+    );
+    assert!(!erreur);
+    assert_eq!(
+        std::fs::read_to_string(s.projet.join("docs/e.jkbn")).unwrap(),
+        avec
+    );
+    let (erreur, texte) = c.appeler("kanban_read", json!({"path": "docs/e.jkbn"}));
+    assert!(!erreur);
+    assert_eq!(texte, avec);
+    for (cle, valeur, cause) in [
+        ("complexity", "XXXL", "cards[0]: invalid complexity."),
+        ("due", "2026-02-30", "cards[0]: invalid due date."),
+    ] {
+        let mut k = k218.clone();
+        k["cards"][0][cle] = json!(valeur);
+        let (erreur, texte) =
+            c.appeler("kanban_write", json!({"path": "docs/e.jkbn", "kanban": k}));
+        assert!(erreur);
+        assert_eq!(texte, cause);
+        assert_eq!(
+            std::fs::read_to_string(s.projet.join("docs/e.jkbn")).unwrap(),
+            avec
+        );
+    }
     let mauvais =
         json!({"version": 1, "columns": [], "cards": [{"id": "k", "column": "col9", "name": "x"}]});
     let (erreur, texte) = c.appeler(
