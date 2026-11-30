@@ -4,7 +4,7 @@ import { bouton } from "./bouton.js";
 import { menu } from "./menu.js";
 import { prochainesFoisCron } from "../api.js";
 
-const TYPES = ["texte", "motDePasse", "secret", "multiligne", "liste", "case", "couleur", "codeCouleur", "copie", "cron"];
+const TYPES = ["texte", "motDePasse", "secret", "multiligne", "liste", "case", "couleur", "codeCouleur", "copie", "cron", "date"];
 const PRESENTATIONS = ["normale", "ligne", "barre"];
 const NOMS_COULEURS = { violet: "Violet", vert: "Vert", orange: "Orange", rose: "Rose", sarcelle: "Sarcelle", gris: "Gris" };
 // Palette `cartes` (REQ-213) : valeurs de REQ-210, libellés et jeton `--boite-<couleur>`.
@@ -26,7 +26,7 @@ const DELAI_FRAPPE_CRON = 300;
 const DELAI_REESSAI_CRON = 5000;
 const JOUR_CRON = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
-export function champ({ libelle, type = "texte", valeur = "", options = [], indication, aide, erreur, libelleMasque = false, desactive = false, lectureSeule = false, clavier, palette, presentation = "normale", avant, action, ligne = false, raison, sansRetour = false, nomCopier, surCopie }) {
+export function champ({ libelle, type = "texte", valeur = "", options = [], indication, aide, erreur, libelleMasque = false, desactive = false, lectureSeule = false, clavier, palette, presentation = "normale", avant, action, ligne = false, raison, sansRetour = false, nomCopier, surCopie, lignes }) {
   if (!libelle) throw new Error("champ : libelle requis");
   if (!TYPES.includes(type)) throw new Error(`champ : type inconnu « ${type} »`);
   if (clavier !== undefined && !(clavier in CLAVIERS)) throw new Error(`champ : clavier inconnu « ${clavier} »`);
@@ -36,6 +36,7 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
   if (sansRetour && type !== "multiligne") throw new Error("champ : sansRetour demande le type « multiligne »");
   if (action && !(type === "liste" && presentation === "barre") && !(type === "case" && presentation === "ligne")) throw new Error("champ : action n'existe que pour une liste en presentation « barre » ou une case en « ligne »");
   if (palette !== undefined && (type !== "couleur" || !["agents", "cartes"].includes(palette))) throw new Error("champ : palette « agents » ou « cartes », pour le type « couleur »");
+  if (lignes !== undefined && (type !== "multiligne" || !Number.isInteger(lignes) || lignes < 1)) throw new Error("champ : lignes est un entier positif, pour le type « multiligne »");
   const n = ++compteur;
   if (type === "copie") return champCopie({ libelle, valeur, aide, nomCopier, surCopie, n });
   if (type === "codeCouleur") return champCodeCouleur({ libelle, valeur, erreur, desactive, n });
@@ -52,7 +53,10 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
   let saisie;
   if (type === "multiligne") {
     saisie = document.createElement("textarea");
-    saisie.rows = sansRetour ? 3 : 2;
+    saisie.rows = lignes ?? (sansRetour ? 3 : 2);
+    if (lignes) {
+      saisie.style.setProperty("--lignes", String(lignes));
+    }
     // Une valeur par ligne : une ligne trop longue défile en largeur au lieu de passer à la ligne.
     if (sansRetour) saisie.wrap = "off";
     saisie.value = valeur;
@@ -72,7 +76,11 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
     saisie.checked = Boolean(valeur);
   } else {
     saisie = document.createElement("input");
-    saisie.type = type === "texte" || type === "cron" ? "text" : "password";
+    saisie.type = type === "texte" || type === "cron" ? "text" : type === "date" ? "date" : "password";
+    if (type === "date") {
+      saisie.min = "0001-01-01";
+      saisie.max = "9999-12-31";
+    }
     if (type === "motDePasse") saisie.setAttribute("autocomplete", "current-password");
     // Une clé d'API n'est jamais préremplie.
     if (type === "secret") saisie.setAttribute("autocomplete", "off");
@@ -84,7 +92,7 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
   if (lectureSeule && (type === "texte" || type === "multiligne" || type === "cron")) saisie.readOnly = true;
   if (indication && type !== "liste" && type !== "case") saisie.placeholder = indication;
   saisie.id = `champ-${n}`;
-  if (type !== "case") saisie.className = type === "multiligne" ? "champ-saisie ya-input ya-textarea" : "champ-saisie ya-input";
+  if (type !== "case") saisie.className = type === "multiligne" ? "champ-saisie ya-input ya-textarea" + (lignes ? " ya-textarea-lignes" : "") : "champ-saisie ya-input";
   saisie.disabled = desactive;
   if (ligne) {
     // Texte coupé par « … » : `title` donne le texte entier, ou la raison de la désactivation.
@@ -104,7 +112,8 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
   if (type === "cron") {
     cron = ligneCron(saisie, n, lectureSeule, desactive);
     racine.append(label, cron.ligne);
-  } else if (type === "case") racine.append(saisie, label);
+  } else if (type === "date") racine.append(label, ligneDate(saisie, racine, n, desactive));
+  else if (type === "case") racine.append(saisie, label);
   else racine.append(label, saisie);
   if (aide && presentation !== "barre") {
     const a = document.createElement("div");
@@ -137,6 +146,48 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
     racine.append(action);
   }
   return racine;
+}
+
+// C-002, `date` : « Vider l'échéance » (REQ-218). L'erreur n'apparaît qu'à `racine.valider()`, appelée par la validation du formulaire.
+function ligneDate(saisie, racine, n, desactive) {
+  const vider = bouton({ icone: "x", nomAccessible: "Vider l'échéance", desactive: true });
+  const ligne = document.createElement("div");
+  ligne.className = "ya-date-ligne";
+  ligne.append(saisie, vider.enveloppe);
+  const majVider = () => { vider.disabled = desactive || (saisie.value === "" && !saisie.validity.badInput); };
+  const effacerErreur = () => {
+    racine.querySelector(".champ-erreur")?.remove();
+    saisie.removeAttribute("aria-invalid");
+    const aide = racine.querySelector(".champ-aide");
+    if (aide) saisie.setAttribute("aria-describedby", aide.id);
+    else saisie.removeAttribute("aria-describedby");
+  };
+  const maj = () => { effacerErreur(); majVider(); };
+  majVider();
+  saisie.addEventListener("input", maj);
+  saisie.addEventListener("change", maj);
+  vider.addEventListener("click", () => {
+    saisie.value = "";
+    maj();
+    saisie.focus();
+  });
+  racine.valider = () => {
+    const v = saisie.validity;
+    if (!v.badInput && !v.rangeUnderflow && !v.rangeOverflow) return true;
+    if (!racine.querySelector(".champ-erreur")) {
+      const e = document.createElement("div");
+      e.className = "champ-erreur";
+      e.id = `champ-${n}-erreur`;
+      e.setAttribute("role", "alert");
+      e.textContent = "Date incomplète ou impossible. Videz le champ ou corrigez-la.";
+      ligne.after(e);
+      saisie.setAttribute("aria-invalid", "true");
+      saisie.setAttribute("aria-describedby", [saisie.getAttribute("aria-describedby"), e.id].filter(Boolean).join(" "));
+    }
+    saisie.focus();
+    return false;
+  };
+  return ligne;
 }
 
 const dateCron = (texte) => {

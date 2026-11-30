@@ -527,3 +527,23 @@ test("REQ212_REQ213_token_largeur_colonne_kanban_et_contrastes_des_paires_de_car
     expect(ratio(t["accent-fg"], t["bg-100"])).toBeGreaterThanOrEqual(3);
   }
 });
+
+test("REQ219_AC4_tokens_du_kanban_et_contraste_du_nom_de_swimlane_dans_les_deux_themes", () => {
+  const tokens = readFileSync("web/src/ui/tokens.css", "utf8");
+  const jetons = (bloc) => Object.fromEntries([...bloc.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]{6})\b/g)].map((m) => [m[1], m[2]]));
+  const sombre = jetons(tokens.slice(tokens.indexOf(":root"), tokens.indexOf('[data-theme="light"]')));
+  const clair = { ...sombre, ...jetons(tokens.slice(tokens.indexOf('[data-theme="light"]'))) };
+  expect(sombre["kanban-swimlane"]).toBe("#25282d");
+  expect(clair["kanban-swimlane"]).toBe("#f0f3f7");
+  expect(sombre["kanban-separateur"]).toBe("#3a3d42");
+  expect(clair["kanban-separateur"]).toBe("#d8dbe0");
+  const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (x, y) => (Math.max(lum(x), lum(y)) + 0.05) / (Math.min(lum(x), lum(y)) + 0.05);
+  for (const t of [sombre, clair]) expect(ratio(t["ink-muted"], t["kanban-swimlane"])).toBeGreaterThanOrEqual(4.5);
+});
+
+test("REQ218_AC7_date_style_par_tokens_champ_et_bouton_vider", () => {
+  a(".ya-date-ligne", "display: flex");
+  a(".ya-date-ligne", "gap: var(--space-1)");
+  a(".ya-date-ligne .ya-input", "flex: 1");
+});

@@ -10,6 +10,8 @@
   --hover: #2a2d2e;
   --list-focus: #04395e;
   --line: #2b2b2b;
+  --kanban-separateur: #3a3d42;
+  --kanban-swimlane: #25282d;
   --line-strong: #737373;
   --ink: #cccccc;
   --ink-muted: #a0a0a0;
@@ -72,6 +74,8 @@
   --hover: #f0f0f3;
   --list-focus: #dcebfa;
   --line: #e5e5e5;
+  --kanban-separateur: #d8dbe0;
+  --kanban-swimlane: #f0f3f7;
   --line-strong: #8a8a8a;
   --ink: #1f1f1f;
   --ink-muted: #5c5c5c;

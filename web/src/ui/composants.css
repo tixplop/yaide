@@ -62,6 +62,9 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-input { box-sizing: border-box; font-family: var(--font-sans); font-size: 13px; line-height: 20px; height: var(--size-control); width: 100%; padding: 0 var(--space-2); border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--bg-300); color: var(--ink); }
 .ya-input::placeholder { color: var(--ink-muted); }
 .ya-textarea { height: auto; min-height: 56px; padding: 6px var(--space-2); resize: vertical; }
+.ya-textarea-lignes { box-sizing: border-box; height: calc(var(--lignes) * 20px + 8px); min-height: calc(var(--lignes) * 20px + 8px); line-height: 20px; padding: 3px var(--space-2); overflow-y: auto; }
+.ya-date-ligne { display: flex; align-items: center; gap: var(--space-1); }
+.ya-date-ligne .ya-input { flex: 1; min-width: 0; width: auto; }
 .ya-input:focus-visible { outline: 1px solid var(--accent-fg); outline-offset: 0; border-color: var(--accent-fg); }
 .ya-input:disabled { opacity: .45; }
 .ya-input[aria-invalid="true"], .ya-input[aria-invalid="true"]:focus-visible { border-color: var(--danger); }

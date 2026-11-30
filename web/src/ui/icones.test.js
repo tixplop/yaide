@@ -493,3 +493,11 @@ test("REQ215_AC6_icone_square_kanban_du_noeud_et_du_type", () => {
   for (const n of ["square-terminal", "workflow", "waypoints"]) expect(s.innerHTML).not.toBe(icone(n).innerHTML);
   expect(readFileSync("web/src/ui/icones.js", "utf8")).toMatch(/Icônes? Lucide \(ISC\)[^\n]*square-kanban/);
 });
+
+test("REQ218_icone_calendar_du_badge_d_echeance", () => {
+  expect(NOMS).toContain("calendar");
+  const s = icone("calendar");
+  expect(s.getAttribute("aria-hidden")).toBe("true");
+  for (const p of ["M8 2v4", "M16 2v4", 'width="18" height="18" x="3" y="4" rx="2"', "M3 10h18"]) expect(s.innerHTML).toContain(p);
+  expect(readFileSync("web/src/ui/icones.js", "utf8")).toMatch(/Icônes? Lucide \(ISC\)[^\n]*calendar/);
+});

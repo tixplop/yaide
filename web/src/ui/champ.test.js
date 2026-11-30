@@ -729,3 +729,81 @@ test("REQ213_AC7_AC8_palette_cartes_sept_radios_un_arret_un_coche", () => {
   expect(regle(".ya-swatches-cartes .ya-swatch input:checked + .ya-swatch-aucune")).toContain("background-image: none");
   expect(regle(".ya-swatches-cartes .ya-swatch-aucune svg")).toContain("color: var(--ink)");
 });
+
+// REQ-218, C-002 `date` : jsdom ne calcule pas `validity.badInput`, on la simule sur le champ.
+function dateAvecSaisie(valeur) {
+  const c = champ({ libelle: "Échéance", type: "date", valeur });
+  document.body.append(c);
+  const saisie = c.querySelector("input");
+  let incomplete = false;
+  Object.defineProperty(saisie, "validity", { get: () => ({ badInput: incomplete }), configurable: true });
+  const vider = c.querySelector("button");
+  // Le navigateur remet `badInput` à faux quand le champ est vidé.
+  vider.addEventListener("click", () => { incomplete = false; }, true);
+  return { c, saisie, vider, saisieIncomplete: () => { incomplete = true; saisie.dispatchEvent(new Event("input", { bubbles: true })); } };
+}
+
+test("REQ218_AC7_date_champ_natif_bornes_et_bouton_vider_desactive_quand_vide", () => {
+  const { c, saisie, vider } = dateAvecSaisie("");
+  expect(saisie.type).toBe("date");
+  expect(saisie.min).toBe("0001-01-01");
+  expect(saisie.max).toBe("9999-12-31");
+  expect(c.querySelector("label").htmlFor).toBe(saisie.id);
+  expect(vider.getAttribute("aria-label") ?? vider.textContent).toContain("Vider l'échéance");
+  expect(vider.disabled).toBe(true);
+  expect(vider.parentElement).toBe(vider.enveloppe);
+  saisie.value = "2026-03-12";
+  saisie.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(vider.disabled).toBe(false);
+  expect(dateAvecSaisie("2026-03-12").vider.disabled).toBe(false);
+  c.remove();
+});
+
+test("REQ218_AC7_date_incomplete_erreur_role_alert_a_la_validation_puis_vider_efface_et_rend_le_focus", () => {
+  const { c, saisie, vider, saisieIncomplete } = dateAvecSaisie("");
+  saisieIncomplete();
+  // Rien n'est vérifié pendant la frappe, mais « Vider » est actif : il y a quelque chose à vider.
+  expect(c.querySelector('[role="alert"]')).toBeNull();
+  expect(saisie.getAttribute("aria-invalid")).toBeNull();
+  expect(vider.disabled).toBe(false);
+  expect(c.valider()).toBe(false);
+  const e = c.querySelector('[role="alert"]');
+  expect(e.textContent).toBe("Date incomplète ou impossible. Videz le champ ou corrigez-la.");
+  expect(saisie.getAttribute("aria-invalid")).toBe("true");
+  expect(saisie.getAttribute("aria-describedby")).toContain(e.id);
+  expect(document.activeElement).toBe(saisie);
+  vider.focus();
+  vider.click();
+  expect(saisie.value).toBe("");
+  expect(c.querySelector('[role="alert"]')).toBeNull();
+  expect(saisie.getAttribute("aria-invalid")).toBeNull();
+  expect(document.activeElement).toBe(saisie);
+  expect(vider.disabled).toBe(true);
+  c.remove();
+});
+
+test("REQ218_AC7_date_valide_ou_vide_passe_et_l_erreur_part_quand_le_champ_change", () => {
+  const { c, saisie, saisieIncomplete } = dateAvecSaisie("2026-03-12");
+  expect(c.valider()).toBe(true);
+  saisieIncomplete();
+  expect(c.valider()).toBe(false);
+  saisie.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(c.querySelector('[role="alert"]')).toBeNull();
+  expect(saisie.getAttribute("aria-invalid")).toBeNull();
+  c.remove();
+});
+
+test("REQ219_AC1_multiligne_avec_lignes_a_rows_et_hauteur_de_128px_qui_defile", () => {
+  const c = champ({ libelle: "Description", type: "multiligne", lignes: 6 });
+  expect(c.querySelector("textarea").rows).toBe(6);
+  const r = regle(".ya-textarea-lignes");
+  expect(r).toContain("overflow-y: auto");
+  expect(r).toContain("line-height: 20px");
+  expect(r).toContain("padding: 3px var(--space-2)");
+  expect(r).toContain("height: calc(var(--lignes) * 20px + 8px)");
+  expect(c.querySelector("textarea").style.getPropertyValue("--lignes")).toBe("6");
+  expect(c.querySelector("textarea").classList.contains("ya-textarea-lignes")).toBe(true);
+  expect(champ({ libelle: "D", type: "multiligne" }).querySelector("textarea").rows).toBe(2);
+  expect(() => champ({ libelle: "D", lignes: 6 })).toThrow(/lignes/);
+  expect(() => champ({ libelle: "D", type: "multiligne", lignes: 0 })).toThrow(/lignes/);
+});
