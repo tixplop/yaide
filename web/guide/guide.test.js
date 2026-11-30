@@ -71,3 +71,13 @@ test("REQ217_AC2_les_19_chapitres_ont_pour_titre_h1_ceux_de_REQ_217_dans_l_ordre
   expect(fichiers.map((f) => lire(f).match(/^# (.+)$/m)[1])).toEqual(TITRES);
   expect(fichiers.map((f) => f.slice(0, 2))).toEqual(Array.from({ length: 19 }, (_, k) => String(k + 1).padStart(2, "0")));
 });
+
+test("REQ212_AC9_le_chapitre_des_kanbans_parle_du_Mode_Edition_de_la_Complexite_et_de_l_Echeance", () => {
+  const texte = lire(fichiers.find((f) => f.startsWith("09")));
+  expect(texte).toContain("« Mode Édition »");
+  expect(texte).toContain("« Complexité »");
+  expect(texte).toContain("« Échéance »");
+  expect(texte).toContain("« Vider l'échéance »");
+  expect(texte).not.toMatch(/«\s*Édition\s*»\s*et\s*«\s*Utilisation\s*»/);
+  expect(texte).not.toMatch(/Deux boutons/);
+});

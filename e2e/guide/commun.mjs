@@ -28,6 +28,13 @@ export async function clipHaut(locator, hauteur) {
   return { x: b.x, y: b.y, width: b.width, height: Math.min(b.height, hauteur) };
 }
 
+/** Le plus petit rectangle qui contient les rectangles a et b. */
+export function reunir(a, b) {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+}
+
 /** Appel de l'API de Yaide depuis la page : rend le statut HTTP. */
 export const api = (page, methode, chemin, corps) =>
   page.evaluate(

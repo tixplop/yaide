@@ -6,7 +6,7 @@ Un kanban est un tableau de colonnes et de cartes pour suivre un travail : « À
 
 Faites un clic droit sur un dossier de la vue « Fichiers », choisissez « Nouveau… » puis « Nouveau kanban ». Tapez le chemin : `.jkbn` s'ajoute si vous l'oubliez. Le kanban s'ouvre dans un onglet, en mode « Édition ».
 
-Deux boutons, à droite des onglets, choisissent le mode : « Édition » et « Utilisation ». Un kanban qui a des colonnes s'ouvre en « Utilisation », un kanban vide en « Édition ».
+Un seul bouton, l'engrenage « Mode Édition », à droite des onglets, passe d'un mode à l'autre : pressé, vous êtes en mode « Édition » ; relâché, en mode « Utilisation ». Un kanban qui a des colonnes s'ouvre en « Utilisation », un kanban vide en « Édition ».
 
 En mode « Édition », vous préparez le tableau :
 
@@ -14,15 +14,17 @@ En mode « Édition », vous préparez le tableau :
 - « Ajouter une swimlane » ajoute un rang en bas, qui traverse toutes les colonnes. Les cartes déjà là passent dans la première swimlane.
 - Chaque colonne et chaque swimlane a un bouton pour la supprimer. Si elle a des cartes, Yaide demande d'abord confirmation.
 
-![Un kanban en mode « Utilisation » : trois colonnes, « À faire », « En cours » et « Fait », et leurs cartes, certaines colorées.](images/kanban-tableau.png)
+![Un kanban en mode « Utilisation » : le bouton « Mode Édition » à droite des onglets, trois colonnes, « À faire », « En cours » et « Fait », et leurs cartes, certaines colorées, dont une avec son échéance et sa complexité.](images/kanban-tableau.png)
 
 ## Gérer les cartes
 
-Passez en mode « Utilisation ». Dans chaque colonne, cliquez sur « Ajouter une carte » : le dialogue « Nouvelle carte » demande un « Nom », une « Description » et une « Couleur ». Cliquez sur « Créer » : la carte va à la fin de la colonne.
+Passez en mode « Utilisation ». Dans chaque colonne, cliquez sur « Ajouter une carte » : le dialogue « Nouvelle carte » demande un « Nom », une « Description », une « Couleur », une « Complexité » et une « Échéance ». Cliquez sur « Créer » : la carte va à la fin de la colonne.
 
-![Le dialogue « Nouvelle carte » : les champs « Nom », « Description » et « Couleur », puis les boutons « Annuler » et « Créer ».](images/kanban-nouvelle-carte.png)
+![Le dialogue « Nouvelle carte » : les champs « Nom », « Description », « Couleur », « Complexité » et « Échéance », puis les boutons « Annuler » et « Créer ».](images/kanban-nouvelle-carte.png)
 
 - Double-cliquez sur une carte, ou appuyez sur Entrée quand elle a le focus, pour la modifier. « Valider » enregistre le changement, « Supprimer la carte » retire la carte.
+- « Complexité » donne la taille de la carte : « Aucune », « XS », « S », « M », « L », « XL » ou « XXL ». « Échéance » est une date : choisissez-la dans le champ, ou cliquez sur « Vider l'échéance » pour la retirer.
+- Sur la carte, la ligne du bas montre l'échéance, puis la complexité à sa droite, dans le coin. Une carte sans l'une ni l'autre n'a pas cette ligne.
 - Glissez une carte vers une autre colonne, ou vers une autre place de sa colonne.
 - Au clavier, Maj+Haut et Maj+Bas montent et descendent la carte. Maj+Gauche et Maj+Droite la mettent à la fin de la colonne voisine.
 
