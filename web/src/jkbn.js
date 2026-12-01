@@ -38,12 +38,13 @@ function lireCarte(o, avecLanes) {
   if (o.due !== undefined && !dateValide(o.due)) return null;
   if (avecLanes !== (o.lane !== undefined)) return null;
   if (avecLanes && typeof o.lane !== "string") return null;
-  return { id: o.id, column: o.column, ...(avecLanes ? { lane: o.lane } : {}), name: o.name, description: o.description ?? "", color: o.color ?? "none", ...(o.complexity !== undefined ? { complexity: o.complexity } : {}), ...(o.due !== undefined ? { due: o.due } : {}) };
+  if (o.number !== undefined && !(Number.isInteger(o.number) && o.number >= 1)) return null;
+  return { id: o.id, ...(o.number !== undefined ? { number: o.number } : {}), column: o.column, ...(avecLanes ? { lane: o.lane } : {}), name: o.name, description: o.description ?? "", color: o.color ?? "none", ...(o.complexity !== undefined ? { complexity: o.complexity } : {}), ...(o.due !== undefined ? { due: o.due } : {}) };
 }
 
 const uniques = (objets) => new Set(objets.map((o) => o.id)).size === objets.length;
 
-/** Texte d'un `.jkbn` → `{ columns, lanes, cards }` (`lanes` vide : pas de swimlanes), ou `null` s'il n'est pas lisible. Un texte vide est un kanban vide. */
+/** Texte d'un `.jkbn` → `{ numbering?, columns, lanes, cards }` (`lanes` vide : pas de swimlanes ; `numbering` absent si vide), ou `null` s'il n'est pas lisible. Un texte vide est un kanban vide. */
 export function lireJkbn(texte) {
   if (texte.trim() === "") return { columns: [], lanes: [], cards: [] };
   let brut;
@@ -54,6 +55,7 @@ export function lireJkbn(texte) {
   }
   if (!estObjet(brut) || brut.version !== 1 || !Array.isArray(brut.columns) || !Array.isArray(brut.cards)) return null;
   if (brut.lanes !== undefined && !Array.isArray(brut.lanes)) return null;
+  if (brut.numbering !== undefined && typeof brut.numbering !== "string") return null;
   const columns = lireListe(brut.columns);
   const lanes = lireListe(brut.lanes ?? []);
   if (!columns || !lanes) return null;
@@ -64,16 +66,20 @@ export function lireJkbn(texte) {
     cards.push(c);
   }
   if (!uniques([...columns, ...lanes, ...cards])) return null;
+  const numeros = cards.filter((c) => c.number !== undefined).map((c) => c.number);
+  if (new Set(numeros).size !== numeros.length) return null;
   const colonnes = new Set(columns.map((c) => c.id));
   const nages = new Set(lanes.map((l) => l.id));
   if (cards.some((c) => !colonnes.has(c.column) || (lanes.length > 0 && !nages.has(c.lane)))) return null;
-  return { columns, lanes, cards };
+  return { ...(brut.numbering ? { numbering: brut.numbering } : {}), columns, lanes, cards };
 }
 
 const ligneNommee = (o) => ligne(o, ["id", "name"]);
 
 function ligneCarte(c) {
-  const cles = ["id", "column"];
+  const cles = ["id"];
+  if (c.number !== undefined) cles.push("number");
+  cles.push("column");
   if (c.lane !== undefined) cles.push("lane");
   cles.push("name");
   if (c.description) cles.push("description");
@@ -83,12 +89,28 @@ function ligneCarte(c) {
   return ligne(c, cles);
 }
 
-/** Document → texte du fichier, toujours écrit de la même façon. */
+/** Identifiant affiché d'une carte : `{n}` remplacé partout par le numéro, sinon le numéro ajouté à la fin ; `null` sans modèle (espaces retirés) ou sans numéro. */
+export function identifiant(modele, numero) {
+  const m = (modele ?? "").trim();
+  if (m === "" || numero === undefined || numero === null) return null;
+  return m.includes("{n}") ? m.replaceAll("{n}", String(numero)) : m + numero;
+}
+
+// Avec un modèle non vide, chaque carte sans numéro reçoit le plus grand numéro plus 1, dans l'ordre de `cards`.
+function numeroter(doc) {
+  if ((doc.numbering ?? "").trim() === "") return doc.cards;
+  let suivant = Math.max(0, ...doc.cards.map((c) => c.number ?? 0)) + 1;
+  return doc.cards.map((c) => (c.number === undefined ? { ...c, number: suivant++ } : c));
+}
+
+/** Document → texte du fichier, toujours écrit de la même façon ; numérote les cartes si le kanban a un modèle. */
 export function ecrireJkbn(doc) {
+  const cartes = numeroter(doc);
   const parties = [liste("columns", doc.columns.map(ligneNommee))];
   if ((doc.lanes ?? []).length > 0) parties.push(liste("lanes", doc.lanes.map(ligneNommee)));
-  parties.push(liste("cards", doc.cards.map(ligneCarte)));
-  return `{\n  "version": 1,\n${parties.join(",\n")}\n}\n`;
+  parties.push(liste("cards", cartes.map(ligneCarte)));
+  const modele = doc.numbering ? `  "numbering": ${JSON.stringify(doc.numbering)},\n` : "";
+  return `{\n  "version": 1,\n${modele}${parties.join(",\n")}\n}\n`;
 }
 
 /** Plus petit `<prefixe><n>` (n ≥ 1) qui n'est pas pris : `col`, `lane` ou `card`. */
@@ -186,8 +208,8 @@ export function deplacerCarte(doc, id, { column, lane, avant = null }) {
 }
 
 // Carte dans la case `{ column, lane }` : `lane` seulement s'il y a des swimlanes.
-function carteDans(doc, { id, name, description, color, complexity, due }, column, lane) {
-  return { id, column, ...((doc.lanes ?? []).length > 0 ? { lane } : {}), name, description, color, ...(complexity ? { complexity } : {}), ...(due ? { due } : {}) };
+function carteDans(doc, { id, number, name, description, color, complexity, due }, column, lane) {
+  return { id, ...(number !== undefined ? { number } : {}), column, ...((doc.lanes ?? []).length > 0 ? { lane } : {}), name, description, color, ...(complexity ? { complexity } : {}), ...(due ? { due } : {}) };
 }
 
 function verifierCase(doc, column, lane, nom) {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ajouterCarte, ajouterColonne, ajouterSwimlane, changerCarte, deplacerCarte, ecrireJkbn, lireJkbn, nouvelId, renommer, supprimerCarte, supprimerColonne, supprimerSwimlane } from "./jkbn.js";
+import { ajouterCarte, ajouterColonne, ajouterSwimlane, changerCarte, deplacerCarte, ecrireJkbn, identifiant, lireJkbn, nouvelId, renommer, supprimerCarte, supprimerColonne, supprimerSwimlane } from "./jkbn.js";
 import { estKanban } from "./onglets-fichiers.js";
 
 const VIDE = '{\n  "version": 1,\n  "columns": [],\n  "cards": []\n}\n';
@@ -199,5 +199,61 @@ describe("complexité et échéance (REQ-218)", () => {
     const garde = changerCarte(lireJkbn(ECHEANCE), "card1", { name: "N", description: "", color: "none" });
     expect(garde.cards[0]).toMatchObject({ complexity: "M", due: "2026-03-12" });
     expect(ajouterCarte(lireJkbn(DEUX), { column: "col1", name: "T" }).cards.at(-1)).not.toHaveProperty("complexity");
+  });
+});
+
+const NUM = DEUX.replace('  "columns"', '  "numbering": "T-{n}",\n  "columns"').replace('"id": "card1", ', '"id": "card1", "number": 1, ').replace('"id": "card2", ', '"id": "card2", "number": 2, ');
+
+describe("numérotation (REQ-222)", () => {
+  test("REQ222_AC1 octet près, modèle vide, refus", () => {
+    const doc = lireJkbn(NUM);
+    expect(doc.numbering).toBe("T-{n}");
+    expect(doc.cards.map((c) => c.number)).toEqual([1, 2]);
+    expect(ecrireJkbn(doc)).toBe(NUM);
+    expect(NUM).toContain('  "version": 1,\n  "numbering": "T-{n}",\n  "columns"');
+    const vide = lireJkbn(NUM.replace('"T-{n}"', '""'));
+    expect(vide).not.toBeNull();
+    expect(ecrireJkbn(vide)).not.toContain("numbering");
+    for (const [de, vers] of [
+      ['"numbering": "T-{n}"', '"numbering": 3'],
+      ['"number": 1', '"number": 0'],
+      ['"number": 1', '"number": "1"'],
+      ['"number": 1', '"number": 1.5'],
+      ['"number": 1', '"number": 2'],
+    ]) expect(lireJkbn(NUM.replace(de, vers)), vers).toBeNull();
+  });
+
+  test("REQ222_AC3 identifiant, numéro gardé, nouveau numéro, modèle vidé", () => {
+    expect(identifiant("T-{n}", 1)).toBe("T-1");
+    expect(identifiant("BUG-", 1)).toBe("BUG-1");
+    expect(identifiant("{n}/{n}", 3)).toBe("3/3");
+    expect(identifiant(" T-{n} ", 4)).toBe("T-4");
+    expect(identifiant("", 1)).toBeNull();
+    expect(identifiant("   ", 1)).toBeNull();
+    expect(identifiant(undefined, 1)).toBeNull();
+    expect(identifiant("T-", undefined)).toBeNull();
+    let doc = lireJkbn(NUM);
+    doc = deplacerCarte(doc, "card1", { column: "col2" });
+    expect(doc.cards.find((c) => c.id === "card1").number).toBe(1);
+    doc = ajouterCarte(doc, { column: "col1", name: "Tester" });
+    expect(lireJkbn(ecrireJkbn(doc)).cards.at(-1).number).toBe(3);
+    doc = supprimerCarte(lireJkbn(ecrireJkbn(doc)), "card3");
+    expect(lireJkbn(ecrireJkbn(ajouterCarte(doc, { column: "col1", name: "N" }))).cards.at(-1).number).toBe(3);
+    doc = supprimerCarte(lireJkbn(ecrireJkbn(doc)), "card2");
+    expect(lireJkbn(ecrireJkbn(ajouterCarte(doc, { column: "col1", name: "N" }))).cards.at(-1).number).toBe(2);
+    const sans = ecrireJkbn({ ...lireJkbn(NUM), numbering: undefined });
+    expect(sans).not.toContain("numbering");
+    expect(sans).toContain('"number": 2');
+    const blanc = ecrireJkbn({ ...lireJkbn(DEUX), numbering: "  " });
+    expect(blanc).not.toContain('"number"');
+  });
+
+  test("REQ222_AC4 carte sans numéro lue sans identifiant, numérotée à l'écriture", () => {
+    const texte = NUM.replace('"number": 1, ', "").replace('"number": 2', '"number": 5');
+    const doc = lireJkbn(texte);
+    expect(doc.cards[0]).not.toHaveProperty("number");
+    expect(identifiant(doc.numbering, doc.cards[0].number)).toBeNull();
+    expect(identifiant(doc.numbering, doc.cards[1].number)).toBe("T-5");
+    expect(ecrireJkbn(doc)).toContain('"id": "card1", "number": 6, ');
   });
 });
