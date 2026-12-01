@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, tailleStable, temoin, attendre, avancer } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, tailleStable, temoin, attendre, avancer, saisir, lacher } from "./aides.js";
 import { lancerFauxProvider, reponse, reponseFlux } from "./faux-provider.js";
 
 let yaide;
@@ -1759,4 +1759,123 @@ test("REQ173_AC1_parcours_133_toasts_du_debut_et_de_la_fin_d_un_tour_declenche",
   liberer();
   await avancer(page, () => expect(toasts.getByRole("status").filter({ hasText: "Relecteur a terminé : fichier `docs/a.md` modifié." })).toHaveCount(1), { pas: 3000, timeout: 20000 });
   await expect(page.locator(".cm-content:visible")).toBeFocused();
+});
+
+test("REQ221_AC1_AC8_AC10_parcours_181_un_agent_a_droite_puis_agent_2_dans_son_groupe", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
+  await agentPret(page, [reponse({ texte: "Bonjour.", tokens: 100 })]);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne("README.md") }).click();
+  await expect(page.getByRole("tab", { name: /^README\.md/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("banner").getByRole("button", { name: "Replier le panneau" }).click();
+  await rail(page, "Agent").click();
+  const groupes = page.locator(".cadre-groupe");
+  await expect(groupes).toHaveCount(2);
+  const [g, d] = await groupes.evaluateAll((l) => l.map((e) => e.getBoundingClientRect().toJSON()));
+  expect(Math.abs(g.width - d.width)).toBeLessThanOrEqual(1);
+  expect(d.x).toBeGreaterThan(g.x);
+  const droite = groupes.nth(1);
+  const gauche = groupes.nth(0);
+  await expect(droite.getByRole("tab")).toHaveCount(1);
+  await expect(droite.getByRole("tab", { name: "Agent", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(gauche.getByRole("tab", { name: /^README\.md/ })).toHaveAttribute("aria-selected", "true");
+  await expect(champMessage(page)).toBeFocused();
+  // AC-221-8 : seul « Agent » porte le filet, les barres sont nommées, un filet de 1 px sépare les groupes.
+  const filet = (t) => t.evaluate((e) => getComputedStyle(e.closest(".onglet-cellule")).boxShadow);
+  expect(await filet(droite.getByRole("tab", { name: "Agent", exact: true }))).toMatch(/ 2px /);
+  expect(await filet(gauche.getByRole("tab", { name: /^README\.md/ }))).toBe("none");
+  await expect(gauche.getByRole("tab", { name: /^README\.md/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tablist", { name: "Fichiers ouverts, groupe 1" })).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Fichiers ouverts, groupe 2" })).toBeVisible();
+  // Filet de 1 px en --line sur toute la hauteur de l'éditeur ; la barre d'état n'affiche ni position ni langage.
+  const separation = await page.locator(".cadre-decoupe > .poignee-groupe").evaluate((e) => {
+    const sonde = document.createElement("i");
+    sonde.style.background = "var(--line)";
+    document.body.append(sonde);
+    const ligne = getComputedStyle(sonde).backgroundColor;
+    sonde.remove();
+    const s = getComputedStyle(e, "::after");
+    return { largeur: s.width, ligne: s.backgroundColor === ligne, hauteur: e.getBoundingClientRect().height };
+  });
+  expect([separation.largeur, separation.ligne]).toEqual(["1px", true]);
+  expect(Math.abs(separation.hauteur - g.height)).toBeLessThanOrEqual(1);
+  await expect(page.locator(".ya-status-position")).toBeHidden();
+  await expect(page.locator(".ya-status-langage")).toBeHidden();
+  // AC-221-10 : le champ prend la largeur du groupe moins 24 px ; rien ne déborde.
+  const champ = await champMessage(page).boundingBox();
+  const dr = await droite.boundingBox();
+  expect(Math.abs(champ.width - (dr.width - 24))).toBeLessThanOrEqual(1);
+  expect(Math.abs(champ.x - dr.x - 12)).toBeLessThanOrEqual(1);
+  expect(await page.getByRole("log", { name: "Conversation" }).evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  expect(await droite.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  await champMessage(page).fill("Salut");
+  await page.keyboard.press("Enter");
+  await patienter(page, () => expect(fil(page).getByText("Bonjour.")).toBeVisible({ timeout: 300 }));
+  // Un second clic : « Agent 2 » rejoint « Agent », sans nouveau groupe.
+  await gauche.getByRole("tab", { name: /^README\.md/ }).click();
+  await rail(page, "Agent").click();
+  await expect(groupes).toHaveCount(2);
+  await expect(droite.getByRole("tab")).toHaveCount(2);
+  await expect(ongletAgent(page, 2)).toHaveAttribute("aria-selected", "true");
+  // Rechargement : les deux groupes reviennent.
+  await page.reload();
+  await expect(groupes).toHaveCount(2);
+  await expect(groupes.nth(1).getByRole("tab", { name: "Agent", exact: true })).toBeVisible(); // une conversation vide n'est pas gardée
+  await expect(champMessage(page)).toBeFocused();
+  await expect(groupes.nth(1).getByRole("tablist")).not.toHaveAttribute("data-courant", "false");
+  await expect(groupes.nth(0).getByRole("tablist")).toHaveAttribute("data-courant", "false");
+  // Un seul groupe, sans découpe, quand rien n'est ouvert.
+  for (const nom of ["Agent", "README.md"]) await page.getByRole("button", { name: `Fermer ${nom}`, exact: true }).click();
+  await expect(groupes).toHaveCount(1);
+  await expect(groupes.getByRole("tab")).toHaveCount(0);
+  await rail(page, "Agent").click();
+  await expect(groupes).toHaveCount(1);
+  await expect(ongletAgent(page, 1)).toHaveAttribute("aria-selected", "true");
+});
+
+test("REQ221_AC9_parcours_182_trois_groupes_hauteurs_egales_a_gauche", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
+  await agentPret(page);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne("AGENTS.md") }).click();
+  await page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne("README.md") }).click();
+  await expect(page.getByRole("tab", { name: /^README\.md/ })).toHaveAttribute("aria-selected", "true");
+  const groupes = page.locator(".cadre-groupe");
+  // README.md sur le côté bas du groupe : deux groupes l'un sur l'autre.
+  await saisir(page, page.getByRole("tab", { name: /^README\.md/ }));
+  // La mise en page de README.md peut bouger encore : on mesure à nouveau à chaque essai.
+  await avancer(
+    page,
+    async () => {
+      const corps = await groupes.first().boundingBox();
+      await page.mouse.move(corps.x + corps.width / 2, corps.y + corps.height - 12, { steps: 8 });
+      await expect(groupes.first().locator('[data-depot="bas"]')).toHaveCount(1, { timeout: 300 });
+    },
+    { pas: 100 },
+  );
+  await lacher(page);
+  await expect(groupes).toHaveCount(2);
+  await rail(page, "Agent").click();
+  await expect(groupes).toHaveCount(3);
+  await expect(page.getByRole("tablist", { name: "Fichiers ouverts, groupe 1" })).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Fichiers ouverts, groupe 2" })).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Fichiers ouverts, groupe 3" })).toBeVisible();
+  const [haut, bas, agent] = await groupes.evaluateAll((l) => l.map((e) => e.getBoundingClientRect().toJSON()));
+  expect(Math.abs(haut.height - bas.height)).toBeLessThanOrEqual(1);
+  expect(agent.x).toBeGreaterThan(haut.x + haut.width - 2);
+  // Tab va de la barre du groupe 1 à celles des groupes 2 puis 3 (l'éditeur garde Tab : Échap puis Tab en sort).
+  await groupes.nth(0).getByRole("tab", { selected: true }).focus();
+  const vus = ["Fichiers ouverts, groupe 1"];
+  for (let i = 0; i < 80 && vus.length < 3; i++) {
+    if (await page.evaluate(() => !!document.activeElement?.closest(".cm-content"))) await page.keyboard.press("Escape");
+    await page.keyboard.press("Tab");
+    const nom = await page.evaluate(() => document.activeElement?.closest("[role=tablist]")?.getAttribute("aria-label") ?? null);
+    if (nom?.startsWith("Fichiers ouverts") && !vus.includes(nom)) vus.push(nom);
+  }
+  expect(vus).toEqual(["Fichiers ouverts, groupe 1", "Fichiers ouverts, groupe 2", "Fichiers ouverts, groupe 3"]);
+  // L'ordre de Tab suit l'ordre du document : barres 1, 2, 3, chacune avec un onglet atteignable.
+  const barresTab = await page.getByRole("tablist").evaluateAll((l) => l.filter((e) => e.closest(".cadre-groupe")).map((e) => [e.getAttribute("aria-label"), e.querySelector("[role=tab][tabindex='0']") !== null]));
+  expect(barresTab).toEqual([["Fichiers ouverts, groupe 1", true], ["Fichiers ouverts, groupe 2", true], ["Fichiers ouverts, groupe 3", true]]);
+  const [b1, , b3] = [0, 1, 2].map((i) => groupes.nth(i).getByRole("tablist"));
+  expect(Math.abs((await b3.boundingBox()).y - (await b1.boundingBox()).y)).toBeLessThanOrEqual(1);
 });

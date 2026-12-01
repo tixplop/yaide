@@ -3,7 +3,7 @@ import { cadre } from "../ui/cadre.js";
 import { ecrire, lire } from "../stockage.js";
 import { vueEditeur } from "./editeur.js";
 
-const faux = vi.hoisted(() => ({ vues: [], journal: [] }));
+const faux = vi.hoisted(() => ({ vues: [], journal: [], messages: [] }));
 vi.mock("./claude.js", () => ({
   vueClaude: (opts) => {
     const corps = document.createElement("div");
@@ -15,7 +15,16 @@ vi.mock("./claude.js", () => ({
   },
 }));
 vi.mock("./opencode.js", () => ({ vueOpencode: () => ({ corps: document.createElement("div"), focus() {}, detruire() {} }) }));
-vi.mock("./agent.js", () => ({ vueAgent: () => ({ corps: document.createElement("div"), focuser() {}, majListe() {}, relireReglages() {}, detruire() {} }) }));
+vi.mock("./agent.js", () => ({
+  vueAgent: (opts) => {
+    const corps = document.createElement("div");
+    const saisie = document.createElement("textarea");
+    saisie.setAttribute("aria-label", "Message à l'agent");
+    corps.append(saisie);
+    faux.messages.push(opts.message);
+    return { corps, focuser: () => saisie.focus(), majListe() {}, relireReglages() {}, detruire() {} };
+  },
+}));
 vi.mock("../stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: vi.fn(async () => undefined) }));
 
 Range.prototype.getClientRects ??= () => [];
@@ -35,6 +44,7 @@ afterEach(() => {
   editeurs = [];
   faux.vues.length = 0;
   faux.journal.length = 0;
+  faux.messages.length = 0;
   document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
@@ -782,4 +792,92 @@ test("REQ200_AC6_apres_un_rechargement_chaque_barre_a_le_meme_ordre", async () =
   const e2 = remonter();
   await e2.restaurer();
   expect(barres().map(noms)).toEqual(avant);
+});
+
+// ---- REQ-221 : un nouvel onglet Agent va sur la moitié droite de l'éditeur ----
+
+const rectOriginal = Element.prototype.getBoundingClientRect;
+function largeurEditeur(largeur) {
+  document.documentElement.style.setProperty("--largeur-editeur-min", "320px");
+  Element.prototype.getBoundingClientRect = function () {
+    if (this.classList?.contains("cadre-groupes")) return { left: 0, top: 0, width: largeur, height: 600, right: largeur, bottom: 600, x: 0, y: 0 };
+    return rectOriginal.call(this);
+  };
+}
+afterEach(() => {
+  Element.prototype.getBoundingClientRect = rectOriginal;
+});
+const racineDe = (e) => e.groupes();
+
+test("REQ221_AC1_AC3_AC7_REQ126_AC15_AC17_premier_agent_a_droite_puis_dans_son_groupe", () => {
+  largeurEditeur(1600);
+  const { e, surCourant } = monter(["main.rs", "README.md"]);
+  e.ouvrirAgent({ message: "Consulte `docs/a.md`." });
+  expect(barres().map(noms)).toEqual([["main.rs", "README.md"], ["Agent"]]);
+  expect(racineDe(e).sens).toBe("ligne");
+  expect(actifs()).toEqual(["README.md", "Agent"]);
+  expect(barres().map((b) => b.dataset.courant)).toEqual(["false", undefined]);
+  expect(document.activeElement.getAttribute("aria-label")).toBe("Message à l'agent");
+  expect(faux.messages).toEqual(["Consulte `docs/a.md`."]);
+  // Le groupe courant est à gauche : « Agent 2 » rejoint « Agent », sans nouveau groupe.
+  onglet("main.rs").dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  expect(barres().map((b) => b.dataset.courant)).toEqual([undefined, "false"]);
+  e.ouvrirAgent({});
+  expect(barres().map(noms)).toEqual([["main.rs", "README.md"], ["Agent", "Agent 2"]]);
+  expect(texteOnglet(barres()[1].querySelector("[aria-selected=true]"))).toBe("Agent 2");
+  expect(barres().map((b) => b.dataset.courant)).toEqual(["false", undefined]);
+  expect(surCourant).toHaveBeenCalled();
+  // Claude et opencode restent dans le groupe courant (AC-221-7).
+  onglet("main.rs").dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  e.ouvrirClaude({ id: "s1" });
+  e.ouvrirOpencode({ sessionId: "oc1" });
+  expect(barres().map(noms)).toEqual([["main.rs", "README.md", "Claude 1", "opencode 1"], ["Agent", "Agent 2"]]);
+});
+
+test("REQ221_AC4_agent_glisse_dans_le_groupe_de_main_rs_ou_dernier_groupe_a_agent", () => {
+  largeurEditeur(1600);
+  const { e } = monter(["main.rs"]);
+  e.ouvrirAgent({});
+  e.deplacer("\0agent:1", "g1", "centre");
+  expect(barres().map(noms)).toEqual([["main.rs", "Agent"]]);
+  e.ouvrirAgent({});
+  expect(barres().map(noms)).toEqual([["main.rs", "Agent", "Agent 2"]]);
+  // Deux groupes ont un onglet Agent : le dernier dans l'ordre de lecture reçoit le nouveau.
+  e.deplacer("\0agent:1", "g1", "gauche");
+  expect(barres().map(noms)).toEqual([["Agent"], ["main.rs", "Agent 2"]]);
+  e.ouvrirAgent({});
+  expect(barres().map(noms)).toEqual([["Agent"], ["main.rs", "Agent 2", "Agent 3"]]);
+});
+
+test("REQ221_AC2_deux_groupes_l_un_sur_l_autre_le_nouveau_prend_toute_la_hauteur_a_droite", () => {
+  largeurEditeur(1600);
+  const { e } = monter(["a.txt", "b.txt"]);
+  e.deplacer("b.txt", "g1", "bas");
+  e.ouvrirAgent({});
+  const r = racineDe(e);
+  expect(r.sens).toBe("ligne");
+  expect(r.sens === "ligne" && r.a.sens).toBe("colonne");
+  expect(r.b.id).toBeTruthy();
+  expect(barres().map(noms)).toEqual([["a.txt"], ["b.txt"], ["Agent"]]);
+  expect(barres().map((b) => b.getAttribute("aria-label"))).toEqual(["Fichiers ouverts, groupe 1", "Fichiers ouverts, groupe 2", "Fichiers ouverts, groupe 3"]);
+});
+
+test("REQ221_AC5_aucun_onglet_agent_dans_le_seul_groupe_sans_decoupe", () => {
+  largeurEditeur(1600);
+  const { e } = monter();
+  e.ouvrirAgent({});
+  expect(barres().map(noms)).toEqual([["Agent"]]);
+  expect(groupesDom()).toHaveLength(1);
+});
+
+test("REQ221_AC6_zone_de_moins_de_640_px_agent_dans_le_groupe_courant", () => {
+  largeurEditeur(639);
+  const { e } = monter(["main.rs"]);
+  e.ouvrirAgent({});
+  expect(barres().map(noms)).toEqual([["main.rs", "Agent"]]);
+  document.body.replaceChildren();
+  largeurEditeur(640);
+  const b = monter(["main.rs"]);
+  b.e.ouvrirAgent({});
+  expect(barres().map(noms)).toEqual([["main.rs"], ["Agent"]]);
 });

@@ -2,7 +2,7 @@ import { adresseApercu, arreterWorkflow, ouvrirClaude as relancerClaude, depubli
 import { decider, texteAttente } from "../brouillons.js";
 import { decisionDisque } from "../disque.js";
 import { formatable, formater as formaterTexte } from "../formatage.js";
-import { couper, feuilles, poserPart, retirerGroupe } from "../disposition.js";
+import { couper, feuilles, poserADroite, poserPart, retirerGroupe } from "../disposition.js";
 import { apresFermeture, cheminWorkflow, estImage, estKanban, estSous, estWhiteboard, garder, libelles, nomDe, plusPetitNumeroLibre, retrouver, suivreRenommage } from "../onglets-fichiers.js";
 import { bouton } from "../ui/bouton.js";
 import { dialogue } from "../ui/dialogue.js";
@@ -1440,12 +1440,31 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     return o;
   }
 
+  /** REQ-221 : le groupe d'arrivée d'un nouvel onglet Agent devient courant (créé sur la moitié droite si besoin ; rend alors les défilements à reposer). */
+  function choisirGroupeAgent() {
+    const ordre = feuilles(arbre).map((f) => f.id);
+    const avecAgent = ordre.filter((id) => liste.some((x) => x.conversationAgent && x.groupe === id));
+    if (avecAgent.length) return void passerA(avecAgent.at(-1));
+    if (liste.length === 0 && !diff) return;
+    const zoneEditeur = groupes.get(courant).barre.closest(".cadre-groupes");
+    const min = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--largeur-editeur-min"));
+    if (!zoneEditeur || !(zoneEditeur.getBoundingClientRect().width >= 2 * min)) return;
+    const defilements = relever();
+    const arrivee = `g${++numeroGroupe}`;
+    arbre = poserADroite(arbre, arrivee);
+    creerGroupe(arrivee);
+    passerA(arrivee);
+    return defilements;
+  }
+
   /** Ouvre « Agent <n> » (plus petit numéro libre) à droite des onglets, actif, le focus dans « Message à l'agent ». `equipe` : agents de la conversation. */
   function ouvrirAgent({ equipe, message } = {}) {
     dernierGeste++;
+    const defilements = choisirGroupeAgent();
     const o = creerAgent({ numero: plusPetitNumeroLibre(liste.filter((x) => x.conversationAgent).map((x) => x.numero)), equipe, message });
     actif = o.chemin;
     afficher();
+    if (defilements) poser(defilements);
     o.zone.vue.focus();
     garderListe();
   }

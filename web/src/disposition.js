@@ -28,6 +28,11 @@ export function couper(arbre, id, zone, nouvelId) {
   return remplacer(arbre);
 }
 
+/** Nouveau groupe sur la moitié droite de toute la zone ; l'arbre d'avant garde la moitié gauche (REQ-221). */
+export function poserADroite(arbre, nouvelId) {
+  return { sens: "ligne", a: arbre, b: { id: nouvelId, actif: null }, part: 0.5 };
+}
+
 export function retirerGroupe(arbre, id) {
   if (estFeuille(arbre)) return arbre;
   if (!estFeuille(arbre.a) || arbre.a.id !== id) {

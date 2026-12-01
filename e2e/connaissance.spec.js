@@ -156,6 +156,7 @@ test("REQ103_parcours_75_76_base_de_connaissance", async ({ page }) => {
     await page.keyboard.press("Escape");
 
     // REQ-108 (AC-108-1, AC-108-3, AC-108-10) : « # » dans « Message à l'agent » liste les collections.
+    // L'onglet Agent s'ouvre dans son groupe (REQ-221) : la liste suit la largeur du champ de ce groupe.
     await page.getByRole("button", { name: "Agent", exact: true }).click();
     const message = page.getByRole("textbox", { name: "Message à l'agent" });
     await message.click();

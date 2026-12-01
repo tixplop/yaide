@@ -485,6 +485,53 @@ test("REQ028_AC5_REQ059_AC2_A_depuis_les_onglets_ouvre_un_onglet_sans_deplier", 
   expect(vue.querySelector("aside h2").textContent).toBe("Fichiers");
 });
 
+test("REQ028_AC11_AC13_AC18_AC19_reperes_noms_des_aside_et_touches_sur_le_bouton_Agent", async () => {
+  fauxServeur();
+  const { vue } = monter();
+  for (const balise of ["header", "nav[aria-label=Panneaux]", "main", "footer"]) expect(vue.querySelectorAll(balise), balise).toHaveLength(1);
+  const asides = [...vue.querySelectorAll("aside")];
+  expect(asides).toHaveLength(2);
+  const nom = (a) => a.getAttribute("aria-label") ?? document.getElementById(a.getAttribute("aria-labelledby"))?.textContent;
+  expect(asides.map(nom)).toEqual(["Fichiers", "Agents"]);
+  expect(boutonAgentDe(vue).getAttribute("aria-keyshortcuts")).toBe("A");
+  boutonAgentDe(vue).focus();
+  for (const k of ["f", "r", "g"]) clavier(boutonAgentDe(vue), k);
+  expect(vue.querySelector("aside h2").textContent).toBe("Fichiers");
+  expect(vue.querySelectorAll(".agent-corps")).toHaveLength(0);
+  clavier(boutonAgentDe(vue), "a");
+  await vi.waitFor(() => expect(document.activeElement).toBe(champAgent(vue)));
+});
+
+test("REQ028_AC24_REQ221_AC1_A_sur_le_rail_ouvre_Agent_dans_un_groupe_a_droite", async () => {
+  fauxServeur({ fichiers: { "main.rs": "fn main() {}" } });
+  vi.mocked(lire).mockImplementation(async (cle) => (cle === "onglets" ? { liste: [{ chemin: "main.rs" }], actif: "main.rs" } : undefined));
+  const jeton = document.documentElement.style.getPropertyValue("--largeur-editeur-min");
+  document.documentElement.style.setProperty("--largeur-editeur-min", "320px");
+  const rect = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = function () {
+    return this.classList?.contains("cadre-groupes") ? { left: 0, top: 0, width: 1200, height: 600, right: 1200, bottom: 600, x: 0, y: 0 } : rect.call(this);
+  };
+  try {
+    const { vue } = monter();
+    await vi.waitFor(() => expect(vue.querySelector(".cadre-groupe [role=tab]")).not.toBeNull(), { timeout: 5000 });
+    const tab = vue.querySelector("nav [role=tab]");
+    tab.focus();
+    clavier(tab, "a");
+    await vi.waitFor(() => expect(document.activeElement).toBe(champAgent(vue)));
+    const groupes = [...vue.querySelectorAll(".cadre-groupe")];
+    expect(groupes).toHaveLength(2);
+    expect([...groupes[0].querySelectorAll("[role=tab]")].map((t) => t.getAttribute("aria-label"))).toEqual(["main.rs"]);
+    expect([...groupes[1].querySelectorAll("[role=tab]")].map((t) => t.getAttribute("aria-label"))).toEqual(["Agent"]);
+    expect(groupes[1].contains(document.activeElement)).toBe(true);
+    boutonAgentDe(vue).parentElement.dispatchEvent(new Event("pointerenter"));
+    await vi.waitFor(() => expect(document.querySelector("[role=tooltip]").textContent).toBe("Nouvelle session Agent (A)"));
+  } finally {
+    Element.prototype.getBoundingClientRect = rect;
+    document.documentElement.style.setProperty("--largeur-editeur-min", jeton);
+    vi.mocked(lire).mockImplementation(async () => undefined);
+  }
+});
+
 test("REQ028_AC12_REQ059_AC2_A_depuis_les_boutons_des_shells_et_depuis_Agent", async () => {
   fauxServeur();
   const { vue } = monter();

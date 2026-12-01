@@ -6,7 +6,7 @@ import { fermerInfoBulleDans, infoBulle } from "./info-bulle.js";
 import { appliquer as borneMouvement, bornesAria, limitesPoignee, partDe, partDepuis } from "../disposition.js";
 import { limites, poignee } from "./poignee.js";
 
-let compteurAgent = 0;
+let compteurTitre = 0;
 
 function zone(balise, classe, contenu) {
   const e = document.createElement(balise);
@@ -72,6 +72,8 @@ export function cadre({ barreTitre = {}, rail = {}, panneau = {}, agent = {}, ra
   if (panneau.titre) {
     const h = zone("h2", "cadre-panneau-titre ya-panel-title");
     h.textContent = panneau.titre;
+    h.id = `cadre-panneau-titre-${++compteurTitre}`;
+    aside.setAttribute("aria-labelledby", h.id);
     aside.append(zone("div", "ya-panel-head", [h, panneau.repli]));
   }
   if (panneau.entete) aside.append(panneau.entete);
@@ -82,7 +84,7 @@ export function cadre({ barreTitre = {}, rail = {}, panneau = {}, agent = {}, ra
   if (!avec.agents) {
     // Pas de colonne de l'agent.
   } else if (agent.titre) {
-    titreAgent.id = `cadre-agent-titre-${++compteurAgent}`;
+    titreAgent.id = `cadre-agent-titre-${++compteurTitre}`;
     titreAgent.textContent = agent.titre;
     colonneAgent.setAttribute("aria-labelledby", titreAgent.id);
     colonneAgent.append(zone("div", "ya-panel-head", [titreAgent, agent.repli]));

@@ -1259,7 +1259,7 @@ test("REQ126_AC3_message_initial_avec_une_equipe", async () => {
   expect(statut(vue)).toEqual(["Relecteur attend Anthropic…"]);
 });
 
-test("REQ126_AC8_message_initial_refuse_reste_dans_le_champ", async () => {
+test("REQ126_AC8_AC16_message_initial_refuse_reste_dans_le_champ", async () => {
   const sans = await monter({ profils: [], message: MESSAGE });
   expect(sans.api.envoyerMessage).not.toHaveBeenCalled();
   expect(champ(sans.vue).value).toBe(MESSAGE);

@@ -9,6 +9,7 @@ import {
   minimum,
   partDe,
   partDepuis,
+  poserADroite,
   placeVisee,
   poserPart,
   retirerGroupe,
@@ -255,5 +256,17 @@ describe("disposition", () => {
     expect(limitesPoignee({ noeud, S: 500, min: MIN })).toEqual({ min: 120, max: 379 });
     expect(partDepuis({ taille: 100, S: 501, sens: "ligne" })).toBe(0.2);
     expect(partDepuis({ taille: 100, S: 501, sens: "colonne" })).toBe(0.8);
+  });
+});
+
+describe("poserADroite (REQ-221)", () => {
+  it("REQ221_AC2_nouvelle_racine_a_droite_l_arbre_d_avant_intact_en_a", () => {
+    const avant = couper({ id: "g1", actif: null }, "g1", "bas", "g2");
+    const copie = JSON.parse(JSON.stringify(avant));
+    const r = poserADroite(avant, "g3");
+    expect(r).toEqual({ sens: "ligne", a: avant, b: { id: "g3", actif: null }, part: 0.5 });
+    expect(r.a).toBe(avant);
+    expect(avant).toEqual(copie);
+    expect(feuilles(r).map((f) => f.id)).toEqual(["g1", "g2", "g3"]);
   });
 });

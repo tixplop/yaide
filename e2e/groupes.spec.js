@@ -375,10 +375,10 @@ test("REQ079_AC18_AC20_AC33_rechargement_et_quatre_groupes", async ({ page }) =>
     expect(mesure).toEqual({ visible: true, sous: true, deborde: false });
   }
 
-  // AC-079-33, dernière phrase : un onglet Agent dans un groupe de 450 px prend toute la largeur, moins 12 px de chaque côté.
+  // AC-079-33, dernière phrase (l'onglet Agent s'ouvre dans un nouveau groupe, REQ-221) : un onglet Agent dans un groupe prend toute la largeur, moins 12 px de chaque côté.
   await page.getByRole("button", { name: "Agent", exact: true }).click();
-  await expect(onglet(page, /^Agent \d/)).toHaveAttribute("aria-selected", "true");
-  const agent = groupeDe(page, /^Agent \d/);
+  await expect(onglet(page, /^Agent/)).toHaveAttribute("aria-selected", "true");
+  const agent = groupeDe(page, /^Agent/);
   const marges = await agent.evaluate((g) => {
     const r = g.getBoundingClientRect();
     const corps = g.querySelector(".agent-corps");
@@ -393,7 +393,7 @@ test("REQ079_AC18_AC20_AC33_rechargement_et_quatre_groupes", async ({ page }) =>
     };
   });
   expect(marges).toEqual({ deborde: false, parties: [[12, 12], [12, 12], [12, 12]] });
-  await page.getByRole("button", { name: /^Fermer Agent \d/ }).click();
+  await page.getByRole("button", { name: "Fermer Agent", exact: true }).click();
 
   // Quatre groupes : opencode 2 sous main.rs, opencode 1 sous README.md (fenêtre agrandie pour que les côtés soient des cibles).
   await page.setViewportSize({ width: 1700, height: 1000 });

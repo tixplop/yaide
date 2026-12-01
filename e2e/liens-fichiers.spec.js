@@ -34,7 +34,7 @@ test("REQ087_parcours_59_60_liens_fichiers", async ({ page }) => {
     await api(page, "PUT", "/api/agent/profils", { nom: "sonnet", provider: "anthropic", modele: "claude-sonnet-4-5", fenetre: 200000, defaut: true });
     await page.reload();
 
-    // args.rs est déjà ouvert ; l'onglet Agent s'ouvre à côté.
+    // args.rs est déjà ouvert ; l'onglet Agent s'ouvre seul dans un nouveau groupe, sur la moitié droite (REQ-221).
     await page.getByRole("treeitem", { name: nomLigne("src") }).click();
     await page.getByRole("treeitem", { name: nomLigne("args.rs") }).click();
     const ongletArgs = page.getByRole("tab", { name: nomLigne("args.rs") });
@@ -42,6 +42,7 @@ test("REQ087_parcours_59_60_liens_fichiers", async ({ page }) => {
     await page.getByRole("button", { name: "Agent", exact: true }).click();
     const ongletAgent = page.getByRole("tab", { name: "Agent", exact: true });
     await expect(ongletAgent).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".cadre-groupe")).toHaveCount(2);
     await champMessage(page).fill("Où est le défaut ?");
     await page.keyboard.press("Enter");
 

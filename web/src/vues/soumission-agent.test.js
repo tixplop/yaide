@@ -93,7 +93,7 @@ test("REQ126_AC9_Annuler_et_Echap_ferment_et_rendent_le_focus", async () => {
   expect(a.surSoumettre).not.toHaveBeenCalled();
 });
 
-test("REQ126_AC10_AC11_envoi_puis_coupure_dans_le_dialogue_puis_retour", async () => {
+test("REQ126_AC10_AC11_AC14_envoi_puis_coupure_dans_le_dialogue_puis_retour", async () => {
   let fin;
   const surSoumettre = vi.fn(() => new Promise((r) => (fin = r)));
   await ouvrir({ surSoumettre });
