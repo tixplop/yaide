@@ -272,13 +272,15 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
 
   /** Nom d'un onglet Agent d'après les agents de sa conversation (REQ-078) : `{ libelle, icone }` ou `{ libelle, avatar }` (celui du premier agent). */
   const nomAgent = (x) => (x.equipe ? { libelle: x.equipe.map((a) => a.nom).join(", "), avatar: { avatar: x.equipe[0].avatar, nom: x.equipe[0].nom, couleur: x.equipe[0].couleur } } : { libelle: "Agent", icone: "bot" });
+  /** Le numéro 1 d'un onglet Agent n'est pas affiché (REQ-078) : « Agent », puis « Agent 2 ». */
+  const numeroAgent = (x) => (x.numero === 1 ? undefined : x.numero);
   const nomComplet = (n) => (n.numero === undefined ? n.libelle : `${n.libelle} ${n.numero}`);
 
   /** Nom d'origine de l'onglet de diff. */
   const nomDiffOrigine = () => `${nomDe(diff.chemin)} (diff)`;
 
   /** Nom d'un onglet Agent : celui que l'utilisateur lui a donné (REQ-208), sinon ses agents suivis de son numéro. */
-  const nomOngletAgent = (x) => x.nomDonne ?? nomComplet({ ...nomAgent(x), numero: x.numero });
+  const nomOngletAgent = (x) => x.nomDonne ?? nomComplet({ ...nomAgent(x), numero: numeroAgent(x) });
 
   /** `Map` onglet -> `{ libelle, detail }` : le nom donné par l'utilisateur (REQ-208), sans dossier ni numéro, sinon le nom d'origine. */
   function nomsOnglets() {
@@ -289,7 +291,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   function nomsOrigine() {
     const fichiers = liste.filter(estFichier);
     const noms = libelles(fichiers.map((x) => x.chemin));
-    const autre = (x) => (x.workflow ? { libelle: x.nom } : x.claude ? { libelle: `Claude ${x.numero}` } : x.conversationAgent ? { ...nomAgent(x), numero: x.numero } : { libelle: x.agent ?? `opencode ${x.numero}` });
+    const autre = (x) => (x.workflow ? { libelle: x.nom } : x.claude ? { libelle: `Claude ${x.numero}` } : x.conversationAgent ? { ...nomAgent(x), numero: numeroAgent(x) } : { libelle: x.agent ?? `opencode ${x.numero}` });
     return new Map(liste.map((x) => [x, estFichier(x) ? noms[fichiers.indexOf(x)] : autre(x)]));
   }
 

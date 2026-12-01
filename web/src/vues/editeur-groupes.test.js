@@ -251,10 +251,10 @@ test("REQ079_AC11_nouvel_onglet_et_clic_arbre_sans_doublon", () => {
   e.ouvrirClaude({ id: "s1" });
   e.ouvrirAgent({});
   e.ouvrirOpencode({ sessionId: "oc1" });
-  expect(barres().map(noms)).toEqual([["a.txt"], ["b.txt", "c.txt", "Claude 1", "Agent 1", "opencode 1"]]);
+  expect(barres().map(noms)).toEqual([["a.txt"], ["b.txt", "c.txt", "Claude 1", "Agent", "opencode 1"]]);
   // Clic dans l'arborescence sur un fichier ouvert dans l'autre groupe : il s'y active, ce groupe devient courant, sans doublon.
   e.ouvrir({ chemin: "a.txt", contenu: "a", version: "1" });
-  expect(barres().map(noms)).toEqual([["a.txt"], ["b.txt", "c.txt", "Claude 1", "Agent 1", "opencode 1"]]);
+  expect(barres().map(noms)).toEqual([["a.txt"], ["b.txt", "c.txt", "Claude 1", "Agent", "opencode 1"]]);
   expect(barres().map((b) => b.dataset.courant)).toEqual([undefined, "false"]);
   e.ouvrir({ chemin: "z.txt", contenu: "z", version: "1" });
   expect(barres().map(noms)[0]).toEqual(["a.txt", "z.txt"]);

@@ -40,7 +40,7 @@ test("REQ087_parcours_59_60_liens_fichiers", async ({ page }) => {
     const ongletArgs = page.getByRole("tab", { name: nomLigne("args.rs") });
     await expect(ongletArgs).toHaveAttribute("aria-selected", "true");
     await page.getByRole("button", { name: "Agent", exact: true }).click();
-    const ongletAgent = page.getByRole("tab", { name: "Agent 1", exact: true });
+    const ongletAgent = page.getByRole("tab", { name: "Agent", exact: true });
     await expect(ongletAgent).toHaveAttribute("aria-selected", "true");
     await champMessage(page).fill("Où est le défaut ?");
     await page.keyboard.press("Enter");
@@ -65,7 +65,7 @@ test("REQ087_parcours_59_60_liens_fichiers", async ({ page }) => {
     await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest(".cm-content") && document.activeElement.closest(".cm-editor") !== null)).toBe(true);
     expect(await page.evaluate(() => document.activeElement?.closest("[aria-label]")?.getAttribute("aria-label"))).toBe("Éditeur args.rs");
 
-    // Retour sur « Agent 1 » : le brouillon est gardé.
+    // Retour sur « Agent » : le brouillon est gardé.
     await ongletAgent.click();
     await expect(champMessage(page)).toHaveValue("brouillon gardé");
 

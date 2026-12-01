@@ -544,19 +544,19 @@ test("REQ078_AC11_onglet_agent_icone_bot_croix_sans_statut", () => {
     surFermer,
     onglets: [
       { id: "a", libelle: "a.rs", fermable: true },
-      { id: "ag-1", libelle: "Agent 1", icone: "bot", titre: "Agent dans ~/code/projet", fermable: true },
+      { id: "ag-1", libelle: "Agent", icone: "bot", titre: "Agent dans ~/code/projet", fermable: true },
     ],
   });
   const s = tab(r, 1);
-  expect(s.textContent).toBe("Agent 1");
+  expect(s.textContent).toBe("Agent");
   expect(s.title).toBe("Agent dans ~/code/projet");
-  expect(s.getAttribute("aria-label")).toBe("Agent 1");
+  expect(s.getAttribute("aria-label")).toBe("Agent");
   expect(s.querySelector('[data-icone="bot"]')).not.toBeNull();
   expect(s.hasAttribute("data-modifie")).toBe(false);
   expect(s.querySelector(".onglet-question")).toBeNull();
   expect(s.querySelector('[class*="onglet-statut-"]')).toBeNull();
   const croix = r.querySelectorAll(".onglet-cellule")[1].querySelector(".onglet-fermer");
-  expect(croix.getAttribute("aria-label")).toBe("Fermer Agent 1");
+  expect(croix.getAttribute("aria-label")).toBe("Fermer Agent");
   croix.click();
   expect(surFermer).toHaveBeenLastCalledWith("ag-1", "croix");
 });

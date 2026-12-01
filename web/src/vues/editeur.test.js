@@ -1353,11 +1353,11 @@ test("REQ078_AC5_conversation_deja_ouverte_active_son_onglet", () => {
   faux.ag[0].surConversation("c1");
   expect(actifNom()).toBe("Agent 2");
   expect(faux.ag[1].surDejaOuverte("c1")).toBe(true);
-  expect(actifNom()).toBe("Agent 1");
+  expect(actifNom()).toBe("Agent");
   expect(document.activeElement).toBe(faux.ag[0].champ);
   expect(faux.ag[1].surDejaOuverte("autre")).toBe(false);
-  expect(actifNom()).toBe("Agent 1");
-  expect(nomsOnglets()).toEqual(["Agent 1", "Agent 2"]);
+  expect(actifNom()).toBe("Agent");
+  expect(nomsOnglets()).toEqual(["Agent", "Agent 2"]);
 });
 
 test("REQ078_AC5_autre_conversation_dans_l_onglet_courant", async () => {
@@ -1379,7 +1379,7 @@ test("REQ078_AC6_retour_avec_conversation_et_vide", async () => {
   gardes([agGarde(1, "c1"), agGarde(2)], "\0agent:2");
   const { e } = monterAg({}, true);
   await e.restaurer();
-  expect(nomsOnglets()).toEqual(["Agent 1", "Agent 2"]);
+  expect(nomsOnglets()).toEqual(["Agent", "Agent 2"]);
   expect(actifNom()).toBe("Agent 2");
   expect(faux.ag[0].conversation).toBe("c1");
   expect(faux.ag[0].equipe).toBeUndefined();
@@ -1397,7 +1397,7 @@ test("REQ078_AC6_conversation_disparue_onglet_vide", async () => {
   faux.ag[0].surConversation(null);
   const g = await derniereGarde();
   expect(g.liste).toEqual([agGarde(1, null)]);
-  expect(nomsOnglets()).toEqual(["Agent 1"]);
+  expect(nomsOnglets()).toEqual(["Agent"]);
 });
 
 test("REQ078_AC7_fermer_sans_question_ni_requete", async () => {
@@ -1407,7 +1407,7 @@ test("REQ078_AC7_fermer_sans_question_ni_requete", async () => {
   e.ouvrirAgent();
   faux.ag[0].surConversation("c1");
   fetch.mockClear();
-  croix("Agent 1").click();
+  croix("Agent").click();
   expect(nomsOnglets()).toEqual(["Agent 2", "Agent 3"]);
   expect(faux.ag[0].detruire).toHaveBeenCalled();
   e.definirEtat("coupe");
@@ -1448,7 +1448,7 @@ test("REQ078_AC9_onglet_affiche_compte_comme_precedent", async () => {
   gardes([agGarde(1, "c1"), claudeGarde("c", 1), fichierGarde("b.txt")], "b.txt");
   const { e } = monterAg({ claude: false }, true);
   await e.restaurer();
-  expect(nomsOnglets()).toEqual(["Agent 1", "b.txt"]);
+  expect(nomsOnglets()).toEqual(["Agent", "b.txt"]);
   const { ecrire } = await import("../stockage.js");
   ecrire.mockClear();
   e.ouvrirAgent();
@@ -1474,14 +1474,14 @@ test("REQ078_AC20_focus_apres_fermeture_d_un_onglet_agent", () => {
   e.ouvrirAgent();
   // Croix d'un onglet inactif : rien ne change.
   const actifAvant = document.activeElement;
-  croix("Agent 1").click();
+  croix("Agent").click();
   expect(actifNom()).toBe("Agent 2");
   expect(document.activeElement).toBe(actifAvant);
   e.ouvrirAgent();
-  expect(nomsOnglets()).toEqual(["Agent 2", "Agent 1"]);
+  expect(nomsOnglets()).toEqual(["Agent 2", "Agent"]);
   // Suppr sur l'onglet actif, le dernier : l'avant-dernier devient actif, le focus dans son champ.
-  onglet("Agent 1").focus();
-  touche(onglet("Agent 1"), "Delete");
+  onglet("Agent").focus();
+  touche(onglet("Agent"), "Delete");
   expect(actifNom()).toBe("Agent 2");
   expect(document.activeElement).toBe(faux.ag[1].champ);
   // Dernier onglet fermé.
@@ -1497,20 +1497,20 @@ test("REQ078_AC11_noms_et_plus_petit_numero_libre", () => {
   e.ouvrirAgent();
   e.ouvrirAgent();
   e.ouvrirAgent();
-  expect(nomsOnglets()).toEqual(["main.rs", "Agent 1", "Agent 2", "Agent 3"]);
-  const t = onglet("Agent 1");
+  expect(nomsOnglets()).toEqual(["main.rs", "Agent", "Agent 2", "Agent 3"]);
+  const t = onglet("Agent");
   expect(t.title).toBe("Agent dans ~/code/projet");
-  expect(t.getAttribute("aria-label")).toBe("Agent 1");
+  expect(t.getAttribute("aria-label")).toBe("Agent");
   expect(t.querySelector("svg[data-icone=bot]")).not.toBeNull();
   expect(t.querySelector(".onglet-statut-M, .onglet-modifie")).toBeNull();
-  expect(croix("Agent 1")).not.toBeNull();
+  expect(croix("Agent")).not.toBeNull();
   const region = faux.ag[0].corps;
   expect(region.getAttribute("role")).toBe("region");
-  expect(region.getAttribute("aria-label")).toBe("Agent 1");
-  croix("Agent 1").click();
+  expect(region.getAttribute("aria-label")).toBe("Agent");
+  croix("Agent").click();
   e.ouvrirAgent();
-  expect(nomsOnglets()).toEqual(["main.rs", "Agent 2", "Agent 3", "Agent 1"]);
-  expect(actifNom()).toBe("Agent 1");
+  expect(nomsOnglets()).toEqual(["main.rs", "Agent 2", "Agent 3", "Agent"]);
+  expect(actifNom()).toBe("Agent");
 });
 
 const RELECTEUR = { dossier: "relecteur", nom: "Relecteur", avatar: "R", couleur: "vert" };
@@ -1521,7 +1521,7 @@ test("REQ078_AC18_AC26_onglet_nomme_d_apres_ses_agents_avec_avatar_et_region", (
   e.ouvrirAgent();
   e.ouvrirAgent();
   faux.ag[1].surEquipe([{ ...RELECTEUR }]);
-  expect(nomsOnglets()).toEqual(["Agent 1", "Relecteur 2"]);
+  expect(nomsOnglets()).toEqual(["Agent", "Relecteur 2"]);
   const t = onglet("Relecteur 2");
   expect(t.getAttribute("aria-label")).toBe("Relecteur 2");
   expect(t.title).toBe("Agent dans ~/code/projet");
@@ -1532,11 +1532,11 @@ test("REQ078_AC18_AC26_onglet_nomme_d_apres_ses_agents_avec_avatar_et_region", (
   expect(croix("Relecteur 2")).not.toBeNull();
   expect(faux.ag[1].corps.getAttribute("aria-label")).toBe("Relecteur 2");
   expect(faux.ag[1].corps.getAttribute("role")).toBe("region");
-  expect(faux.ag[0].corps.getAttribute("aria-label")).toBe("Agent 1");
+  expect(faux.ag[0].corps.getAttribute("aria-label")).toBe("Agent");
   faux.ag[0].surEquipe([{ ...RELECTEUR }, { ...TESTEUR }]);
-  expect(nomsOnglets()).toEqual(["Relecteur, Testeur 1", "Relecteur 2"]);
-  expect(onglet("Relecteur, Testeur 1").querySelector(".ya-avatar").textContent).toBe("R");
-  expect(faux.ag[0].corps.getAttribute("aria-label")).toBe("Relecteur, Testeur 1");
+  expect(nomsOnglets()).toEqual(["Relecteur, Testeur", "Relecteur 2"]);
+  expect(onglet("Relecteur, Testeur").querySelector(".ya-avatar").textContent).toBe("R");
+  expect(faux.ag[0].corps.getAttribute("aria-label")).toBe("Relecteur, Testeur");
 });
 
 test("REQ078_AC27_le_nom_suit_la_conversation_et_revient_au_rechargement", async () => {
@@ -1544,18 +1544,18 @@ test("REQ078_AC27_le_nom_suit_la_conversation_et_revient_au_rechargement", async
   e.ouvrirAgent();
   e.ouvrirAgent();
   faux.ag[1].surEquipe([{ ...RELECTEUR }]);
-  expect(nomsOnglets()).toEqual(["Agent 1", "Relecteur 2"]);
+  expect(nomsOnglets()).toEqual(["Agent", "Relecteur 2"]);
   faux.ag[1].surEquipe(null);
-  expect(nomsOnglets()).toEqual(["Agent 1", "Agent 2"]);
+  expect(nomsOnglets()).toEqual(["Agent", "Agent 2"]);
   expect(onglet("Agent 2").querySelector("svg[data-icone=bot]")).not.toBeNull();
   // Rechargement : la vue relit la conversation gardée et redit ses agents.
   gardes([agGarde(1, "c1"), agGarde(2, "c2")], "\0agent:1");
   document.body.replaceChildren();
   const r = monterAg({}, true);
   await r.e.restaurer();
-  expect(nomsOnglets()).toEqual(["Agent 1", "Agent 2"]);
+  expect(nomsOnglets()).toEqual(["Agent", "Agent 2"]);
   faux.ag[1].surEquipe([{ ...RELECTEUR }]);
-  expect(nomsOnglets()).toEqual(["Agent 1", "Relecteur 2"]);
+  expect(nomsOnglets()).toEqual(["Agent", "Relecteur 2"]);
 });
 
 test("REQ078_AC17_nouvel_onglet_agent_en_derniere_position", () => {
@@ -1565,7 +1565,7 @@ test("REQ078_AC17_nouvel_onglet_agent_en_derniere_position", () => {
   onglet("args.rs").click();
   expect(actifNom()).toBe("args.rs");
   e.ouvrirAgent();
-  expect(nomsOnglets()).toEqual(["args.rs", "Agent 1", "Agent 2"]);
+  expect(nomsOnglets()).toEqual(["args.rs", "Agent", "Agent 2"]);
   expect(actifNom()).toBe("Agent 2");
 });
 
@@ -1588,7 +1588,7 @@ test("REQ078_AC14_focus_rechargement_et_clic", async () => {
   expect(document.activeElement).toBe(faux.ag[0].champ);
   onglet("Agent 2").click();
   expect(document.activeElement).toBe(faux.ag[1].champ);
-  onglet("Agent 1").click();
+  onglet("Agent").click();
   expect(document.activeElement).toBe(faux.ag[0].champ);
 });
 
@@ -1597,7 +1597,7 @@ test("REQ078_liste_conversations_relue_au_retour_sur_l_onglet", () => {
   e.ouvrirAgent();
   e.ouvrirAgent();
   faux.ag[0].majListe.mockClear();
-  onglet("Agent 1").click();
+  onglet("Agent").click();
   expect(faux.ag[0].majListe).toHaveBeenCalledTimes(1);
   expect(faux.ag[0].majListe.mock.invocationCallOrder[0]).toBeLessThan(faux.ag[0].focuser.mock.invocationCallOrder.at(-1));
   expect(faux.ag[1].majListe).toHaveBeenCalledTimes(1); // à son ouverture
@@ -1607,7 +1607,7 @@ test("REQ078_sous_agent_opencode_reste_un_onglet_opencode", async () => {
   gardes([ocGarde("s", 1), saGarde("sa", "explore", "Chercher"), agGarde(1)], "\0oc:sa");
   const { e } = monterAg({}, true);
   await e.restaurer();
-  expect(nomsOnglets()).toEqual(["opencode 1", "explore", "Agent 1"]);
+  expect(nomsOnglets()).toEqual(["opencode 1", "explore", "Agent"]);
   expect(faux.oc).toHaveLength(2);
   expect(faux.ag).toHaveLength(1);
   expect(onglet("explore").getAttribute("aria-label")).toBe("explore, sous-agent : Chercher");
@@ -1700,7 +1700,7 @@ test("REQ087_AC1_AC2_AC10_clic_dans_l_onglet_Agent_ouvre_le_fichier_a_la_ligne_f
   fauxFichiers({ "src/main.rs": "a\nb\nc\nd\n", "src/court.rs": "x\ny" });
   e.ouvrirAgent();
   await faux.ag[0].ouvrirReference({ chemin: "src/main.rs", ligne: 3 }, lienFichier());
-  expect(nomsOnglets()).toEqual(["Agent 1", "main.rs"]);
+  expect(nomsOnglets()).toEqual(["Agent", "main.rs"]);
   expect(actifNom()).toBe("main.rs");
   const vue = e.code.querySelector(".zone-code").vue;
   expect(document.activeElement).toBe(vue.contentDOM);
@@ -1770,7 +1770,7 @@ test("REQ087_AC5_AC11_chaque_refus_dit_son_texte_un_seul_message_focus_sur_le_li
     expect(retire).toHaveBeenCalledTimes(i); // le message précédent part
     expect(document.activeElement).toBe(lien);
   }
-  expect(nomsOnglets()).toEqual(["Agent 1"]);
+  expect(nomsOnglets()).toEqual(["Agent"]);
 });
 
 test("REQ087_AC7_session_opencode_et_sous_agent_ouvrent_dans_leur_groupe_et_gardent_leur_fil", async () => {
@@ -1797,9 +1797,9 @@ test("REQ087_AC1_le_fichier_s_ouvre_dans_le_groupe_de_la_conversation_pas_dans_l
   e.deplacer("autre.txt", "g1", "droite"); // g2 : autre.txt, courant
   await Promise.resolve();
   const noms = () => [...document.querySelectorAll("[role=tablist]")].map((b) => [...b.querySelectorAll("[role=tab]")].map(texteOnglet));
-  expect(noms()).toEqual([["Agent 1"], ["autre.txt"]]);
+  expect(noms()).toEqual([["Agent"], ["autre.txt"]]);
   await faux.ag[0].ouvrirReference({ chemin: "src/main.rs", ligne: 1 }, lienFichier());
-  expect(noms()).toEqual([["Agent 1", "main.rs"], ["autre.txt"]]);
+  expect(noms()).toEqual([["Agent", "main.rs"], ["autre.txt"]]);
 });
 
 test("REQ058_AC1_AC14_AC18_AC20_sauvegarde_recharge_les_apercus_html_de_la_page", async () => {
@@ -3292,7 +3292,7 @@ test("REQ208_AC2_diff_claude_opencode_et_agent_prennent_le_nom_saisi_sans_touche
   e.ouvrirDiff({ chemin: "src/main.rs", texte: "+a" });
   renommerVia(onglet("Claude 1"), "Revue Claude");
   renommerVia(onglet("opencode 1"), "Mon oc");
-  renommerVia(onglet("Agent 1"), "Revue");
+  renommerVia(onglet("Agent"), "Revue");
   renommerVia(onglet("main.rs (diff)"), "Changements");
   expect(nomsOnglets()).toEqual(["Changements", "Revue Claude", "Mon oc", "Revue"]);
   expect(onglet("Revue").querySelector("svg[data-icone=bot]")).not.toBeNull();
@@ -3317,7 +3317,7 @@ test("REQ208_AC8_AC6_region_de_l_onglet_agent_suit_le_nom_donne_et_le_numero_res
   const { e } = monterAg({}, true);
   await e.restaurer();
   e.ouvrirAgent();
-  renommerVia(onglet("Agent 1"), "Revue");
+  renommerVia(onglet("Agent"), "Revue");
   expect(faux.ag[0].corps.getAttribute("aria-label")).toBe("Revue");
   expect(onglet("Revue").getAttribute("aria-label")).toBe("Revue");
   expect(croix("Revue")).not.toBeNull();
@@ -3372,8 +3372,8 @@ test("REQ061_AC15_REQ078_AC21_separateur_apres_Renommer_Bas_Bas_atteint_Fermer_t
   const { e } = monterAg();
   e.ouvrirAgent();
   e.ouvrirAgent();
-  clicDroit(onglet("Agent 1"));
-  expect(menuOuvert().getAttribute("aria-label")).toBe("Actions sur Agent 1");
+  clicDroit(onglet("Agent"));
+  expect(menuOuvert().getAttribute("aria-label")).toBe("Actions sur Agent");
   expect(commandesMenu()).toEqual(["Renommer l'onglet…", "Fermer les autres onglets", "Fermer tous les onglets"]);
   const sep = menuOuvert().querySelectorAll("[role=separator]");
   expect(sep.length).toBe(1);
@@ -3870,4 +3870,35 @@ test("REQ213_AC8_nom_de_case_avec_swimlanes_decrit_le_dialogue_Annuler_rend_le_f
   clicBouton("Annuler");
   expect(dialogueOuvert()).toBeNull();
   expect(document.activeElement).toBe(ajout);
+});
+
+test("REQ208_AC4_AC12_REQ078_AC29_agent_nom_vide_rend_Agent_ou_Relecteur_et_l_aide_dit_le_nom_d_origine_sans_numero_1", () => {
+  const { e } = monterAg();
+  e.ouvrirAgent();
+  e.ouvrirAgent();
+  clicDroit(onglet("Agent"));
+  choisirCommande("Renommer l'onglet…");
+  expect(document.body.textContent).toContain("Laissez vide pour reprendre le nom d'origine : Agent.");
+  saisieRenommage().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  renommerVia(onglet("Agent"), "Revue");
+  renommerVia(onglet("Revue"), "  ");
+  expect(nomsOnglets()).toEqual(["Agent", "Agent 2"]);
+  faux.ag[0].surEquipe([{ ...RELECTEUR }]);
+  renommerVia(onglet("Relecteur"), "X");
+  renommerVia(onglet("X"), "");
+  expect(nomsOnglets()).toEqual(["Relecteur", "Agent 2"]);
+  renommerVia(onglet("Agent 2"), "Revue");
+  clicDroit(onglet("Revue"));
+  choisirCommande("Renommer l'onglet…");
+  expect(document.body.textContent).toContain("Laissez vide pour reprendre le nom d'origine : Agent 2.");
+});
+
+test("REQ078_AC29_onglet_garde_avec_numero_1_revient_sous_Agent", async () => {
+  gardes([agGarde(1, "c1"), agGarde(2, "c2")], "\0agent:1");
+  const { e } = monterAg({}, true);
+  await e.restaurer();
+  expect(nomsOnglets()).toEqual(["Agent", "Agent 2"]);
+  expect(faux.ag[0].corps.getAttribute("aria-label")).toBe("Agent");
+  clicDroit(onglet("Agent"));
+  expect(menuOuvert().getAttribute("aria-label")).toBe("Actions sur Agent");
 });

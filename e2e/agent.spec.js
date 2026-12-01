@@ -35,7 +35,7 @@ const envoyer = (page) => page.getByRole("button", { name: "Envoyer", exact: tru
 const rail = (page, nom) =>
   nom === "Agent" ? page.getByRole("button", { name: "Agent", exact: true }) : page.getByRole("navigation", { name: "Panneaux" }).getByRole("tab", { name: nom });
 
-const ongletAgent = (page, n) => page.getByRole("tab", { name: `Agent ${n}`, exact: true });
+const ongletAgent = (page, n) => page.getByRole("tab", { name: n === 1 ? "Agent" : `Agent ${n}`, exact: true });
 
 /** La conversation se relit toutes les 500 ms (horloge de la page installée avant l'ouverture) : on fait avancer l'horloge par pas de 500 ms jusqu'à ce que `attente` réussisse. */
 const patienter = (page, attente) => avancer(page, attente, { pas: 500 });
@@ -328,7 +328,7 @@ test("REQ059_parcours_23_garder_l_agent_a_cote_de_son_code", async ({ page, brow
   await taperTaille();
   await expect(page.locator(".terminal:visible .xterm-rows")).toContainText(t2);
 
-  // 5. A : une seconde conversation s'ouvre, la colonne reste repliée ; au retour sur « Agent 1 », le tour est fini.
+  // 5. A : une seconde conversation s'ouvre, la colonne reste repliée ; au retour sur « Agent », le tour est fini.
   await boutonAgent.focus();
   await page.keyboard.press("a");
   await expect(ongletAgent(page, 2)).toHaveAttribute("aria-selected", "true");
@@ -533,7 +533,7 @@ test("REQ067_REQ205_AC6_parcours_28_29_deux_agents_relisent_puis_arret", async (
   await expect(colonne.getByText("2 agents cochés.")).toBeVisible();
   // 7 : « Démarrer une conversation » ouvre V-007 sur les deux agents.
   await colonne.getByRole("button", { name: "Démarrer une conversation" }).click();
-  await expect(page.getByRole("tab", { name: "Relecteur, Testeur 1", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Relecteur, Testeur", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(boutonAgents).toHaveAttribute("data-actif", "");
   await expect(boutonAgent).not.toHaveAttribute("data-actif", "");
   await expect(colonne.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
@@ -570,7 +570,7 @@ test("REQ067_REQ205_AC6_parcours_28_29_deux_agents_relisent_puis_arret", async (
   await expect(colonne.getByText("Agent « Relecteur » enregistré.")).toBeVisible();
   expect(JSON.parse(fs.readFileSync(path.join(agents, "relecteur", "agent.json"), "utf8")).couleur).toBe("rose");
   // 3 : la conversation de P-028 revient dans son onglet, Relecteur y est toujours vert (AC-067-11).
-  await page.getByRole("tab", { name: "Relecteur, Testeur 1", exact: true }).click();
+  await page.getByRole("tab", { name: "Relecteur, Testeur", exact: true }).click();
   await expect(equipe).toHaveText([/Relecteur$/, /Testeur$/]);
   await expect(equipe.first().locator(".ya-avatar")).toHaveAttribute("style", /--agent-vert/);
   await expect(fil(page).getByRole("group", { name: "Relecteur" }).locator(".ya-tour-corps")).toHaveAttribute("style", /--agent-vert/);
@@ -683,9 +683,9 @@ test("REQ078_AC1_AC3_AC4_AC6_parcours_45_deux_onglets_tours_simultanes_rechargem
   await rail(page, "Agent").click();
   await expect(ongletAgent(page, 2)).toHaveAttribute("aria-selected", "true");
   await expect(champMessage(page)).toBeFocused();
-  await expect(page.getByRole("tab", { name: /^Agent \d$/ })).toHaveCount(2);
+  await expect(page.getByRole("tab", { name: /^Agent( \d)?$/ })).toHaveCount(2);
 
-  // AC-078-3 : un tour tourne dans « Agent 1 », on passe à « Agent 2 ».
+  // AC-078-3 : un tour tourne dans « Agent », on passe à « Agent 2 ».
   await ongletAgent(page, 1).click();
   await champMessage(page).fill("Premier");
   await page.keyboard.press("Enter");
@@ -694,7 +694,7 @@ test("REQ078_AC1_AC3_AC4_AC6_parcours_45_deux_onglets_tours_simultanes_rechargem
   await ongletAgent(page, 2).click();
   await expect(page.getByText("Écrivez un message pour commencer.")).toBeVisible();
 
-  // AC-078-4 : un message dans « Agent 2 » pendant que le tour d'« Agent 1 » tourne ; chaque onglet n'affiche que les siens.
+  // AC-078-4 : un message dans « Agent 2 » pendant que le tour d'« Agent » tourne ; chaque onglet n'affiche que les siens.
   await champMessage(page).fill("Second");
   await page.keyboard.press("Enter");
   await patienter(page, () => expect(fil(page)).toContainText("Réponse deux.", { timeout: 300 }));
@@ -716,7 +716,7 @@ test("REQ078_AC1_AC3_AC4_AC6_parcours_45_deux_onglets_tours_simultanes_rechargem
 
   // AC-078-6 : les deux onglets reviennent, chacun avec sa conversation ; le tour en cours reprend en direct.
   await page.reload();
-  await expect(page.getByRole("tab", { name: /^Agent \d$/ })).toHaveCount(2);
+  await expect(page.getByRole("tab", { name: /^Agent( \d)?$/ })).toHaveCount(2);
   await ongletAgent(page, 1).click();
   await expect(fil(page)).toContainText("Réponse un.");
   await expect(fil(page)).not.toContainText("Réponse deux.");
@@ -775,7 +775,7 @@ test("REQ078_AC5_AC7_parcours_46_deja_ouverte_coupure_suppr", async ({ page }) =
   await page.keyboard.press("Enter");
   await expect(arreter(page)).toBeVisible();
 
-  // AC-078-5 : « Agent 2 » choisit la conversation déjà ouverte dans « Agent 1 » : « Agent 1 » devient actif.
+  // AC-078-5 : « Agent 2 » choisit la conversation déjà ouverte dans « Agent » : « Agent » devient actif.
   await rail(page, "Agent").click();
   await expect(ongletAgent(page, 2)).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "Conversations" }).click();
@@ -783,11 +783,11 @@ test("REQ078_AC5_AC7_parcours_46_deja_ouverte_coupure_suppr", async ({ page }) =
   await page.keyboard.press("Enter");
   await expect(ongletAgent(page, 1)).toHaveAttribute("aria-selected", "true");
   await expect(champMessage(page)).toBeFocused();
-  await expect(page.getByRole("tab", { name: /^Agent \d$/ })).toHaveCount(2);
+  await expect(page.getByRole("tab", { name: /^Agent( \d)?$/ })).toHaveCount(2);
   await ongletAgent(page, 2).click();
   await expect(page.getByText("Écrivez un message pour commencer.")).toBeVisible();
 
-  // AC-078-7 : Suppr sur « Agent 1 » pendant son tour, sans question ; le tour continue sur le serveur.
+  // AC-078-7 : Suppr sur « Agent » pendant son tour, sans question ; le tour continue sur le serveur.
   let dialogue = false;
   page.on("dialog", () => (dialogue = true));
   await ongletAgent(page, 1).focus();
@@ -801,7 +801,7 @@ test("REQ078_AC5_AC7_parcours_46_deja_ouverte_coupure_suppr", async ({ page }) =
   await expect(page.getByRole("menuitem")).toContainText("m1");
   await page.keyboard.press("Enter");
   await patienter(page, () => expect(fil(page)).toContainText("Alpha.", { timeout: 300 }));
-  await expect(page.getByRole("tab", { name: /^Agent \d$/ })).toHaveCount(1);
+  await expect(page.getByRole("tab", { name: /^Agent( \d)?$/ })).toHaveCount(1);
 });
 
 test("REQ067_parcours_28_demarrer_ouvre_un_onglet", async ({ page }) => {
@@ -830,7 +830,7 @@ test("REQ067_parcours_28_demarrer_ouvre_un_onglet", async ({ page }) => {
   await colonne.getByRole("checkbox", { name: "Relecteur" }).check();
   await colonne.getByRole("checkbox", { name: "Testeur" }).check();
   await colonne.getByRole("button", { name: "Démarrer une conversation" }).click();
-  await expect(page.getByRole("tab", { name: "Relecteur, Testeur 1", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Relecteur, Testeur", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("list", { name: "Agents de la conversation" }).getByRole("listitem")).toHaveText([/Relecteur$/, /Testeur$/]);
   await expect(champMessage(page)).toBeFocused();
   // AC-067-15 : « Agents » garde son filet, pas « Agent » ; pas de « Profil » ; Tab va du champ à « Envoyer ».
@@ -844,7 +844,7 @@ test("REQ067_parcours_28_demarrer_ouvre_un_onglet", async ({ page }) => {
   await expect(colonne.getByRole("checkbox", { name: "Relecteur" })).toBeChecked();
   await colonne.getByRole("button", { name: "Démarrer une conversation" }).click();
   await expect(page.getByRole("tab", { name: "Relecteur, Testeur 2", exact: true })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tab", { name: /^Relecteur, Testeur \d$/ })).toHaveCount(2);
+  await expect(page.getByRole("tab", { name: /^Relecteur, Testeur( \d)?$/ })).toHaveCount(2);
 
   // P-094 : deux notes sélectionnées, « Soumettre à un agent… », Relecteur, Tab, Tab, Entrée.
   const arbre = page.getByRole("tree", { name: "Fichiers" });
