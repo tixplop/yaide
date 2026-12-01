@@ -392,3 +392,105 @@ test.describe("P-178", () => {
     }
   });
 });
+
+// P-183 : numérotation des cartes, réglée en mode Édition.
+test("REQ222_AC2_AC7_AC9_REQ218_AC10_AC11_REQ222_AC8_parcours_P183_modele_tape_identifiants_champ_et_styles_mesures", async ({ page }) => {
+  const dossier = depotExemple();
+  fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
+  const colonnes = [{ id: "col1", name: "À faire" }, { id: "col2", name: "Fait" }];
+  const cards = [
+    { id: "card1", column: "col1", name: "Écrire la doc", description: "", color: "blue", complexity: "M", due: "2026-03-12" },
+    { id: "card2", column: "col2", name: "Relire" },
+  ];
+  const fichier = path.join(dossier, "docs/suivi.jkbn");
+  fs.writeFileSync(fichier, JSON.stringify({ version: 1, columns: colonnes, cards }, null, 2) + "\n");
+  const yaide = await lancerYaide({ dossier });
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+    await ligne(page, "docs").click();
+    await ligne(page, "suivi.jkbn").dblclick();
+    const rect = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width, h: r.height }; });
+    const doc = page.getByRole("button", { name: "Écrire la doc" });
+    const relire = page.getByRole("button", { name: "Relire" });
+    const avantDoc = await rect(doc);
+    const avantRelire = await rect(relire);
+    const mode = page.getByRole("button", { name: "Mode Édition" });
+    await expect(mode).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("textbox", { name: "Numérotation des cartes" })).toHaveCount(0);
+
+    // P-183 étape 1 : le champ du mode Édition, sous l'aide, au-dessus de la première tête, premier arrêt de Tab.
+    await mode.click();
+    const champ = page.getByRole("textbox", { name: "Numérotation des cartes" });
+    await expect(champ).toHaveValue("");
+    await expect(champ).not.toHaveAttribute("placeholder", /.*/);
+    await expect(champ).toHaveAccessibleDescription("{n} est remplacé par le numéro de la carte. Vide : pas de numéro.");
+    const cc = await rect(champ);
+    expect(cc.w).toBe(240);
+    expect((await rect(page.locator(".ya-kanban-aide"))).b).toBeLessThanOrEqual(cc.y);
+    expect(cc.b).toBeLessThanOrEqual((await rect(page.locator(".ya-kanban-tete:visible").first())).y);
+    await mode.focus();
+    await page.keyboard.press("Tab");
+    await expect(champ).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("textbox", { name: "Nom de la colonne 1" })).toBeFocused();
+    await champ.focus();
+    await page.keyboard.type("T-{n}");
+    await expect(page.getByRole("tab", { name: "suivi.jkbn" })).toHaveAttribute("data-modifie", /.*/);
+    await expect(page.locator(".ya-kanban-identifiant:visible")).toHaveText(["T-1", "T-2"]);
+
+    // Étape 4 : champ vidé puis Tab : il reste vide, aucun message, aucun identifiant.
+    await champ.fill("");
+    await page.keyboard.press("Tab");
+    await expect(champ).toHaveValue("");
+    await expect(page.locator(".ya-kanban").getByRole("alert")).toHaveCount(0);
+    await expect(page.locator(".ya-kanban-identifiant")).toHaveCount(0);
+    await champ.fill("T-{n}");
+    await mode.click();
+
+    // Étape 3 : Utilisation, styles calculés, hauteurs, description accessible.
+    const ident = doc.locator(".ya-kanban-identifiant");
+    await expect(ident).toHaveText("T-1");
+    await expect(relire.locator(".ya-kanban-identifiant")).toHaveText("T-2");
+    await expect(ident).toHaveAttribute("aria-hidden", "true");
+    await expect(ident).toHaveAttribute("title", "T-1");
+    const style = (loc) => loc.evaluate((e) => { const s = getComputedStyle(e); return { taille: s.fontSize, graisse: Number(s.fontWeight), blanc: s.whiteSpace }; });
+    expect(await style(ident)).toEqual({ taille: "12px", graisse: 700, blanc: "nowrap" });
+    const m = doc.locator(".ya-kanban-complexite");
+    expect(await style(m)).toMatchObject({ taille: "11px", graisse: 700 });
+    expect((await style(doc.locator(".ya-kanban-carte-nom"))).taille).toBe("13px");
+    const badge = doc.locator(".ya-kanban-echeance");
+    const rb = await rect(badge);
+    const rm = await rect(m);
+    expect(Math.abs(rb.y + rb.h / 2 - (rm.y + rm.h / 2))).toBeLessThanOrEqual(1);
+    const apresDoc = await rect(doc);
+    const apresRelire = await rect(relire);
+    expect(apresDoc.w).toBe(avantDoc.w);
+    expect(apresRelire.w).toBe(avantRelire.w);
+    expect(apresDoc.h - avantDoc.h).toBe(18);
+    expect(apresRelire.h - avantRelire.h).toBe(18);
+    expect((await rect(ident)).b).toBeLessThanOrEqual((await rect(doc.locator(".ya-kanban-carte-nom"))).y);
+    await expect(doc).toHaveAccessibleName("Écrire la doc");
+    await expect(doc).toHaveAccessibleDescription(/^Identifiant : T-1 Couleur : Bleu Complexité : M Échéance : 12\/03\/2026 Entrée : modifier la carte\. Maj et flèches : la déplacer\.$/);
+
+    // Ctrl+S : le fichier sur le disque.
+    await doc.focus();
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => JSON.parse(fs.readFileSync(fichier, "utf8")).numbering).toBe("T-{n}");
+    const ecrit = JSON.parse(fs.readFileSync(fichier, "utf8"));
+    expect(ecrit.cards.map((c) => c.number)).toEqual([1, 2]);
+
+    // AC-222-8 : modèle `{n}` suivi de 60 caractères : une ligne, coupée par « … », largeur gardée.
+    await mode.click();
+    const long = "{n}" + "x".repeat(60);
+    await champ.fill(long);
+    await mode.click();
+    const entier = "1" + "x".repeat(60);
+    await expect(ident).toHaveAttribute("title", entier);
+    expect(await ident.evaluate((e) => { const s = getComputedStyle(e); return { coupe: e.scrollWidth > e.clientWidth, points: s.textOverflow, h: e.getBoundingClientRect().height }; })).toMatchObject({ coupe: true, points: "ellipsis" });
+    expect((await rect(doc)).w).toBe(avantDoc.w);
+    expect((await rect(doc)).h).toBe(apresDoc.h);
+  } finally {
+    await yaide.arreter();
+  }
+});

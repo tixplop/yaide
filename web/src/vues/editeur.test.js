@@ -3902,3 +3902,96 @@ test("REQ078_AC29_onglet_garde_avec_numero_1_revient_sous_Agent", async () => {
   clicDroit(onglet("Agent"));
   expect(menuOuvert().getAttribute("aria-label")).toBe("Actions sur Agent");
 });
+
+// ---- Numérotation des cartes d'un kanban (REQ-222) ----
+
+const modeleKb = (v) => taperKb(sectionKb().querySelector('input[data-cle="numerotation"]'), v);
+const identsKb = () => [...sectionKb().querySelectorAll(".ya-kanban-carte")].map((c) => `${c.querySelector(".ya-kanban-identifiant")?.textContent ?? ""}|${c.querySelector(".ya-kanban-carte-nom").textContent}`);
+const carteKb = (nom) => [...sectionKb().querySelectorAll(".ya-kanban-carte")].find((c) => c.querySelector(".ya-kanban-carte-nom").textContent === nom);
+const basculerMode = () => boutonKb("Mode Édition").click();
+const dernierEcrit = async (ecrits, n) => {
+  ctrlS();
+  await vi.waitFor(() => expect(ecrits).toHaveLength(n));
+  return JSON.parse(ecrits[n - 1].contenu);
+};
+
+test("REQ222_AC2_modele_tape_en_edition_donne_le_point_T_1_T_2_Ctrl_S_ecrit_numbering_et_number_nouvelle_carte_T_3", async () => {
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI, version: "1" } });
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", SUIVI);
+  basculerMode();
+  expect(sectionKb().querySelector('input[data-cle="numerotation"]').labels[0].textContent).toBe("Numérotation des cartes");
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  modeleKb("T-{n}");
+  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
+  expect(identsKb()).toEqual(["T-1|Écrire la doc", "T-2|Relire"]);
+  basculerMode();
+  expect(identsKb()).toEqual(["T-1|Écrire la doc", "T-2|Relire"]);
+  const doc = await dernierEcrit(ecrits, 1);
+  expect(doc.numbering).toBe("T-{n}");
+  expect(doc.cards.map((c) => c.number)).toEqual([1, 2]);
+  expect(ecrits[0].contenu).toContain('  "version": 1,\n  "numbering": "T-{n}",\n');
+  boutonKb("Ajouter une carte dans À faire").click();
+  taperKb(champKb("Nom"), "Tester");
+  clicBouton("Créer");
+  expect(identsKb()).toEqual(["T-1|Écrire la doc", "T-3|Tester", "T-2|Relire"]);
+  const apres = await dernierEcrit(ecrits, 2);
+  expect(apres.cards.at(-1)).toMatchObject({ id: "card3", number: 3, name: "Tester" });
+});
+
+test("REQ222_AC3_modele_BUG_numeros_gardes_au_deplacement_suppressions_rendent_le_numero_modele_vide_puis_remis", async () => {
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI, version: "1" } });
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", SUIVI);
+  basculerMode();
+  modeleKb("T-{n}");
+  basculerMode();
+  const ajouter = (nom) => {
+    boutonKb("Ajouter une carte dans À faire").click();
+    taperKb(champKb("Nom"), nom);
+    clicBouton("Créer");
+  };
+  ajouter("Tester");
+  basculerMode();
+  modeleKb("BUG-");
+  basculerMode();
+  expect(identsKb()).toEqual(["BUG-1|Écrire la doc", "BUG-3|Tester", "BUG-2|Relire"]);
+  toucheKb(carteKb("Écrire la doc"), { key: "ArrowRight", shiftKey: true });
+  expect(identsKb()).toContain("BUG-1|Écrire la doc");
+  const supprimer = (nom) => {
+    carteKb(nom).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    clicBouton("Supprimer la carte");
+  };
+  supprimer("Tester");
+  ajouter("Tester");
+  expect(identsKb()).toContain("BUG-3|Tester");
+  supprimer("Relire");
+  ajouter("Autre");
+  expect(identsKb()).toContain("BUG-4|Autre");
+  basculerMode();
+  modeleKb("");
+  basculerMode();
+  expect(identsKb().every((l) => l.startsWith("|"))).toBe(true);
+  const vide = await dernierEcrit(ecrits, 1);
+  expect(vide.numbering).toBeUndefined();
+  expect(ecrits[0].contenu).not.toContain("numbering");
+  expect(vide.cards.map((c) => c.number).sort()).toEqual([1, 3, 4]);
+  basculerMode();
+  modeleKb("T-{n}");
+  basculerMode();
+  expect(identsKb().sort()).toEqual(["T-1|Écrire la doc", "T-3|Tester", "T-4|Autre"]);
+});
+
+test("REQ222_AC4_carte_sans_numero_s_ouvre_sans_point_T_5_sur_Relire_deplacee_et_remise_recoit_6", async () => {
+  const texte = JSON.stringify({ version: 1, numbering: "T-{n}", columns: [{ id: "col1", name: "À faire" }, { id: "col2", name: "Fait" }], cards: [{ id: "card1", column: "col1", name: "Écrire la doc" }, { id: "card2", number: 5, column: "col2", name: "Relire" }] });
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: texte, version: "1" } });
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", texte);
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  expect(identsKb()).toEqual(["|Écrire la doc", "T-5|Relire"]);
+  toucheKb(carteKb("Écrire la doc"), { key: "ArrowRight", shiftKey: true });
+  toucheKb(carteKb("Écrire la doc"), { key: "ArrowLeft", shiftKey: true });
+  const doc = await dernierEcrit(ecrits, 1);
+  expect(Object.fromEntries(doc.cards.map((c) => [c.id, c.number]))).toEqual({ card1: 6, card2: 5 });
+  expect(identsKb().sort()).toEqual(["T-5|Relire", "T-6|Écrire la doc"]);
+});

@@ -1,5 +1,5 @@
 // C-020 : kanban d'un fichier `.jkbn`, colonnes, swimlanes et cartes (REQ-211, REQ-212, REQ-218, REQ-219).
-import { ajouterColonne, formaterEcheance, identifiant, ajouterSwimlane, deplacerCarte, renommer, supprimerColonne, supprimerSwimlane } from "../jkbn.js";
+import { ajouterColonne, formaterEcheance, identifiant, numeroter, ajouterSwimlane, deplacerCarte, renommer, supprimerColonne, supprimerSwimlane } from "../jkbn.js";
 import { bouton } from "./bouton.js";
 import { champ } from "./champ.js";
 import { icone } from "./icones.js";
@@ -55,8 +55,8 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
   const lanes = () => doc.lanes ?? [];
   const nomDe = (id) => [...doc.columns, ...lanes()].find((o) => o.id === id)?.name ?? "";
   const changer = (d) => {
-    doc = d;
-    surChangement(d);
+    doc = { ...d, cards: numeroter(d) }; // les cartes sans numéro en reçoivent un, comme à l'écriture (REQ-222)
+    surChangement(doc);
   };
   const trouver = (cle) => section.querySelector(`[data-cle="${CSS.escape(cle)}"]`);
   const montrer = (e) => e?.scrollIntoView?.({ block: "nearest", inline: "nearest" });

@@ -97,7 +97,7 @@ export function identifiant(modele, numero) {
 }
 
 // Avec un modèle non vide, chaque carte sans numéro reçoit le plus grand numéro plus 1, dans l'ordre de `cards`.
-function numeroter(doc) {
+export function numeroter(doc) {
   if ((doc.numbering ?? "").trim() === "") return doc.cards;
   let suivant = Math.max(0, ...doc.cards.map((c) => c.number ?? 0)) + 1;
   return doc.cards.map((c) => (c.number === undefined ? { ...c, number: suivant++ } : c));
