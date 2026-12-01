@@ -1,5 +1,5 @@
 // C-020 : kanban d'un fichier `.jkbn`, colonnes, swimlanes et cartes (REQ-211, REQ-212, REQ-218, REQ-219).
-import { ajouterColonne, formaterEcheance, ajouterSwimlane, deplacerCarte, renommer, supprimerColonne, supprimerSwimlane } from "../jkbn.js";
+import { ajouterColonne, formaterEcheance, identifiant, ajouterSwimlane, deplacerCarte, renommer, supprimerColonne, supprimerSwimlane } from "../jkbn.js";
 import { bouton } from "./bouton.js";
 import { champ } from "./champ.js";
 import { icone } from "./icones.js";
@@ -69,6 +69,24 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     saisie.dataset.champNom = id;
     saisie.addEventListener("input", () => {
       changer(renommer(doc, id, saisie.value));
+      for (const f of etiquettes) f();
+    });
+    return c;
+  }
+
+  // « Numérotation des cartes » (REQ-222) : chaque frappe change le kanban ; vide, le modèle disparaît.
+  function champNumerotation() {
+    const c = champ({ libelle: "Numérotation des cartes", valeur: doc.numbering ?? "", aide: "{n} est remplacé par le numéro de la carte. Vide : pas de numéro." });
+    c.classList.add("ya-kanban-numerotation");
+    const saisie = c.querySelector("input");
+    saisie.dataset.cle = "numerotation";
+    saisie.addEventListener("input", () => {
+      const reste = { ...doc };
+      delete reste.numbering;
+      changer(saisie.value === "" ? reste : { ...reste, numbering: saisie.value });
+      const ancienne = c.nextElementSibling;
+      etiquettes = [];
+      ancienne.replaceWith(grille());
       for (const f of etiquettes) f();
     });
     return c;
@@ -187,6 +205,14 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
       decrit.push(d.id);
       li.append(d);
     };
+    const ident = identifiant(doc.numbering, c.number);
+    if (ident !== null) {
+      const e = element("span", "ya-kanban-identifiant", ident);
+      e.title = ident;
+      e.setAttribute("aria-hidden", "true");
+      b.prepend(e);
+      decrire("identifiant", `Identifiant : ${ident}`);
+    }
     if (c.color !== "none" && COULEURS[c.color]) {
       b.dataset.couleur = c.color;
       decrire("couleur", `Couleur : ${COULEURS[c.color]}`);
@@ -421,7 +447,9 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
       section.append(r);
       return;
     }
-    if (edition()) section.append(element("p", "ya-kanban-aide", "Mode Édition : créez et nommez les colonnes et les swimlanes. Les cartes se gèrent en mode Utilisation."));
+    if (edition()) {
+      section.append(element("p", "ya-kanban-aide", "Mode Édition : créez et nommez les colonnes et les swimlanes. Les cartes se gèrent en mode Utilisation."), champNumerotation());
+    }
     if (!edition() && doc.columns.length === 0) {
       section.append(indication({ texte: "Aucune colonne. Passez en mode Édition pour en créer.", centre: true }));
     } else section.append(grille());

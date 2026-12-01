@@ -1022,3 +1022,20 @@ test("REQ206_AC7_REQ206_AC8_contrastes_du_bouton_presse_et_du_compteur_invalide_
   });
   expect(composants).toMatch(/\.ya-occ-invalide\s*\{[^}]*color: var\(--danger\)/);
 });
+
+// REQ-222 et REQ-218 : identifiant et complexité d'une carte de kanban sur les sept fonds de carte.
+const FONDS_CARTE = ["--bg-300", ...Object.keys(BOITES).map((n) => `--boite-${n}-fond`)];
+
+test("REQ222_AC8_identifiant_de_carte_contraste_7_sur_les_sept_fonds_dans_les_deux_themes", () => {
+  expect(T.dark["--kanban-identifiant"]).toBe("#ffffff");
+  expect(T.light["--kanban-identifiant"]).toBe("#000000");
+  for (const theme of THEMES) {
+    for (const fond of FONDS_CARTE) expect(ratio(theme, "--kanban-identifiant", fond), `${fond} (${theme})`).toBeGreaterThanOrEqual(7);
+  }
+});
+
+test("REQ218_AC10_complexite_de_carte_contraste_4_5_sur_les_sept_fonds_dans_les_deux_themes", () => {
+  for (const theme of THEMES) {
+    for (const fond of FONDS_CARTE) expect(ratio(theme, "--ink-muted", fond), `${fond} (${theme})`).toBeGreaterThanOrEqual(4.5);
+  }
+});

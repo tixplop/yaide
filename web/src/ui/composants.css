@@ -1281,7 +1281,9 @@ h3.ya-kanban-tete { display: block; padding: 3px 0; text-align: center; }
 .ya-kanban-bas { display: flex; justify-content: flex-end; align-items: center; gap: 8px; height: 18px; margin-top: var(--space-1); }
 .ya-kanban-echeance { box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--space-1); height: 18px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--carte-fond, var(--bg-300)); color: var(--ink); font: 11.5px/16px var(--font-sans); font-variant-numeric: tabular-nums; }
 .ya-kanban-echeance svg { color: var(--ink-muted); }
-.ya-kanban-complexite { font: 600 11px/16px var(--font-sans); letter-spacing: .04em; color: var(--ink-muted); }
+.ya-kanban-numerotation { width: 240px; margin-bottom: var(--space-4); }
+.ya-kanban-identifiant { margin-bottom: 2px; font: 700 12px/16px var(--font-sans); letter-spacing: .02em; font-variant-numeric: tabular-nums; color: var(--kanban-identifiant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ya-kanban-complexite { font: 700 11px/16px var(--font-sans); letter-spacing: .04em; color: var(--ink-muted); }
 .ya-kanban-carte-nom { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .ya-kanban-carte:hover { border-color: var(--ink-muted); }
 .ya-kanban-carte:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }

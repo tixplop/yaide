@@ -81,7 +81,7 @@ test("REQ212_AC2_ajouter_deux_colonnes_focus_selection_frappe_et_nom_vide_repris
   const { k, surChangement } = monter(VIDE, "edition");
   bouton(k, "Ajouter une colonne").click();
   bouton(k, "Ajouter une colonne").click();
-  expect([...k.querySelectorAll("input")].map((i) => i.value)).toEqual(["Colonne 1", "Colonne 2"]);
+  expect([...k.querySelectorAll("input")].map((i) => i.value)).toEqual(["", "Colonne 1", "Colonne 2"]);
   const c2 = champ(k, "Nom de la colonne 2");
   expect(globalThis.document.activeElement).toBe(c2);
   expect([c2.selectionStart, c2.selectionEnd]).toEqual([0, 9]);
@@ -162,7 +162,7 @@ test("REQ212_AC6_edition_cartes_inertes_sans_ajout_de_carte_utilisation_sans_cha
 
 test("REQ212_AC7_noms_des_champs_boutons_et_focus_apres_suppression", async () => {
   const { k } = monter({ ...LANES, cards: [] }, "edition");
-  expect([...k.querySelectorAll("input")].map((i) => i.labels[0].textContent)).toEqual(["Nom de la colonne 1", "Nom de la colonne 2", "Nom de la swimlane 1", "Nom de la swimlane 2"]);
+  expect([...k.querySelectorAll("input")].map((i) => i.labels[0].textContent)).toEqual(["Numérotation des cartes", "Nom de la colonne 1", "Nom de la colonne 2", "Nom de la swimlane 1", "Nom de la swimlane 2"]);
   for (const nom of ["Supprimer la colonne À faire", "Supprimer la colonne Fait", "Supprimer la swimlane Équipe A"]) expect(bouton(k, nom)).toBeTruthy();
   bouton(k, "Supprimer la colonne Fait").click();
   await vi.waitFor(() => expect(globalThis.document.activeElement).toBe(bouton(k, "Supprimer la colonne À faire")));
@@ -180,7 +180,7 @@ test("REQ212_AC8_aide_cartes_inertes_et_ordre_de_tab_de_l_edition", () => {
     expect(c.getAttribute("aria-disabled")).toBe("true");
   }
   expect(tabbables(k)).toEqual([
-    "Nom de la colonne 1", "Supprimer la colonne À faire", "Nom de la colonne 2", "Supprimer la colonne Fait", "Ajouter une colonne",
+    "Numérotation des cartes", "Nom de la colonne 1", "Supprimer la colonne À faire", "Nom de la colonne 2", "Supprimer la colonne Fait", "Ajouter une colonne",
     "Nom de la swimlane 1", "Supprimer la swimlane Équipe A", "Nom de la swimlane 2", "Supprimer la swimlane Équipe B", "Ajouter une swimlane",
   ]);
   const u = monter(LANES, "utilisation").k;
@@ -470,4 +470,87 @@ test("REQ220_AC4_noms_accessibles_et_annonce_gardent_le_nom_enregistre", () => {
   expect(status(u).textContent).toBe("Écrire la doc : à faire, Équipe A, place 1 sur 1.");
   const e = monter(MINUSCULES, "edition").k;
   expect(e.querySelector('[aria-label="Supprimer la colonne à faire"]')).toBeTruthy();
+});
+
+// REQ-222 : numérotation des cartes.
+const NUM = { ...SANS, numbering: "T-{n}", cards: [{ ...SANS.cards[0], number: 1 }, { ...SANS.cards[1], number: 2 }, { id: "card3", column: "col1", name: "Sans numéro", description: "", color: "none" }] };
+const AIDE_TEXTE = "Entrée : modifier la carte. Maj et flèches : la déplacer.";
+const carteNum = (k, nom) => [...k.querySelectorAll(".ya-kanban-carte")].find((b) => b.querySelector(".ya-kanban-carte-nom").textContent === nom);
+
+test("REQ222_AC7_AC9_identifiant_au_dessus_du_nom_masque_au_lecteur_et_decrit_avant_la_couleur", () => {
+  const { k } = monter(NUM, "utilisation");
+  const b = carteNum(k, "Écrire la doc");
+  const id = b.querySelector(".ya-kanban-identifiant");
+  expect(id.textContent).toBe("T-1");
+  expect(id.title).toBe("T-1");
+  expect(id.getAttribute("aria-hidden")).toBe("true");
+  expect(b.firstElementChild).toBe(id);
+  expect(id.nextElementSibling.className).toBe("ya-kanban-carte-nom");
+  expect(b.getAttribute("aria-label")).toBeNull();
+  expect(b.querySelector(".ya-kanban-carte-nom").textContent).toBe("Écrire la doc");
+  expect(decrit(b)).toEqual(["Identifiant : T-1", "Couleur : Bleu", AIDE_TEXTE]);
+  expect(carteNum(k, "Relire").querySelector(".ya-kanban-identifiant").textContent).toBe("T-2");
+  expect(decrit(carteNum(k, "Relire"))).toEqual(["Identifiant : T-2", AIDE_TEXTE]);
+});
+
+test("REQ222_AC7_pas_d_identifiant_sans_modele_ni_sans_numero", () => {
+  const { k } = monter(NUM, "utilisation");
+  expect(carteNum(k, "Sans numéro").querySelector(".ya-kanban-identifiant")).toBeNull();
+  expect(decrit(carteNum(k, "Sans numéro"))).toEqual([AIDE_TEXTE]);
+  const sans = monter({ ...NUM, numbering: undefined }, "utilisation").k;
+  expect(sans.querySelector(".ya-kanban-identifiant")).toBeNull();
+});
+
+test("REQ222_AC9_identifiant_entier_en_title_et_visible_en_edition", () => {
+  const long = "x".repeat(60);
+  const { k } = monter({ ...NUM, numbering: `{n}${long}` }, "edition");
+  const id = carteNum(k, "Écrire la doc").querySelector(".ya-kanban-identifiant");
+  expect(id.title).toBe(`1${long}`);
+  expect(id.textContent).toBe(`1${long}`);
+});
+
+test("REQ222_AC7_AC9_champ_numerotation_en_edition_libelle_aide_premier_arret_sans_placeholder", () => {
+  const { k } = monter(NUM, "edition");
+  const c = champ(k, "Numérotation des cartes");
+  expect(c.value).toBe("T-{n}");
+  expect(c.hasAttribute("placeholder")).toBe(false);
+  expect(globalThis.document.getElementById(c.getAttribute("aria-describedby")).textContent).toBe("{n} est remplacé par le numéro de la carte. Vide : pas de numéro.");
+  expect(tabbables(k)[0]).toBe("Numérotation des cartes");
+  expect(tabbables(k)[1]).not.toBe("Numérotation des cartes");
+  expect(k.querySelector(".ya-kanban-aide").nextElementSibling.contains(c)).toBe(true);
+  expect(c.closest(".ya-kanban-numerotation").nextElementSibling.className).toContain("ya-kanban-grille");
+  expect(champ(monter(NUM, "utilisation").k, "Numérotation des cartes")).toBeUndefined();
+  expect(champ(monter(null, "edition").k, "Numérotation des cartes")).toBeUndefined();
+});
+
+test("REQ222_AC7_AC9_chaque_frappe_change_le_kanban_et_un_champ_vide_reste_vide", () => {
+  const { k, surChangement } = monter(SANS, "edition");
+  const c = champ(k, "Numérotation des cartes");
+  expect(c.value).toBe("");
+  taper(c, "BUG-");
+  expect(dernier(surChangement).numbering).toBe("BUG-");
+  taper(c, "BUG-{n}");
+  expect(surChangement).toHaveBeenCalledTimes(2);
+  expect(k.contains(c)).toBe(true);
+  taper(c, "");
+  expect(dernier(surChangement).numbering).toBeUndefined();
+  c.dispatchEvent(new Event("focusout", { bubbles: true }));
+  expect(champ(k, "Numérotation des cartes").value).toBe("");
+  expect(k.querySelector(".ya-kanban-identifiant")).toBeNull();
+});
+
+test("REQ222_AC7_AC9_la_frappe_met_a_jour_les_identifiants_sans_perdre_le_focus", () => {
+  const { k } = monter(NUM, "edition");
+  const c = champ(k, "Numérotation des cartes");
+  c.focus();
+  taper(c, "BUG-");
+  const b = carteNum(k, "Écrire la doc");
+  const id = b.querySelector(".ya-kanban-identifiant");
+  expect(id.textContent).toBe("BUG-1");
+  expect(id.title).toBe("BUG-1");
+  expect(decrit(b)[0]).toBe("Identifiant : BUG-1");
+  expect(globalThis.document.activeElement).toBe(c);
+  taper(c, "");
+  expect(k.querySelector(".ya-kanban-identifiant")).toBeNull();
+  expect(globalThis.document.activeElement).toBe(c);
 });

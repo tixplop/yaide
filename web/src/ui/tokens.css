@@ -12,6 +12,7 @@
   --line: #2b2b2b;
   --kanban-separateur: #3a3d42;
   --kanban-swimlane: #25282d;
+  --kanban-identifiant: #ffffff;
   --line-strong: #737373;
   --ink: #cccccc;
   --ink-muted: #a0a0a0;
@@ -76,6 +77,7 @@
   --line: #e5e5e5;
   --kanban-separateur: #d8dbe0;
   --kanban-swimlane: #f0f3f7;
+  --kanban-identifiant: #000000;
   --line-strong: #8a8a8a;
   --ink: #1f1f1f;
   --ink-muted: #5c5c5c;
