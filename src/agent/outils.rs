@@ -83,7 +83,7 @@ fn def(nom: &str, description: &str, proprietes: Value, requis: &[&str]) -> DefO
 const DESCRIPTION_WHITEBOARD: &str = "Create or replace a whiteboard file (.jdiag), with its parent folders. The whiteboard is refused, and nothing written, if it is not valid. Required keys: version (1), model, boxes, links; arrows (free arrows) is optional. model is a short text that says the essentials of the diagram: one line per element, then one line per relation (name the boxes by their id if useful), with no position and no style; it is required and must be updated at every write, so that it matches the drawing. Box: id, x, y (top-left corner, integer pixels), width, height (integers), text (lines separated by \\n), spans (optional parts of the text with their own style). Link: id, from, to (box ids), text (optional label shown on the link, with spans and textSize). Free arrow: id, x1, y1 (start), x2, y2 (end), integers. Ids are unique across all objects: b<n> for boxes, l<n> for links, a<n> for arrows, n starting at 1. Optional keys and their allowed values, the first one being the default: ";
 const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontally and valign vertically; the default valign is middle, except top for symbol shapes (database to sad); they apply to boxes only. A new box is 160x80 (circle 100x100, diamond 160x100, text 160x40). The shapes dot (16x16) and bar (120x8) have no text. A link may give fromSide and toSide together (top, right, bottom, left, center (the box center; the line stops at its border)). A span is {start, end, bold, italic, underline, strike, color}: start and end are positions in characters (not bytes), end excluded, spans must not overlap, and a link label needs a text before its spans. Lists go from the lowest object to the highest. To change a whiteboard, read it with whiteboard_read, then write it whole. The result of whiteboard_write lists layout warnings (estimated sizes; the file is written anyway): overlapping boxes, links over boxes, crossing or overlapping links, texts that overlap or overflow; fix them by moving or enlarging boxes or changing fromSide, toSide or route, then write again.";
 
-const DESCRIPTION_KANBAN: &str = "Create or replace a kanban file (.jkbn), with its parent folders. The kanban is refused, and nothing written, if it is not valid. Keys: version (1), columns (from left to right), lanes (swimlanes, from top to bottom; optional, omit it for no swimlanes) and cards. Column and swimlane: id, name. Card: id, column (the id of its column), lane (the id of its swimlane; required if and only if the kanban has lanes), name, description (optional text, lines separated by \\n), color (optional, one of none | blue | green | yellow | orange | red | purple; none by default), complexity (optional, one of XS | S | M | L | XL | XXL; omit it for none), due (optional due date, YYYY-MM-DD, a day that exists in the calendar; omit it for none). Ids are unique across all objects: col<n> for columns, lane<n> for swimlanes, card<n> for cards, n starting at 1 (the smallest free integer). The order of the cards of a same cell (a column, or a column in a swimlane) is their order in cards, from top to bottom. To change a kanban, read it with kanban_read, then write it whole.";
+const DESCRIPTION_KANBAN: &str = "Create or replace a kanban file (.jkbn), with its parent folders. The kanban is refused, and nothing written, if it is not valid. Keys: version (1), numbering (optional text, the pattern of the card identifiers: {n} is replaced by the card number, T-{n} gives T-12, a pattern without {n} gets the number at the end; omit it or leave it empty for no numbering), columns (from left to right), lanes (swimlanes, from top to bottom; optional, omit it for no swimlanes) and cards. Column and swimlane: id, name. Card: id, number (optional integer >= 1, unique, never changes; when the kanban has a numbering, each card without number gets the greatest number plus 1, in the order of cards, on write), column (the id of its column), lane (the id of its swimlane; required if and only if the kanban has lanes), name, description (optional text, lines separated by \\n), color (optional, one of none | blue | green | yellow | orange | red | purple; none by default), complexity (optional, one of XS | S | M | L | XL | XXL; omit it for none), due (optional due date, YYYY-MM-DD, a day that exists in the calendar; omit it for none). Ids are unique across all objects: col<n> for columns, lane<n> for swimlanes, card<n> for cards, n starting at 1 (the smallest free integer). The order of the cards of a same cell (a column, or a column in a swimlane) is their order in cards, from top to bottom. To change a kanban, read it with kanban_read, then write it whole.";
 
 fn valeurs_texte(style: &jdiag::Style) -> String {
     style
@@ -117,6 +117,7 @@ fn schema_kanban() -> Value {
         "type": "object",
         "properties": {
             "id": {"type": "string", "description": "card<n>"},
+            "number": {"type": "integer", "minimum": 1, "description": "Card number, unique; omit to get the next one when the kanban has a numbering"},
             "column": {"type": "string", "description": "Id of the column of the card"},
             "lane": {"type": "string", "description": "Id of the swimlane of the card; required if and only if the kanban has lanes"},
             "name": {"type": "string"},
@@ -132,6 +133,7 @@ fn schema_kanban() -> Value {
         "description": "The whole kanban",
         "properties": {
             "version": {"type": "integer", "enum": [1]},
+            "numbering": {"type": "string", "description": "Pattern of the card identifiers, {n} is replaced by the card number (T-{n} gives T-12); omit or empty for no numbering"},
             "columns": {"type": "array", "items": nomme},
             "lanes": {"type": "array", "items": nomme},
             "cards": {"type": "array", "items": carte},
@@ -535,7 +537,8 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
             if a["kanban"].is_null() {
                 return Err("Missing or invalid argument: kanban.".into());
             }
-            let k = jkbn::relire(&a["kanban"])?;
+            let mut k = jkbn::relire(&a["kanban"])?;
+            jkbn::numeroter(&mut k);
             if fichiers::resoudre(projet, chemin).map_err(phrase)?.is_dir() {
                 return Err("The path is a directory.".into());
             }

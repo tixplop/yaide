@@ -709,6 +709,55 @@ fn REQ214_AC1_AC6_kanban_par_le_serveur_mcp() {
             avec
         );
     }
+    // REQ222_AC5 : `numbering` et `number` dans le schéma, numérotation à l'écriture, refus.
+    assert!(ecriture["inputSchema"]["properties"]["kanban"]["properties"]["numbering"].is_object());
+    assert!(carte_schema["number"].is_object());
+    let k222 = json!({"version": 1, "numbering": "T-{n}", "columns": [{"id": "col1", "name": "A"}],
+        "cards": [{"id": "card1", "column": "col1", "name": "a"},
+                  {"id": "card2", "column": "col1", "name": "b", "number": 5},
+                  {"id": "card3", "column": "col1", "name": "c"}]});
+    let (erreur, _) = c.appeler(
+        "kanban_write",
+        json!({"path": "docs/n.jkbn", "kanban": k222}),
+    );
+    assert!(!erreur);
+    let (erreur, texte) = c.appeler("kanban_read", json!({"path": "docs/n.jkbn"}));
+    assert!(!erreur);
+    assert_eq!(
+        texte,
+        std::fs::read_to_string(s.projet.join("docs/n.jkbn")).unwrap()
+    );
+    assert!(texte.contains("\"id\": \"card1\", \"number\": 6, "));
+    assert!(texte.contains("\"id\": \"card3\", \"number\": 7, "));
+    for (k, cause) in [
+        (
+            json!({"cards": [{"number": 0}]}),
+            "cards[0]: invalid number.",
+        ),
+        (
+            json!({"cards": [{"number": 2}, {"id": "card2", "number": 2}]}),
+            "duplicate number 2.",
+        ),
+        (json!({"numbering": 3}), "numbering: must be a string."),
+    ] {
+        let mut m = k222.clone();
+        for (cle, v) in k.as_object().unwrap() {
+            if cle == "cards" {
+                for (i, x) in v.as_array().unwrap().iter().enumerate() {
+                    for (a, b) in x.as_object().unwrap() {
+                        m["cards"][i][a] = b.clone();
+                    }
+                }
+            } else {
+                m[cle] = v.clone();
+            }
+        }
+        let (erreur, texte) =
+            c.appeler("kanban_write", json!({"path": "docs/n2.jkbn", "kanban": m}));
+        assert!(erreur);
+        assert_eq!(texte, cause);
+        assert!(!s.projet.join("docs/n2.jkbn").exists());
+    }
     let mauvais =
         json!({"version": 1, "columns": [], "cards": [{"id": "k", "column": "col9", "name": "x"}]});
     let (erreur, texte) = c.appeler(

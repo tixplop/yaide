@@ -18,6 +18,7 @@ pub struct Nomme {
 
 pub struct Carte {
     pub id: String,
+    pub number: Option<u64>,
     pub column: String,
     pub lane: Option<String>,
     pub name: String,
@@ -29,6 +30,8 @@ pub struct Carte {
 
 /// Un kanban lisible ; `lanes` vide : pas de swimlanes.
 pub struct Kanban {
+    /// Modèle des identifiants affichés (REQ-222) ; `None` : pas de numérotation.
+    pub numbering: Option<String>,
     pub columns: Vec<Nomme>,
     pub lanes: Vec<Nomme>,
     pub cards: Vec<Carte>,
@@ -80,6 +83,13 @@ fn carte(i: usize, v: &Value, avec_lanes: bool) -> Result<Carte, String> {
         texte(o, "column", &pre)?,
         texte(o, "name", &pre)?,
     );
+    let number = match o.get("number") {
+        None => None,
+        Some(n) => match entier(n) {
+            Some(n) if n >= 1 => Some(n as u64),
+            _ => return Err(format!("{pre}: invalid number.")),
+        },
+    };
     let description = match o.get("description") {
         None => "",
         Some(Value::String(d)) => d,
@@ -107,6 +117,7 @@ fn carte(i: usize, v: &Value, avec_lanes: bool) -> Result<Carte, String> {
     };
     Ok(Carte {
         id: id.into(),
+        number,
         column: column.into(),
         lane,
         name: name.into(),
@@ -125,6 +136,11 @@ pub fn relire(brut: &Value) -> Result<Kanban, String> {
     if brut.get("version").and_then(entier) != Some(1) {
         return Err("version must be 1.".into());
     }
+    let numbering = match brut.get("numbering") {
+        None => None,
+        Some(Value::String(m)) => (!m.is_empty()).then(|| m.clone()),
+        Some(_) => return Err("numbering: must be a string.".into()),
+    };
     let columns = nommes("columns", liste(brut, "columns", false)?)?;
     let lanes = nommes("lanes", liste(brut, "lanes", true)?)?;
     let cards = liste(brut, "cards", false)?
@@ -132,6 +148,12 @@ pub fn relire(brut: &Value) -> Result<Kanban, String> {
         .enumerate()
         .map(|(i, v)| carte(i, v, !lanes.is_empty()))
         .collect::<Result<Vec<_>, _>>()?;
+    let mut numeros = HashSet::new();
+    for n in cards.iter().filter_map(|c| c.number) {
+        if !numeros.insert(n) {
+            return Err(format!("duplicate number {n}."));
+        }
+    }
     let mut ids = HashSet::new();
     let tous = columns
         .iter()
@@ -154,6 +176,7 @@ pub fn relire(brut: &Value) -> Result<Kanban, String> {
         }
     }
     Ok(Kanban {
+        numbering,
         columns,
         lanes,
         cards,
@@ -175,10 +198,11 @@ fn objet_nomme(o: &Nomme) -> Objet {
 }
 
 fn objet_carte(c: &Carte) -> Objet {
-    let mut o: Objet = vec![
-        ("id".into(), json!(c.id)),
-        ("column".into(), json!(c.column)),
-    ];
+    let mut o: Objet = vec![("id".into(), json!(c.id))];
+    if let Some(n) = c.number {
+        o.push(("number".into(), json!(n)));
+    }
+    o.push(("column".into(), json!(c.column)));
     if let Some(l) = &c.lane {
         o.push(("lane".into(), json!(l)));
     }
@@ -207,7 +231,25 @@ pub fn en_texte(k: &Kanban) -> String {
     }
     let cartes: Vec<Objet> = k.cards.iter().map(objet_carte).collect();
     parties.push(partie("cards", &cartes));
-    format!("{{\n  \"version\": 1,\n{}\n}}\n", parties.join(",\n"))
+    let numbering = k.numbering.as_ref().map_or(String::new(), |m| {
+        format!("  \"numbering\": {},\n", json!(m))
+    });
+    format!(
+        "{{\n  \"version\": 1,\n{numbering}{}\n}}\n",
+        parties.join(",\n")
+    )
+}
+
+/// Numérote les cartes sans numéro, dans l'ordre de `cards` : le plus grand numéro du kanban plus 1.
+/// Sans modèle (vide hors espaces), rien ne change (REQ-222).
+pub fn numeroter(k: &mut Kanban) {
+    if k.numbering.as_deref().is_none_or(|m| m.trim().is_empty()) {
+        return;
+    }
+    let premier = k.cards.iter().filter_map(|c| c.number).max().unwrap_or(0) + 1;
+    for (n, c) in (premier..).zip(k.cards.iter_mut().filter(|c| c.number.is_none())) {
+        c.number = Some(n);
+    }
 }
 
 /// Le nom de la case d'une carte : « « À faire » » ou, avec des swimlanes, « « À faire » / « Équipe A » ».
@@ -477,6 +519,71 @@ mod tests {
     }
 
     #[test]
+    fn REQ222_AC1_AC5_AC6_numerotation_lue_ecrite_refusee_numerotee_et_comparee() {
+        let kb = KB_DEUX
+            .replace(
+                "  \"columns\"",
+                "  \"numbering\": \"T-{n}\",\n  \"columns\"",
+            )
+            .replace("\"id\": \"card1\", ", "\"id\": \"card1\", \"number\": 1, ")
+            .replace("\"id\": \"card2\", ", "\"id\": \"card2\", \"number\": 2, ");
+        assert!(kb.contains("  \"version\": 1,\n  \"numbering\": \"T-{n}\",\n  \"columns\""));
+        assert_eq!(relu(&kb), kb);
+        let k = relire_texte(&kb).unwrap();
+        assert_eq!((k.cards[0].number, k.cards[1].number), (Some(1), Some(2)));
+        assert_eq!(
+            relu(&KB_DEUX.replace("  \"columns\"", "  \"numbering\": \"\",\n  \"columns\"")),
+            KB_DEUX
+        );
+        let cas = [
+            (kb.replace("\"T-{n}\"", "3"), "numbering: must be a string."),
+            (
+                kb.replace("\"number\": 1", "\"number\": 0"),
+                "cards[0]: invalid number.",
+            ),
+            (
+                kb.replace("\"number\": 1", "\"number\": \"1\""),
+                "cards[0]: invalid number.",
+            ),
+            (
+                kb.replace("\"number\": 1", "\"number\": 1.5"),
+                "cards[0]: invalid number.",
+            ),
+            (
+                kb.replace("\"number\": 1", "\"number\": 2"),
+                "duplicate number 2.",
+            ),
+        ];
+        for (t, cause) in cas {
+            assert_eq!(relire_texte(&t).err().as_deref(), Some(cause), "{t}");
+        }
+        // Numérotation : 6 et 7 après 5, dans l'ordre de `cards`.
+        let mut n = relire(&json!({"version": 1, "numbering": "T-{n}",
+            "columns": [{"id": "col1", "name": "A"}],
+            "cards": [{"id": "card1", "column": "col1", "name": "a"},
+                      {"id": "card2", "column": "col1", "name": "b", "number": 5},
+                      {"id": "card3", "column": "col1", "name": "c"}]}))
+        .unwrap();
+        numeroter(&mut n);
+        let nums: Vec<_> = n.cards.iter().map(|c| c.number).collect();
+        assert_eq!(nums, [Some(6), Some(5), Some(7)]);
+        // Modèle vide ou d'espaces : rien n'est numéroté.
+        let mut v = relire_texte(KB_DEUX).unwrap();
+        v.numbering = Some("  ".into());
+        numeroter(&mut v);
+        assert!(v.cards.iter().all(|c| c.number.is_none()));
+        // comparer ignore `numbering` et `number`.
+        let avant = relire_texte(KB_DEUX).unwrap();
+        assert!(comparer(&avant, &relire_texte(&kb).unwrap()).is_empty());
+        let mut r = relire_texte(&kb).unwrap();
+        r.cards[1].name = "Relire tout".into();
+        assert_eq!(
+            comparer(&avant, &r),
+            ["- carte card2 « Relire tout » modifiée : nom"]
+        );
+    }
+
+    #[test]
     fn REQ215_AC3_comparer_modifiee_supprimee_colonne_renommee_et_swimlanes() {
         let lu = |t: &str| relire_texte(t).unwrap();
         let avant = lu(KB_DEUX);
@@ -510,6 +617,7 @@ mod tests {
         m.cards.insert(0, card1);
         m.cards.push(Carte {
             id: "card3".into(),
+            number: None,
             column: "col1".into(),
             lane: None,
             name: "Tester".into(),
