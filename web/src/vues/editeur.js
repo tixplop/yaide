@@ -20,6 +20,7 @@ import { message } from "../ui/message.js";
 import { onglets } from "../ui/onglets.js";
 import { zoneCode } from "../ui/zone-code.js";
 import { renommerSymbole } from "./renommer-symbole.js";
+import { ouvrirMenuCode } from "./menu-code.js";
 import { actionsDeCode, organiserImports } from "./actions-code.js";
 import { aller, formater as formaterParServeur, peutActions, peutFormater as peutFormaterServeur, peutFormaterSelection as peutFormaterPlage, peutRenommer, references, toastEchec } from "../lsp.js";
 import { correspond } from "../raccourcis.js";
@@ -655,6 +656,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       surFormaterSelection: () => trouver(actif) === o && ongletFormatable(true) === o && (formaterSelection(), true),
     });
     if (lsp && o.zone.definirLsp) o.lsp = lsp.ouvrir({ chemin, zone: o.zone });
+    if (lsp && o.zone.vue) brancherMenuCode(o);
     if (estHtml(chemin)) {
       // Page seule : l'éditeur est caché, le focus va sur l'onglet actif (AC-058-11). Ce remplacement de `vue.focus` détourne aussi les appels internes de CodeMirror, sans effet tant que l'éditeur est caché.
       const focusEditeur = o.zone.vue.focus.bind(o.zone.vue);
@@ -1935,6 +1937,52 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   function organiserCode(o = ongletCode()) {
     if (!o || ongletCode() !== o) return;
     organiserImports({ vue: o.zone.vue, lsp });
+  }
+  // Menu « Actions sur le code » (REQ-240) : clic droit dans le texte, Menu ou Maj+F10, d'un onglet de code relié ; la gouttière et les autres onglets gardent le menu du navigateur.
+  function ouvrirMenuDuCode(o, position) {
+    const vue = o.zone.vue;
+    const capacites = {
+      renommer: peutRenommer(vue),
+      actions: peutActions(vue),
+      formaterDocument: ongletFormatable(false) === o,
+      formaterSelection: ongletFormatable(true) === o,
+    };
+    const agir = {
+      definition: () => allerCode("definition"),
+      implementation: () => allerCode("implementation"),
+      type: () => allerCode("type"),
+      references: () => (vue.focus(), referencesCode(o)),
+      renommer: () => renommerCode(o),
+      "actions-code": () => actionsCode(o),
+      "organiser-imports": () => organiserCode(o),
+      formater: () => formaterCode(false),
+      "formater-selection": () => formaterCode(true),
+    };
+    ouvrirMenuCode({ vue, position, capacites, agir: (id) => agir[id]() });
+  }
+  function brancherMenuCode(o) {
+    const contenu = o.zone.vue.contentDOM;
+    if (!contenu) return;
+    let clavier = false; // le navigateur envoie aussi `contextmenu` après Menu ou Maj+F10 : une seule ouverture
+    contenu.addEventListener("contextmenu", (e) => {
+      if (ongletCode() !== o) return;
+      e.preventDefault();
+      if (clavier) return;
+      const vue = o.zone.vue;
+      const { from, to } = vue.state.selection.main;
+      const pos = vue.posAtCoords({ x: e.clientX, y: e.clientY }, false);
+      if (pos !== null && !(from !== to && pos >= from && pos <= to)) vue.dispatch({ selection: { anchor: pos } });
+      vue.focus();
+      ouvrirMenuDuCode(o, { x: e.clientX, y: e.clientY });
+    });
+    contenu.addEventListener("keydown", (e) => {
+      const menuTouche = e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey);
+      if (!menuTouche || ongletCode() !== o) return;
+      e.preventDefault();
+      clavier = true;
+      setTimeout(() => (clavier = false), 400);
+      ouvrirMenuDuCode(o);
+    });
   }
   /** Le fichier `ecrit` (chemin absolu) s'ouvre dans un onglet (ou son onglet devient actif) ; rend l'éditeur, ou `null` après un toast de refus. */
   async function afficherFichier(ecrit) {

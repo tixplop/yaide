@@ -3,6 +3,7 @@ import { correspond } from "../raccourcis.js";
 import { listerChemins, lireFichier } from "../api.js";
 import { estImage } from "../onglets-fichiers.js";
 import { champ } from "../ui/champ.js";
+import { commandesCode } from "./menu-code.js";
 import { dialogue } from "../ui/dialogue.js";
 import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
@@ -17,13 +18,6 @@ const COMMANDES = [
   { id: "environnements", nom: "Environnements" },
   { id: "serveur-mcp", nom: "Serveur MCP de Yaide" },
   { id: "raccourcis", nom: "Raccourcis clavier" },
-];
-// Onglet de code relié à son serveur de langage (REQ-226), après les autres commandes.
-const COMMANDES_CODE = [
-  { id: "definition", nom: "Aller à la définition" },
-  { id: "implementation", nom: "Aller à l'implémentation" },
-  { id: "type", nom: "Aller au type" },
-  { id: "references", nom: "Trouver toutes les références" },
 ];
 const ATTENTE_SYMBOLES = 200;
 const nomDe = (chemin) => chemin.split("/").pop();
@@ -167,9 +161,8 @@ export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}
       if (peutFormater()) commandes.push({ id: "formater", nom: "Formater le document" });
       if (peutFormaterSelection()) commandes.push({ id: "formater-selection", nom: "Formater la sélection" });
       if (peutExporter()) commandes.push({ id: "exporter", nom: "Exporter en PDF" });
-      if (peutAllerCode()) commandes.push(...COMMANDES_CODE);
-      if (peutRenommer()) commandes.push({ id: "renommer", nom: "Renommer le symbole" });
-      if (peutActions()) commandes.push({ id: "actions-code", nom: "Actions de code" }, { id: "organiser-imports", nom: "Organiser les imports" });
+      // Navigation puis refactoring : les groupes du menu « Actions sur le code » (le formatage a ses commandes plus haut, sans capacité passée ici).
+      if (peutAllerCode()) commandes.push(...commandesCode({ renommer: peutRenommer(), actions: peutActions() }).flat());
       const noms = commandes.map((c) => c.nom);
       const trouves = reste === "" ? noms.map((chemin) => ({ chemin })) : filtrer(noms, reste);
       if (trouves.length === 0) return zone.replaceChildren(indication({ texte: "Aucune commande trouvée." }));
