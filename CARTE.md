@@ -135,7 +135,7 @@ Une ligne par fichier ou dossier : chemin — rôle — points d'entrée (3 au p
 - REQ-102 copier-coller en texte simple → web/src/ui/copie.js
 - REQ-103, REQ-104, REQ-105, REQ-106, REQ-107, REQ-108, REQ-109, REQ-110, REQ-111, REQ-112, REQ-113, REQ-114, REQ-124, REQ-176 base de connaissance → src/connaissance.rs, decoupage.rs, web/src/vues/connaissance.js, ajout-connaissance.js
 - REQ-126 soumettre des fichiers à un agent → web/src/vues/soumission-agent.js
-- REQ-118 formater le document (« Exporter en PDF » la suit, REQ-177) → web/src/formatage.js, vues/principale.js, vues/ouverture.js
+- REQ-118 formater le document (« Exporter en PDF » la suit, REQ-177) → web/src/formatage.js, vues/principale.js, vues/ouverture.js ; REQ-233 formatage par le serveur de langage → web/src/lsp.js (`formater`, `peutFormater`, `peutFormaterSelection`), lsp-modifications.js (`appliquer` : sélection gardée), vues/editeur.js (`formaterCode`, bandeau), vues/ouverture.js, ui/zone-code.js (Maj+Alt+F), vues/formatage-serveur.test.js
 - REQ-122, REQ-123 mermaid → web/src/mermaid.js, ui/diagramme.js, ui/apercu.js
 - REQ-152 diagrammes mermaid dessinés en mode hybride → ui/hybride.js, ui/diagramme.js, ui/zone-code.js
 - REQ-177 export en PDF (socle : bibliothèque, polices, fichier texte, markdown rendu ; commande « Exporter en PDF » de Ctrl+P, téléchargement, toasts) → web/src/pdf.js, export-pdf.js, export-pdf-page.js, vues/ouverture.js, vues/principale.js (`pourExport` de vues/editeur.js), src/serveur.rs (`/pdf.js`, polices `.ttf`)

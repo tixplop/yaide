@@ -461,6 +461,26 @@ test("REQ231_AC6_REQ232_AC3_Actions_de_code_et_Organiser_les_imports_suivent_Ren
   b.v.detruire();
 });
 
+test("REQ233_AC1_AC5_Formater_la_selection_suit_Formater_le_document_avant_Exporter_en_PDF_et_Entree_agit", async () => {
+  simuler(json({ chemins: [] }));
+  const surCommande = vi.fn();
+  const a = await ouvrir({ surCommande, peutFormater: () => true, peutFormaterSelection: () => true, peutExporter: () => true });
+  const noms = () => [...document.querySelectorAll("dialog [role=option] .liste-libelle")].map((l) => l.textContent);
+  taper(a.entree, ">form");
+  expect(noms()).toEqual(["Formater le document", "Formater la sélection"]);
+  taper(a.entree, ">");
+  expect(noms().slice(-3)).toEqual(["Formater le document", "Formater la sélection", "Exporter en PDF"]);
+  taper(a.entree, ">sélec");
+  touche(a.entree, "Enter");
+  expect(surCommande).toHaveBeenCalledWith("formater-selection", a.declencheur);
+  a.v.detruire();
+
+  const b = await ouvrir({});
+  taper(b.entree, ">form");
+  expect(document.querySelector("dialog").textContent).toContain("Aucune commande trouvée.");
+  b.v.detruire();
+});
+
 // ---- REQ-228 : symboles du fichier (@) et du projet (#) ----
 const touches = (init) => document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 const SYMBOLES = [

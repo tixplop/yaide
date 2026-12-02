@@ -61,6 +61,7 @@ export function filtrer(chemins, texte) {
  * Rappels : `surOuvrir({ chemin, contenu, version, geste })`, `geste = surLecture(true)`, `surLecture(false)`.
  * `commandes` : les commandes proposées (« Configuration » et « Environnements » seulement si les agents sont désactivés).
  * `peutFormater()` : vrai si l'onglet actif se formate ; « Formater le document » s'ajoute alors (REQ-118), calculé à chaque frappe.
+ * `peutFormaterSelection()` : vrai si l'onglet actif est un onglet de code relié dont le serveur sait formater une plage : « Formater la sélection » suit « Formater le document » (REQ-233).
  * `peutExporter()` : vrai si l'onglet actif est un fichier texte ; « Exporter en PDF » s'ajoute alors en dernier (REQ-177), après « Formater le document ».
  * `peutAllerCode()` : vrai si l'onglet actif est un onglet de code relié à son serveur : les quatre commandes du code s'ajoutent alors en dernier (REQ-226).
  * `peutRenommer()` : vrai si l'onglet actif est un onglet de code relié à un serveur qui sait renommer : « Renommer le symbole » suit alors les commandes du code (REQ-230).
@@ -69,7 +70,7 @@ export function filtrer(chemins, texte) {
  * par `#` ceux du projet (REQ-228) ; Entrée → `surSymbole(symbole)`. Ctrl+Maj+O ouvre avec `@`, Ctrl+T avec `#`.
  * Un texte qui commence par `>` liste les commandes : `surCommande(id, avant)`, `avant` étant l'élément qui avait le focus avant l'ouverture.
  */
-export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}, surCommande = () => {}, commandes: toutes = COMMANDES, peutFormater = () => false, peutExporter = () => false, peutAllerCode = () => false, peutRenommer = () => false, peutActions = () => false, symbolesFichier = () => null, symbolesProjet = () => null, surSymbole = () => {} }) {
+export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}, surCommande = () => {}, commandes: toutes = COMMANDES, peutFormater = () => false, peutFormaterSelection = () => false, peutExporter = () => false, peutAllerCode = () => false, peutRenommer = () => false, peutActions = () => false, symbolesFichier = () => null, symbolesProjet = () => null, surSymbole = () => {} }) {
   let detruit = false;
   let dlg = null;
 
@@ -163,6 +164,7 @@ export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}
       const reste = entree.value.slice(1).trimStart();
       const commandes = [...toutes];
       if (peutFormater()) commandes.push({ id: "formater", nom: "Formater le document" });
+      if (peutFormaterSelection()) commandes.push({ id: "formater-selection", nom: "Formater la sélection" });
       if (peutExporter()) commandes.push({ id: "exporter", nom: "Exporter en PDF" });
       if (peutAllerCode()) commandes.push(...COMMANDES_CODE);
       if (peutRenommer()) commandes.push({ id: "renommer", nom: "Renommer le symbole" });

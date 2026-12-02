@@ -21,7 +21,7 @@ import { onglets } from "../ui/onglets.js";
 import { zoneCode } from "../ui/zone-code.js";
 import { renommerSymbole } from "./renommer-symbole.js";
 import { actionsDeCode, organiserImports } from "./actions-code.js";
-import { aller, peutActions, peutRenommer, references } from "../lsp.js";
+import { aller, formater as formaterParServeur, peutActions, peutFormater as peutFormaterServeur, peutFormaterSelection as peutFormaterPlage, peutRenommer, references, toastEchec } from "../lsp.js";
 import { correspond } from "../raccourcis.js";
 import { lister as listerWorktrees } from "../worktree.js";
 import { workflow } from "../ui/workflow.js";
@@ -651,6 +651,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       surRenommer: () => renommerCode(o),
       surActions: () => actionsCode(o),
       surOrganiser: () => organiserCode(o),
+      surFormater: () => trouver(actif) === o && peutFormaterDocument() && (formater(), true),
+      surFormaterSelection: () => trouver(actif) === o && ongletFormatable(true) === o && (formaterSelection(), true),
     });
     if (lsp && o.zone.definirLsp) o.lsp = lsp.ouvrir({ chemin, zone: o.zone });
     if (estHtml(chemin)) {
@@ -1952,13 +1954,41 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   lsp?.definirAffichage?.(afficherFichier);
   lsp?.definirProjet?.(cheminProjet);
 
+  // REQ-233 : l'onglet de code relié dont le serveur sait formater le document, ou une plage (`selection`).
+  const ongletFormatable = (selection) => {
+    const o = ongletCode();
+    return o && (selection ? peutFormaterPlage : peutFormaterServeur)(o.zone.vue) ? o : null;
+  };
+  const peutFormaterDocument = () => langageFormatable() !== null || ongletFormatable(false) !== null;
   let alerteFormatage = null;
-  function formater() {
-    const langage = langageFormatable();
-    if (!langage) return;
-    const vue = trouver(actif).zone.vue;
+  function retirerAlerteFormatage() {
     alerteFormatage?.remove();
     alerteFormatage = null;
+  }
+  // Formatage par le serveur : une seule modification, le curseur suivi, le focus dans l'éditeur ; réponse vide, rien ; refus, le bandeau.
+  async function formaterCode(selection) {
+    const o = ongletFormatable(selection);
+    if (!o) return;
+    const vue = o.zone.vue;
+    vue.focus({ preventScroll: true });
+    try {
+      const { client, mapping, edition } = await formaterParServeur(vue, selection);
+      if (detruit) return;
+      retirerAlerteFormatage();
+      await lsp.appliquerAuServeur(client, edition, mapping);
+    } catch (e) {
+      if (detruit) return;
+      retirerAlerteFormatage();
+      if (e?.coupure) toastEchec("Formatage impossible", e);
+      else alerteFormatage = dire({ texte: `Formatage impossible : ${String(e?.message ?? e).replace(/\.$/, "")}.`, variante: "erreur", fermable: true });
+    }
+    vue.focus({ preventScroll: true });
+  }
+  function formater() {
+    const langage = langageFormatable();
+    if (!langage) return void formaterCode(false);
+    const vue = trouver(actif).zone.vue;
+    retirerAlerteFormatage();
     const r = formaterTexte(vue.state.doc.toString(), langage);
     if (r.erreur) {
       alerteFormatage = dire({ texte: `Formatage impossible : ce ${r.erreur.toUpperCase()} n'est pas valide.`, variante: "alerte", fermable: true });
@@ -1967,6 +1997,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     }
     vue.focus();
   }
+  const formaterSelection = () => formaterCode(true);
 
   const fermer = (chemin) => {
     const agentActif = actif === chemin && trouver(chemin)?.conversationAgent;
@@ -2350,7 +2381,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     ouvrirDiff,
     fermerDiff,
     /** Vrai si l'onglet actif est un fichier JSON ou XML (REQ-118). */
-    peutFormater: () => langageFormatable() !== null,
+    peutFormater: peutFormaterDocument,
+    /** Vrai si l'onglet actif est un onglet de code relié à un serveur qui sait formater une plage (REQ-233). */
+    peutFormaterSelection: () => ongletFormatable(true) !== null,
+    formaterSelection,
     /** Vrai si l'onglet actif est un fichier texte de l'éditeur (REQ-177). */
     peutExporter: () => ongletExportable() !== null,
     /** `{ chemin, texte, focus }` de l'onglet actif : le texte affiché à l'instant, enregistré ou non (REQ-177) ; null sans fichier texte. */

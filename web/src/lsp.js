@@ -129,6 +129,36 @@ export function renommer(vue, nom, dansProjet = () => true) {
   });
 }
 
+/** Vrai si `vue` est reliée à un serveur de langage qui sait formater le document (`documentFormattingProvider`, REQ-233). */
+export const peutFormater = (vue) => LSPPlugin.get(vue)?.client.hasCapability("documentFormattingProvider") === true;
+
+/** Vrai si `vue` est reliée à un serveur de langage qui sait formater une plage (`documentRangeFormattingProvider`, REQ-233). */
+export const peutFormaterSelection = (vue) => LSPPlugin.get(vue)?.client.hasCapability("documentRangeFormattingProvider") === true;
+
+/**
+ * Demande au serveur de formater `vue` (REQ-233) : le document (`textDocument/formatting`), ou avec `plage: true` la sélection, sans sélection la ligne du curseur
+ * (`textDocument/rangeFormatting`). Options : `tabSize` 2, `insertSpaces` vrai. Rend `null` sans serveur relié ou sans la capacité, sinon une promesse de `{ client, mapping, edition }`
+ * (`edition` : un `WorkspaceEdit` à donner à `appliquerAuServeur` avec `mapping`, sans modification si le serveur ne propose rien). Rien n'est appliqué. Rejet comme `renommer`.
+ */
+export function formater(vue, plage = false) {
+  const plugin = LSPPlugin.get(vue);
+  if (!plugin || !(plage ? peutFormaterSelection(vue) : peutFormater(vue))) return null;
+  plugin.client.sync();
+  const params = { textDocument: { uri: plugin.uri }, options: { tabSize: 2, insertSpaces: true } };
+  if (plage) {
+    const { from, to } = vue.state.selection.main;
+    const ligne = vue.state.doc.lineAt(from);
+    params.range = from === to ? { start: plugin.toPosition(ligne.from), end: plugin.toPosition(ligne.to) } : { start: plugin.toPosition(from), end: plugin.toPosition(to) };
+  }
+  // Sous `withMapping` : les frappes faites pendant la demande déplacent les positions de la réponse.
+  return plugin.client.withMapping((mapping) =>
+    demander(plugin.client, plage ? "textDocument/rangeFormatting" : "textDocument/formatting", params).then((modifications) => {
+      plugin.client.sync();
+      return { client: plugin.client, mapping, edition: { changes: { [plugin.uri]: modifications ?? [] } } };
+    }),
+  );
+}
+
 /** Vrai si `vue` est reliée à un serveur de langage qui propose des actions de code (`codeActionProvider`, REQ-231). */
 export const peutActions = (vue) => LSPPlugin.get(vue)?.client.hasCapability("codeActionProvider") === true;
 

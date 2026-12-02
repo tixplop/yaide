@@ -371,7 +371,7 @@ function extensionsLsp({ client, uri, languageId }) {
   ];
 }
 
-export function zoneCode({ contenu = "", langage, mode = "edition", apercu = false, hybride = false, adresseApercu, images, document: cheminDocument, ligne, nom = "", surChangement, surPosition, surLien, surSurvolLien, surTableur, surReferences, surRenommer, surActions, surOrganiser, recherche, lsp } = {}) {
+export function zoneCode({ contenu = "", langage, mode = "edition", apercu = false, hybride = false, adresseApercu, images, document: cheminDocument, ligne, nom = "", surChangement, surPosition, surLien, surSurvolLien, surTableur, surReferences, surRenommer, surActions, surOrganiser, surFormater, surFormaterSelection, recherche, lsp } = {}) {
   if (!MODES.includes(mode)) throw new Error(`zoneCode : mode inconnu « ${mode} »`);
   const diff = mode === "diff";
   const racine = document.createElement("div");
@@ -421,6 +421,9 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
     // Ctrl+. et Maj+Alt+O (REQ-231, REQ-232) : actions de code et organisation des imports, seulement avec un serveur qui propose des actions.
     if (surActions) extensions.push(keymapRegistre({ "actions-code": (vue) => peutActions(vue) && (surActions(vue), true) }));
     if (surOrganiser) extensions.push(keymapRegistre({ "organiser-imports": (vue) => peutActions(vue) && (surOrganiser(vue), true) }));
+    // Maj+Alt+F (REQ-118, REQ-233) : formater le document ; l'appelant dit s'il sait le faire (`true`) et la sélection, qui n'a pas de touche par défaut.
+    if (surFormater) extensions.push(keymapRegistre({ "formater-document": () => surFormater() === true }));
+    if (surFormaterSelection) extensions.push(keymapRegistre({ "formater-selection": () => surFormaterSelection() === true }));
   }
   const rech = recherche && !diff ? rechercheFichier({ nom: recherche.nom ?? nom }) : null;
   if (rech) extensions.push(rech.extension);

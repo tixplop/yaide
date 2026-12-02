@@ -361,6 +361,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     surOuvrir: editeur.ouvrir,
     surLecture: editeur.lecture,
     peutFormater: editeur.peutFormater,
+    peutFormaterSelection: editeur.peutFormaterSelection,
     peutExporter: editeur.peutExporter,
     peutAllerCode: editeur.peutAllerCode,
     peutRenommer: editeur.peutRenommer,
@@ -370,6 +371,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     surSymbole: editeur.allerSymbole,
     surCommande: (id, avant) => {
       if (id === "formater") return editeur.formater();
+      if (id === "formater-selection") return editeur.formaterSelection();
       if (id === "exporter") return exporterEnPdf(editeur.pourExport());
       if (id === "definition" || id === "implementation" || id === "type") return editeur.allerCode(id);
       if (id === "references") return editeur.references();

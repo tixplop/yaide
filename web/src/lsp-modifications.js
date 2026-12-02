@@ -1,3 +1,4 @@
+import { ChangeSet, EditorSelection } from "@codemirror/state";
 import { lireFichier, ecrireFichier } from "./api.js";
 
 // Modifications de texte rendues par un serveur de langage (`WorkspaceEdit`), appliquées par la page (REQ-230, REQ-231, DEC-140).
@@ -51,7 +52,11 @@ export async function appliquer(client, mapping, fichiers, relatif = (c) => c) {
     const ouvert = client.workspace.getFile(f.uri)?.getView();
     if (ouvert) {
       const changes = f.modifications.map((m) => ({ from: mapping.mapPosition(f.uri, m.range.start, 1), to: mapping.mapPosition(f.uri, m.range.end, -1), insert: m.newText }));
-      ouvert.dispatch({ changes, userEvent: "input.lsp" });
+      // Une sélection garde son texte : ses bords restent en dehors du texte remplacé.
+      const { anchor, head, empty } = ouvert.state.selection.main;
+      const carte = ChangeSet.of(changes, ouvert.state.doc.length);
+      const selection = empty ? undefined : EditorSelection.single(carte.mapPos(anchor, anchor < head ? -1 : 1), carte.mapPos(head, anchor < head ? 1 : -1));
+      ouvert.dispatch({ changes, selection, userEvent: "input.lsp" });
     } else {
       const lu = await lireFichier(relatif(f.chemin));
       if (lu.coupure) throw echec("Connexion perdue.", true);
