@@ -8,6 +8,8 @@
 // FAUX_LSP_REPONSES (JSON) : méthode → résultat rendu à la place de l'écho (`$RACINE` y devient le `rootUri` de l'`initialize`) ;
 // FAUX_LSP_ERREURS (JSON) : méthode → message d'une erreur rendue à la place du résultat (REQ-237). `workspace/executeCommand` dont le premier argument est un
 // `WorkspaceEdit` envoie `workspace/applyEdit` avec lui, note la réponse reçue ({ evt: "reponse", id, result }), puis répond à la commande.
+// Diagnostics (REQ-237) : FAUX_LSP_DIAGNOSTICS (JSON) : chemin relatif à la racine → diagnostics publiés pour ce fichier à son `didOpen`
+// et, pour tous, à `initialized` ; FAUX_LSP_CONTINU : chemin relatif dont un diagnostic est publié toutes les 20 ms dès `initialized`.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -23,6 +25,9 @@ noter({ evt: "lancement", programme: path.basename(process.argv[1]), args: proce
 const CAPACITES = JSON.parse(process.env.FAUX_LSP_CAPACITES ?? "{}");
 const REPONSES = JSON.parse(process.env.FAUX_LSP_REPONSES ?? "{}");
 const ERREURS = JSON.parse(process.env.FAUX_LSP_ERREURS ?? "{}");
+const DIAGNOSTICS = JSON.parse(process.env.FAUX_LSP_DIAGNOSTICS ?? "{}");
+const CONTINU = process.env.FAUX_LSP_CONTINU;
+const publier = (uri, diagnostics) => envoyer({ method: "textDocument/publishDiagnostics", params: { uri, diagnostics } });
 let racine = "";
 const commandes = new Map(); // id de l'applyEdit → id de la commande en attente
 
@@ -47,7 +52,16 @@ function traiter(m) {
     process.exit(0);
   }
   if (m.method === "yaide/quitter") process.exit(1);
-  if (m.method === "textDocument/didOpen") {
+  if (m.method === "initialized") {
+    for (const [f, d] of Object.entries(DIAGNOSTICS)) publier(`${racine}/${f}`, d);
+    if (CONTINU) {
+      let n = 0;
+      setInterval(() => publier(`${racine}/${CONTINU}`, [{ severity: 1, range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, message: `encore ${++n}` }]), 20);
+    }
+  }
+  if (m.method === "textDocument/didOpen" && m.params.textDocument.uri.startsWith(racine + "/") && m.params.textDocument.uri.slice(racine.length + 1) in DIAGNOSTICS) {
+    publier(m.params.textDocument.uri, DIAGNOSTICS[m.params.textDocument.uri.slice(racine.length + 1)]);
+  } else if (m.method === "textDocument/didOpen") {
     envoyer({
       method: "textDocument/publishDiagnostics",
       params: {

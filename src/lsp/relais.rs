@@ -370,7 +370,6 @@ impl Partage {
     }
 
     /// Les derniers diagnostics publiés, par document.
-    #[allow(dead_code)] // lu par `lsp_diagnostics` (T-566)
     pub fn diagnostics(&self) -> &HashMap<String, Vec<Value>> {
         &self.diagnostics
     }

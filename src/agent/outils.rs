@@ -324,6 +324,27 @@ pub fn definitions() -> Vec<DefOutil> {
             &["path"],
         ),
         def(
+            "lsp_references",
+            "Find all the references to the symbol at a position (or with a name), declaration included, with the language server of the file (started if needed). Returns one location per line, sorted by path then position: path:line:column: text of the line. At most 500 lines are returned.",
+            lsp_proprietes(),
+            &["path"],
+        ),
+        def(
+            "lsp_symbols",
+            "List the symbols of a file (path), one per line as name (kind) line:column, nested symbols indented by two spaces; or, with query and no path, search the symbols of the project with the language servers of its files (started if needed): name (kind) path:line:column, at most 500.",
+            json!({
+                "path": texte("File path, relative to the project; lists the symbols of this file"),
+                "query": texte("Name or part of a name to search in the whole project, when no path is given"),
+            }),
+            &[],
+        ),
+        def(
+            "lsp_diagnostics",
+            "List the errors and warnings published by the language servers, as path:line:column: error|warning: message (source), sorted by path then position. With path: this file; without: the whole project (a server that analyses only the open files gives only those).",
+            json!({"path": texte("File path, relative to the project; omit for the whole project")}),
+            &[],
+        ),
+        def(
             "lsp_hover",
             "Give the type and the documentation of the symbol at a position (or with a name), as the language server of the file (started if needed) writes them, in markdown.",
             lsp_proprietes(),
@@ -445,7 +466,16 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
     }
     let cle = match nom {
         "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write" | "kanban_read"
-        | "kanban_write" | "lsp_definition" | "lsp_implementation" | "lsp_hover" => "path",
+        | "kanban_write" | "lsp_definition" | "lsp_implementation" | "lsp_references"
+        | "lsp_hover" => "path",
+        "lsp_symbols" | "lsp_diagnostics" => {
+            let c = if arguments["path"].as_str().is_some_and(|p| !p.is_empty()) {
+                "path"
+            } else {
+                "query"
+            };
+            return arguments[c].as_str().unwrap_or("").to_string();
+        }
         "bash" => "command",
         "glob" | "grep" => "pattern",
         "websearch" => "query",
@@ -603,9 +633,11 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
         "webfetch" => web::recuperer(&ctx.client, requis(a, "url")?, ctx.limites.web)
             .await
             .map(ok),
-        "lsp_definition" | "lsp_implementation" | "lsp_hover" => {
+        "lsp_definition" | "lsp_implementation" | "lsp_references" | "lsp_hover" => {
             lsp_position(nom, a, ctx).await.map(ok)
         }
+        "lsp_symbols" => lsp_symbols(a, ctx).await.map(ok),
+        "lsp_diagnostics" => lsp_diagnostics(a, ctx).await.map(ok),
         "knowledge_list" => connaissance_lister(ctx).map(ok),
         "knowledge_search" => connaissance_chercher(requis(a, "query")?, &a["collections"], ctx)
             .await
@@ -625,6 +657,7 @@ async fn lsp_position(nom: &str, a: &Value, ctx: &Contexte) -> Result<String, St
     let (methode, aucun) = match nom {
         "lsp_definition" => ("textDocument/definition", "No definition found."),
         "lsp_implementation" => ("textDocument/implementation", "No implementation found."),
+        "lsp_references" => ("textDocument/references", "No references found."),
         _ => ("textDocument/hover", "No hover information."),
     };
     let chemin = requis(a, "path")?;
@@ -633,11 +666,11 @@ async fn lsp_position(nom: &str, a: &Value, ctx: &Contexte) -> Result<String, St
     let doc = c.document()?;
     let reponse = async {
         let position = c.position(&doc, a).await?;
-        c.demander(
-            methode,
-            json!({"textDocument": {"uri": doc.uri}, "position": position}),
-        )
-        .await
+        let mut params = json!({"textDocument": {"uri": doc.uri}, "position": position});
+        if nom == "lsp_references" {
+            params["context"] = json!({"includeDeclaration": true});
+        }
+        c.demander(methode, params).await
     }
     .await;
     c.fermer(&doc);
@@ -645,12 +678,73 @@ async fn lsp_position(nom: &str, a: &Value, ctx: &Contexte) -> Result<String, St
     if nom == "lsp_hover" {
         return Ok(client::survol(&reponse));
     }
-    let lignes = c.emplacements(&reponse);
+    let lignes = c.emplacements(&reponse, nom == "lsp_references");
     Ok(if lignes.is_empty() {
         aucun.to_string()
     } else {
-        lignes.join("\n")
+        plafonner(lignes)
     })
+}
+
+/// Les lignes, `recherche::MAX_RESULTATS` au plus, puis la mention de `grep` s'il y en avait plus.
+fn plafonner(mut lignes: Vec<String>) -> String {
+    if lignes.len() > recherche::MAX_RESULTATS {
+        lignes.truncate(recherche::MAX_RESULTATS);
+        lignes.push(mention_plafond());
+    }
+    lignes.join("\n")
+}
+
+fn mention_plafond() -> String {
+    format!(
+        "Only the first {} matching lines are shown. Narrow the search.",
+        recherche::MAX_RESULTATS
+    )
+}
+
+/// L'outil `lsp_symbols` (REQ-237) : les symboles d'un fichier en arbre, ou la recherche du projet.
+async fn lsp_symbols(a: &Value, ctx: &Contexte) -> Result<String, String> {
+    let lignes = if let Some(chemin) = a["path"].as_str().filter(|p| !p.is_empty()) {
+        let mut c =
+            client::Client::ouvrir(&ctx.lsp, &ctx.projet, ctx.reglages.dossier(), chemin).await?;
+        let doc = c.document()?;
+        let reponse = c
+            .demander(
+                "textDocument/documentSymbol",
+                json!({"textDocument": {"uri": doc.uri}}),
+            )
+            .await;
+        c.fermer(&doc);
+        client::arbre(&reponse?, &doc.texte)
+    } else {
+        let requete = a["query"]
+            .as_str()
+            .filter(|q| !q.is_empty())
+            .ok_or("Give path, or query.")?;
+        client::symboles_projet(&ctx.lsp, &ctx.projet, ctx.reglages.dossier(), requete).await?
+    };
+    Ok(if lignes.is_empty() {
+        "No symbols found.".to_string()
+    } else {
+        plafonner(lignes)
+    })
+}
+
+/// L'outil `lsp_diagnostics` (REQ-237) : les erreurs et avertissements d'un fichier ou du projet.
+async fn lsp_diagnostics(a: &Value, ctx: &Contexte) -> Result<String, String> {
+    let Some(chemin) = a["path"].as_str().filter(|p| !p.is_empty()) else {
+        return client::diagnostics_projet(&ctx.lsp, &ctx.projet, ctx.reglages.dossier()).await;
+    };
+    let mut c =
+        client::Client::ouvrir(&ctx.lsp, &ctx.projet, ctx.reglages.dossier(), chemin).await?;
+    let doc = c.document()?;
+    // Un onglet ouvert : ses derniers diagnostics, tout de suite ; sinon on attend le serveur.
+    if doc.ouvert_par_outil() {
+        c.attendre_diagnostics(Some(&doc.uri), 1, 10).await;
+    }
+    let lieux = c.diagnostics(Some(&doc.uri));
+    c.fermer(&doc);
+    Ok(client::rendre_diagnostics(lieux, Vec::new()))
 }
 
 /// Outil `knowledge_list` : une ligne par collection, sans requête au provider de la base.
@@ -996,10 +1090,7 @@ async fn grep(projet: &Path, motif: &str, a: &Value) -> Result<String, String> {
         .map(|r| format!("{}:{}:{}: {}", r.chemin, r.ligne, r.colonne, r.texte))
         .collect();
     if rep.limite {
-        lignes.push(format!(
-            "Only the first {} matching lines are shown. Narrow the search.",
-            recherche::MAX_RESULTATS
-        ));
+        lignes.push(mention_plafond());
     }
     Ok(lignes.join("\n"))
 }
@@ -1112,6 +1203,32 @@ mod tests {
     use super::*;
     use std::fs;
 
+    #[test]
+    fn REQ237_AC4_plafond_de_500_lignes_et_mention_de_grep() {
+        let lignes = |n: usize| {
+            (1..=n)
+                .map(|i| format!("a.rs:{i}:1: x"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(plafonner(lignes(500)).lines().count(), 500);
+        let r = plafonner(lignes(501));
+        let l: Vec<&str> = r.lines().collect();
+        assert_eq!(l.len(), 501);
+        assert_eq!(l[499], "a.rs:500:1: x");
+        assert_eq!(
+            l[500],
+            "Only the first 500 matching lines are shown. Narrow the search."
+        );
+        assert_eq!(
+            argument_principal("lsp_symbols", &json!({"query": "aid"})),
+            "aid"
+        );
+        assert_eq!(
+            argument_principal("lsp_diagnostics", &json!({"path": "a.rs"})),
+            "a.rs"
+        );
+    }
+
     fn dossier(nom: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("outils-{nom}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
@@ -1203,6 +1320,9 @@ mod tests {
                 "webfetch",
                 "lsp_definition",
                 "lsp_implementation",
+                "lsp_references",
+                "lsp_symbols",
+                "lsp_diagnostics",
                 "lsp_hover",
                 "list_agents",
                 "save_agent",

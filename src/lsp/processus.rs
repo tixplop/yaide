@@ -146,6 +146,7 @@ impl Processus {
             processus: self.clone(),
             conn,
             recu: rx,
+            neuf: false,
         }
     }
 
@@ -212,6 +213,8 @@ pub struct Connexion {
     conn: Conn,
     /// Messages du serveur pour la page ; `None` : le processus s'est arrêté.
     pub recu: UnboundedReceiver<Value>,
+    /// Le processus vient d'être lancé pour cette connexion.
+    pub neuf: bool,
 }
 
 impl Connexion {
@@ -228,7 +231,6 @@ impl Connexion {
     }
 
     /// Les derniers diagnostics publiés par le serveur, par document (REQ-237).
-    #[allow(dead_code)] // lu par `lsp_diagnostics` (T-566)
     pub fn diagnostics(&self) -> HashMap<String, Vec<Value>> {
         let i = self.processus.interne.lock().unwrap();
         i.partage.diagnostics().clone()
@@ -345,7 +347,9 @@ impl Gestionnaire {
             &format!("{} démarré ({}{fin}).", serveur.nom, p.dossier),
         );
         *place = Some(p.clone());
-        Ok(p.ajouter())
+        let mut connexion = p.ajouter();
+        connexion.neuf = true;
+        Ok(connexion)
     }
 
     /// Le programme du serveur, cherché dans `path` puis parmi ceux que Yaide a installés.

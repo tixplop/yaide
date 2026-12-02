@@ -5,6 +5,7 @@ use crate::agent::outils::phrase;
 use crate::environnements;
 use crate::fichiers;
 use crate::lsp::processus::{serveur_pour, Connexion, Echec, Environnement, Gestionnaire, Serveur};
+use crate::recherche;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -92,7 +93,9 @@ fn capacite(methode: &str) -> Option<(&'static str, &'static str)> {
         "textDocument/definition" => ("definitionProvider", "definition"),
         "textDocument/implementation" => ("implementationProvider", "implementation"),
         "textDocument/hover" => ("hoverProvider", "hover"),
+        "textDocument/references" => ("referencesProvider", "references"),
         "textDocument/documentSymbol" => ("documentSymbolProvider", "document symbols"),
+        "workspace/symbol" => ("workspaceSymbolProvider", "workspace symbols"),
         _ => return None,
     })
 }
@@ -190,6 +193,7 @@ pub fn depuis_lsp(ligne: &str, caractere: u64) -> usize {
 }
 
 struct Symbole {
+    niveau: usize,
     nom: String,
     sorte: u64,
     ligne: u64,
@@ -198,13 +202,14 @@ struct Symbole {
 
 /// Les symboles d'une réponse `documentSymbol` (hiérarchique ou à plat), dans l'ordre du fichier.
 fn symboles(reponse: &Value) -> Vec<Symbole> {
-    fn visiter(liste: &[Value], sortie: &mut Vec<Symbole>) {
+    fn visiter(liste: &[Value], niveau: usize, sortie: &mut Vec<Symbole>) {
         for s in liste {
             let debut = s
                 .pointer("/selectionRange/start")
                 .or_else(|| s.pointer("/location/range/start"));
             if let (Some(nom), Some(d)) = (s["name"].as_str(), debut) {
                 sortie.push(Symbole {
+                    niveau,
                     nom: nom.to_string(),
                     sorte: s["kind"].as_u64().unwrap_or(0),
                     ligne: d["line"].as_u64().unwrap_or(0),
@@ -212,15 +217,29 @@ fn symboles(reponse: &Value) -> Vec<Symbole> {
                 });
             }
             if let Some(enfants) = s["children"].as_array() {
-                visiter(enfants, sortie);
+                visiter(enfants, niveau + 1, sortie);
             }
         }
     }
     let mut sortie = Vec::new();
     if let Some(l) = reponse.as_array() {
-        visiter(l, &mut sortie);
+        visiter(l, 0, &mut sortie);
     }
     sortie
+}
+
+impl Symbole {
+    /// `nom (genre) ligne:colonne`, la colonne comptée sur la ligne de `texte`.
+    fn decrire(&self, texte: &str) -> String {
+        let l = lignes(texte).nth(self.ligne as usize).unwrap_or("");
+        format!(
+            "{} ({}) {}:{}",
+            self.nom,
+            genre(self.sorte),
+            self.ligne + 1,
+            depuis_lsp(l, self.caractere)
+        )
+    }
 }
 
 /// La position LSP du symbole `nom` d'une réponse `documentSymbol`. Erreur : aucun symbole de
@@ -239,25 +258,109 @@ fn position_du_symbole(
         [] => Err(format!("No symbol named {nom} in {chemin}.")),
         [s] => Ok(json!({"line": s.ligne, "character": s.caractere})),
         _ => {
-            let liste: Vec<String> = trouves
-                .iter()
-                .map(|s| {
-                    let l = lignes(texte).nth(s.ligne as usize).unwrap_or("");
-                    format!(
-                        "{} ({}) {}:{}",
-                        s.nom,
-                        genre(s.sorte),
-                        s.ligne + 1,
-                        depuis_lsp(l, s.caractere)
-                    )
-                })
-                .collect();
+            let liste: Vec<String> = trouves.iter().map(|s| s.decrire(texte)).collect();
             Err(format!(
                 "Several symbols named {nom} in {chemin}; give line and column of one:\n{}",
                 liste.join("\n")
             ))
         }
     }
+}
+
+/// Les symboles d'un fichier, un par ligne, `nom (genre) ligne:colonne`, les symboles imbriqués
+/// en retrait de deux espaces.
+pub fn arbre(reponse: &Value, texte: &str) -> Vec<String> {
+    symboles(reponse)
+        .iter()
+        .map(|s| format!("{}{}", "  ".repeat(s.niveau), s.decrire(texte)))
+        .collect()
+}
+
+/// La durée d'une seconde d'attente des diagnostics ; les tests la réduisent par
+/// `YAIDE_LSP_SECONDE_MS` (millisecondes).
+fn seconde() -> Duration {
+    let ms = std::env::var("YAIDE_LSP_SECONDE_MS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(1000);
+    Duration::from_millis(ms)
+}
+
+/// Un fichier par serveur de langage dont le projet a au moins un fichier non ignoré.
+/// Erreur : aucun.
+pub async fn fichiers_par_serveur(projet: &Path) -> Result<Vec<String>, String> {
+    let racine = projet.to_path_buf();
+    let tous = tokio::task::spawn_blocking(move || recherche::lister(&racine))
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut vus = Vec::new();
+    let mut fichiers = Vec::new();
+    for f in tous {
+        if let Some(s) = serveur_pour(&f) {
+            if !vus.contains(&s.nom) {
+                vus.push(s.nom);
+                fichiers.push(f);
+            }
+        }
+    }
+    if fichiers.is_empty() {
+        return Err("No file of the project has a language server.".to_string());
+    }
+    Ok(fichiers)
+}
+
+/// `lsp_diagnostics` sans `path` : les derniers diagnostics publiés par les serveurs des
+/// langages du projet, attendus un peu pour un serveur qui vient de démarrer.
+pub async fn diagnostics_projet(
+    lsp: &Gestionnaire,
+    projet: &Path,
+    config: &Path,
+) -> Result<String, String> {
+    let mut lieux = Vec::new();
+    let mut mentions = Vec::new();
+    for chemin in fichiers_par_serveur(projet).await? {
+        let mut c = Client::ouvrir(lsp, projet, config, &chemin).await?;
+        if c.connexion.neuf && c.attendre_diagnostics(None, 2, 30).await {
+            mentions.push(format!(
+                "{} was still publishing after 30 s: the list may be incomplete.",
+                c.serveur.nom
+            ));
+        }
+        lieux.extend(c.diagnostics(None));
+    }
+    Ok(rendre_diagnostics(lieux, mentions))
+}
+
+/// Les diagnostics triés, un par ligne, puis les mentions ; `No errors or warnings.` s'il n'y en a pas.
+pub fn rendre_diagnostics(mut lieux: Vec<Lieu>, mentions: Vec<String>) -> String {
+    lieux.sort();
+    let mut lignes: Vec<String> = lieux.iter().map(Lieu::to_string).collect();
+    if lignes.is_empty() {
+        lignes.push("No errors or warnings.".to_string());
+    }
+    lignes.extend(mentions);
+    lignes.join("\n")
+}
+
+/// `lsp_symbols` avec `query` : la recherche de symboles de chaque serveur des langages du projet.
+pub async fn symboles_projet(
+    lsp: &Gestionnaire,
+    projet: &Path,
+    config: &Path,
+    requete: &str,
+) -> Result<Vec<String>, String> {
+    let mut lignes = Vec::new();
+    for chemin in fichiers_par_serveur(projet).await? {
+        let mut c = Client::ouvrir(lsp, projet, config, &chemin).await?;
+        if !c.sait("workspace/symbol") {
+            continue;
+        }
+        let rep = c
+            .demander("workspace/symbol", json!({"query": requete}))
+            .await?;
+        lignes.extend(c.symboles_du_serveur(&rep));
+    }
+    Ok(lignes)
 }
 
 /// La réponse du client à une requête du serveur (DEC-142).
@@ -302,12 +405,38 @@ pub fn survol(reponse: &Value) -> String {
     }
 }
 
+/// Un emplacement rendu : `chemin:ligne:colonne: texte`, triés par chemin puis position.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct Lieu {
+    chemin: String,
+    ligne: u64,
+    colonne: usize,
+    texte: String,
+}
+
+impl std::fmt::Display for Lieu {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = format!(
+            "{}:{}:{}: {}",
+            self.chemin, self.ligne, self.colonne, self.texte
+        );
+        f.write_str(s.trim_end())
+    }
+}
+
 /// Un document vu par le serveur le temps d'un appel.
 pub struct Document {
     pub uri: String,
     pub texte: String,
     /// Ouvert par l'outil : il le ferme ensuite. Sinon une page l'a ouvert.
     ouvert: bool,
+}
+
+impl Document {
+    /// L'outil a ouvert ce document (aucune page ne l'avait ouvert).
+    pub fn ouvert_par_outil(&self) -> bool {
+        self.ouvert
+    }
 }
 
 /// La connexion d'un outil au serveur de langage d'un fichier.
@@ -411,15 +540,21 @@ impl Client {
 
     /// Comme `requete`, après avoir vérifié que le serveur sait faire cette opération.
     pub async fn demander(&mut self, methode: &str, params: Value) -> Result<Value, String> {
-        if let Some((cle, operation)) = capacite(methode) {
-            if matches!(
-                self.capacites.get(cle),
-                None | Some(Value::Null | Value::Bool(false))
-            ) {
-                return Err(sans_capacite(self.serveur.nom, operation));
-            }
+        if !self.sait(methode) {
+            let operation = capacite(methode).map_or(methode, |(_, o)| o);
+            return Err(sans_capacite(self.serveur.nom, operation));
         }
         self.requete(methode, params).await
+    }
+
+    /// Le serveur sait-il faire cette opération ?
+    pub fn sait(&self, methode: &str) -> bool {
+        capacite(methode).is_none_or(|(cle, _)| {
+            !matches!(
+                self.capacites.get(cle),
+                None | Some(Value::Null | Value::Bool(false))
+            )
+        })
     }
 
     /// Le fichier de l'appel, tel que le serveur le voit : le texte de l'onglet d'une page si
@@ -483,15 +618,15 @@ impl Client {
     }
 
     /// Les emplacements d'une réponse (`Location`, liste de `Location` ou de `LocationLink`),
-    /// un par ligne : `chemin:ligne:colonne: texte de la ligne`.
-    pub fn emplacements(&self, reponse: &Value) -> Vec<String> {
+    /// un par ligne : `chemin:ligne:colonne: texte de la ligne`, triés si `trier`.
+    pub fn emplacements(&self, reponse: &Value, trier: bool) -> Vec<String> {
         let liste = match reponse {
             Value::Array(l) => l.clone(),
             Value::Object(_) => vec![reponse.clone()],
             _ => Vec::new(),
         };
         let mut textes: HashMap<String, Option<String>> = HashMap::new();
-        let mut sortie = Vec::new();
+        let mut lieux = Vec::new();
         for e in &liste {
             let uri = e["uri"].as_str().or_else(|| e["targetUri"].as_str());
             let debut = e
@@ -505,16 +640,107 @@ impl Client {
                 .or_insert_with(|| self.lire(uri))
                 .as_deref()
                 .unwrap_or("");
-            let ligne = debut["line"].as_u64().unwrap_or(0);
-            let l = lignes(texte).nth(ligne as usize).unwrap_or("");
-            let colonne = depuis_lsp(l, debut["character"].as_u64().unwrap_or(0));
-            sortie.push(
-                format!("{}:{}:{colonne}: {l}", self.afficher(uri), ligne + 1)
-                    .trim_end()
-                    .to_string(),
-            );
+            lieux.push(self.lieu(uri, Some(debut), texte));
+        }
+        if trier {
+            lieux.sort();
+        }
+        lieux.iter().map(Lieu::to_string).collect()
+    }
+
+    /// L'emplacement `debut` (position LSP, 0:0 si absente) de `uri`, dont le texte est `texte` :
+    /// chemin affiché, ligne et colonne depuis 1, et la ligne comme texte.
+    fn lieu(&self, uri: &str, debut: Option<&Value>, texte: &str) -> Lieu {
+        let nombre = |c: &str| debut.map_or(0, |d| d[c].as_u64().unwrap_or(0));
+        let ligne = nombre("line");
+        let l = lignes(texte).nth(ligne as usize).unwrap_or("");
+        Lieu {
+            chemin: self.afficher(uri),
+            ligne: ligne + 1,
+            colonne: depuis_lsp(l, nombre("character")),
+            texte: l.to_string(),
+        }
+    }
+
+    /// Les symboles d'une réponse `workspace/symbol`, un par ligne : `nom (genre) chemin:ligne:colonne`.
+    pub fn symboles_du_serveur(&self, reponse: &Value) -> Vec<String> {
+        let mut textes: HashMap<String, Option<String>> = HashMap::new();
+        let mut sortie = Vec::new();
+        for s in reponse.as_array().into_iter().flatten() {
+            let (Some(nom), Some(uri)) = (s["name"].as_str(), s.pointer("/location/uri")) else {
+                continue;
+            };
+            let uri = uri.as_str().unwrap_or("");
+            let texte = textes
+                .entry(uri.to_string())
+                .or_insert_with(|| self.lire(uri))
+                .as_deref()
+                .unwrap_or("");
+            let l = self.lieu(uri, s.pointer("/location/range/start"), texte);
+            sortie.push(format!(
+                "{nom} ({}) {}:{}:{}",
+                genre(s["kind"].as_u64().unwrap_or(0)),
+                l.chemin,
+                l.ligne,
+                l.colonne
+            ));
         }
         sortie
+    }
+
+    /// Les erreurs et avertissements publiés par le serveur, de `uri` ou de tous les documents.
+    pub fn diagnostics(&self, uri: Option<&str>) -> Vec<Lieu> {
+        let mut lieux = Vec::new();
+        for (u, liste) in self.connexion.diagnostics() {
+            if uri.is_some_and(|x| x != u) {
+                continue;
+            }
+            let texte = self.lire(&u).unwrap_or_default();
+            for d in liste {
+                let gravite = match d["severity"].as_u64() {
+                    Some(1) => "error",
+                    Some(2) => "warning",
+                    _ => continue,
+                };
+                let source = d["source"]
+                    .as_str()
+                    .map_or(String::new(), |s| format!(" ({s})"));
+                let mut l = self.lieu(&u, d.pointer("/range/start"), &texte);
+                l.texte = format!("{gravite}: {}{source}", d["message"].as_str().unwrap_or(""));
+                lieux.push(l);
+            }
+        }
+        lieux
+    }
+
+    /// Attend les diagnostics : `calme` secondes sans publication (après une première pour `uri`
+    /// si donné), au plus `max` secondes. Vrai : la limite a coupé une publication qui continuait.
+    pub async fn attendre_diagnostics(&mut self, uri: Option<&str>, calme: u32, max: u32) -> bool {
+        let (calme, debut) = (seconde() * calme, tokio::time::Instant::now());
+        let fin = debut + seconde() * max;
+        let (mut derniere, mut publie) = (debut, uri.is_none());
+        loop {
+            let limite = publie && derniere + calme > fin;
+            let echeance = if publie {
+                (derniere + calme).min(fin)
+            } else {
+                fin
+            };
+            let Ok(m) = tokio::time::timeout_at(echeance, self.connexion.recu.recv()).await else {
+                return limite;
+            };
+            let Some(m) = m else { return false };
+            match (m["method"].as_str(), m.get("id")) {
+                (Some(_), Some(_)) => self.connexion.envoyer(reponse_au_serveur(&m)),
+                (Some("textDocument/publishDiagnostics"), None)
+                    if uri.is_none_or(|u| m.pointer("/params/uri") == Some(&json!(u))) =>
+                {
+                    publie = true;
+                    derniere = tokio::time::Instant::now();
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Le texte d'un document : celui d'une page qui l'a ouvert, sinon celui du disque.

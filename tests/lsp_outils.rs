@@ -16,14 +16,33 @@ fn lieu(fichier: &str, ligne: u32, car: u32) -> Value {
 
 /// Lance Yaide avec un faux `rust-analyzer` qui sait `capacites` et répond `reponses`, `erreurs`.
 fn lancer_outils(nom: &str, capacites: Value, reponses: Value, erreurs: Value) -> Serveur {
-    let s = lancer(
-        nom,
-        &[
-            ("FAUX_LSP_CAPACITES", &capacites.to_string()),
-            ("FAUX_LSP_REPONSES", &reponses.to_string()),
-            ("FAUX_LSP_ERREURS", &erreurs.to_string()),
-        ],
+    lancer_avec(nom, capacites, reponses, erreurs, &[])
+}
+
+/// Comme `lancer_outils`, avec d'autres variables de scénario.
+fn lancer_avec(
+    nom: &str,
+    capacites: Value,
+    reponses: Value,
+    erreurs: Value,
+    autres: &[(&str, &str)],
+) -> Serveur {
+    let (c, r, e) = (
+        capacites.to_string(),
+        reponses.to_string(),
+        erreurs.to_string(),
     );
+    let mut env = vec![
+        ("FAUX_LSP_CAPACITES", c.as_str()),
+        ("FAUX_LSP_REPONSES", r.as_str()),
+        ("FAUX_LSP_ERREURS", e.as_str()),
+    ];
+    env.extend_from_slice(autres);
+    let s = lancer(nom, &env);
+    // Seul le langage Rust a un serveur dans ces projets : un faux serveur, une seule réponse.
+    for f in ["a.ts", "b.js"] {
+        std::fs::remove_file(s.projet.join(f)).unwrap();
+    }
     std::fs::write(s.projet.join("src/main.rs"), PRINCIPAL).unwrap();
     std::fs::write(s.projet.join("src/outils.rs"), OUTILS).unwrap();
     s
@@ -55,7 +74,14 @@ fn REQ237_AC1_AC4_AC8_un_processus_initialize_didopen_position_resultat_didclose
         .iter()
         .map(|t| t["name"].as_str().unwrap().to_string())
         .collect();
-    for n in ["lsp_definition", "lsp_implementation", "lsp_hover"] {
+    for n in [
+        "lsp_definition",
+        "lsp_implementation",
+        "lsp_references",
+        "lsp_symbols",
+        "lsp_diagnostics",
+        "lsp_hover",
+    ] {
         assert!(noms.iter().any(|x| x == n), "{n} absent de {noms:?}");
     }
     // AC1 : ligne 5, colonne 9 → position LSP (4, 8) ; résultat `chemin:ligne:colonne: texte`.
@@ -234,4 +260,197 @@ fn REQ237_AC7_sans_serveur_sans_capacite_refus_du_serveur_et_position_manquante(
     );
     assert!(erreur);
     assert_eq!(texte, "File not found.");
+}
+
+#[test]
+fn REQ237_AC4_references_triees_include_declaration_et_reponse_vide() {
+    let s = lancer_outils(
+        "outils-refs",
+        json!({"referencesProvider": true}),
+        json!({"textDocument/references": [
+            lieu("src/outils.rs", 3, 7), lieu("tests/aide.rs", 1, 4), lieu("src/main.rs", 4, 8)]}),
+        json!({}),
+    );
+    std::fs::create_dir_all(s.projet.join("tests")).unwrap();
+    std::fs::write(s.projet.join("tests/aide.rs"), "// 1\n    aide();\n").unwrap();
+    let mut c = s.client_mcp();
+    let (erreur, texte) = c.appeler(
+        "lsp_references",
+        json!({"path": "src/main.rs", "line": 5, "column": 9}),
+    );
+    assert!(!erreur, "{texte}");
+    assert_eq!(
+        texte,
+        "src/main.rs:5:9: let é = aide();\nsrc/outils.rs:4:8: pub fn aide() {\ntests/aide.rs:2:5:     aide();"
+    );
+    let r = s.recus("textDocument/references");
+    assert_eq!(r.len(), 1);
+    assert_eq!(
+        r[0]["params"]["context"],
+        json!({"includeDeclaration": true})
+    );
+    assert_eq!(
+        r[0]["params"]["position"],
+        json!({"line": 4, "character": 8})
+    );
+
+    let vide = lancer_outils(
+        "outils-refs-vide",
+        json!({"referencesProvider": true}),
+        json!({"textDocument/references": null}),
+        json!({}),
+    );
+    let (erreur, texte) = vide.client_mcp().appeler(
+        "lsp_references",
+        json!({"path": "src/main.rs", "line": 1, "column": 1}),
+    );
+    assert!(!erreur, "{texte}");
+    assert_eq!(texte, "No references found.");
+}
+
+#[test]
+fn REQ237_AC5_symboles_du_fichier_en_arbre_recherche_du_projet_et_reponses_vides() {
+    let p = |l: u32, c: u32| json!({"line": l, "character": c});
+    let intervalle = |l: u32, c: u32| json!({"start": p(l, c), "end": p(l, c + 4)});
+    let s = lancer_outils(
+        "outils-symboles",
+        json!({"documentSymbolProvider": true, "workspaceSymbolProvider": true}),
+        json!({
+            "textDocument/documentSymbol": [{
+                "name": "Outils", "kind": 23, "range": intervalle(1, 7), "selectionRange": intervalle(1, 7),
+                "children": [{"name": "aide", "kind": 6, "range": intervalle(2, 11), "selectionRange": intervalle(2, 11)}],
+            }],
+            "workspace/symbol": [{"name": "aide", "kind": 12, "location": {"uri": "$RACINE/src/outils.rs", "range": intervalle(3, 7)}}],
+        }),
+        json!({}),
+    );
+    std::fs::write(
+        s.projet.join("src/main.rs"),
+        "// 1\nstruct Outils;\n    pub fn aide() {}\n",
+    )
+    .unwrap();
+    let mut c = s.client_mcp();
+    let (erreur, texte) = c.appeler("lsp_symbols", json!({"path": "src/main.rs"}));
+    assert!(!erreur, "{texte}");
+    assert_eq!(texte, "Outils (struct) 2:8\n  aide (method) 3:12");
+    let (erreur, texte) = c.appeler("lsp_symbols", json!({"query": "aid"}));
+    assert!(!erreur, "{texte}");
+    assert_eq!(texte, "aide (function) src/outils.rs:4:8");
+    assert_eq!(
+        s.recus("workspace/symbol")[0]["params"]["query"],
+        json!("aid")
+    );
+    let (erreur, texte) = c.appeler("lsp_symbols", json!({}));
+    assert!(erreur);
+    assert_eq!(texte, "Give path, or query.");
+
+    let vide = lancer_outils(
+        "outils-symboles-vide",
+        json!({"documentSymbolProvider": true, "workspaceSymbolProvider": true}),
+        json!({"textDocument/documentSymbol": null, "workspace/symbol": []}),
+        json!({}),
+    );
+    let mut c = vide.client_mcp();
+    for arguments in [json!({"path": "src/main.rs"}), json!({"query": "x"})] {
+        let (erreur, texte) = c.appeler("lsp_symbols", arguments);
+        assert!(!erreur, "{texte}");
+        assert_eq!(texte, "No symbols found.");
+    }
+}
+
+fn diag(gravite: u32, ligne: u32, car: u32, message: &str) -> Value {
+    json!({"severity": gravite, "message": message, "source": "rustc",
+        "range": {"start": {"line": ligne, "character": car}, "end": {"line": ligne, "character": car + 1}}})
+}
+
+#[test]
+fn REQ237_AC6_diagnostics_erreur_et_avertissement_sans_information_projet_trie_et_aucun() {
+    let publies = json!({
+        "src/main.rs": [diag(2, 4, 8, "attention"), diag(3, 1, 0, "info"), diag(1, 0, 3, "oups")],
+        "src/outils.rs": [diag(2, 3, 7, "vieux")],
+    })
+    .to_string();
+    let s = lancer_avec(
+        "outils-diag",
+        json!({}),
+        json!({}),
+        json!({}),
+        &[
+            ("FAUX_LSP_DIAGNOSTICS", &publies),
+            ("YAIDE_LSP_SECONDE_MS", "50"),
+        ],
+    );
+    let mut c = s.client_mcp();
+    // Serveur neuf, sans `path` : on attend ses publications, des deux fichiers, triées.
+    let (erreur, texte) = c.appeler("lsp_diagnostics", json!({}));
+    assert!(!erreur, "{texte}");
+    assert_eq!(
+        texte,
+        "src/main.rs:1:4: error: oups (rustc)\nsrc/main.rs:5:9: warning: attention (rustc)\nsrc/outils.rs:4:8: warning: vieux (rustc)"
+    );
+    // Avec `path` : l'erreur puis l'avertissement, sans l'information.
+    let (erreur, texte) = c.appeler("lsp_diagnostics", json!({"path": "src/main.rs"}));
+    assert!(!erreur, "{texte}");
+    assert_eq!(
+        texte,
+        "src/main.rs:1:4: error: oups (rustc)\nsrc/main.rs:5:9: warning: attention (rustc)"
+    );
+    assert_eq!(s.lancements().len(), 1);
+
+    // Rien d'important publié : seul un diagnostic sans gravité (le faux serveur en publie un au `didOpen`).
+    let aucun = lancer_avec(
+        "outils-diag-aucun",
+        json!({}),
+        json!({}),
+        json!({}),
+        &[("YAIDE_LSP_SECONDE_MS", "50")],
+    );
+    let mut c = aucun.client_mcp();
+    for arguments in [json!({}), json!({"path": "src/main.rs"})] {
+        let (erreur, texte) = c.appeler("lsp_diagnostics", arguments);
+        assert!(!erreur, "{texte}");
+        assert_eq!(texte, "No errors or warnings.");
+    }
+}
+
+// Intégration à délai réduit (`YAIDE_LSP_SECONDE_MS`) plutôt qu'une fausse horloge : la limite
+// de 30 s se joue dans le vrai processus du faux serveur, qui publie sans arrêt ; elle dure 1,5 s.
+#[test]
+fn REQ237_AC6_publication_continue_coupee_par_la_limite_avec_sa_mention() {
+    let s = lancer_avec(
+        "outils-diag-continu",
+        json!({}),
+        json!({}),
+        json!({}),
+        &[
+            ("FAUX_LSP_CONTINU", "src/main.rs"),
+            ("YAIDE_LSP_SECONDE_MS", "50"),
+        ],
+    );
+    let debut = std::time::Instant::now();
+    let (erreur, texte) = s.client_mcp().appeler("lsp_diagnostics", json!({}));
+    assert!(!erreur, "{texte}");
+    assert!(debut.elapsed() >= std::time::Duration::from_millis(1500));
+    let lignes: Vec<&str> = texte.lines().collect();
+    assert_eq!(lignes.len(), 2, "{texte}");
+    assert!(
+        lignes[0].starts_with("src/main.rs:1:1: error: encore "),
+        "{texte}"
+    );
+    assert_eq!(
+        lignes[1],
+        "rust-analyzer was still publishing after 30 s: the list may be incomplete."
+    );
+}
+
+#[test]
+fn REQ237_AC7_projet_sans_fichier_de_langage_reconnu() {
+    let s = lancer_avec("outils-sans-langage", json!({}), json!({}), json!({}), &[]);
+    for f in ["src/main.rs", "src/outils.rs", "src/lib.rs"] {
+        std::fs::remove_file(s.projet.join(f)).unwrap();
+    }
+    let (erreur, texte) = s.client_mcp().appeler("lsp_diagnostics", json!({}));
+    assert!(erreur);
+    assert_eq!(texte, "No file of the project has a language server.");
+    assert!(s.lancements().is_empty());
 }
