@@ -97,6 +97,7 @@ fn capacite(methode: &str) -> Option<(&'static str, &'static str)> {
         "textDocument/references" => ("referencesProvider", "references"),
         "textDocument/documentSymbol" => ("documentSymbolProvider", "document symbols"),
         "workspace/symbol" => ("workspaceSymbolProvider", "workspace symbols"),
+        "textDocument/codeAction" => ("codeActionProvider", "code actions"),
         "textDocument/rename" => ("renameProvider", "rename"),
         "textDocument/formatting" => ("documentFormattingProvider", "formatting"),
         "textDocument/rangeFormatting" => ("documentRangeFormattingProvider", "range formatting"),
@@ -389,6 +390,30 @@ fn reponse_au_serveur(requete: &Value) -> Value {
     }
 }
 
+/// La liste numérotée des actions de code, une par ligne : `1. Import foo (quickfix, preferred)`.
+pub fn lister_actions(actions: &[Value]) -> String {
+    if actions.is_empty() {
+        return "No code actions available.".to_string();
+    }
+    let lignes: Vec<String> = actions
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let mut marques: Vec<&str> = a["kind"].as_str().into_iter().collect();
+            if a["isPreferred"] == true {
+                marques.push("preferred");
+            }
+            let marques = if marques.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", marques.join(", "))
+            };
+            format!("{}. {}{marques}", i + 1, a["title"].as_str().unwrap_or(""))
+        })
+        .collect();
+    lignes.join("\n")
+}
+
 /// Le texte d'un survol, tel que le serveur l'écrit ; `No hover information.` s'il est vide.
 pub fn survol(reponse: &Value) -> String {
     fn texte(c: &Value) -> String {
@@ -458,6 +483,8 @@ pub struct Client {
     /// Le fichier de l'appel : son chemin donné, et son reste dans la racine.
     chemin: String,
     reste: String,
+    /// Résultat de chaque `workspace/applyEdit` reçu du serveur, dans l'ordre (REQ-238).
+    edits_recus: Vec<Result<String, String>>,
 }
 
 impl Client {
@@ -492,6 +519,7 @@ impl Client {
             suivant: 0,
             chemin: chemin.to_string(),
             reste,
+            edits_recus: Vec::new(),
         };
         let capacites: Value = serde_json::from_str(CAPACITES).map_err(|e| e.to_string())?;
         let rep = client
@@ -525,7 +553,10 @@ impl Client {
                     return Err(format!("{nom} stopped before it answered."));
                 };
                 match (m.get("method"), m.get("id")) {
-                    (Some(_), Some(_)) => self.connexion.envoyer(reponse_au_serveur(&m)),
+                    (Some(_), Some(_)) => {
+                        let r = self.repondre(&m);
+                        self.connexion.envoyer(r);
+                    }
                     (None, Some(r)) if *r == id => return Ok(m),
                     _ => {}
                 }
@@ -542,6 +573,18 @@ impl Client {
             Some(m) => Err(refus(nom, m)),
             None => Ok(rep["result"].clone()),
         }
+    }
+
+    /// La réponse à une requête du serveur : `workspace/applyEdit` est appliqué (REQ-238), le
+    /// serveur reçoit `applied`.
+    fn repondre(&mut self, m: &Value) -> Value {
+        if m["method"] != "workspace/applyEdit" {
+            return reponse_au_serveur(m);
+        }
+        let r = self.appliquer(&m["params"]["edit"]);
+        let applied = r.is_ok();
+        self.edits_recus.push(r);
+        json!({"jsonrpc": "2.0", "id": m["id"], "result": {"applied": applied}})
     }
 
     /// Comme `requete`, après avoir vérifié que le serveur sait faire cette opération.
@@ -753,6 +796,92 @@ impl Client {
     /// texte qu'il voit (REQ-238) ; le résultat à rendre au modèle.
     pub fn appliquer(&self, edit: &Value) -> Result<String, String> {
         modifications::appliquer(edit, &self.projet, &|uri| self.lire(uri))
+    }
+
+    /// Les actions de code de la place `debut`..`fin` (positions LSP) du document, dans l'ordre
+    /// de REQ-231 : les préférées d'abord, les désactivées retirées. Le contexte porte les
+    /// diagnostics qui touchent la plage.
+    pub async fn actions(
+        &mut self,
+        doc: &Document,
+        debut: &Value,
+        fin: &Value,
+    ) -> Result<Vec<Value>, String> {
+        let cle = |p: &Value| (p["line"].as_u64(), p["character"].as_u64());
+        let diagnostics: Vec<Value> = self
+            .connexion
+            .diagnostics()
+            .get(&doc.uri)
+            .into_iter()
+            .flatten()
+            .filter(|d| {
+                cle(&d["range"]["start"]) <= cle(fin) && cle(&d["range"]["end"]) >= cle(debut)
+            })
+            .cloned()
+            .collect();
+        let reponse = self
+            .demander(
+                "textDocument/codeAction",
+                json!({
+                    "textDocument": {"uri": doc.uri},
+                    "range": {"start": debut, "end": fin},
+                    "context": {"diagnostics": diagnostics},
+                }),
+            )
+            .await?;
+        let liste: Vec<&Value> = reponse
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|a| a.get("disabled").is_none())
+            .collect();
+        let preferee = |a: &&Value| a["isPreferred"] == true;
+        Ok(liste
+            .iter()
+            .copied()
+            .filter(preferee)
+            .chain(liste.iter().copied().filter(|a| !preferee(a)))
+            .cloned()
+            .collect())
+    }
+
+    /// Applique une action de code (REQ-238) : `codeAction/resolve` si elle n'a ni modification
+    /// ni commande, sa modification, puis sa commande ; les `workspace/applyEdit` que le serveur
+    /// envoie pendant la commande sont appliqués aussi. Le résultat à rendre au modèle.
+    pub async fn appliquer_action(&mut self, action: &Value) -> Result<String, String> {
+        let titre = action["title"].as_str().unwrap_or("");
+        let mut action = action.clone();
+        if action.get("edit").is_none() && action.get("command").is_none() {
+            let resolue = self.requete("codeAction/resolve", action.clone()).await?;
+            if resolue.is_object() {
+                action = resolue;
+            }
+        }
+        let mut resultats = Vec::new();
+        if action["edit"].is_object() {
+            resultats.push(self.appliquer(&action["edit"])?);
+        }
+        let commande = if action["command"].is_object() {
+            Some(&action["command"])
+        } else {
+            action["command"].is_string().then_some(&action)
+        };
+        if let Some(c) = commande {
+            let mut params = json!({"command": c["command"]});
+            if c["arguments"].is_array() {
+                params["arguments"] = c["arguments"].clone();
+            }
+            self.edits_recus.clear();
+            self.requete("workspace/executeCommand", params).await?;
+            for r in std::mem::take(&mut self.edits_recus) {
+                resultats.push(r?);
+            }
+        }
+        resultats.retain(|r| r != "No changes.");
+        if resultats.is_empty() {
+            resultats.push("No changes.".to_string());
+        }
+        Ok(format!("Applied: {titre}.\n{}", resultats.join("\n")))
     }
 
     /// Le texte d'un document : celui d'une page qui l'a ouvert, sinon celui du disque.

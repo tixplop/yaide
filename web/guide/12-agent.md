@@ -36,7 +36,7 @@ Les boutons du haut de l'onglet sont « Nouvelle conversation » et « Conversat
 
 ## Ce que l'agent sait faire
 
-L'agent agit avec des outils : `read`, `write`, `edit`, `bash`, `glob`, `websearch` et `webfetch`. Il les lance sans vous demander de confirmation. Chaque appel apparaît dans la conversation, avec son résultat.
+L'agent agit avec des outils : `read`, `write`, `edit`, `bash`, `glob`, `grep`, `websearch` et `webfetch`, ainsi que les outils `lsp_*` du serveur de langage du fichier (définitions, références, diagnostics, renommage, actions de code, formatage). Il les lance sans vous demander de confirmation. Chaque appel apparaît dans la conversation, avec son résultat.
 
 Cliquez sur un appel d'outil pour le déplier et voir sa sortie. Si l'outil échoue, l'erreur part au modèle, qui peut essayer autre chose.
 

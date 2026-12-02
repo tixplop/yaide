@@ -475,8 +475,10 @@ impl Gestionnaire {
     fn lignes_fixes(&self) -> String {
         format!(
             "You are a coding agent working in the project located at {}. \
-Use your tools (read, write, edit, bash, glob, websearch, webfetch) to inspect and change the project. \
-Always give file paths relative to the project root.",
+Use your tools (read, write, edit, bash, glob, grep, websearch, webfetch, lsp_diagnostics, lsp_definition, lsp_implementation, lsp_references, lsp_hover, lsp_symbols, lsp_rename, lsp_code_actions, lsp_format) to inspect and change the project. \
+Always give file paths relative to the project root. \
+To search text in the project, prefer grep to bash. \
+To navigate and refactor code (diagnostics, definitions, implementations, references, hover, symbols, renaming, code actions, formatting), prefer the lsp_* tools to bash and to manual edits.",
             self.projet.display()
         )
     }
@@ -1709,6 +1711,51 @@ mod tests {
         let v = c.fini(&id).await;
         assert_eq!(v["entrees"][1]["texte"], "ok");
         assert!(!c.requete(0).contains("AGENTS.md"));
+    }
+
+    fn verifier_consignes_lsp(instructions: &str) {
+        for outil in [
+            "grep",
+            "lsp_diagnostics",
+            "lsp_definition",
+            "lsp_implementation",
+            "lsp_references",
+            "lsp_hover",
+            "lsp_symbols",
+            "lsp_rename",
+            "lsp_code_actions",
+            "lsp_format",
+        ] {
+            assert!(
+                instructions.contains(outil),
+                "{outil} absent de {instructions}"
+            );
+        }
+        assert!(instructions.contains("To search text in the project, prefer grep to bash."));
+        assert!(instructions.contains("To navigate and refactor code (diagnostics, definitions, implementations, references, hover, symbols, renaming, code actions, formatting), prefer the lsp_* tools to bash and to manual edits."));
+    }
+
+    #[tokio::test]
+    async fn REQ239_AC1_consignes_grep_et_lsp_sans_agent_agent_personnalise_et_sous_agent() {
+        let b = banc("a239-sans", true, None).await;
+        b.scenario(vec![texte("ok", 1)]);
+        let id = b.envoyer(None, "salut").unwrap();
+        b.fini(&id).await;
+        let sans_agent = b.requete(0);
+        verifier_consignes_lsp(&sans_agent);
+
+        let c = banc("a239-agent", true, None).await;
+        let rel = c.agent("Relecteur", None);
+        c.scenario(vec![texte("ok", 1)]);
+        let id = c.envoyer_a(None, &[rel], "salut").unwrap();
+        c.fini(&id).await;
+        verifier_consignes_lsp(&c.requete(0));
+
+        let d = banc("a239-sous", true, None).await;
+        d.scenario(vec![sous("cherche-x"), texte("trouve", 5), texte("fin", 6)]);
+        let id = d.envoyer(None, "lance").unwrap();
+        d.fini(&id).await;
+        verifier_consignes_lsp(&d.requete(1));
     }
 
     #[tokio::test]

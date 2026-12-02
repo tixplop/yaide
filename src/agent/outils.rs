@@ -371,6 +371,18 @@ pub fn definitions() -> Vec<DefOutil> {
             &["path"],
         ),
         def(
+            "lsp_code_actions",
+            "List the code actions and quick fixes at a position (or with a name), or over a range with end_line and end_column, as the language server of the file (started if needed) offers them: `1. Import foo (quickfix, preferred)`, one per line, preferred first. With apply (the number of an action in this list), apply that action: its changes are written to the disk. Returns the list, or the files and lines modified.",
+            {
+                let mut p = lsp_proprietes();
+                p["end_line"] = json!({"type": "integer", "minimum": 1, "description": "Line of the end of the range, starting at 1; with end_column"});
+                p["end_column"] = json!({"type": "integer", "minimum": 1, "description": "Column of the end of the range, in characters, starting at 1; with end_line"});
+                p["apply"] = json!({"type": "integer", "minimum": 1, "description": "Number of the action to apply, as listed without apply"});
+                p
+            },
+            &["path"],
+        ),
+        def(
             "list_agents",
             "List the custom agents of the project (folder, name, avatar, color, profile, paths of the persona and instructions files), the available colors and the model profiles (id, name, model, default). Read those files with read.",
             json!({}),
@@ -487,7 +499,7 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
     let cle = match nom {
         "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write" | "kanban_read"
         | "kanban_write" | "lsp_definition" | "lsp_implementation" | "lsp_references"
-        | "lsp_hover" | "lsp_rename" | "lsp_format" => "path",
+        | "lsp_hover" | "lsp_rename" | "lsp_format" | "lsp_code_actions" => "path",
         "lsp_symbols" | "lsp_diagnostics" => {
             let c = if arguments["path"].as_str().is_some_and(|p| !p.is_empty()) {
                 "path"
@@ -658,6 +670,7 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
         }
         "lsp_rename" => lsp_rename(a, ctx).await.map(ok),
         "lsp_format" => lsp_format(a, ctx).await.map(ok),
+        "lsp_code_actions" => lsp_code_actions(a, ctx).await.map(ok),
         "lsp_symbols" => lsp_symbols(a, ctx).await.map(ok),
         "lsp_diagnostics" => lsp_diagnostics(a, ctx).await.map(ok),
         "knowledge_list" => connaissance_lister(ctx).map(ok),
@@ -726,6 +739,47 @@ async fn lsp_rename(a: &Value, ctx: &Contexte) -> Result<String, String> {
     .await;
     c.fermer(&doc);
     c.appliquer(&reponse?)
+}
+
+/// L'outil `lsp_code_actions` (REQ-238) : la liste des actions de la place, ou l'application de
+/// l'une d'elles (`apply`, son numéro dans la liste redemandée).
+async fn lsp_code_actions(a: &Value, ctx: &Contexte) -> Result<String, String> {
+    let chemin = requis(a, "path")?;
+    let appliquer = match entier(a, "apply")? {
+        Some(0) => return Err("Invalid argument: apply.".into()),
+        v => v,
+    };
+    let (fin_ligne, fin_colonne) = (entier(a, "end_line")?, entier(a, "end_column")?);
+    if fin_ligne.is_some() != fin_colonne.is_some() {
+        return Err("Give end_line and end_column together.".into());
+    }
+    let mut c =
+        client::Client::ouvrir(&ctx.lsp, &ctx.projet, ctx.reglages.dossier(), chemin).await?;
+    let doc = c.document()?;
+    let resultat = async {
+        let debut = c.position(&doc, a).await?;
+        let fin = match (fin_ligne, fin_colonne) {
+            (Some(l), Some(k)) => {
+                let (ligne, car) = client::vers_lsp(&doc.texte, l, k)?;
+                json!({"line": ligne, "character": car})
+            }
+            _ => debut.clone(),
+        };
+        let actions = c.actions(&doc, &debut, &fin).await?;
+        let Some(numero) = appliquer else {
+            return Ok(client::lister_actions(&actions));
+        };
+        match actions.get(numero - 1) {
+            Some(action) => c.appliquer_action(action).await,
+            None => Err(format!(
+                "No code action {numero} here.\n{}",
+                client::lister_actions(&actions)
+            )),
+        }
+    }
+    .await;
+    c.fermer(&doc);
+    resultat
 }
 
 /// L'outil `lsp_format` (REQ-238) : le document ou des lignes entières, les modifications écrites.
@@ -1310,7 +1364,7 @@ mod tests {
             "a.rs"
         );
         // REQ238_AC8
-        for outil in ["lsp_rename", "lsp_format"] {
+        for outil in ["lsp_rename", "lsp_format", "lsp_code_actions"] {
             assert_eq!(argument_principal(outil, &json!({"path": "a.rs"})), "a.rs");
         }
     }
@@ -1412,6 +1466,7 @@ mod tests {
                 "lsp_hover",
                 "lsp_rename",
                 "lsp_format",
+                "lsp_code_actions",
                 "list_agents",
                 "save_agent",
                 "subagent",

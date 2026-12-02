@@ -651,3 +651,236 @@ fn REQ238_AC7_format_document_avec_options_format_plage_et_capacite_absente() {
     assert!(erreur);
     assert_eq!(texte, "rust-analyzer does not support range formatting.");
 }
+
+const CAPACITES_ACTIONS: fn() -> Value = || json!({"codeActionProvider": true});
+
+fn modification_aide() -> Value {
+    json!({"changes": {
+        "$RACINE/src/main.rs": [edition(4, 8, 12, "aider")],
+        "$RACINE/src/outils.rs": [edition(3, 7, 11, "aider")],
+    }})
+}
+
+#[test]
+fn REQ238_AC4_AC8_actions_ordonnees_desactivee_retiree_plage_diagnostic_et_aucune_action() {
+    let publies = json!({"src/main.rs": [diag(1, 4, 8, "foo introuvable"), diag(1, 0, 0, "loin")]})
+        .to_string();
+    let actions = json!([
+        {"title": "Ignore", "kind": "quickfix"},
+        {"title": "Désactivée", "kind": "quickfix", "disabled": {"reason": "non"}},
+        {"title": "Import foo", "kind": "quickfix", "isPreferred": true, "edit": modification_aide()},
+        {"title": "Sans genre"},
+    ]);
+    let s = lancer_avec(
+        "actions-liste",
+        CAPACITES_ACTIONS(),
+        json!({"textDocument/codeAction": actions}),
+        json!({}),
+        &[
+            ("FAUX_LSP_DIAGNOSTICS", &publies),
+            ("YAIDE_LSP_SECONDE_MS", "50"),
+        ],
+    );
+    let mut c = s.client_mcp();
+    // Le serveur a publié ses diagnostics (le relais les garde) avant la demande d'actions.
+    let (erreur, texte) = c.appeler("lsp_diagnostics", json!({"path": "src/main.rs"}));
+    assert!(!erreur && texte.contains("foo introuvable"), "{texte}");
+    // AC8 : `tools/list` offre l'outil avec le seul `path` obligatoire.
+    let outils = c.outils();
+    let o = outils
+        .iter()
+        .find(|t| t["name"] == "lsp_code_actions")
+        .expect("lsp_code_actions absent de tools/list");
+    assert_eq!(o["inputSchema"]["required"], json!(["path"]));
+    assert!(o["inputSchema"]["properties"]["apply"].is_object());
+    let (erreur, texte) = c.appeler(
+        "lsp_code_actions",
+        json!({"path": "src/main.rs", "line": 5, "column": 9}),
+    );
+    assert!(!erreur, "{texte}");
+    assert_eq!(
+        texte,
+        "1. Import foo (quickfix, preferred)\n2. Ignore (quickfix)\n3. Sans genre"
+    );
+    let r = s.recus("textDocument/codeAction");
+    assert_eq!(r.len(), 1);
+    assert_eq!(
+        r[0]["params"]["range"],
+        json!({"start": {"line": 4, "character": 8}, "end": {"line": 4, "character": 8}})
+    );
+    let d = r[0]["params"]["context"]["diagnostics"].as_array().unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0]["message"], "foo introuvable");
+    // Une plage : fin donnée en lignes et colonnes depuis 1.
+    let (erreur, _) = c.appeler(
+        "lsp_code_actions",
+        json!({"path": "src/main.rs", "line": 1, "column": 1, "end_line": 5, "end_column": 13}),
+    );
+    assert!(!erreur);
+    let r = s.recus("textDocument/codeAction");
+    assert_eq!(
+        r[1]["params"]["range"],
+        json!({"start": {"line": 0, "character": 0}, "end": {"line": 4, "character": 12}})
+    );
+    assert_eq!(
+        r[1]["params"]["context"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(s.recus("workspace/applyEdit").is_empty());
+    assert_eq!(lire_fichier(&s, "src/main.rs"), PRINCIPAL);
+
+    // Aucune action : réponse vide, puis réponse nulle.
+    for (nom, reponse) in [("vide", json!([])), ("nulle", Value::Null)] {
+        let s = lancer_outils(
+            &format!("actions-{nom}"),
+            CAPACITES_ACTIONS(),
+            json!({"textDocument/codeAction": reponse}),
+            json!({}),
+        );
+        let (erreur, texte) = s.client_mcp().appeler(
+            "lsp_code_actions",
+            json!({"path": "src/main.rs", "line": 5, "column": 9}),
+        );
+        assert!(!erreur, "{texte}");
+        assert_eq!(texte, "No code actions available.", "{nom}");
+    }
+}
+
+#[test]
+fn REQ238_AC5_apply_edit_commande_avec_apply_edit_resolve_et_numero_absent() {
+    let appel = |n: u32| json!({"path": "src/main.rs", "line": 5, "column": 9, "apply": n});
+    let commande = json!({"command": "yaide.corriger", "arguments": [modification_aide()]});
+    let s = lancer_outils(
+        "actions-apply",
+        CAPACITES_ACTIONS(),
+        json!({
+            "textDocument/codeAction": [
+                {"title": "Import foo", "kind": "quickfix", "isPreferred": true, "edit": {"changes": {"$RACINE/src/outils.rs": [edition(3, 7, 11, "aider")]}}},
+                {"title": "Lancer", "command": commande},
+                {"title": "À résoudre", "data": 7},
+            ],
+            "codeAction/resolve": {"title": "À résoudre", "edit": {"changes": {"$RACINE/src/main.rs": [edition(4, 8, 12, "aider")]}}},
+        }),
+        json!({}),
+    );
+    let mut page = s.ouvrir("src/main.rs", "");
+    page.initialiser();
+    let mut c = s.client_mcp();
+
+    // Action à `edit` : écrite, résultat précédé de `Applied:`.
+    let (erreur, texte) = c.appeler("lsp_code_actions", appel(1));
+    assert!(!erreur, "{texte}");
+    assert_eq!(
+        texte,
+        "Applied: Import foo.\nModified 1 file (1 edit):\nsrc/outils.rs: line 4"
+    );
+    assert_eq!(
+        lire_fichier(&s, "src/outils.rs"),
+        "// 1\n// 2\n// 3\npub fn aider() {\n}\n"
+    );
+    assert!(s.recus("workspace/executeCommand").is_empty());
+    assert!(s.recus("codeAction/resolve").is_empty());
+
+    // Action à `command` seule : `workspace/executeCommand`, puis `workspace/applyEdit` appliqué.
+    std::fs::write(s.projet.join("src/outils.rs"), OUTILS).unwrap();
+    let (erreur, texte) = c.appeler("lsp_code_actions", appel(2));
+    assert!(!erreur, "{texte}");
+    assert_eq!(
+        texte,
+        "Applied: Lancer.\nModified 2 files (2 edits):\nsrc/main.rs: line 5\nsrc/outils.rs: line 4"
+    );
+    let e = s.recus("workspace/executeCommand");
+    assert_eq!(e.len(), 1);
+    assert_eq!(e[0]["params"]["command"], "yaide.corriger");
+    assert_eq!(e[0]["params"]["arguments"][0], {
+        let mut m = modification_aide();
+        // Le faux serveur remplace `$RACINE` dans ses réponses : compare avec les URI reçues.
+        let racine = format!("file://{}", s.projet.display());
+        for (k, v) in m["changes"].clone().as_object().unwrap() {
+            m["changes"].as_object_mut().unwrap().remove(k);
+            m["changes"][k.replace("$RACINE", &racine)] = v.clone();
+        }
+        m
+    });
+    let reponses: Vec<Value> = s
+        .evenements()
+        .into_iter()
+        .filter(|e| e["evt"] == "reponse")
+        .collect();
+    assert_eq!(reponses.len(), 1);
+    assert_eq!(reponses[0]["result"], json!({"applied": true}));
+    assert!(lire_fichier(&s, "src/main.rs").contains("let é = aider();"));
+    assert_eq!(
+        lire_fichier(&s, "src/outils.rs"),
+        "// 1\n// 2\n// 3\npub fn aider() {\n}\n"
+    );
+    // La page reliée au même serveur ne reçoit pas le `workspace/applyEdit`.
+    assert!(lire(&mut page.ws, 1, |m| m["method"] == "workspace/applyEdit").is_none());
+
+    // Action sans `edit` ni `command` : `codeAction/resolve`, puis sa modification.
+    std::fs::write(s.projet.join("src/main.rs"), PRINCIPAL).unwrap();
+    let (erreur, texte) = c.appeler("lsp_code_actions", appel(3));
+    assert!(!erreur, "{texte}");
+    assert_eq!(
+        texte,
+        "Applied: À résoudre.\nModified 1 file (1 edit):\nsrc/main.rs: line 5"
+    );
+    assert_eq!(s.recus("codeAction/resolve").len(), 1);
+
+    // Numéro absent : l'erreur et la liste.
+    let (erreur, texte) = c.appeler("lsp_code_actions", appel(4));
+    assert!(erreur);
+    assert_eq!(
+        texte,
+        "No code action 4 here.\n1. Import foo (quickfix, preferred)\n2. Lancer\n3. À résoudre"
+    );
+    page.fermer();
+}
+
+#[test]
+fn REQ238_AC6_apply_edit_hors_du_projet_refuse_et_erreur_de_execute_command() {
+    let hors = json!({"changes": {
+        "$RACINE/src/main.rs": [edition(4, 8, 12, "aider")],
+        "file:///usr/lib/rust/lib.rs": [edition(0, 0, 1, "x")],
+    }});
+    let s = lancer_outils(
+        "actions-hors",
+        CAPACITES_ACTIONS(),
+        json!({"textDocument/codeAction": [{"title": "Lancer", "command": {"command": "x", "arguments": [hors]}}]}),
+        json!({}),
+    );
+    let (erreur, texte) = s.client_mcp().appeler(
+        "lsp_code_actions",
+        json!({"path": "src/main.rs", "line": 5, "column": 9, "apply": 1}),
+    );
+    assert!(erreur);
+    assert_eq!(
+        texte,
+        "Not applied: /usr/lib/rust/lib.rs is outside the project and its worktrees."
+    );
+    let reponses: Vec<Value> = s
+        .evenements()
+        .into_iter()
+        .filter(|e| e["evt"] == "reponse")
+        .collect();
+    assert_eq!(reponses.len(), 1);
+    assert_eq!(reponses[0]["result"], json!({"applied": false}));
+    assert_eq!(lire_fichier(&s, "src/main.rs"), PRINCIPAL);
+
+    // Erreur du serveur à `workspace/executeCommand`.
+    let s = lancer_outils(
+        "actions-boom",
+        CAPACITES_ACTIONS(),
+        json!({"textDocument/codeAction": [{"title": "Lancer", "command": {"command": "x"}}]}),
+        json!({"workspace/executeCommand": "boom"}),
+    );
+    let (erreur, texte) = s.client_mcp().appeler(
+        "lsp_code_actions",
+        json!({"path": "src/main.rs", "line": 5, "column": 9, "apply": 1}),
+    );
+    assert!(erreur);
+    assert_eq!(texte, "rust-analyzer: boom.");
+}
