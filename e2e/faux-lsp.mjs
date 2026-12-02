@@ -1,0 +1,93 @@
+// Faux serveur de langage des tests de navigateur (REQ-223, REQ-225) : sans dépendance, LSP sur stdin/stdout.
+// Silencieux par défaut : capacités vides, aucune publication. Avec FAUX_LSP_RICHE=1 :
+//   diagnostics recalculés à chaque `didOpen` et `didChange`, d'après le texte : `foo` erreur, `bar` avertissement, `baz` information, `qux` indication ;
+//   complétion « alpha », « beta » ; survol d'un mot (sauf `baz` et `qux`) : markdown avec `<script>` et `<img onerror>` ;
+//   aide à la signature de `f(a: i32, b: i32)`, le paramètre en cours selon les virgules après la dernière parenthèse ouvrante.
+// FAUX_LSP_TEMOIN : fichier où chaque message reçu est noté, une ligne JSON.
+import fs from "node:fs";
+
+const riche = process.env.FAUX_LSP_RICHE === "1";
+const TEMOIN = process.env.FAUX_LSP_TEMOIN;
+const envoyer = (m) => {
+  const corps = JSON.stringify({ jsonrpc: "2.0", ...m });
+  process.stdout.write(`Content-Length: ${Buffer.byteLength(corps)}\r\n\r\n${corps}`);
+};
+const docs = new Map();
+const MOTS = { foo: [1, "cannot find value `foo` in this scope"], bar: [2, "unused variable: `bar`"], baz: [3, "information sur `baz`"], qux: [4, "indication sur `qux`"] };
+
+function publier(uri) {
+  const diagnostics = [];
+  docs.get(uri).split("\n").forEach((texte, line) => {
+    for (const m of texte.matchAll(/\w+/g)) {
+      const d = MOTS[m[0]];
+      if (d) diagnostics.push({ range: { start: { line, character: m.index }, end: { line, character: m.index + m[0].length } }, severity: d[0], message: d[1] });
+    }
+  });
+  envoyer({ method: "textDocument/publishDiagnostics", params: { uri, diagnostics } });
+}
+
+function mot({ textDocument, position }) {
+  const ligne = docs.get(textDocument.uri)?.split("\n")[position.line] ?? "";
+  for (const m of ligne.matchAll(/\w+/g)) if (m.index <= position.character && position.character <= m.index + m[0].length) return { texte: m[0], de: m.index, a: m.index + m[0].length };
+  return null;
+}
+
+function signature({ textDocument, position }) {
+  const lignes = docs.get(textDocument.uri).split("\n").slice(0, position.line + 1);
+  lignes[lignes.length - 1] = lignes.at(-1).slice(0, position.character);
+  const avant = lignes.join("\n");
+  const ouvrante = avant.lastIndexOf("(");
+  if (ouvrante < 0) return null;
+  const actif = (avant.slice(ouvrante).match(/,/g) ?? []).length;
+  return { signatures: [{ label: "f(a: i32, b: i32)", parameters: [{ label: "a: i32" }, { label: "b: i32" }] }], activeSignature: 0, activeParameter: actif };
+}
+
+function repondre(m) {
+  switch (m.method) {
+    case "initialize":
+      return {
+        capabilities: riche
+          ? { textDocumentSync: 1, completionProvider: { triggerCharacters: ["."] }, hoverProvider: true, signatureHelpProvider: { triggerCharacters: ["(", ","] } }
+          : {},
+      };
+    case "shutdown":
+      return null;
+    case "textDocument/completion":
+      return { isIncomplete: false, items: [{ label: "alpha", detail: "fn() -> i32", documentation: { kind: "markdown", value: "Premier choix" } }, { label: "beta", detail: "fn()" }] };
+    case "textDocument/hover": {
+      const w = mot(m.params);
+      if (!w || w.texte === "baz" || w.texte === "qux") return null;
+      const range = { start: { line: m.params.position.line, character: w.de }, end: { line: m.params.position.line, character: w.a } };
+      return { contents: { kind: "markdown", value: `\`\`\`rust\nfn ${w.texte}()\n\`\`\`\n\nPoint d'entrée **riche** <script>window.__pwn = 1</script><img src="x" alt="logo" onerror="window.__pwn = 2">` }, range };
+    }
+    case "textDocument/signatureHelp":
+      return signature(m.params);
+    default:
+      return null;
+  }
+}
+
+function traiter(m) {
+  if (TEMOIN) fs.appendFileSync(TEMOIN, JSON.stringify({ method: m.method, params: m.params }) + "\n");
+  if (m.method === "exit") process.exit(0);
+  if (m.method === "textDocument/didOpen") docs.set(m.params.textDocument.uri, m.params.textDocument.text);
+  if (m.method === "textDocument/didChange") docs.set(m.params.textDocument.uri, m.params.contentChanges.at(-1).text);
+  if (m.method === "textDocument/didClose") docs.delete(m.params.textDocument.uri);
+  if (riche && (m.method === "textDocument/didOpen" || m.method === "textDocument/didChange")) publier(m.params.textDocument.uri);
+  if (m.id !== undefined && m.method !== undefined) envoyer({ id: m.id, result: repondre(m) });
+}
+
+let tampon = Buffer.alloc(0);
+process.stdin.on("data", (morceau) => {
+  tampon = Buffer.concat([tampon, morceau]);
+  for (;;) {
+    const fin = tampon.indexOf("\r\n\r\n");
+    if (fin < 0) return;
+    const longueur = Number(/content-length:\s*(\d+)/i.exec(tampon.subarray(0, fin).toString())?.[1]);
+    if (tampon.length < fin + 4 + longueur) return;
+    const m = JSON.parse(tampon.subarray(fin + 4, fin + 4 + longueur).toString());
+    tampon = tampon.subarray(fin + 4 + longueur);
+    traiter(m);
+  }
+});
+process.stdin.on("end", () => process.exit(0));

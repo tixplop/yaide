@@ -5,7 +5,9 @@ import net from "node:net";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import zlib from "node:zlib";
+import { fileURLToPath } from "node:url";
 
 function portLibre() {
   return new Promise((res) => {
@@ -30,11 +32,72 @@ export function depotExemple(nom = "projet") {
   return dossier;
 }
 
+// Programmes des serveurs de langage (REQ-223) : ceux de la machine ne servent jamais aux tests.
+const SERVEURS_LSP = ["rust-analyzer", "typescript-language-server", "clangd", "jdtls", "pyright-langserver", "gopls"];
+const fermes = new Map();
+/** `dossier` sans les programmes `noms` : lui-même s'il n'en a aucun, sinon un dossier de liens vers tout le reste. */
+function sansProgrammes(dossier, noms) {
+  if (!noms.some((n) => fs.existsSync(path.join(dossier, n)))) return dossier;
+  if (!fermes.has(dossier)) {
+    const ferme = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), "path-"));
+    for (const f of fs.readdirSync(dossier)) if (!noms.includes(f)) fs.symlinkSync(path.join(dossier, f), path.join(ferme, f));
+    fermes.set(dossier, ferme);
+  }
+  return fermes.get(dossier);
+}
+
+let fauxLspDossier;
+/** Dossier de faux serveurs de langage silencieux (`e2e/faux-lsp.mjs`), un par programme de `SERVEURS_LSP`, à mettre en tête du `PATH`. */
+function dossierFauxLsp() {
+  if (!fauxLspDossier) {
+    fauxLspDossier = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), "faux-lsp-"));
+    const faux = path.join(path.dirname(fileURLToPath(import.meta.url)), "faux-lsp.mjs");
+    for (const nom of SERVEURS_LSP) fs.writeFileSync(path.join(fauxLspDossier, nom), `#!/bin/sh\nexec '${process.execPath}' '${faux}' "$@"\n`, { mode: 0o755 });
+  }
+  return fauxLspDossier;
+}
+
+/**
+ * Faux serveur de téléchargement des serveurs de langage (REQ-224) : sert un faux `rust-analyzer` (`e2e/faux-lsp.mjs` en mode riche) en `.gz`, en dix morceaux séparés de `pause` ms.
+ * Rend `{ env, requetes, fermer }` : `env` va dans l'option `env` de `lancerYaide` (table des versions et adresse de téléchargement).
+ */
+export async function fauxTelechargement({ pause = 150 } = {}) {
+  const faux = path.join(path.dirname(fileURLToPath(import.meta.url)), "faux-lsp.mjs");
+  const script = `#!${process.execPath}\nprocess.env.FAUX_LSP_RICHE = "1";\nimport(${JSON.stringify(faux)});\n`;
+  const octets = zlib.gzipSync(Buffer.from(script));
+  const fichier = "rust-analyzer-x86_64-unknown-linux-musl.gz";
+  const requetes = [];
+  const serveur = http.createServer(async (req, res) => {
+    requetes.push(req.url);
+    if (req.url !== `/${fichier}`) return res.writeHead(404).end();
+    res.writeHead(200, { "Content-Length": octets.length });
+    const taille = Math.ceil(octets.length / 10);
+    for (let i = 0; i < octets.length; i += taille) {
+      res.write(octets.subarray(i, i + taille));
+      await new Promise((ok) => setTimeout(ok, pause));
+    }
+    res.end();
+  });
+  await new Promise((ok) => serveur.listen(0, "127.0.0.1", ok));
+  const dossier = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), "table-"));
+  const table = path.join(dossier, "table.json");
+  const somme = createHash("sha256").update(octets).digest("hex");
+  fs.writeFileSync(table, JSON.stringify([{ nom: "rust-analyzer", url: `https://exemple.invalid/${fichier}`, somme, executable: "rust-analyzer" }]));
+  return {
+    env: { YAIDE_LSP_TABLE: table, YAIDE_URL_LSP: `http://127.0.0.1:${serveur.address().port}` },
+    requetes,
+    fermer: () => new Promise((ok) => (serveur.closeAllConnections(), serveur.close(ok))),
+  };
+}
+
 let dossiersSansAides;
-/** `PATH` donné à Yaide : celui de la machine sans dossier qui contient un `claude` ou un `opencode`, et les dossiers de faux `claude` et `opencode` en tête s'ils sont donnés. */
-function pathSansAides(claude, opencode) {
-  dossiersSansAides ??= (process.env.PATH ?? "").split(path.delimiter).filter((d) => d && !fs.existsSync(path.join(d, "claude")) && !fs.existsSync(path.join(d, "opencode")));
-  return [...(opencode ? [opencode] : []), ...(claude ? [claude] : []), ...dossiersSansAides].join(path.delimiter);
+/** `PATH` donné à Yaide : celui de la machine sans dossier qui contient un `claude` ou un `opencode` ni aucun serveur de langage, et les dossiers de faux `claude`, `opencode` et serveurs de langage en tête s'ils sont donnés. */
+function pathSansAides(claude, opencode, lsp) {
+  dossiersSansAides ??= (process.env.PATH ?? "")
+    .split(path.delimiter)
+    .filter((d) => d && !fs.existsSync(path.join(d, "claude")) && !fs.existsSync(path.join(d, "opencode")))
+    .map((d) => sansProgrammes(d, SERVEURS_LSP));
+  return [...(lsp ? [dossierFauxLsp()] : []), ...(opencode ? [opencode] : []), ...(claude ? [claude] : []), ...dossiersSansAides].join(path.delimiter);
 }
 
 const modeles = new Map();
@@ -52,15 +115,15 @@ function copierMotDePasse(motDePasse, exe, env, cible) {
   fs.chmodSync(path.join(cible, "mot-de-passe"), fs.statSync(source).mode);
 }
 
-/** Lance Yaide sur un port libre (ou `port`). `releases` : adresse des dernières releases (par défaut une adresse locale fermée) ; `outils` : dossier mis en tête du `PATH` (faux `curl`). `claude`, `opencode` : dossier d'un faux `claude` ou `opencode`, sinon aucun dans le `PATH`. `intervalle` : millisecondes entre deux passes du serveur (`YAIDE_INTERVALLE_BASE_MS`), 3 s sinon. Rend `{ origine, port, dossier, arreter, relancer }`. */
-export async function lancerYaide({ motDePasse = "mdp", dossier = depotExemple(), port, shell = "/bin/sh", reprise = false, binaire, claude, opencode, releases = "http://127.0.0.1:9/", outils, intervalle } = {}) {
+/** Lance Yaide sur un port libre (ou `port`). `lsp` : faux, aucun faux serveur de langage en tête du `PATH` (un serveur absent s'installe : voir `fauxTelechargement`) ; `env` : variables ajoutées à celles de Yaide. `releases` : adresse des dernières releases (par défaut une adresse locale fermée) ; `outils` : dossier mis en tête du `PATH` (faux `curl`). `claude`, `opencode` : dossier d'un faux `claude` ou `opencode`, sinon aucun dans le `PATH`. `intervalle` : millisecondes entre deux passes du serveur (`YAIDE_INTERVALLE_BASE_MS`), 3 s sinon. Rend `{ origine, port, dossier, arreter, relancer }`. */
+export async function lancerYaide({ motDePasse = "mdp", dossier = depotExemple(), port, shell = "/bin/sh", reprise = false, binaire, claude, opencode, releases = "http://127.0.0.1:9/", outils, intervalle, lsp = true, env: extra } = {}) {
   const imposé = port !== undefined;
   const racine = path.dirname(dossier);
   const home = path.join(racine, "home");
   fs.mkdirSync(home, { recursive: true });
   const cwd = binaire ? path.dirname(binaire) : undefined;
   const exe = binaire ?? "target/debug/yaide";
-  const env = { ...process.env, XDG_CONFIG_HOME: path.join(racine, "cfg"), HOME: home, PATH: pathSansAides(claude, opencode), YAIDE_URL_RELEASES: releases };
+  const env = { ...process.env, XDG_CONFIG_HOME: path.join(racine, "cfg"), HOME: home, PATH: pathSansAides(claude, opencode, lsp), YAIDE_URL_RELEASES: releases, YAIDE_URL_LSP: "http://127.0.0.1:9/", ...extra };
   delete env.CLAUDE_CONFIG_DIR; // le dossier de Claude Code est celui de HOME, pas celui de la machine
   if (intervalle) env.YAIDE_INTERVALLE_BASE_MS = String(intervalle);
   if (outils) env.PATH = `${outils}${path.delimiter}${env.PATH}`;
@@ -117,7 +180,7 @@ export async function lancerYaide({ motDePasse = "mdp", dossier = depotExemple()
     /** Arrête Yaide et le relance sur le même port, avec la même configuration. */
     relancer: async function () {
       await this.arreter();
-      return lancerYaide({ motDePasse, dossier, port, shell, reprise: true, binaire, claude, opencode, releases, outils, intervalle });
+      return lancerYaide({ motDePasse, dossier, port, shell, reprise: true, binaire, claude, opencode, releases, outils, intervalle, lsp, env: extra });
     },
   };
 }

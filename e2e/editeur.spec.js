@@ -73,7 +73,7 @@ test("REQ008_AC1_AC2_AC6_REQ014_AC5_AC7_REQ013_AC6_groupe_avec_shell_ouverture_f
     await ligne(page, "main.rs").click();
     await expect(onglet(page, "main.rs")).toHaveAttribute("aria-selected", "true");
     await expect(editeur(page, "main.rs")).toBeFocused();
-    await expect(page.getByRole("tab")).toHaveCount(2 + 3 + 1); // fichiers + rail gauche (l'agent est dans le rail droit) + shell 1
+    await expect(page.getByRole("tab")).toHaveCount(2 + 4 + 1); // fichiers + rail gauche (Fichiers, Recherche, Git, Problèmes ; l'agent est dans le rail droit) + shell 1
   });
   await test.step("REQ014_AC5_et_AC7_onglet_non_modifie_se_ferme_sans_question_puis_droite_sinon_gauche", async () => {
     await fermerTout(page);

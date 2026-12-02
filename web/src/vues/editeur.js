@@ -69,6 +69,7 @@ const avecApercu = (chemin) => /\.(md|markdown|html|htm|svg|mmd)$/i.test(chemin)
  * `surCourant(chemin | null)` : le fichier de l'onglet actif (`null` sans onglet ou sur un diff).
  * `claude` : faux, les onglets Claude gardés ne sont ni affichés ni branchés, mais restent dans la liste enregistrée, à leur place.
  * `agents` : faux, les onglets Agent gardés ne sont ni affichés ni branchés, mais restent dans la liste enregistrée, à leur place.
+ * `lsp` : les serveurs de langage de la page (`lsp.js`, REQ-225) : un onglet de code s'y relie à l'ouverture, s'en libère à la fermeture ; sans `lsp`, aucune aide.
  * `surGroupes(arbre, courant)` : l'arbre des groupes (feuilles `{ id, ongletsFichiers, questionOnglet, fil, code }`) ou le groupe courant a changé (REQ-079).
  * `surLien(lien | null)` : le lien survolé de l'éditeur actif du groupe courant ({ geste, suite }), ou `null` quand il n'y en a plus (REQ-101).
  * `chemin` : le chemin du projet, dit par l'info-bulle des onglets Claude.
@@ -80,7 +81,7 @@ const avecApercu = (chemin) => /\.(md|markdown|html|htm|svg|mmd)$/i.test(chemin)
  * Chaque onglet a un `groupe` ; `barre`, `fil`, `code` et `question` sont ceux du premier groupe, `groupes()` rend l'arbre de tous.
  * Rend `{ definirStatuts(statuts), barre, fil, code, groupes(), questions(), deplacer(id, groupe, zone), lecture(oui), definirEtat(etat), ouvrir(…), ouvrirClaude({ id, session, environnement }), ouvrirAgent({ equipe, message }), relireReglagesAgents(), ouvrirOpencode({ sessionId, titre, environnement }), ouvrirWorkflow(fichier), workflowModifie(fichier), etatWorkflow(fichier, publie), renomme(…), supprime(…), restaurer(), detruire() }`.
  */
-export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () => {}, surAttente = () => {}, surActif = () => {}, surCourant = () => {}, surSauvegarde = () => {}, surCtrlS = () => {}, surGroupes = () => {}, surLien = () => {}, claude = true, agents = true }) {
+export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () => {}, surAttente = () => {}, surActif = () => {}, surCourant = () => {}, surSauvegarde = () => {}, surCtrlS = () => {}, surGroupes = () => {}, surLien = () => {}, claude = true, agents = true, lsp = null }) {
   const liste = []; // { chemin, groupe, zone, disque (texte de base), version (de base), apercu, hybride, modifie, question, supprime, avis }
   let actif = null; // l'onglet actif du groupe courant
   let diff = null; // { chemin, el, groupe } : l'onglet de diff, au plus un, jamais gardé
@@ -642,6 +643,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       },
       surChangement,
     });
+    if (lsp && o.zone.definirLsp) o.lsp = lsp.ouvrir({ chemin, zone: o.zone });
     if (estHtml(chemin)) {
       // Page seule : l'éditeur est caché, le focus va sur l'onglet actif (AC-058-11). Ce remplacement de `vue.focus` détourne aussi les appels internes de CodeMirror, sans effet tant que l'éditeur est caché.
       const focusEditeur = o.zone.vue.focus.bind(o.zone.vue);
@@ -1267,6 +1269,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       }
       o.zone.vue.contentDOM.setAttribute("aria-label", `Éditeur ${nomDe(nouveau)}`);
       o.zone.changerLangage(langagePourFichier(nomDe(nouveau)) ?? undefined);
+      if (lsp) {
+        if (o.lsp) lsp.fermer(o.lsp);
+        o.lsp = lsp.ouvrir({ chemin: nouveau, zone: o.zone });
+      }
     }
     afficher();
     garderListe();
@@ -1285,6 +1291,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (attente.delete(liste[i])) direAttente();
     const [ferme] = liste.splice(i, 1);
     // La vue se détruit avant l'arrêt de la session : sa fermeture ne rappelle pas `surFin`.
+    if (ferme.lsp) lsp.fermer(ferme.lsp);
     ferme.zone.detruire();
     ferme.zone.remove();
     if (ferme.claude && arreter) fermerShell(ferme.id);
@@ -2242,6 +2249,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       if (!coupe) oublierJetonApercu();
       for (const o of liste) if (estFichier(o) && !(o.sansJeton && !coupe)) o.zone.definirCoupe(coupe);
       if (coupe) return;
+      lsp?.retourConnexion();
       for (const o of liste) if (o.sansJeton) reprendreImage(o);
       executerAttente();
       verifierDisque();
@@ -2290,7 +2298,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       document.removeEventListener("yaide-theme", suivreThemeTableur);
       document.removeEventListener("yaide-theme-tableur", suivreThemeTableur);
       for (const ev of finsPression) document.removeEventListener(ev, finPression);
-      for (const o of liste) o.zone.detruire();
+      for (const o of liste) {
+        if (o.lsp) lsp.fermer(o.lsp);
+        o.zone.detruire();
+      }
       diff?.el.detruire?.();
     },
   };

@@ -1,4 +1,5 @@
 import { claudeDisponible, creerChemin, declenchements, creerSession, arret, deconnexion, lireFichier, opencodeDisponible, ouvrirClaude, reglagesAgent } from "../api.js";
+import { lsp } from "../lsp.js";
 import { bouton } from "../ui/bouton.js";
 import { cadre } from "../ui/cadre.js";
 import { borner, limites } from "../ui/poignee.js";
@@ -332,6 +333,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     surCtrlS: avec.agents
       ? (chemin) => mettreAJourApresSauvegarde({ chemin, nom: dansWorktree(chemin), dire, actif: () => !detruite })
       : undefined,
+    lsp,
     claude: avec.claude,
     agents: avec.agents,
     surLien: (lien) => {

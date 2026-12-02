@@ -770,3 +770,6 @@ export async function lireServeurMcp() {
     return { message: "réponse illisible" };
   }
 }
+
+/** Adresse de la WebSocket du serveur de langage de `chemin` (REQ-223) ; `environnement` : nom de l'environnement par défaut, s'il y en a un. */
+export const adresseLsp = (chemin, environnement = "") => `${location.origin.replace(/^http/, "ws")}/api/lsp/ws?chemin=${encodeURIComponent(chemin)}&environnement=${encodeURIComponent(environnement)}`;

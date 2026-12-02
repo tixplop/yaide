@@ -1,0 +1,169 @@
+import { test, expect } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
+import { depotExemple, fauxTelechargement, lancerYaide, nomLigne, ouvrirYaide } from "./aides.js";
+
+// P-184 : un faux rust-analyzer, installé depuis un faux serveur de téléchargement, souligne, complète, documente et signale (REQ-224, REQ-225).
+let yaide;
+let telechargement;
+test.afterEach(async () => {
+  await yaide?.arreter();
+  await telechargement?.fermer();
+});
+
+const arbre = (page) => page.getByRole("tree", { name: "Fichiers" });
+const ligne = (page, nom) => arbre(page).getByRole("treeitem", { name: nomLigne(nom) });
+const editeur = (page, nom) => page.getByRole("textbox", { name: `Éditeur ${nom}` });
+const bulle = (page) => page.getByRole("tooltip");
+const couleurDe = (page, token) =>
+  page.evaluate((t) => {
+    const d = document.createElement("i");
+    d.style.color = `var(${t})`;
+    document.body.append(d);
+    const c = getComputedStyle(d).color;
+    d.remove();
+    return c;
+  }, token);
+const soulignement = (locator) => locator.evaluate((e) => ({ style: getComputedStyle(e).textDecorationStyle, couleur: getComputedStyle(e).textDecorationColor, ligne: getComputedStyle(e).textDecorationLine }));
+
+test("REQ224_AC3_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcours_P184_installation_diagnostics_completion_survol_signature", async ({ page }) => {
+  const dossier = depotExemple();
+  fs.writeFileSync(path.join(dossier, "src", "main.rs"), "fn main() {\n    let a = 1;\n    let b = foo;\n    let c = bar;\n    let d = baz;\n    let e = qux;\n}\n");
+  fs.writeFileSync(path.join(dossier, "notes.md"), "foo bar baz\n\nDeuxième ligne\n");
+  telechargement = await fauxTelechargement({ pause: 500 });
+  yaide = await lancerYaide({ dossier, lsp: false, env: telechargement.env });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await page.evaluate(() => {
+    window.__pourcentages = [];
+    new MutationObserver(() => {
+      const t = document.querySelector(".ya-toast .message-progression")?.textContent.replace(/\D/g, "");
+      if (t && window.__pourcentages.at(-1) !== Number(t)) window.__pourcentages.push(Number(t));
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+
+  // Installation (AC-224-3) : toast d'attente avec un pourcentage qui augmente, puis « rust-analyzer est installé. ».
+  await ligne(page, "src").click();
+  await ligne(page, "main.rs").click();
+  await expect(editeur(page, "main.rs")).toBeFocused();
+  const attente = page.getByRole("status").filter({ hasText: /^Installation de rust-analyzer…/ });
+  await expect(attente).toBeVisible();
+  // Une seconde page ouvre le même fichier pendant le téléchargement : ses toasts aussi, un seul téléchargement.
+  const page2 = await page.context().newPage();
+  await page2.goto(yaide.origine + "/"); // même contexte : la session est déjà ouverte
+  await page2.getByRole("button", { name: "Nouveau shell" }).waitFor();
+  await ligne(page2, "src").click();
+  await ligne(page2, "main.rs").click();
+  const attente2 = page2.getByRole("status").filter({ hasText: /^Installation de rust-analyzer…/ });
+  await expect(attente2).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "rust-analyzer est installé." })).toBeVisible({ timeout: 20000 });
+  await expect(page2.getByRole("status").filter({ hasText: "rust-analyzer est installé." })).toBeVisible({ timeout: 20000 });
+  await expect(attente).toHaveCount(0);
+  await expect(attente2).toHaveCount(0);
+  await expect(page2.locator(".cm-lintRange-error")).toHaveText("foo");
+  const pourcentages = await page.evaluate(() => window.__pourcentages);
+  expect(pourcentages.length).toBeGreaterThanOrEqual(2);
+  expect(pourcentages).toEqual([...pourcentages].sort((a, b) => a - b));
+  expect(pourcentages.at(-1)).toBeGreaterThan(pourcentages[0]);
+  for (const p of [page, page2]) {
+    const journal = await p.evaluate(() => fetch("/api/journal").then((r) => r.json()));
+    const messages = journal.lignes.map((l) => l.message);
+    expect(messages.filter((m) => m === "Installation de rust-analyzer…")).toHaveLength(1);
+    expect(messages.filter((m) => m === "rust-analyzer est installé.")).toHaveLength(1);
+  }
+  await page2.close();
+  expect(telechargement.requetes).toHaveLength(1);
+
+  // Diagnostics (AC-225-1, AC-225-7) : erreur rouge ondulée, avertissement jaune tireté, information et indication sans soulignement.
+  const erreur = page.locator(".cm-lintRange-error");
+  const avert = page.locator(".cm-lintRange-warning");
+  await expect(erreur).toHaveText("foo");
+  await expect(avert).toHaveText("bar");
+  expect(await soulignement(erreur)).toEqual({ style: "wavy", couleur: await couleurDe(page, "--danger"), ligne: "underline" });
+  expect(await soulignement(avert)).toEqual({ style: "dashed", couleur: await couleurDe(page, "--warning"), ligne: "underline" });
+  await expect(page.locator(".cm-lintRange-info, .cm-lintRange-hint")).toHaveCount(0);
+
+  // Bulles des diagnostics (AC-225-1, AC-225-8) : `role="tooltip"`, sans prendre le focus ; rien sur l'information ni l'indication.
+  await erreur.hover();
+  await expect(bulle(page)).toHaveText(/^Erreur : cannot find value `foo` in this scope/);
+  await expect(editeur(page, "main.rs")).toBeFocused();
+  await avert.hover();
+  await expect(bulle(page)).toHaveText(/^Avertissement : unused variable: `bar`/);
+  await expect(bulle(page)).toHaveCount(1);
+  await page.locator(".cm-line", { hasText: "baz" }).locator("span", { hasText: "baz" }).last().hover();
+  await page.waitForTimeout(600);
+  await expect(bulle(page)).toHaveCount(0);
+
+  // Survol d'un identifiant (AC-225-3) : documentation rendue, rien ne s'exécute.
+  await erreur.hover();
+  await expect(bulle(page)).toHaveCount(1);
+  await expect(bulle(page).locator(".ya-bulle-partie")).toHaveCount(2);
+  await expect(bulle(page).locator(".ya-bulle-diagnostic")).toHaveText(/^Erreur : cannot find value `foo`/);
+  await expect(bulle(page).locator(".ya-bulle-doc")).toContainText("Point d'entrée");
+  await page.locator(".cm-line", { hasText: "fn main" }).getByText("main", { exact: true }).hover();
+  await expect(bulle(page)).toContainText("Point d'entrée");
+  await expect(bulle(page).locator("strong")).toHaveText("riche");
+  await expect(bulle(page).locator("script, img")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__pwn)).toBeUndefined();
+
+  // Complétion (AC-225-2, AC-225-9) : `x.` ouvre la liste, Bas puis Entrée insère ; Ctrl+Espace ailleurs ; Tab insère sans indenter ; Échap ferme.
+  const code = editeur(page, "main.rs");
+  await code.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("x.");
+  const liste = page.getByRole("listbox", { name: "Complétions" });
+  await expect(liste).toBeVisible();
+  await expect(liste.getByRole("option")).toHaveText([/alpha/, /beta/]);
+  await expect(code).toHaveAttribute("aria-activedescendant", /.+/);
+  await page.waitForTimeout(200); // CodeMirror ignore Entrée et Tab dans les 75 ms qui suivent l'ouverture de la liste
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(liste).toHaveCount(0);
+  await expect(page.locator(".cm-line").last()).toHaveText(/^x\.beta$/);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Space");
+  await expect(liste).toBeVisible();
+  await page.waitForTimeout(200); // CodeMirror ignore Tab et Entrée dans les 75 ms qui suivent l'ouverture de la liste
+  await page.keyboard.press("Tab");
+  await expect(liste).toHaveCount(0);
+  await expect(page.locator(".cm-line").last()).toHaveText(/^alpha$/);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Control+Space");
+  await expect(liste).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(liste).toHaveCount(0);
+  await expect(page.locator(".cm-line").last()).toHaveText(/^$/);
+
+  // Aide à la signature (AC-225-4, AC-225-10) : paramètre en cours seul en 600 souligné.
+  await page.keyboard.type("f(");
+  const signature = page.locator(".cm-lsp-signature-tooltip");
+  await expect(signature).toBeVisible();
+  await expect(signature).toHaveAttribute("role", "tooltip");
+  await expect(signature.locator(".cm-lsp-active-parameter")).toHaveText("a: i32");
+  const actif = (loc) => loc.evaluate((e) => ({ graisse: getComputedStyle(e).fontWeight, ligne: getComputedStyle(e).textDecorationLine }));
+  expect(await actif(signature.locator(".cm-lsp-active-parameter"))).toEqual({ graisse: "600", ligne: "underline" });
+  expect(await signature.locator(".cm-lsp-signature").evaluate((e) => getComputedStyle(e).fontWeight)).not.toBe("600");
+  await page.keyboard.type("1, ");
+  await expect(signature.locator(".cm-lsp-active-parameter")).toHaveText("b: i32");
+
+  // Liste vide publiée (AC-225-1) : plus de soulignement.
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("fn main() {}");
+  await expect(page.locator(".cm-lintRange")).toHaveCount(0);
+
+  // Un markdown n'a aucune aide (AC-225-11) : ni soulignement, ni liste, et Ctrl+clic pose un second curseur.
+  await ligne(page, "notes.md").click();
+  const notes = editeur(page, "notes.md");
+  await expect(notes).toBeFocused();
+  await expect(page.locator(".cm-lintRange")).toHaveCount(0);
+  await page.keyboard.press("Control+Space");
+  await page.waitForTimeout(400);
+  await expect(page.getByRole("listbox", { name: "Complétions" })).toHaveCount(0);
+  await expect(page.locator(".cm-tooltip-autocomplete")).toHaveCount(0);
+  const deuxieme = notes.getByText("Deuxième ligne");
+  const boite = await deuxieme.boundingBox();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.down("Control");
+  await page.mouse.click(boite.x + 20, boite.y + boite.height / 2);
+  await page.keyboard.up("Control");
+  await expect(page.locator(".cm-cursorLayer .cm-cursor")).toHaveCount(2);
+});

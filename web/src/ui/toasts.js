@@ -96,6 +96,7 @@ export function afficher({ texte, variante = "info", detail, fort = false, cause
 function majProgression(el, valeur) {
   const p = el.querySelector(".message-progression");
   if (p) p.replaceWith(pourcentage(valeur));
+  else el.querySelector(".message-texte").append(pourcentage(valeur));
 }
 
 export function retirer(cause) {

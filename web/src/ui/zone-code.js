@@ -1,5 +1,8 @@
 import { EditorState, Compartment, Prec, StateField, RangeSetBuilder, RangeSet } from "@codemirror/state";
-import { EditorView, Decoration, GutterMarker, keymap, lineNumbers, lineNumberWidgetMarker, gutterLineClass, drawSelection, highlightActiveLineGutter } from "@codemirror/view";
+import { autocompletion, acceptCompletion } from "@codemirror/autocomplete";
+import { forEachDiagnostic, linter } from "@codemirror/lint";
+import { LSPPlugin, serverCompletion, signatureHelp } from "@codemirror/lsp-client";
+import { EditorView, Decoration, GutterMarker, ViewPlugin, hoverTooltip, keymap, lineNumbers, lineNumberWidgetMarker, gutterLineClass, drawSelection, highlightActiveLineGutter } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { supportLangage } from "./langages.js";
@@ -56,8 +59,8 @@ function creerTheme(dark) {
       ".ya-bulle-doc pre": { margin: "0", fontFamily: "var(--font-mono)", fontSize: "12px", lineHeight: "18px", background: "none" },
       ".ya-bulle-doc pre.ya-bulle-module": { color: "var(--ink-muted)" },
       ".ya-bulle-doc hr": { margin: "6px -10px", border: "none", borderTop: "1px solid var(--line)" },
-      ".cm-signature-tooltip": { padding: "6px 10px", fontFamily: "var(--font-mono)", fontSize: "12.5px", lineHeight: "18px", color: "var(--ink-muted)", whiteSpace: "nowrap" },
-      ".cm-signature-tooltip .cm-signature-actif": { color: "var(--ink)", fontWeight: "600", textDecoration: "underline", textDecorationThickness: "1px", textUnderlineOffset: "3px" },
+      ".cm-signature-tooltip, .cm-lsp-signature-tooltip": { padding: "6px 10px", fontFamily: "var(--font-mono)", fontSize: "12.5px", lineHeight: "18px", color: "var(--ink-muted)", whiteSpace: "nowrap" },
+      ".cm-signature-tooltip .cm-signature-actif, .cm-lsp-signature-tooltip .cm-lsp-active-parameter": { color: "var(--ink)", fontWeight: "600", textDecoration: "underline", textDecorationThickness: "1px", textUnderlineOffset: "3px" },
       // Liste de complétion : aux lignes de l'ouverture rapide, sans icône de sorte.
       ".cm-tooltip.cm-tooltip-autocomplete": { minWidth: "240px", maxWidth: "var(--largeur-info-bulle-max)", padding: "4px" },
       ".cm-tooltip.cm-tooltip-autocomplete > ul": { maxHeight: "220px", fontFamily: "var(--font-mono)", fontSize: "12.5px" },
@@ -250,7 +253,83 @@ function apercuMmd(nom, texte) {
   return el;
 }
 
-export function zoneCode({ contenu = "", langage, mode = "edition", apercu = false, hybride = false, adresseApercu, images, document: cheminDocument, ligne, nom = "", surChangement, surPosition, surLien, surSurvolLien, surTableur, recherche } = {}) {
+// Bulles de l'éditeur (C-008) : `role="tooltip"` et la classe `ya-bulle` sur celles de survol et de signature, que CodeMirror et @codemirror/lsp-client posent sans l'un ni l'autre.
+const marquerBulles = (dom) => {
+  for (const t of dom.querySelectorAll(".cm-tooltip:not(.cm-tooltip-autocomplete):not(.cm-completionInfo):not([role])")) {
+    t.setAttribute("role", "tooltip");
+    t.classList.add("ya-bulle");
+  }
+};
+const bulles = ViewPlugin.define((vue) => {
+  const o = new MutationObserver(() => marquerBulles(vue.dom));
+  o.observe(vue.dom, { childList: true, subtree: true });
+  return { destroy: () => o.disconnect() };
+});
+
+// Survol (REQ-225) : une seule bulle, les diagnostics du mot (« Erreur : » ou « Avertissement : », puis le message du serveur tel quel ; erreurs d'abord), puis la documentation
+// de `textDocument/hover` (markdown passé par `sanitizeHTML` de `lsp.js`). La bulle de @codemirror/lint est vidée (`tooltipFilter`).
+const NOMS_SEVERITE = { error: "Erreur", warning: "Avertissement" };
+const MODULE = /^\w+(::\w+)+$/;
+async function survol(vue, pos) {
+  const trouves = [];
+  forEachDiagnostic(vue.state, (d, de, a) => {
+    if (NOMS_SEVERITE[d.severity] && de <= pos && (pos < a || de === a)) trouves.push({ d, de, a });
+  });
+  trouves.sort((x, y) => (x.d.severity === y.d.severity ? 0 : x.d.severity === "error" ? -1 : 1));
+  let doc = null;
+  const plugin = LSPPlugin.get(vue);
+  if (plugin?.client.serverCapabilities?.hoverProvider) {
+    plugin.client.sync();
+    const r = await plugin.client.request("textDocument/hover", { position: plugin.toPosition(pos), textDocument: { uri: plugin.uri } }).catch(() => null);
+    const contenus = r?.contents == null ? [] : Array.isArray(r.contents) ? r.contents : [r.contents];
+    const html = contenus.map((c) => (typeof c === "string" || c.kind ? plugin.docToHTML(c, "markdown") : plugin.docToHTML("```" + (c.language ?? "") + "\n" + c.value + "\n```", "markdown"))).join("");
+    if (html.trim()) doc = { html, range: r.range && { de: plugin.fromPosition(r.range.start), a: plugin.fromPosition(r.range.end) } };
+  }
+  if (!trouves.length && !doc) return null;
+  const bornes = [...trouves.map((t) => [t.de, t.a]), ...(doc?.range ? [[doc.range.de, doc.range.a]] : [])];
+  return {
+    pos: Math.min(pos, ...bornes.map((b) => b[0])),
+    end: Math.max(pos, ...bornes.map((b) => b[1])),
+    create() {
+      const dom = document.createElement("div");
+      for (const { d } of trouves) {
+        const partie = document.createElement("div");
+        partie.className = `ya-bulle-partie ya-bulle-diagnostic ya-bulle-${d.severity === "error" ? "erreur" : "avertissement"}`;
+        const mot = document.createElement("b");
+        mot.textContent = `${NOMS_SEVERITE[d.severity]} : `;
+        partie.append(mot, d.message);
+        dom.append(partie);
+      }
+      if (doc) {
+        const partie = document.createElement("div");
+        partie.className = "ya-bulle-partie ya-bulle-doc";
+        partie.innerHTML = doc.html;
+        for (const pre of partie.querySelectorAll("pre")) if (MODULE.test(pre.textContent.trim())) pre.classList.add("ya-bulle-module");
+        dom.append(partie);
+      }
+      return { dom };
+    },
+  };
+}
+const bulleSurvol = hoverTooltip(survol, { hoverTime: 300, hideOn: (tr) => tr.docChanged });
+
+/** Les aides du serveur de langage d'un onglet de code (REQ-225) : `lsp` = `{ client, uri, languageId }` de `lsp.js`. */
+function extensionsLsp({ client, uri, languageId }) {
+  return [
+    client.plugin(uri, languageId),
+    serverCompletion(),
+    autocompletion({ icons: false }),
+    // Tab insère le choix de la liste ouverte avant `indentWithTab` ; sans liste, la commande rend `false`.
+    Prec.highest(keymap.of([{ key: "Tab", run: acceptCompletion }])),
+    EditorState.phrases.of({ Completions: "Complétions" }),
+    signatureHelp(),
+    linter(null, { tooltipFilter: () => [] }),
+    bulleSurvol,
+    bulles,
+  ];
+}
+
+export function zoneCode({ contenu = "", langage, mode = "edition", apercu = false, hybride = false, adresseApercu, images, document: cheminDocument, ligne, nom = "", surChangement, surPosition, surLien, surSurvolLien, surTableur, recherche, lsp } = {}) {
   if (!MODES.includes(mode)) throw new Error(`zoneCode : mode inconnu « ${mode} »`);
   const diff = mode === "diff";
   const racine = document.createElement("div");
@@ -274,6 +353,7 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
   const compartiment = new Compartment();
   const compartimentLangage = new Compartment();
   const compartimentHybride = new Compartment();
+  const compartimentLsp = new Compartment();
   const hybridePossible = langage === "markdown" && !diff;
   const imagesChargees = new Map(); // images `![[nom]]` chargées de l'onglet, gardées d'un aperçu à l'autre
   const extensionsHybride = () => [extensionHybride({ surLien: suivreLien, surSurvol: surSurvolLien, images, chargees: imagesChargees }), numerosDesTitres, numerosDesTableaux, numerosDesDiagrammes, clavierTableau, extensionMiseEnForme, EditorView.lineWrapping];
@@ -295,6 +375,7 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
   }
   const rech = recherche && !diff ? rechercheFichier({ nom: recherche.nom ?? nom }) : null;
   if (rech) extensions.push(rech.extension);
+  extensions.push(compartimentLsp.of(lsp && !diff ? extensionsLsp(lsp) : []));
   extensions.push(compartimentHybride.of(hybridePossible && hybride ? extensionsHybride() : []));
   extensions.push(
     EditorView.updateListener.of((u) => {
@@ -412,6 +493,10 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
     if (!diff) vue.dispatch({ effects: compartimentLangage.reconfigure(id ? supportLangage(id) : []) });
   };
   racine.contenu = () => vue.state.doc.toString();
+  // Aides du serveur de langage (REQ-225) : posées quand le serveur est prêt, retirées (`null`) à la fermeture ; seulement en `edition`.
+  racine.definirLsp = (l) => {
+    if (!diff && !detruite) vue.dispatch({ effects: compartimentLsp.reconfigure(l ? extensionsLsp(l) : []) });
+  };
   // Fichier HTML : « page seule » (apercu) et « côte à côte » (hybride) s'excluent ; les deux faux, l'éditeur seul sans cadre.
   // Passer de l'un à l'autre ne recrée ni l'éditeur ni le cadre.
   const html = langage === "html" && !diff;
@@ -542,7 +627,9 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
   };
   const suivreTheme = (e) => vue.dispatch({ effects: compartiment.reconfigure(e.detail === "dark" ? themeSombre : themeClair) });
   document.addEventListener("yaide-theme", suivreTheme);
+  let detruite = false;
   racine.detruire = () => {
+    detruite = true;
     document.removeEventListener("yaide-theme", suivreTheme);
     ap?.retirer?.();
     barre?.detruire();

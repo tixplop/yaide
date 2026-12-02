@@ -1,0 +1,279 @@
+import { LSPClient, LSPPlugin, Workspace, serverDiagnostics } from "@codemirror/lsp-client";
+import { adresseLsp, lireEnvironnements } from "./api.js";
+import { estSous } from "./onglets-fichiers.js";
+import { afficher, retirer } from "./ui/toasts.js";
+import { lister } from "./worktree.js";
+
+// Serveur de langage et langage LSP d'un fichier, d'après son extension (REQ-223) : même table que `serveur_pour` côté Rust.
+const PAR_EXTENSION = {
+  rs: ["rust-analyzer", "rust"],
+  js: ["typescript-language-server", "javascript"],
+  mjs: ["typescript-language-server", "javascript"],
+  cjs: ["typescript-language-server", "javascript"],
+  jsx: ["typescript-language-server", "javascriptreact"],
+  ts: ["typescript-language-server", "typescript"],
+  mts: ["typescript-language-server", "typescript"],
+  cts: ["typescript-language-server", "typescript"],
+  tsx: ["typescript-language-server", "typescriptreact"],
+  c: ["clangd", "c"],
+  h: ["clangd", "c"],
+  cc: ["clangd", "cpp"],
+  cpp: ["clangd", "cpp"],
+  cxx: ["clangd", "cpp"],
+  hpp: ["clangd", "cpp"],
+  hh: ["clangd", "cpp"],
+  hxx: ["clangd", "cpp"],
+  java: ["jdtls", "java"],
+  py: ["pyright", "python"],
+  pyi: ["pyright", "python"],
+  go: ["gopls", "go"],
+};
+
+/** `{ serveur, languageId }` du fichier `chemin`, ou `null` : pas de serveur. */
+export function serveurDe(chemin) {
+  const ext = /\.([^./]+)$/.exec(chemin)?.[1];
+  const s = ext && Object.hasOwn(PAR_EXTENSION, ext) ? PAR_EXTENSION[ext] : null;
+  return s ? { serveur: s[0], languageId: s[1] } : null;
+}
+
+const BALISES_ACTIVES = "script,style,iframe,object,embed,link,meta,base,form,input,button,textarea,select,svg,math,audio,video,source,template,frame,frameset";
+
+/** Le HTML d'une documentation du serveur, sans balise active : ni script, ni gestionnaire d'événement, ni adresse `javascript:` ; une image devient son texte de remplacement. */
+export function sanitizeHTML(html) {
+  const modele = document.createElement("template"); // inerte : rien ne s'exécute ni ne se charge
+  modele.innerHTML = html;
+  for (const el of modele.content.querySelectorAll(BALISES_ACTIVES)) el.remove();
+  for (const img of modele.content.querySelectorAll("img")) img.replaceWith(document.createTextNode(img.getAttribute("alt") ?? ""));
+  for (const el of modele.content.querySelectorAll("*")) {
+    for (const a of [...el.attributes]) if (a.name !== "class" && !(a.name === "href" && el.localName === "a")) el.removeAttribute(a.name);
+    if (el.localName !== "a") continue;
+    if (/^https?:/i.test(el.getAttribute("href") ?? "")) {
+      el.setAttribute("target", "_blank");
+      el.setAttribute("rel", "noopener noreferrer");
+    } else el.removeAttribute("href");
+  }
+  return modele.innerHTML;
+}
+
+/** Plusieurs fichiers dans le client ; le premier éditeur d'un fichier est celui dont les changements partent au serveur. */
+class EspaceYaide extends Workspace {
+  constructor(client, afficherFichier) {
+    super(client);
+    this.files = [];
+    this.versions = Object.create(null);
+    this.afficherFichier = afficherFichier;
+    this.hors = false;
+  }
+  prochaine(uri) {
+    return (this.versions[uri] = (this.versions[uri] ?? -1) + 1);
+  }
+  syncFiles() {
+    const mises = [];
+    if (this.hors) return mises;
+    for (const file of this.files) {
+      const vue = file.view;
+      const plugin = LSPPlugin.get(vue);
+      if (!plugin || plugin.unsyncedChanges.empty) continue;
+      mises.push({ file, changes: plugin.unsyncedChanges, prevDoc: file.doc });
+      file.doc = vue.state.doc;
+      file.version = this.prochaine(file.uri);
+      plugin.clear();
+    }
+    return mises;
+  }
+  openFile(uri, languageId, vue) {
+    if (this.getFile(uri)) return; // un second éditeur du même fichier n'envoie rien au serveur
+    const file = { uri, languageId, version: this.prochaine(uri), doc: vue.state.doc, view: vue, getView: () => file.view };
+    this.files.push(file);
+    this.client.didOpen(file);
+  }
+  closeFile(uri, vue) {
+    const file = this.getFile(uri);
+    if (file?.view !== vue) return;
+    this.files = this.files.filter((f) => f !== file);
+    this.client.didClose(uri);
+  }
+  // Au retour de la connexion, le serveur reçoit `didOpen` avec le texte d'aujourd'hui : rien de ce qui s'est écrit pendant la coupure ne part en `didChange`.
+  connected() {
+    this.hors = false;
+    for (const file of this.files) {
+      const vue = file.view;
+      const plugin = LSPPlugin.get(vue);
+      if (!plugin) continue;
+      file.doc = vue.state.doc;
+      file.version = this.prochaine(file.uri);
+      plugin.clear();
+    }
+    super.connected();
+  }
+  disconnected() {
+    this.hors = true;
+  }
+  displayFile(uri) {
+    return this.afficherFichier(uri);
+  }
+}
+
+const environnementParDefaut = async () => {
+  const r = await lireEnvironnements();
+  return r.environnements?.find((e) => e.defaut)?.nom ?? "";
+};
+
+/**
+ * Les serveurs de langage de la page (REQ-223, REQ-224, REQ-225, DEC-139) : une WebSocket et un `LSPClient` par (racine, serveur), partagés par tous les onglets de la page.
+ * `ouvrir({ chemin, zone })` : un onglet de code s'y relie ; `zone.definirLsp({ client, uri, languageId })` reçoit les aides quand le serveur est prêt. `fermer(onglet)` le libère.
+ * `retourConnexion()` : relance les connexions perdues. `diagnostics()` : les diagnostics de tous les fichiers, tels que le serveur les publie.
+ * `ouvrirSocket`, `environnement`, `racines` (worktrees) et `afficherFichier(uri)` (un onglet de Yaide, rend l'éditeur ou `null`) s'injectent pour les tests.
+ */
+export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environnement = environnementParDefaut, racines = () => lister().map((w) => w.chemin), afficherFichier = async () => null } = {}) {
+  const entrees = new Map();
+  const abonnes = new Set();
+  const erreurs = new Set(); // programmes dont le toast d'échec est affiché
+
+  const cause = (p) => `installation:${p}`;
+  function message(m) {
+    const p = m.programme;
+    if (!p) return;
+    // Pas de ligne au journal : le serveur l'a déjà écrite, une fois pour toutes les pages.
+    if (m.yaide === "installation") {
+      if (erreurs.delete(p)) retirer(cause(p));
+      afficher({ texte: `Installation de ${p}…`, cause: cause(p), journal: false, progression: m.progression });
+    } else if (m.yaide === "installe") {
+      retirer(cause(p));
+      afficher({ texte: `${p} est installé.`, variante: "succes", journal: false });
+    } else if (m.yaide === "echec") {
+      retirer(cause(p));
+      erreurs.add(p);
+      afficher({ texte: `Installation de ${p} impossible : ${m.raison}.`, variante: "erreur", cause: cause(p), journal: false });
+    }
+  }
+
+  const racineDe = (chemin) => racines().filter((r) => r && estSous(chemin, r)).sort((a, b) => b.length - a.length)[0] ?? "";
+  const relatif = (e, chemin) => (e.racine ? chemin.slice(e.racine.length + 1) : chemin);
+  const uriDe = (e, chemin) => `${e.racineUri.replace(/\/$/, "")}/${relatif(e, chemin).split("/").map(encodeURIComponent).join("/")}`;
+
+  function nouveauClient(e) {
+    return new LSPClient({
+      rootUri: e.racineUri,
+      timeout: 5000,
+      sanitizeHTML,
+      workspace: (c) =>
+        new EspaceYaide(c, async (uri) => {
+          const prefixe = `${e.racineUri.replace(/\/$/, "")}/`;
+          if (!uri.startsWith(prefixe)) return null;
+          const rel = uri.slice(prefixe.length).split("/").map(decodeURIComponent).join("/");
+          return afficherFichier(e.racine ? `${e.racine}/${rel}` : rel);
+        }),
+      notificationHandlers: {
+        // Garde les diagnostics de tous les fichiers (le panneau « Problèmes ») ; les informations et indications ne sont pas montrées dans l'éditeur. Rend `false` : `serverDiagnostics` fait le reste.
+        "textDocument/publishDiagnostics": (_c, params) => {
+          if (params.diagnostics?.length) e.diagnostics.set(params.uri, params.diagnostics);
+          else e.diagnostics.delete(params.uri);
+          abonnes.forEach((f) => f());
+          params.diagnostics = (params.diagnostics ?? []).filter((d) => (d.severity ?? 1) <= 2);
+          return false;
+        },
+      },
+      extensions: [serverDiagnostics()],
+    });
+  }
+
+  function equiper(e, onglet) {
+    if (onglet.equipe) return;
+    onglet.equipe = true;
+    onglet.zone.definirLsp({ client: e.client, uri: uriDe(e, onglet.chemin), languageId: onglet.languageId });
+  }
+
+  function pret(e, ws, racineUri) {
+    e.racineUri = racineUri;
+    e.etat = "pret";
+    e.client ??= nouveauClient(e);
+    const handlers = new Set();
+    e.recu = (donnees) => handlers.forEach((h) => h(donnees));
+    e.client.connect({
+      send: (m) => {
+        if (ws.readyState === 1) ws.send(m); // coupée : le message se perd, l'onglet marche comme avant
+      },
+      subscribe: (h) => handlers.add(h),
+      unsubscribe: (h) => handlers.delete(h),
+    });
+    for (const onglet of e.onglets) equiper(e, onglet);
+  }
+
+  function perdu(e, ws) {
+    if (ws !== e.ws) return;
+    if (e.etat === "pret") e.client.disconnect();
+    e.etat = "ferme";
+  }
+
+  async function connecter(e) {
+    e.etat = "connexion";
+    e.env = await environnement().catch(() => "");
+    if (e.etat !== "connexion" || !e.onglets.size) return;
+    const ws = ouvrirSocket(adresseLsp([...e.onglets].at(-1).chemin, e.env));
+    e.ws = ws;
+    ws.onmessage = (ev) => {
+      if (ws !== e.ws || typeof ev.data !== "string") return;
+      if (ev.data.includes('"yaide"')) {
+        let m = null;
+        try {
+          m = JSON.parse(ev.data);
+        } catch {
+          // pas du JSON : transmis tel quel
+        }
+        if (m?.yaide) return m.yaide === "pret" ? pret(e, ws, m.racine) : message(m);
+      }
+      e.recu?.(ev.data);
+    };
+    ws.onclose = () => perdu(e, ws);
+    ws.onerror = () => {};
+  }
+
+  return {
+    ouvrir({ chemin, zone }) {
+      const s = serveurDe(chemin);
+      if (!s) return null;
+      const racine = racineDe(chemin);
+      const cle = `${racine}\0${s.serveur}`;
+      let e = entrees.get(cle);
+      if (!e) {
+        e = { cle, racine, etat: "ferme", onglets: new Set(), diagnostics: new Map() };
+        entrees.set(cle, e);
+      }
+      const onglet = { chemin, zone, languageId: s.languageId, equipe: false, cle };
+      e.onglets.add(onglet);
+      if (e.etat === "pret") equiper(e, onglet);
+      else if (e.etat === "ferme") connecter(e);
+      return onglet;
+    },
+    fermer(onglet) {
+      const e = entrees.get(onglet.cle);
+      if (!e?.onglets.delete(onglet)) return;
+      if (onglet.equipe) onglet.zone.definirLsp(null);
+      onglet.equipe = false;
+      if (e.onglets.size) return;
+      // Après `didClose`, que le client envoie à la tâche suivante.
+      setTimeout(() => {
+        if (e.onglets.size || entrees.get(e.cle) !== e) return;
+        entrees.delete(e.cle);
+        if (e.etat === "pret") e.client.disconnect();
+        e.etat = "ferme";
+        e.ws?.close();
+        abonnes.forEach((f) => f());
+      }, 0);
+    },
+    retourConnexion() {
+      for (const e of entrees.values()) if (e.etat === "ferme" && e.onglets.size) connecter(e);
+    },
+    /** `Map` uri → diagnostics du serveur (`severity`, `range`, `message`…), de tous les fichiers de tous les serveurs. */
+    diagnostics() {
+      return new Map([...entrees.values()].flatMap((e) => [...e.diagnostics]));
+    },
+    abonnerDiagnostics(f) {
+      abonnes.add(f);
+      return () => abonnes.delete(f);
+    },
+  };
+}
+
+export const lsp = creerLsp();
