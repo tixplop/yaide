@@ -194,7 +194,7 @@ test("REQ230_AC2_Appliquer_modifie_l_onglet_sans_l_enregistrer_ecrit_le_fichier_
   bouton("Appliquer").click();
   await attendre(() => expect(dialogues()).toHaveLength(0));
   expect(z.vue.state.doc.toString()).toBe("fn aider() {}\nfn main() { aider(); }\n");
-  expect(ecrireFichier.mock.calls).toEqual([["/projet/src/outils.rs", "a\nfn aider() {}\n", "7"]]);
+  expect(ecrireFichier.mock.calls).toEqual([["src/outils.rs", "a\nfn aider() {}\n", "7"]]);
   expect(document.activeElement).toBe(z.vue.contentDOM);
   undo(z.vue);
   expect(z.vue.state.doc.toString()).toBe(DOC);

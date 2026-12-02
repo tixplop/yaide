@@ -1,8 +1,10 @@
 import { LSPClient, LSPPlugin, Workspace, serverDiagnostics } from "@codemirror/lsp-client";
+import { forEachDiagnostic } from "@codemirror/lint";
 import { EditorView } from "@codemirror/view";
 import { adresseLsp, lireEnvironnements } from "./api.js";
 import { appliquer, cheminDeUri, horsDuProjet, lireEdition } from "./lsp-modifications.js";
 import { estSous } from "./onglets-fichiers.js";
+import { depuisProjet } from "./references.js";
 import { afficher, retirer } from "./ui/toasts.js";
 import { lister } from "./worktree.js";
 
@@ -127,6 +129,49 @@ export function renommer(vue, nom, dansProjet = () => true) {
   });
 }
 
+/** Vrai si `vue` est reliée à un serveur de langage qui propose des actions de code (`codeActionProvider`, REQ-231). */
+export const peutActions = (vue) => LSPPlugin.get(vue)?.client.hasCapability("codeActionProvider") === true;
+
+const GRAVITES = { error: 1, warning: 2, info: 3, hint: 4 };
+
+/**
+ * Les actions de code du serveur de `vue` (`textDocument/codeAction`, REQ-231, REQ-232) : pour la sélection ou la place du curseur, avec les diagnostics qui la touchent ;
+ * avec `only` (liste de sortes), pour le document entier. Rend `null` sans serveur relié ou sans cette capacité, sinon une promesse de `[{ titre, client, brute }]` : la préférée en premier,
+ * dans l'ordre du serveur sinon, sans les désactivées. `brute` : l'action ou la commande du serveur, à donner à `executer`. Rejet comme `renommer`.
+ */
+export function actions(vue, { only } = {}) {
+  const plugin = LSPPlugin.get(vue);
+  if (!plugin || !peutActions(vue)) return null;
+  plugin.client.sync();
+  const { doc, selection } = vue.state;
+  const { from, to } = only ? { from: 0, to: doc.length } : selection.main;
+  const diagnostics = [];
+  if (!only) forEachDiagnostic(vue.state, (d, f, t) => f <= to && t >= from && diagnostics.push({ range: { start: plugin.toPosition(f), end: plugin.toPosition(t) }, severity: GRAVITES[d.severity], message: d.message }));
+  const params = { textDocument: { uri: plugin.uri }, range: { start: plugin.toPosition(from), end: plugin.toPosition(to) }, context: { diagnostics, ...(only && { only }) } };
+  return demander(plugin.client, "textDocument/codeAction", params).then((reponse) => {
+    const liste = (reponse ?? []).filter((a) => !a.disabled).map((brute) => ({ titre: brute.title, client: plugin.client, brute }));
+    return [...liste.filter((a) => a.brute.isPreferred), ...liste.filter((a) => !a.brute.isPreferred)];
+  });
+}
+
+/** Le toast d'un échec de demande au serveur : coupure, ou « `prefixe` : <message du serveur>. » (`prefixe` : « Renommage impossible », « Action impossible »). */
+export function toastEchec(prefixe, e) {
+  afficher({ texte: e?.coupure ? "Connexion perdue. Réessayez au retour." : `${prefixe} : ${String(e?.message ?? e).replace(/\.$/, "")}.`, variante: "erreur" });
+}
+
+/**
+ * Exécute une action rendue par `actions` : complétée par `codeAction/resolve` si elle n'a ni modification ni commande et que le serveur le propose, sa modification appliquée
+ * par `appliquerAuServeur` (celui de `creerLsp`), puis sa commande envoyée (`workspace/executeCommand` ; les modifications que le serveur demande alors sont appliquées par la page).
+ * Rend `false` si la modification est refusée (`appliquerAuServeur` a déjà dit pourquoi), sinon `true`. Rejet comme `renommer` (à dire par `toastEchec`).
+ */
+export async function executer({ client, brute }, appliquerAuServeur) {
+  let action = typeof brute.command === "string" ? { title: brute.title, command: brute } : brute;
+  if (!action.edit && !action.command && client.serverCapabilities?.codeActionProvider?.resolveProvider) action = await demander(client, "codeAction/resolve", action);
+  if (action.edit && !(await appliquerAuServeur(client, action.edit)).applied) return false;
+  if (action.command) await demander(client, "workspace/executeCommand", { command: action.command.command, arguments: action.command.arguments });
+  return true;
+}
+
 const SORTES = ["fichier", "module", "espace de noms", "paquet", "classe", "méthode", "propriété", "champ", "constructeur", "énumération", "interface", "fonction", "variable", "constante", "chaîne", "nombre", "booléen", "tableau", "objet", "clé", "null", "membre d'énumération", "structure", "évènement", "opérateur", "paramètre de type"];
 /** La sorte d'un symbole (1 à 26 du protocole) en mots. */
 export const nomDeSorte = (k) => SORTES[k - 1] ?? "symbole";
@@ -243,6 +288,7 @@ const environnementParDefaut = async () => {
  */
 export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environnement = environnementParDefaut, racines = () => lister().map((w) => w.chemin), afficherFichier = async () => null } = {}) {
   let affichage = afficherFichier;
+  let projet = "";
   const entrees = new Map();
   const abonnes = new Set();
   const erreurs = new Set(); // programmes dont le toast d'échec est affiché
@@ -269,7 +315,8 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
   const relatif = (e, chemin) => (e.racine ? chemin.slice(e.racine.length + 1) : chemin);
   const uriDe = (e, chemin) => `${e.racineUri.replace(/\/$/, "")}/${relatif(e, chemin).split("/").map(encodeURIComponent).join("/")}`;
 
-  const dansProjet = (chemin) => racines().some((r) => r && estSous(chemin, r));
+  // Le projet est la racine qu'un serveur annonce (`pret`), un worktree aussi.
+  const dansProjet = (chemin) => racines().some((r) => r && estSous(chemin, r)) || [...entrees.values()].some((e) => e.racineUri && estSous(chemin, cheminDeUri(e.racineUri)));
 
   /**
    * Applique le `WorkspaceEdit` `edition` demandé par le serveur de `client` (`workspace/applyEdit`) ou rendu à une requête de la page (T-557, T-558) : rien n'est appliqué si un fichier
@@ -284,7 +331,10 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
       const fichiers = lireEdition(edition);
       const dehors = horsDuProjet(fichiers, dansProjet);
       if (dehors) return refus(`${dehors} est hors du projet et de ses worktrees`);
-      const faits = mapping ? await appliquer(client, mapping, fichiers) : await client.withMapping((m) => appliquer(client, m, fichiers));
+      // Les routes de fichiers partent du projet, jamais d'un worktree (`../essai/src/x.rs`).
+      const racine = projet || [...entrees.values()].find((e) => e.racine === "" && e.racineUri)?.racineUri;
+      const relatif = (c) => (racine ? depuisProjet(c, projet || cheminDeUri(racine)) ?? c : c);
+      const faits = mapping ? await appliquer(client, mapping, fichiers, relatif) : await client.withMapping((m) => appliquer(client, m, fichiers, relatif));
       return { applied: true, fichiers: faits };
     } catch (err) {
       if (err?.coupure) {
@@ -440,6 +490,10 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
     /** L'éditeur de la page donne ici `afficherFichier` : ouvrir (ou reprendre) l'onglet d'un fichier du projet. */
     definirAffichage(f) {
       affichage = f;
+    },
+    /** `chemin` : le chemin absolu du projet, d'où partent les routes de fichiers (REQ-230, REQ-231). */
+    definirProjet(chemin) {
+      projet = chemin;
     },
     /** Vrai si l'onglet `onglet` (rendu par `ouvrir`) a ses aides : son serveur est prêt (REQ-226). */
     relie(onglet) {

@@ -1,4 +1,4 @@
-import { renommer } from "../lsp.js";
+import { renommer, toastEchec } from "../lsp.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
 import { dialogue } from "../ui/dialogue.js";
@@ -38,10 +38,7 @@ export function renommerSymbole({ vue, lsp, dansProjet, relatif }) {
   });
   annuler.addEventListener("click", () => fin(dlg));
 
-  function echec(e) {
-    const texte = e?.coupure ? "Connexion perdue. Réessayez au retour." : `Renommage impossible : ${String(e?.message ?? e).replace(/\.$/, "")}.`;
-    afficher({ texte, variante: "erreur" });
-  }
+  const echec = (e) => toastEchec("Renommage impossible", e);
 
   async function demander() {
     if (attente || !valide()) return;

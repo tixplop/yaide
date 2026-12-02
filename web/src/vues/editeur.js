@@ -20,7 +20,8 @@ import { message } from "../ui/message.js";
 import { onglets } from "../ui/onglets.js";
 import { zoneCode } from "../ui/zone-code.js";
 import { renommerSymbole } from "./renommer-symbole.js";
-import { aller, peutRenommer, references } from "../lsp.js";
+import { actionsDeCode, organiserImports } from "./actions-code.js";
+import { aller, peutActions, peutRenommer, references } from "../lsp.js";
 import { correspond } from "../raccourcis.js";
 import { lister as listerWorktrees } from "../worktree.js";
 import { workflow } from "../ui/workflow.js";
@@ -648,6 +649,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       surChangement,
       surReferences: () => referencesCode(o),
       surRenommer: () => renommerCode(o),
+      surActions: () => actionsCode(o),
+      surOrganiser: () => organiserCode(o),
     });
     if (lsp && o.zone.definirLsp) o.lsp = lsp.ouvrir({ chemin, zone: o.zone });
     if (estHtml(chemin)) {
@@ -1922,6 +1925,15 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (!o || ongletCode() !== o || !peutRenommer(o.zone.vue)) return;
     renommerSymbole({ vue: o.zone.vue, lsp, dansProjet: (c) => racinesDuProjet().some((base) => estSous(c, base)), relatif: (c) => depuisProjet(c, cheminProjet) ?? c });
   }
+  // Actions de code (REQ-231) et organiser les imports (REQ-232) de l'onglet de code relié dont le serveur propose des actions.
+  function actionsCode(o = ongletCode()) {
+    if (!o || ongletCode() !== o) return;
+    actionsDeCode({ vue: o.zone.vue, lsp });
+  }
+  function organiserCode(o = ongletCode()) {
+    if (!o || ongletCode() !== o) return;
+    organiserImports({ vue: o.zone.vue, lsp });
+  }
   /** Le fichier `ecrit` (chemin absolu) s'ouvre dans un onglet (ou son onglet devient actif) ; rend l'éditeur, ou `null` après un toast de refus. */
   async function afficherFichier(ecrit) {
     const chemin = depuisProjet(ecrit, cheminProjet);
@@ -1938,6 +1950,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     return trouver(chemin)?.zone.vue ?? null;
   }
   lsp?.definirAffichage?.(afficherFichier);
+  lsp?.definirProjet?.(cheminProjet);
 
   let alerteFormatage = null;
   function formater() {
@@ -2354,6 +2367,15 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     },
     /** Ouvre le dialogue « Renommer » pour l'identifiant sous le curseur de l'onglet actif (REQ-230) ; sans identifiant, rien. */
     renommer: () => renommerCode(),
+    /** Vrai si l'onglet actif est un onglet de code relié à un serveur qui propose des actions de code (REQ-231, REQ-232). */
+    peutActions: () => {
+      const o = ongletCode();
+      return o !== null && peutActions(o.zone.vue);
+    },
+    /** Ouvre le menu « Actions de code » sous la ligne du curseur de l'onglet actif (REQ-231). */
+    actionsCode: () => actionsCode(),
+    /** Organise les imports de l'onglet actif, sans menu (REQ-232). */
+    organiserImports: () => organiserCode(),
     /** `genre` : `definition`, `implementation` ou `type` : agit à la place du curseur de l'onglet actif, le focus dans son éditeur (REQ-226). */
     allerCode,
     /** Symboles du fichier de l'onglet actif (REQ-228) : `null` sans serveur relié, sinon une promesse de `[{ nom, parent, sorte, ligne, colonne }]`. */

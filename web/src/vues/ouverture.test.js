@@ -441,6 +441,26 @@ test("REQ230_AC7_Renommer_le_symbole_suit_les_commandes_du_code_seulement_si_le_
   b.v.detruire();
 });
 
+test("REQ231_AC6_REQ232_AC3_Actions_de_code_et_Organiser_les_imports_suivent_Renommer_seulement_si_le_serveur_propose_des_actions", async () => {
+  simuler(json({ chemins: [] }));
+  const surCommande = vi.fn();
+  const a = await ouvrir({ surCommande, peutAllerCode: () => true, peutRenommer: () => true, peutActions: () => true });
+  const noms = () => [...document.querySelectorAll("dialog [role=option] .liste-libelle")].map((l) => l.textContent);
+  taper(a.entree, ">");
+  expect(noms().slice(-3)).toEqual(["Renommer le symbole", "Actions de code", "Organiser les imports"]);
+  taper(a.entree, ">organ");
+  touche(a.entree, "Enter");
+  expect(surCommande).toHaveBeenCalledWith("organiser-imports", a.declencheur);
+  a.v.detruire();
+
+  const b = await ouvrir({ peutAllerCode: () => true, peutRenommer: () => true });
+  taper(b.entree, ">");
+  expect(noms().slice(-1)).toEqual(["Renommer le symbole"]);
+  taper(b.entree, ">actions");
+  expect(document.querySelector("dialog").textContent).toContain("Aucune commande trouvée.");
+  b.v.detruire();
+});
+
 // ---- REQ-228 : symboles du fichier (@) et du projet (#) ----
 const touches = (init) => document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 const SYMBOLES = [

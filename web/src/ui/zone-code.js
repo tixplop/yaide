@@ -19,7 +19,7 @@ import { tableur } from "./tableur.js";
 import { lireCsv, debutChamp, celluleA } from "../csv.js";
 import { rechercheFichier } from "./recherche-fichier.js";
 import { lienDeDocument, ligneDuTitre, estMac } from "../references.js";
-import { aller, peutRenommer } from "../lsp.js";
+import { aller, peutActions, peutRenommer } from "../lsp.js";
 import { keymap as keymapRegistre } from "../raccourcis.js";
 
 const MODES = ["edition", "diff"];
@@ -371,7 +371,7 @@ function extensionsLsp({ client, uri, languageId }) {
   ];
 }
 
-export function zoneCode({ contenu = "", langage, mode = "edition", apercu = false, hybride = false, adresseApercu, images, document: cheminDocument, ligne, nom = "", surChangement, surPosition, surLien, surSurvolLien, surTableur, surReferences, surRenommer, recherche, lsp } = {}) {
+export function zoneCode({ contenu = "", langage, mode = "edition", apercu = false, hybride = false, adresseApercu, images, document: cheminDocument, ligne, nom = "", surChangement, surPosition, surLien, surSurvolLien, surTableur, surReferences, surRenommer, surActions, surOrganiser, recherche, lsp } = {}) {
   if (!MODES.includes(mode)) throw new Error(`zoneCode : mode inconnu « ${mode} »`);
   const diff = mode === "diff";
   const racine = document.createElement("div");
@@ -418,6 +418,9 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
     if (surReferences) extensions.push(keymapRegistre({ references: (vue) => (surReferences(vue), true) }));
     // F2 (REQ-230) : renommer, seulement avec un serveur qui sait renommer et un identifiant sous le curseur.
     if (surRenommer) extensions.push(keymapRegistre({ renommer: (vue) => peutRenommer(vue) && vue.state.wordAt(vue.state.selection.main.head) !== null && (surRenommer(vue), true) }));
+    // Ctrl+. et Maj+Alt+O (REQ-231, REQ-232) : actions de code et organisation des imports, seulement avec un serveur qui propose des actions.
+    if (surActions) extensions.push(keymapRegistre({ "actions-code": (vue) => peutActions(vue) && (surActions(vue), true) }));
+    if (surOrganiser) extensions.push(keymapRegistre({ "organiser-imports": (vue) => peutActions(vue) && (surOrganiser(vue), true) }));
   }
   const rech = recherche && !diff ? rechercheFichier({ nom: recherche.nom ?? nom }) : null;
   if (rech) extensions.push(rech.extension);

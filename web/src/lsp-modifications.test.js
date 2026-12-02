@@ -93,8 +93,8 @@ test("REQ230_AC5_changes_et_documentChanges_donnent_la_meme_liste_et_le_meme_fic
   demande(s, parDocument, "b");
   expect(await reponse(s, "b")).toEqual({ applied: true });
   expect(ecrireFichier.mock.calls).toEqual([
-    ["/projet/src/outils.rs", "fn aider() {}\n", "1"],
-    ["/projet/src/outils.rs", "fn aider() {}\n", "1"],
+    ["src/outils.rs", "fn aider() {}\n", "1"],
+    ["src/outils.rs", "fn aider() {}\n", "1"],
   ]);
 });
 
@@ -110,7 +110,7 @@ test("REQ231_AC2_apply_edit_sur_onglet_ouvert_sans_enregistrer_et_fichier_ferme_
   expect(await reponse(s)).toEqual({ applied: true });
   expect(z.vue.state.doc.toString()).toBe("fn aider() {}\n");
   expect(ecrireFichier).toHaveBeenCalledTimes(1);
-  expect(ecrireFichier).toHaveBeenCalledWith("/projet/src/outils.rs", "a\nfn aider() {}\nc\n", "7");
+  expect(ecrireFichier).toHaveBeenCalledWith("src/outils.rs", "a\nfn aider() {}\nc\n", "7");
 });
 
 test("REQ230_AC4_modification_non_envoyee_avant_le_symbole_la_modification_tombe_sur_le_symbole", async () => {
@@ -135,7 +135,7 @@ test("REQ231_AC5_REQ230_AC6_fichier_hors_du_projet_rien_applique_applied_false_e
   expect(lireFichier).not.toHaveBeenCalled();
   expect(ecrireFichier).not.toHaveBeenCalled();
   const toast = zone.querySelector(".ya-toast");
-  expect(toast.querySelector(".message-texte").textContent).toBe("Renommage impossible : /usr/lib/rust/lib.rs est hors du projet et de ses worktrees.");
+  await attendre(() => expect(toast.querySelector(".message-texte").textContent).toBe("Renommage impossible : /usr/lib/rust/lib.rs est hors du projet et de ses worktrees."));
   expect(toast.getAttribute("role") ?? toast.querySelector("[role]").getAttribute("role")).toBe("alert");
 });
 
@@ -164,4 +164,22 @@ test("REQ230_AC6_coupure_pendant_l_ecriture_toast_connexion_perdue_applied_false
   demande(s, { changes: { [URI("src/outils.rs")]: [{ range: plage(0, 0, 1), newText: "x" }] } });
   expect(await reponse(s)).toEqual({ applied: false });
   expect(zone.querySelector(".ya-toast .message-texte").textContent).toBe("Connexion perdue. Réessayez au retour.");
+});
+
+test("REQ230_AC2_REQ231_AC2_fichier_ferme_d_un_worktree_ecrit_depuis_le_projet_pas_depuis_le_worktree", async () => {
+  lsp = creerLsp({ ouvrirSocket: (u) => new FauxSocket(u), environnement: async () => "", racines: () => ["/projet", "/essai"] });
+  lsp.definirProjet("/projet");
+  const z = zoneCode({ contenu: "fn main() {}\n", nom: "main.rs", langage: "rust" });
+  document.body.append(z);
+  zones.push(z);
+  lsp.ouvrir({ chemin: "/essai/src/main.rs", zone: z });
+  await attendre(() => expect(sockets).toHaveLength(1));
+  const s = sockets[0];
+  s.readyState = 1;
+  s.recevoir({ yaide: "pret", racine: "file:///essai", serveur: "rust-analyzer" });
+  await attendre(() => expect(s.methodes().map((m) => m.method)).toContain("textDocument/didOpen"));
+  lireFichier.mockResolvedValue({ contenu: "fn aide() {}\n", version: "1" });
+  demande(s, { changes: { "file:///essai/src/outils.rs": [{ range: plage(0, 3, 7), newText: "aider" }] } });
+  expect(await reponse(s)).toEqual({ applied: true });
+  expect(ecrireFichier.mock.calls).toEqual([["../essai/src/outils.rs", "fn aider() {}\n", "1"]]);
 });

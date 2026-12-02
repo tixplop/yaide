@@ -43,9 +43,9 @@ function modifier(contenu, modifications) {
 /**
  * Applique `fichiers` (rendus par `lireEdition`, déjà vérifiés) : un fichier ouvert dans un onglet de `client` reçoit une transaction de son éditeur, ses positions replacées
  * par `mapping` (`WorkspaceMapping` de `client.withMapping`) ; un autre est lu puis écrit sur le disque. Rend le nombre de modifications de chaque fichier, `[{ chemin, nombre }]`.
- * Erreur (`coupure` si la connexion est perdue) : le message à dire ; les fichiers déjà faits le restent.
+ * `relatif(chemin)` : le chemin absolu d'un fichier du disque depuis le projet, tel que les routes de fichiers le veulent. Erreur (`coupure` si la connexion est perdue) : le message à dire ; les fichiers déjà faits le restent.
  */
-export async function appliquer(client, mapping, fichiers) {
+export async function appliquer(client, mapping, fichiers, relatif = (c) => c) {
   const faits = [];
   for (const f of fichiers) {
     const ouvert = client.workspace.getFile(f.uri)?.getView();
@@ -53,10 +53,10 @@ export async function appliquer(client, mapping, fichiers) {
       const changes = f.modifications.map((m) => ({ from: mapping.mapPosition(f.uri, m.range.start, 1), to: mapping.mapPosition(f.uri, m.range.end, -1), insert: m.newText }));
       ouvert.dispatch({ changes, userEvent: "input.lsp" });
     } else {
-      const lu = await lireFichier(f.chemin);
+      const lu = await lireFichier(relatif(f.chemin));
       if (lu.coupure) throw echec("Connexion perdue.", true);
       if (lu.message) throw echec(lu.message);
-      const ecrit = await ecrireFichier(f.chemin, modifier(lu.contenu, f.modifications), lu.version);
+      const ecrit = await ecrireFichier(relatif(f.chemin), modifier(lu.contenu, f.modifications), lu.version);
       if (ecrit.coupure) throw echec("Connexion perdue.", true);
       if (ecrit.message) throw echec(ecrit.message);
     }
