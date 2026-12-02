@@ -1032,3 +1032,78 @@ fn REQ224_AC6_java_20_du_path_compte_comme_absent_java_21_non_et_jdtls_lance_par
     assert_eq!(lancement["programme"], "java");
     assert!(lancement["args"].to_string().contains("-jar"));
 }
+
+/// Un faux `rust-analyzer` en script shell dans le `PATH` de Yaide : chaque appel avec `--version`
+/// est noté dans `appels` ; `corps` suit (réponse à `--version`, ou lancement comme serveur).
+fn faux_du_path(s: &Serveur, corps: &str) -> PathBuf {
+    let appels = s.dir.join("appels");
+    ecrire_exe(
+        &s.dir.join("bin/rust-analyzer"),
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo version >> {}; fi\n{corps}\n",
+            appels.display()
+        )
+        .as_bytes(),
+    );
+    appels
+}
+
+fn nombre_d_appels(appels: &Path) -> usize {
+    std::fs::read_to_string(appels)
+        .unwrap_or_default()
+        .lines()
+        .count()
+}
+
+#[test]
+fn REQ224_AC10_faux_du_path_qui_echoue_a_version_ecarte_yaide_installe_et_une_seule_verification() {
+    let ra = archive_gz();
+    let port = port_libre();
+    let faux = servir(port, &[&ra], Duration::from_millis(10));
+    let s = lancer("ac10", port, &[&ra], false);
+    let appels = faux_du_path(
+        &s,
+        "echo \"error: Unknown binary 'rust-analyzer' in official toolchain\" >&2\nexit 1",
+    );
+    let mut a = s.ouvrir("src/main.rs");
+    let messages = jusqu_au_bout(&mut a);
+    assert_eq!(dernier(&messages)["yaide"], "pret");
+    assert!(messages.iter().any(|m| m["yaide"] == "installation"));
+    assert_eq!(faux.requetes(), 1);
+    assert!(est_executable(&s.lsp().join("rust-analyzer/rust-analyzer")));
+    // Le processus lancé est celui de Yaide (le faux serveur de langage), pas le faux du `PATH`.
+    assert!(attendre(|| s.lancements().len() == 1, 10));
+    // Seconde connexion : pas de seconde vérification, pas de second téléchargement.
+    let mut b = s.ouvrir("src/lib.rs");
+    assert_eq!(dernier(&jusqu_au_bout(&mut b))["yaide"], "pret");
+    assert_eq!(nombre_d_appels(&appels), 1);
+    assert_eq!(faux.requetes(), 1);
+    assert_eq!(s.lancements().len(), 1);
+}
+
+#[test]
+fn REQ224_AC11_faux_du_path_qui_repond_a_version_est_lance_sans_telechargement_ni_seconde_verification(
+) {
+    let ra = archive_gz();
+    let port = port_libre();
+    let faux = servir(port, &[&ra], Duration::from_millis(10));
+    let s = lancer("ac11", port, &[&ra], false);
+    let faux_lsp = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/faux-lsp.mjs");
+    let appels = faux_du_path(
+        &s,
+        &format!(
+            "[ \"$1\" = --version ] && exit 0\nexec {} {} \"$@\"",
+            node().display(),
+            faux_lsp.display()
+        ),
+    );
+    let mut a = s.ouvrir("src/main.rs");
+    assert_eq!(dernier(&jusqu_au_bout(&mut a))["yaide"], "pret");
+    let mut b = s.ouvrir("src/lib.rs");
+    assert_eq!(dernier(&jusqu_au_bout(&mut b))["yaide"], "pret");
+    assert_eq!(faux.requetes(), 0);
+    assert!(!s.lsp().join("rust-analyzer").exists());
+    assert!(attendre(|| s.lancements().len() == 1, 10));
+    assert_eq!(s.lancements()[0]["args"], json!([]));
+    assert_eq!(nombre_d_appels(&appels), 1);
+}

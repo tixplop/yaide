@@ -163,7 +163,8 @@ test("REQ230_AC6_coupure_pendant_l_ecriture_toast_connexion_perdue_applied_false
   lireFichier.mockResolvedValue({ coupure: true });
   demande(s, { changes: { [URI("src/outils.rs")]: [{ range: plage(0, 0, 1), newText: "x" }] } });
   expect(await reponse(s)).toEqual({ applied: false });
-  expect(zone.querySelector(".ya-toast .message-texte").textContent).toBe("Connexion perdue. Réessayez au retour.");
+  // Le texte d'un toast est posé à l'image suivante.
+  await attendre(() => expect(zone.querySelector(".ya-toast .message-texte").textContent).toBe("Connexion perdue. Réessayez au retour."));
 });
 
 test("REQ230_AC2_REQ231_AC2_fichier_ferme_d_un_worktree_ecrit_depuis_le_projet_pas_depuis_le_worktree", async () => {

@@ -12,6 +12,12 @@
 // FAUX_LSP_TEMOIN : fichier où chaque message reçu est noté, une ligne JSON.
 import fs from "node:fs";
 
+// Commande de version d'un programme du `PATH` (DEC-143) : une ligne, code 0, rien de noté.
+if (["--version", "version"].includes(process.argv[2])) {
+  console.log("faux-lsp 1.0");
+  process.exit(0);
+}
+
 const CAPACITES = JSON.parse(process.env.FAUX_LSP_CAPACITES ?? "{}");
 const riche = process.env.FAUX_LSP_RICHE === "1";
 const TEMOIN = process.env.FAUX_LSP_TEMOIN;

@@ -201,6 +201,40 @@ fn REQ223_AC6_processus_qui_quitte_erreur_au_journal_et_relance_a_la_connexion_s
 }
 
 #[test]
+fn REQ223_AC9_sortie_d_erreur_de_la_ligne_juste_apres_le_lancement_deux_lignes_dans_l_ordre() {
+    let s = lancer("ac9", &[]);
+    // Un faux du `PATH` en script shell : répond à `--version`, puis écrit « boum » et quitte avec 1.
+    let f = s.dir.join("bin/rust-analyzer");
+    std::fs::write(
+        &f,
+        "#!/bin/sh\n[ \"$1\" = --version ] && exit 0\necho boum >&2\nexit 1\n",
+    )
+    .unwrap();
+    let mut page = s.ouvrir("src/main.rs", "");
+    let _ = lire(&mut page.ws, 10, |_| false);
+    assert!(attendre(
+        || s.a_journal(
+            "Erreur",
+            "rust-analyzer s'est arrêté juste après son lancement (projet). Sortie d'erreur : boum"
+        ),
+        10
+    ));
+    let erreurs: Vec<String> = s
+        .journal()
+        .into_iter()
+        .filter(|(sev, m)| sev == "Erreur" && m.starts_with("rust-analyzer s'est arrêté"))
+        .map(|(_, m)| m)
+        .collect();
+    assert_eq!(
+        erreurs,
+        [
+            "rust-analyzer s'est arrêté avec le code 1 (projet).",
+            "rust-analyzer s'est arrêté juste après son lancement (projet). Sortie d'erreur : boum"
+        ]
+    );
+}
+
+#[test]
 fn REQ223_AC7_arret_de_yaide_aucun_processus_ne_reste() {
     let s = lancer("ac7", &[]);
     let mut p = s.ouvrir("src/main.rs", "");

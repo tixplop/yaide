@@ -20,6 +20,12 @@ const envoyer = (m) => {
   process.stdout.write(`Content-Length: ${Buffer.byteLength(corps)}\r\n\r\n${corps}`);
 };
 
+// Commande de version d'un programme du `PATH` (DEC-143) : une ligne, code 0, rien de noté.
+if (["--version", "version"].includes(process.argv[2])) {
+  console.log("faux-lsp 1.0");
+  process.exit(0);
+}
+
 noter({ evt: "lancement", programme: path.basename(process.argv[1]), args: process.argv.slice(2), cwd: process.cwd(), YA_ENV: process.env.YA_ENV ?? null });
 
 const CAPACITES = JSON.parse(process.env.FAUX_LSP_CAPACITES ?? "{}");

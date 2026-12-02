@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as MutexStd, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -25,37 +25,45 @@ pub struct Serveur {
     pub nom: &'static str,
     programme: &'static str,
     args: &'static [&'static str],
+    /// Argument de la commande de version qui vérifie un programme du `PATH` (DEC-143).
+    version: Option<&'static str>,
 }
 
 const RUST_ANALYZER: Serveur = Serveur {
     nom: "rust-analyzer",
     programme: "rust-analyzer",
     args: &[],
+    version: Some("--version"),
 };
 const TYPESCRIPT: Serveur = Serveur {
     nom: "typescript-language-server",
     programme: "typescript-language-server",
     args: &["--stdio"],
+    version: Some("--version"),
 };
 const CLANGD: Serveur = Serveur {
     nom: "clangd",
     programme: "clangd",
     args: &[],
+    version: Some("--version"),
 };
 const JDTLS: Serveur = Serveur {
     nom: "jdtls",
     programme: "jdtls",
     args: &[],
+    version: None,
 };
 const PYRIGHT: Serveur = Serveur {
     nom: "pyright",
     programme: "pyright-langserver",
     args: &["--stdio"],
+    version: None,
 };
 const GOPLS: Serveur = Serveur {
     nom: "gopls",
     programme: "gopls",
     args: &[],
+    version: Some("version"),
 };
 
 /// Le serveur de langage d'un fichier, d'après son extension ; `None` : pas de serveur.
@@ -79,6 +87,69 @@ fn chemin_de_recherche(variables: &[(String, String)]) -> Option<OsString> {
         .find(|(k, _)| k == "PATH")
         .map(|(_, v)| OsString::from(v))
         .or_else(|| std::env::var_os("PATH"))
+}
+
+/// Délai de la commande de version d'un programme du `PATH`.
+const DELAI_VERSION: Duration = Duration::from_secs(5);
+/// Nombre de caractères de la sortie d'erreur gardés pour le journal.
+const TAILLE_ERREUR: usize = 2000;
+
+/// Lance `programme version` sans entrée ni sortie : vrai s'il finit avec le code 0 avant `delai`
+/// (sinon il est tué).
+async fn verifier(
+    programme: &Path,
+    version: &str,
+    path: Option<&OsString>,
+    delai: Duration,
+) -> bool {
+    let mut commande = Command::new(programme);
+    commande
+        .arg(version)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .kill_on_drop(true);
+    if let Some(p) = path {
+        commande.env("PATH", p);
+    }
+    let Ok(mut enfant) = commande.spawn() else {
+        return false;
+    };
+    match tokio::time::timeout(delai, enfant.wait()).await {
+        Ok(statut) => statut.is_ok_and(|s| s.success()),
+        Err(_) => {
+            signaler(enfant.id().unwrap_or(0) as i32, libc::SIGKILL);
+            let _ = enfant.wait().await;
+            false
+        }
+    }
+}
+
+/// Ajoute `morceau` à `gardes` et en borne la taille : au moins 4 octets par caractère gardé
+/// (plus 3 pour un caractère coupé), pour que la fin compte toujours 2 000 caractères entiers.
+fn garder_fin(gardes: &mut Vec<u8>, morceau: &[u8]) {
+    gardes.extend_from_slice(morceau);
+    if gardes.len() > 8 * TAILLE_ERREUR {
+        gardes.drain(..gardes.len() - (4 * TAILLE_ERREUR + 3));
+    }
+}
+
+/// Les 2 000 derniers caractères de la sortie d'erreur ; « (vide) » s'il n'y en a pas.
+fn fin_de_sortie(octets: &[u8]) -> String {
+    let texte = String::from_utf8_lossy(octets);
+    let texte = texte.trim();
+    let debut = texte
+        .char_indices()
+        .rev()
+        .nth(TAILLE_ERREUR - 1)
+        .map_or(0, |(i, _)| i);
+    let fin = texte[debut..].trim();
+    if fin.is_empty() {
+        "(vide)".to_string()
+    } else {
+        fin.to_string()
+    }
 }
 
 /// Pourquoi un processus n'a pas été lancé : seul l'échec système va au journal.
@@ -262,6 +333,9 @@ pub struct Gestionnaire {
     journal: Arc<Journal>,
     installateur: Arc<Installateur>,
     inactivite: Duration,
+    /// Résultat de la commande de version, par (programme, `PATH`) : vrai si le programme est bon.
+    verifies: Mutex<HashMap<(PathBuf, Option<OsString>), bool>>,
+    delai_version: Duration,
 }
 
 /// Pourquoi une page n'obtient pas son serveur ; `programme` : celui dont l'installation a échoué.
@@ -292,6 +366,8 @@ impl Gestionnaire {
             installateur: Installateur::new(journal.clone(), config),
             journal,
             inactivite: inactivite_depuis(std::env::var("YAIDE_LSP_INACTIVITE").ok().as_deref()),
+            verifies: Default::default(),
+            delai_version: DELAI_VERSION,
         }
     }
 
@@ -310,7 +386,7 @@ impl Gestionnaire {
             None => (None, Vec::new()),
         };
         let path = chemin_de_recherche(&variables);
-        if self.trouver(serveur, path.clone()).is_none() {
+        if self.trouver(serveur, path.clone()).await.is_none() {
             if let Some(Err(e)) = self.installateur.installer(serveur.nom, suivi, path).await {
                 return Err(Echec {
                     raison: e.raison,
@@ -329,6 +405,7 @@ impl Gestionnaire {
         }
         let p = self
             .lancer(racine, serveur, &variables, &entree)
+            .await
             .map_err(|e| -> Echec {
                 match e {
                     ErreurLancement::Introuvable(r) => r.into(),
@@ -353,10 +430,29 @@ impl Gestionnaire {
     }
 
     /// Le programme du serveur, cherché dans `path` puis parmi ceux que Yaide a installés.
-    fn trouver(&self, serveur: &Serveur, path: Option<OsString>) -> Option<PathBuf> {
+    /// Un programme du `PATH` qui échoue à sa commande de version compte comme absent (DEC-143).
+    async fn trouver(&self, serveur: &Serveur, path: Option<OsString>) -> Option<PathBuf> {
         let dossiers = path.iter().flat_map(std::env::split_paths);
-        executable_dans(dossiers, serveur.programme)
-            .or_else(|| self.installateur.installe(serveur.nom))
+        if let Some(chemin) = executable_dans(dossiers, serveur.programme) {
+            let Some(version) = serveur.version else {
+                return Some(chemin);
+            };
+            // Le verrou est gardé pendant la vérification : deux connexions ne la font qu'une fois.
+            let mut verifies = self.verifies.lock().await;
+            let cle = (chemin.clone(), path.clone());
+            let bon = match verifies.get(&cle) {
+                Some(b) => *b,
+                None => {
+                    let b = verifier(&chemin, version, path.as_ref(), self.delai_version).await;
+                    verifies.insert(cle, b);
+                    b
+                }
+            };
+            if bon {
+                return Some(chemin);
+            }
+        }
+        self.installateur.installe(serveur.nom)
     }
 
     /// jdtls installé par Yaide : `java -jar` du launcher de son dossier, avec sa configuration
@@ -416,7 +512,7 @@ impl Gestionnaire {
         Ok((java, args))
     }
 
-    fn lancer(
+    async fn lancer(
         &self,
         racine: &Path,
         serveur: &'static Serveur,
@@ -425,6 +521,7 @@ impl Gestionnaire {
     ) -> Result<Arc<Processus>, ErreurLancement> {
         let chemin = self
             .trouver(serveur, chemin_de_recherche(variables))
+            .await
             .ok_or_else(|| {
                 ErreurLancement::Introuvable(format!("{} est introuvable.", serveur.programme))
             })?;
@@ -451,7 +548,7 @@ impl Gestionnaire {
             .env("PWD", racine)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .process_group(0)
             .kill_on_drop(true)
             .spawn()
@@ -459,6 +556,7 @@ impl Gestionnaire {
         let pgid = enfant.id().unwrap_or(0) as i32;
         let mut stdin = enfant.stdin.take().expect("entrée du processus");
         let mut stdout = enfant.stdout.take().expect("sortie du processus");
+        let mut stderr = enfant.stderr.take().expect("sortie d'erreur du processus");
         let (tx_stdin, mut rx_stdin) = unbounded_channel::<Vec<u8>>();
         let (tx_fini, fini) = watch::channel(false);
         let p = Arc::new(Processus {
@@ -500,6 +598,16 @@ impl Gestionnaire {
                 }
             }
         });
+        // Toute la sortie d'erreur est lue ; seule la fin est gardée.
+        let erreur = tokio::spawn(async move {
+            let mut gardes: Vec<u8> = Vec::new();
+            let mut tampon = [0u8; 8192];
+            while let Ok(n @ 1..) = stderr.read(&mut tampon).await {
+                garder_fin(&mut gardes, &tampon[..n]);
+            }
+            gardes
+        });
+        let lance = Instant::now();
         let guetteur = p.clone();
         tokio::spawn(async move {
             let statut = enfant.wait().await;
@@ -513,6 +621,23 @@ impl Gestionnaire {
                     Severite::Erreur,
                     &format!("{} {cause} ({}).", guetteur.nom, guetteur.dossier),
                 );
+                if lance.elapsed() < Duration::from_secs(10) {
+                    // Un petit-fils qui garde la sortie ouverte ne bloque pas la ligne.
+                    let octets = tokio::time::timeout(Duration::from_secs(1), erreur)
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .unwrap_or_default();
+                    guetteur.journal.ecrire(
+                        Severite::Erreur,
+                        &format!(
+                            "{} s'est arrêté juste après son lancement ({}). Sortie d'erreur : {}",
+                            guetteur.nom,
+                            guetteur.dossier,
+                            fin_de_sortie(&octets)
+                        ),
+                    );
+                }
             }
             // Les pages voient la fermeture de leur canal.
             guetteur.interne.lock().unwrap().canaux.clear();
@@ -537,6 +662,7 @@ impl Gestionnaire {
 }
 
 #[cfg(test)]
+#[allow(non_snake_case)]
 mod tests {
     use super::*;
 
@@ -552,6 +678,65 @@ mod tests {
         assert_eq!(nom("m.go"), Some("gopls"));
         assert_eq!(nom("notes.md"), None);
         assert_eq!(nom("Makefile"), None);
+    }
+
+    #[tokio::test]
+    async fn REQ224_AC11_programme_qui_ne_finit_pas_tue_et_ecarte_apres_le_delai() {
+        let dossier = std::env::temp_dir().join(format!("verif-{}", std::process::id()));
+        std::fs::create_dir_all(&dossier).unwrap();
+        let ecrire = |nom: &str, corps: &str| {
+            use std::os::unix::fs::PermissionsExt;
+            let f = dossier.join(nom);
+            std::fs::write(&f, format!("#!/bin/sh\n{corps}\n")).unwrap();
+            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+            f
+        };
+        let bon = ecrire("bon", "exit 0");
+        let mauvais = ecrire("mauvais", "exit 1");
+        let lent = ecrire("lent", "exec sleep 30");
+        let delai = Duration::from_millis(200);
+        assert!(verifier(&bon, "--version", None, delai).await);
+        assert!(!verifier(&mauvais, "--version", None, delai).await);
+        let debut = Instant::now();
+        assert!(!verifier(&lent, "--version", None, delai).await);
+        assert!(debut.elapsed() < Duration::from_secs(5));
+        assert!(!verifier(&dossier.join("absent"), "--version", None, delai).await);
+        let _ = std::fs::remove_dir_all(&dossier);
+    }
+
+    #[test]
+    fn REQ224_AC11_gopls_verifie_par_version_pyright_et_jdtls_non() {
+        assert_eq!(GOPLS.version, Some("version"));
+        assert_eq!(RUST_ANALYZER.version, Some("--version"));
+        assert_eq!(CLANGD.version, Some("--version"));
+        assert_eq!(TYPESCRIPT.version, Some("--version"));
+        assert_eq!(PYRIGHT.version, None);
+        assert_eq!(JDTLS.version, None);
+    }
+
+    #[test]
+    fn REQ223_AC9_fin_de_sortie_d_erreur_2000_caracteres_ou_vide() {
+        assert_eq!(fin_de_sortie(b""), "(vide)");
+        assert_eq!(fin_de_sortie(b" \n"), "(vide)");
+        assert_eq!(fin_de_sortie(b"boum\n"), "boum");
+        let long = format!("{}{}", "a".repeat(500), "é".repeat(2000));
+        assert_eq!(fin_de_sortie(long.as_bytes()), "é".repeat(2000));
+        let juste = "b".repeat(2001);
+        assert_eq!(fin_de_sortie(juste.as_bytes()), "b".repeat(2000));
+    }
+
+    #[test]
+    fn REQ223_AC9_sortie_multi_octets_de_plus_de_8000_octets_garde_2000_caracteres_entiers() {
+        for decalage in 0..4 {
+            let texte = format!("{}{}", "a".repeat(decalage), "😀".repeat(5000));
+            let mut gardes = Vec::new();
+            for morceau in texte.as_bytes().chunks(8192) {
+                garder_fin(&mut gardes, morceau);
+            }
+            let fin = fin_de_sortie(&gardes);
+            assert_eq!(fin, "😀".repeat(2000), "décalage {decalage}");
+            assert!(!fin.contains('\u{FFFD}'));
+        }
     }
 
     #[test]
