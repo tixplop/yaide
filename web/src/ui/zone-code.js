@@ -355,7 +355,7 @@ function extensionsLsp({ client, uri, languageId }) {
   ];
 }
 
-export function zoneCode({ contenu = "", langage, mode = "edition", apercu = false, hybride = false, adresseApercu, images, document: cheminDocument, ligne, nom = "", surChangement, surPosition, surLien, surSurvolLien, surTableur, recherche, lsp } = {}) {
+export function zoneCode({ contenu = "", langage, mode = "edition", apercu = false, hybride = false, adresseApercu, images, document: cheminDocument, ligne, nom = "", surChangement, surPosition, surLien, surSurvolLien, surTableur, surReferences, recherche, lsp } = {}) {
   if (!MODES.includes(mode)) throw new Error(`zoneCode : mode inconnu « ${mode} »`);
   const diff = mode === "diff";
   const racine = document.createElement("div");
@@ -398,6 +398,8 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
     );
     extensions.push(compartimentLangage.of(langage ? supportLangage(langage) : []));
+    // Maj+F12 (REQ-227) : toutes les références ; l'appelant décide s'il y a un serveur.
+    if (surReferences) extensions.push(keymap.of([{ key: "Shift-F12", run: (vue) => (surReferences(vue), true), preventDefault: true }]));
   }
   const rech = recherche && !diff ? rechercheFichier({ nom: recherche.nom ?? nom }) : null;
   if (rech) extensions.push(rech.extension);
@@ -665,10 +667,11 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
   if (apercu) racine.definirApercu(true);
   else if (html && hybride) racine.definirHybride(true);
 
-  racine.aller = (numero) => {
+  racine.aller = (numero, colonne = 1) => {
     const doc = vue.state.doc;
     const l = doc.line(Math.min(Math.max(numero, 1), doc.lines));
-    vue.dispatch({ selection: { anchor: l.from }, effects: EditorView.scrollIntoView(l.from, { y: "center" }) });
+    const p = Math.min(l.from + Math.max(colonne - 1, 0), l.to);
+    vue.dispatch({ selection: { anchor: p }, effects: EditorView.scrollIntoView(p, { y: "center" }) });
   };
   if (Number.isInteger(ligne)) racine.aller(ligne);
   if (surPosition) signalerPosition(vue.state);

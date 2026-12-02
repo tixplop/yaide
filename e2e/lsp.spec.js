@@ -169,7 +169,7 @@ test("REQ224_AC3_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcours_P184_inst
 });
 
 // P-185 : aller à la définition par F12 et par Ctrl+clic (REQ-226).
-test("REQ226_AC1_AC2_AC6_parcours_P185_F12_et_Ctrl_clic_vers_la_definition_dans_le_fichier_et_dans_un_autre", async ({ page }) => {
+test("REQ226_AC1_AC2_AC6_REQ227_AC1_AC2_AC4_AC5_parcours_P185_F12_et_Ctrl_clic_vers_la_definition_puis_Maj_F12_references_dans_le_panneau_Recherche", async ({ page }) => {
   const dossier = depotExemple();
   const remplissage = "\n".repeat(200);
   fs.writeFileSync(path.join(dossier, "src", "main.rs"), `fn main() {\n    aide();\n    outils();\n}\n${remplissage}fn aide() {}\n${remplissage}`);
@@ -219,4 +219,33 @@ test("REQ226_AC1_AC2_AC6_parcours_P185_F12_et_Ctrl_clic_vers_la_definition_dans_
   await expect(editeur(page, "outils.rs")).toBeFocused();
   await expect(page.getByRole("tab", { name: /outils\.rs/ })).toHaveAttribute("aria-selected", "true");
   await expect(barre).toContainText("Ln 3, Col 8");
+
+  // Maj+F12 sur `outils` de main.rs (REQ-227) : le panneau Recherche s'ouvre (Fichiers était affiché), le focus va sur la première référence.
+  await page.getByRole("tab", { name: /main\.rs/ }).click();
+  await page.locator(".cm-line", { hasText: "outils();" }).getByText("outils", { exact: true }).click();
+  await page.keyboard.press("Shift+F12");
+  const titre = page.getByRole("heading", { name: "Références de outils" });
+  await expect(titre).toBeVisible();
+  await expect(titre.locator("code")).toHaveText("outils");
+  await expect(page.getByText("3 références dans 2 fichiers")).toBeVisible();
+  const options = page.getByRole("listbox", { name: "Références de outils" }).getByRole("option");
+  await expect(options).toHaveCount(3);
+  await expect(options.first()).toBeFocused();
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+
+  // Bas, Bas, Entrée : la déclaration de `src/outils.rs` (3e référence, après le commentaire de la ligne 1) s'ouvre à sa ligne et sa colonne, le focus dans l'éditeur.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(editeur(page, "outils.rs")).toBeFocused();
+  await expect(barre).toContainText("Ln 3, Col 8");
+
+  // Maj+F12 sur la ligne vide en fin de main.rs : titre seul, « Aucune référence. », le focus reste dans l'éditeur.
+  await page.getByRole("tab", { name: /main\.rs/ }).click();
+  await code.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Shift+F12");
+  await expect(page.getByRole("heading", { name: "Références", exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Aucune référence." })).toBeVisible();
+  await expect(code).toBeFocused();
 });

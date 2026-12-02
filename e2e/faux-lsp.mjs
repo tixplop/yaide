@@ -3,6 +3,7 @@
 //   diagnostics recalculés à chaque `didOpen` et `didChange`, d'après le texte : `foo` erreur, `bar` avertissement, `baz` information, `qux` indication ;
 //   complétion « alpha », « beta » ; survol d'un mot (sauf `baz` et `qux`) : markdown avec `<script>` et `<img onerror>` ;
 //   définition, implémentation et type d'un mot : sa ligne `fn <mot>` du même fichier, sinon `outils` → `src/outils.rs`, ligne 3, colonne 8 (REQ-226) ;
+//   références d'un mot : toutes ses occurrences dans les fichiers ouverts, déclaration comprise (REQ-227) ;
 //   aide à la signature de `f(a: i32, b: i32)`, le paramètre en cours selon les virgules après la dernière parenthèse ouvrante.
 // FAUX_LSP_TEMOIN : fichier où chaque message reçu est noté, une ligne JSON.
 import fs from "node:fs";
@@ -42,6 +43,17 @@ function definition({ textDocument, position }) {
   return [{ uri: textDocument.uri.replace(/[^/]*$/, "outils.rs"), range: { start: { line: 2, character: 7 }, end: { line: 2, character: 13 } } }];
 }
 
+function references({ textDocument, position }) {
+  const w = mot({ textDocument, position });
+  if (!w) return [];
+  const trouvees = [];
+  for (const [uri, texte] of docs)
+    texte.split("\n").forEach((ligne, line) => {
+      for (const m of ligne.matchAll(/\w+/g)) if (m[0] === w.texte) trouvees.push({ uri, range: { start: { line, character: m.index }, end: { line, character: m.index + m[0].length } } });
+    });
+  return trouvees;
+}
+
 function signature({ textDocument, position }) {
   const lignes = docs.get(textDocument.uri).split("\n").slice(0, position.line + 1);
   lignes[lignes.length - 1] = lignes.at(-1).slice(0, position.character);
@@ -57,7 +69,7 @@ function repondre(m) {
     case "initialize":
       return {
         capabilities: riche
-          ? { textDocumentSync: 1, completionProvider: { triggerCharacters: ["."] }, hoverProvider: true, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, signatureHelpProvider: { triggerCharacters: ["(", ","] } }
+          ? { textDocumentSync: 1, completionProvider: { triggerCharacters: ["."] }, hoverProvider: true, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, referencesProvider: true, signatureHelpProvider: { triggerCharacters: ["(", ","] } }
           : {},
       };
     case "shutdown":
@@ -74,6 +86,8 @@ function repondre(m) {
     case "textDocument/implementation":
     case "textDocument/typeDefinition":
       return definition(m.params);
+    case "textDocument/references":
+      return references(m.params);
     case "textDocument/signatureHelp":
       return signature(m.params);
     default:

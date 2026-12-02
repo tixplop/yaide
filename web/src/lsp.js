@@ -70,6 +70,40 @@ export function aller(vue, genre, pos = vue.state.selection.main.head) {
     .then(() => true);
 }
 
+/**
+ * Les références de l'identifiant sous le curseur de `vue`, déclaration comprise (REQ-227). Rend `null` sans serveur relié ou sans cette capacité,
+ * sinon `{ identifiant, attente }` : `attente` donne `[{ chemin, ligne, colonne, finColonne }]` (chemin absolu, ligne et colonne depuis 1, `finColonne` seulement si la référence tient sur une ligne),
+ * dans l'ordre des chemins puis du fichier, sans celles dont `dansProjet(chemin)` est faux. Rejet : une erreur portant `coupure: true` si la connexion est perdue, sinon l'erreur du serveur.
+ * Sans identifiant sous le curseur, aucune requête : liste vide.
+ */
+export function references(vue, dansProjet = () => true) {
+  const plugin = LSPPlugin.get(vue);
+  if (!plugin || plugin.client.hasCapability("referencesProvider") === false) return null;
+  const pos = vue.state.selection.main.head;
+  const mot = vue.state.wordAt(pos);
+  const identifiant = mot ? vue.state.sliceDoc(mot.from, mot.to) : "";
+  if (!identifiant) return { identifiant, attente: Promise.resolve([]) };
+  plugin.client.sync();
+  const attente = plugin.client
+    .request("textDocument/references", { textDocument: { uri: plugin.uri }, position: plugin.toPosition(pos), context: { includeDeclaration: true } })
+    .catch((e) => {
+      throw e?.message === "Client not connected" ? Object.assign(new Error("Connexion perdue."), { coupure: true }) : e;
+    })
+    .then((reponse) => {
+      const vues = new Set();
+      return (reponse ?? [])
+        .map((l) => ({ chemin: decodeURIComponent(new URL(l.uri).pathname), debut: l.range.start, fin: l.range.end }))
+        .filter((l) => dansProjet(l.chemin))
+        .sort((a, b) => (a.chemin < b.chemin ? -1 : a.chemin > b.chemin ? 1 : a.debut.line - b.debut.line || a.debut.character - b.debut.character))
+        .map((l) => ({ chemin: l.chemin, ligne: l.debut.line + 1, colonne: l.debut.character + 1, finColonne: l.fin.line === l.debut.line ? l.fin.character + 1 : undefined }))
+        .filter((r) => {
+          const cle = `${r.chemin}:${r.ligne}:${r.colonne}`;
+          return !vues.has(cle) && vues.add(cle);
+        });
+    });
+  return { identifiant, attente };
+}
+
 const BALISES_ACTIVES = "script,style,iframe,object,embed,link,meta,base,form,input,button,textarea,select,svg,math,audio,video,source,template,frame,frameset";
 
 /** Le HTML d'une documentation du serveur, sans balise active : ni script, ni gestionnaire d'événement, ni adresse `javascript:` ; une image devient son texte de remplacement. */

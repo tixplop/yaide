@@ -1,8 +1,11 @@
 import { expect, test, vi } from "vitest";
 import * as oc from "../opencode.js";
+import { lsp, references } from "../lsp.js";
+import { mettreAJour } from "../worktree.js";
 import { ecrire, lire } from "../stockage.js";
 import { vues, monter, attendre, poignees, simulerShells, simulerServeur, ETAT_GIT, ligne, simulerRelecture, avecHorloge, barreTitre, icone, aside, repliDuPanneau, resultatsVides, agentCol, boutonAgentDe, boutonAgentsDe, champAgent, clavier, largeur, jsonOk, fauxServeur, corpsAgents, titreColonne, boutonClaudeDe, simulerTout, nomsRail, sans, simulerOpencode, boutonOcDe, ongletsOc, nomDuChamp, nomsRailDroit } from "./principale.aides.js";
 
+vi.mock("../lsp.js", async (original) => ({ ...(await original()), references: vi.fn() }));
 vi.mock("../stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: vi.fn(async () => undefined) }));
 
 test("REQ039_AC1_AC2_AC3_AC6_lettre_point_et_mot_dans_l_arbre", async () => {
@@ -892,4 +895,41 @@ test("REQ070_AC15_shells_desactives_boutons_de_la_barre_de_titre_dans_l_ordre", 
   const noms = [...vue.querySelectorAll("header button")].map((b) => b.getAttribute("aria-label"));
   expect(noms.some((n) => /shells/.test(n ?? ""))).toBe(false);
   expect(noms.filter((n) => n && !/shells/.test(n)).slice(-5)).toEqual(["Guide utilisateur", "Replier le panneau", "Thème clair", "Déconnexion", "Arrêter Yaide"]);
+});
+
+test("REQ227_AC4_panneau_replie_Maj_F12_le_deplie_sur_Recherche_et_le_focus_reste_dans_l_editeur_pendant_l_attente", async () => {
+  vi.mocked(lire).mockImplementation(async (cle) => (cle === "replis" ? { panneau: true } : undefined));
+  vi.spyOn(lsp, "ouvrir").mockReturnValue({});
+  vi.spyOn(lsp, "relie").mockReturnValue(true);
+  vi.mocked(references).mockReturnValue({ identifiant: "aide", attente: new Promise(() => {}) });
+  simulerServeur(null);
+  const { vue } = monter();
+  await attendre();
+  // Le panneau replié : on ouvre le fichier par son nom en le dépliant puis en le repliant.
+  repliDuPanneau(vue) ?? barreTitre(vue, "Déplier le panneau").click();
+  await attendre();
+  ligne(vue, "main.rs").click();
+  const editeur = await vi.waitFor(() => {
+    const e = vue.querySelector('[aria-label="Éditeur main.rs"]');
+    expect(e).not.toBeNull();
+    return e;
+  });
+  repliDuPanneau(vue).click();
+  expect(aside(vue).hidden).toBe(true);
+  editeur.focus();
+  editeur.dispatchEvent(new KeyboardEvent("keydown", { key: "F12", code: "F12", keyCode: 123, shiftKey: true, bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(aside(vue).hidden).toBe(false));
+  expect(vue.querySelector("[role=tab][aria-label=Recherche]").getAttribute("aria-selected")).toBe("true");
+  expect(aside(vue).querySelector("h2").textContent).toBe("Recherche");
+  expect(aside(vue).querySelector("h3").textContent).toBe("Références de aide");
+  expect(document.activeElement).toBe(editeur);
+  // Le prédicat donné au client : le projet et ses worktrees, rien d'autre.
+  mettreAJour([{ chemin: "/home/x/wt", nom: "wt", branche: "b", detachee: false }]);
+  const dansProjet = vi.mocked(references).mock.calls[0][1];
+  expect(dansProjet("/home/x/projet/src/a.rs")).toBe(true);
+  expect(dansProjet("/home/x/wt/src/a.rs")).toBe(true);
+  expect(dansProjet("/home/x/projet-autre/a.rs")).toBe(false);
+  expect(dansProjet("/ailleurs/a.rs")).toBe(false);
+  mettreAJour([]);
+  vi.restoreAllMocks();
 });

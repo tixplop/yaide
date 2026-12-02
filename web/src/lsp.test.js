@@ -3,7 +3,7 @@ import { zoneCode } from "./ui/zone-code.js";
 import { zoneToasts } from "./ui/toasts.js";
 import { lignes, reinitialiser } from "./journal.js";
 import { EditorView } from "@codemirror/view";
-import { aller, creerLsp, sanitizeHTML, serveurDe } from "./lsp.js";
+import { aller, creerLsp, references, sanitizeHTML, serveurDe } from "./lsp.js";
 
 // jsdom n'a pas de mise en page : CodeMirror mesure avec ces deux méthodes.
 Range.prototype.getClientRects ??= () => [];
@@ -23,7 +23,7 @@ class FauxSocket {
   send(m) {
     this.envoyes.push(m);
     const msg = JSON.parse(m);
-    if (msg.method === "initialize") this.repondre(msg.id, { capabilities: { textDocumentSync: 1, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true } });
+    if (msg.method === "initialize") this.repondre(msg.id, { capabilities: { textDocumentSync: 1, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, referencesProvider: true } });
     else if (msg.id !== undefined && msg.method in this.reponses) this.repondre(msg.id, this.reponses[msg.method]);
   }
   close() {
@@ -345,4 +345,48 @@ test("REQ226_AC5_relie_dit_si_l_onglet_a_son_serveur_pret", async () => {
   s.close();
   expect(lsp.relie(o)).toBe(false);
   expect(lsp.relie(null)).toBe(false);
+});
+
+// ---- REQ-227 : trouver toutes les références ----
+
+test("REQ227_AC1_AC3_references_declaration_comprise_triees_et_sans_celles_hors_du_projet", async () => {
+  const { z } = onglet("src/main.rs", DOC);
+  const s = await pret();
+  s.reponses["textDocument/references"] = [
+    loc("file:///projet/src/outils.rs", 1, 7),
+    loc("file:///hors/lib.rs", 0, 0),
+    loc("file:///projet/src/main.rs", 1, 13),
+    loc("file:///projet/src/main.rs", 0, 3),
+    loc("file:///projet/src/main.rs", 0, 3),
+  ];
+  z.vue.dispatch({ selection: { anchor: DOC.indexOf("aide();") + 1 } });
+  const r = references(z.vue, (c) => c.startsWith("/projet/"));
+  expect(r.identifiant).toBe("aide");
+  expect(await r.attente).toEqual([
+    { chemin: "/projet/src/main.rs", ligne: 1, colonne: 4, finColonne: 5 },
+    { chemin: "/projet/src/main.rs", ligne: 2, colonne: 14, finColonne: 15 },
+    { chemin: "/projet/src/outils.rs", ligne: 2, colonne: 8, finColonne: 9 },
+  ]);
+  const q = requetes(s, "textDocument/references")[0].params;
+  expect(q.context.includeDeclaration).toBe(true);
+  expect(q.position).toEqual({ line: 1, character: 13 });
+});
+
+test("REQ227_AC5_sans_identifiant_sous_le_curseur_aucune_requete_et_liste_vide", async () => {
+  const { z } = onglet("src/main.rs", "\n\n");
+  const s = await pret();
+  const r = references(z.vue);
+  expect(r.identifiant).toBe("");
+  expect(await r.attente).toEqual([]);
+  expect(requetes(s, "textDocument/references")).toHaveLength(0);
+});
+
+test("REQ227_AC1_Maj_F12_appelle_l_editeur_et_sans_serveur_references_rend_null", async () => {
+  const demande = vi.fn();
+  const z = zoneCode({ contenu: DOC, nom: "main.rs", langage: "rust", surReferences: demande });
+  document.body.append(z);
+  zones.push(z);
+  touche(z, { key: "F12", code: "F12", keyCode: 123, shiftKey: true });
+  expect(demande).toHaveBeenCalledTimes(1);
+  expect(references(z.vue)).toBeNull();
 });

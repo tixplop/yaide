@@ -318,6 +318,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   });
   // Clic sur le bouton « Logs » de la barre d'état (REQ-187, REQ-188).
   barre.surLogs = () => shells.ouvrirLogs();
+  let montrerReferences = () => {};
   const editeur = vueEditeur({
     chemin,
     dire,
@@ -334,6 +335,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
       ? (chemin) => mettreAJourApresSauvegarde({ chemin, nom: dansWorktree(chemin), dire, actif: () => !detruite })
       : undefined,
     lsp,
+    surReferences: (demande) => montrerReferences(demande),
     claude: avec.claude,
     agents: avec.agents,
     surLien: (lien) => {
@@ -364,6 +366,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
       if (id === "formater") return editeur.formater();
       if (id === "exporter") return exporterEnPdf(editeur.pourExport());
       if (id === "definition" || id === "implementation" || id === "type") return editeur.allerCode(id);
+      if (id === "references") return editeur.references();
       if (id === "configuration") {
         panneauConfig = ouvrirConfiguration({
           surFermeture: () => { panneauConfig = null; avant?.focus?.({ preventScroll: true }); },
@@ -549,6 +552,15 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     git.montrer(id === "git");
   }
   afficherPanneau("fichiers");
+
+  // Références (REQ-227) : le panneau s'ouvre sur Recherche, le focus reste dans l'éditeur jusqu'aux références.
+  montrerReferences = async (demande) => {
+    if (!recherche) return;
+    rail.choisir("recherche");
+    afficherPanneau("recherche");
+    if (panneauReplie) replierPanneau(false);
+    if (!(await recherche.references(demande))) dire({ texte: TEXTE_COUPURE, variante: "alerte" });
+  };
 
   // Clic sur un onglet du rail : le focus entre dans le panneau.
   rail.addEventListener("click", (e) => {

@@ -19,7 +19,8 @@ import { menu } from "../ui/menu.js";
 import { message } from "../ui/message.js";
 import { onglets } from "../ui/onglets.js";
 import { zoneCode } from "../ui/zone-code.js";
-import { aller } from "../lsp.js";
+import { aller, references } from "../lsp.js";
+import { lister as listerWorktrees } from "../worktree.js";
 import { workflow } from "../ui/workflow.js";
 import { ZOOM_MAX, ZOOM_MIN, cadrer, zoomer } from "../workflow.js";
 import { vueAgent } from "./agent.js";
@@ -82,7 +83,7 @@ const avecApercu = (chemin) => /\.(md|markdown|html|htm|svg|mmd)$/i.test(chemin)
  * Chaque onglet a un `groupe` ; `barre`, `fil`, `code` et `question` sont ceux du premier groupe, `groupes()` rend l'arbre de tous.
  * Rend `{ definirStatuts(statuts), barre, fil, code, groupes(), questions(), deplacer(id, groupe, zone), lecture(oui), definirEtat(etat), ouvrir(…), ouvrirClaude({ id, session, environnement }), ouvrirAgent({ equipe, message }), relireReglagesAgents(), ouvrirOpencode({ sessionId, titre, environnement }), ouvrirWorkflow(fichier), workflowModifie(fichier), etatWorkflow(fichier, publie), renomme(…), supprime(…), restaurer(), detruire() }`.
  */
-export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () => {}, surAttente = () => {}, surActif = () => {}, surCourant = () => {}, surSauvegarde = () => {}, surCtrlS = () => {}, surGroupes = () => {}, surLien = () => {}, claude = true, agents = true, lsp = null }) {
+export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () => {}, surAttente = () => {}, surActif = () => {}, surCourant = () => {}, surSauvegarde = () => {}, surCtrlS = () => {}, surGroupes = () => {}, surLien = () => {}, claude = true, agents = true, lsp = null, surReferences = () => {} }) {
   const liste = []; // { chemin, groupe, zone, disque (texte de base), version (de base), apercu, hybride, modifie, question, supprime, avis }
   let actif = null; // l'onglet actif du groupe courant
   let diff = null; // { chemin, el, groupe } : l'onglet de diff, au plus un, jamais gardé
@@ -643,6 +644,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
         if (o.themeCsv) o.themeCsv.enveloppe.hidden = !grille;
       },
       surChangement,
+      surReferences: () => referencesCode(o),
     });
     if (lsp && o.zone.definirLsp) o.lsp = lsp.ouvrir({ chemin, zone: o.zone });
     if (estHtml(chemin)) {
@@ -1208,13 +1210,13 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   }
 
   /** `geste` : valeur rendue par `lecture(true)`. Sans valeur, l'ouverture est elle-même un geste. Une image ne se lit pas : `contenu` est absent, la suite est asynchrone. */
-  function ouvrir({ chemin, contenu, version, ligne, geste = ++dernierGeste, nouveau = false }) {
+  function ouvrir({ chemin, contenu, version, ligne, colonne, geste = ++dernierGeste, nouveau = false }) {
     if (estImage(chemin) && !trouver(chemin)) return ouvrirImage(chemin, geste);
     if (!trouver(chemin)) creer({ chemin, contenu, version, hybride: avecHybride(chemin) && !estHtml(chemin), apercu: /\.(html?|svg|mmd)$/i.test(chemin) });
-    suiteOuverture({ chemin, ligne, geste, nouveau });
+    suiteOuverture({ chemin, ligne, colonne, geste, nouveau });
   }
 
-  function suiteOuverture({ chemin, ligne, geste, nouveau }) {
+  function suiteOuverture({ chemin, ligne, colonne, geste, nouveau }) {
     if (geste !== dernierGeste && (actif === DIFF || trouver(actif))) {
       // Un geste plus récent a choisi un autre onglet : le fichier s'ouvre en arrière-plan.
       afficher();
@@ -1223,7 +1225,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     }
     activer(chemin);
     afficher();
-    if (Number.isInteger(ligne) && !trouver(chemin).image && !trouver(chemin).whiteboard && !trouver(chemin).kanban) trouver(chemin).zone.aller(ligne);
+    if (Number.isInteger(ligne) && !trouver(chemin).image && !trouver(chemin).whiteboard && !trouver(chemin).kanban) trouver(chemin).zone.aller(ligne, colonne);
     // Un menu ouvert hors de l'éditeur (arborescence) garde le focus : la lecture tardive ne le reprend pas.
     const menu = document.activeElement?.closest?.("[role=menu]");
     if (!menu || code.contains(menu)) {
@@ -1885,6 +1887,33 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     o.zone.vue.focus();
     aller(o.zone.vue, genre);
   }
+  // Trouver toutes les références (REQ-227) : la demande part à `surReferences({ identifiant, attente })`, `attente` donnant `[{ chemin, ligne, colonne, texte, debut, fin }]` (chemins du projet, texte de chaque ligne).
+  const racinesDuProjet = () => [cheminProjet, ...listerWorktrees().map((w) => w.chemin)].filter(Boolean);
+  async function avecTextes(refs) {
+    const textes = new Map();
+    await Promise.all(
+      [...new Set(refs.map((r) => r.chemin))].map(async (absolu) => {
+        const chemin = depuisProjet(absolu, cheminProjet);
+        const ouvert = trouver(chemin);
+        if (ouvert && estTexte(ouvert) && ouvert.zone.contenu) return textes.set(absolu, ouvert.zone.contenu().split("\n"));
+        const lecture = await lireFichier(chemin);
+        if (lecture.coupure) throw Object.assign(new Error("Connexion perdue."), { coupure: true });
+        textes.set(absolu, lecture.contenu === undefined ? [] : lecture.contenu.split("\n"));
+      }),
+    );
+    return refs.map((r) => {
+      const brut = textes.get(r.chemin)[r.ligne - 1] ?? "";
+      const texte = brut.trimStart();
+      const retrait = brut.length - texte.length;
+      const debut = Math.max(0, r.colonne - 1 - retrait);
+      return { chemin: depuisProjet(r.chemin, cheminProjet), ligne: r.ligne, colonne: r.colonne, texte, debut, fin: Math.min(texte.length, r.finColonne ? r.finColonne - 1 - retrait : debut) };
+    });
+  }
+  function referencesCode(o = ongletCode()) {
+    if (!o || ongletCode() !== o) return;
+    const r = references(o.zone.vue, (c) => racinesDuProjet().some((base) => estSous(c, base)));
+    if (r) surReferences({ identifiant: r.identifiant, attente: r.attente.then(avecTextes) });
+  }
   /** Le fichier `ecrit` (chemin absolu) s'ouvre dans un onglet (ou son onglet devient actif) ; rend l'éditeur, ou `null` après un toast de refus. */
   async function afficherFichier(ecrit) {
     const chemin = depuisProjet(ecrit, cheminProjet);
@@ -2312,6 +2341,11 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     peutAllerCode: () => ongletCode() !== null,
     /** `genre` : `definition`, `implementation` ou `type` : agit à la place du curseur de l'onglet actif, le focus dans son éditeur (REQ-226). */
     allerCode,
+    /** Trouve toutes les références de l'identifiant sous le curseur de l'onglet actif (REQ-227), le focus dans son éditeur. */
+    references() {
+      ongletCode()?.zone.vue.focus();
+      referencesCode();
+    },
     /** Met en forme le texte de l'onglet actif en une seule modification, ou dit pourquoi c'est impossible. */
     formater,
     /** Chemin du fichier dont le diff est ouvert, ou null. */

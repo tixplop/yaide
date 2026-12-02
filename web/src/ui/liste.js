@@ -447,7 +447,7 @@ function problemeEnLigne(p) {
 }
 
 // Titre de résultats : le texte entre accents graves (le nom d'un identifiant) est dans un `code`.
-function titreDeListe(texte) {
+export function titreDeListe(texte) {
   const h = document.createElement("h3");
   h.className = "ya-liste-titre";
   h.title = texte.replaceAll("`", "");
