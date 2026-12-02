@@ -1210,7 +1210,12 @@ test("REQ118_AC1_AC5_AC8_AC11_parcours_87", async ({ page, browserName }) => {
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Backspace");
-  await expect(options).toHaveText(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Exporter en PDF"]);
+  // Le serveur de langage de main.rs se relie après l'ouverture : on rouvre la liste jusqu'à y voir ses quatre commandes (REQ-226), en dernier.
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await commande(">");
+    await expect(options).toHaveText(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Exporter en PDF", "Aller à la définition", "Aller à l'implémentation", "Aller au type", "Trouver toutes les références"], { timeout: 1000 });
+  }).toPass({ timeout: 15000 });
   await page.keyboard.press("Escape");
   await expect(editeur(page, "main.rs")).toBeFocused();
 });

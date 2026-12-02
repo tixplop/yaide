@@ -93,10 +93,10 @@ test("REQ004_AC5_AC6_AC7_REQ028_AC9_REQ005_AC3_ecran_de_connexion_puis_mises_en_
       expect(b.barre.y + b.barre.height).toBeLessThanOrEqual(b.rail.y);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }).toPass({ timeout: 10000 });
-    // AC-028-14 : trois onglets et quatre boutons de 48 px, entiers, sans défilement du rail ; « Agent » et « Agents » entiers en haut du rail droit.
+    // AC-028-14 : quatre onglets et quatre boutons de 48 px, entiers, sans défilement du rail ; « Agent » et « Agents » entiers en haut du rail droit.
     const rail = await page.locator(".cadre-rail").boundingBox();
     const elements = page.locator(".cadre-rail [role=tab], .cadre-rail-commandes button");
-    await expect(elements).toHaveCount(7);
+    await expect(elements).toHaveCount(8);
     for (const e of await elements.all()) {
       const m = await e.boundingBox();
       expect([m.width, m.height]).toEqual([48, 48]);
@@ -146,9 +146,9 @@ test("REQ028_AC1_AC2_AC3_AC4_AC5_AC6_AC7_AC8_apres_connexion_titre_theme_rail_to
   await test.step("REQ028_AC4_le_rail_est_une_liste_d_onglets_verticale", async () => {
     const rail = page.getByRole("navigation", { name: "Panneaux" }).getByRole("tablist");
     await expect(rail).toHaveAttribute("aria-orientation", "vertical");
-    await expect(rail.getByRole("tab")).toHaveText(["", "", ""]);
-    expect(await rail.getByRole("tab").evaluateAll((l) => l.map((t) => t.getAttribute("aria-keyshortcuts")))).toEqual(["F", "R", "G"]);
-    for (const nom of ["Fichiers", "Recherche", "Git"]) await expect(rail.getByRole("tab", { name: nom })).toHaveAttribute("aria-selected", /true|false/);
+    await expect(rail.getByRole("tab")).toHaveText(["", "", "", ""]);
+    expect(await rail.getByRole("tab").evaluateAll((l) => l.map((t) => t.getAttribute("aria-keyshortcuts")))).toEqual(["F", "R", "G", "P"]);
+    for (const nom of ["Fichiers", "Recherche", "Git", "Problèmes"]) await expect(rail.getByRole("tab", { name: nom })).toHaveAttribute("aria-selected", /true|false/);
     // « Agent » et « Agents » sont en haut du rail droit, hors de cette liste.
     await expect(rail.getByRole("tab", { name: "Agent" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Agent", exact: true })).toBeVisible();

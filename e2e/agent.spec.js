@@ -281,7 +281,7 @@ test("REQ059_parcours_23_garder_l_agent_a_cote_de_son_code", async ({ page, brow
   // 1. Colonne repliée : un rail droit avec « Agents », trois onglets à gauche.
   await expect(colonne).toBeHidden();
   await expect(boutonAgent).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Panneaux" }).getByRole("tab")).toHaveCount(3);
+  await expect(page.getByRole("navigation", { name: "Panneaux" }).getByRole("tab")).toHaveCount(4);
   const t0 = await tailleStable(page);
 
   // 2. Clic sur « Agents » : 360 px, la colonne ne montre que la vue Agents, le shell rétrécit (AC-059-9).

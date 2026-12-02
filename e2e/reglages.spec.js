@@ -156,7 +156,7 @@ test("REQ070_AC4_AC9_AC18_parcours_32_alleger_avec_faute_de_frappe", async ({ pa
   await page.reload();
   await expect(page.getByRole("tab", { name: "Fichiers", exact: true })).toBeVisible();
   await expect(bandeau).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "Panneaux" }).getByRole("tab")).toHaveCount(1);
+  await expect(page.getByRole("navigation", { name: "Panneaux" }).getByRole("tab")).toHaveCount(2);
   await expect(page.getByRole("group", { name: "Shells" })).toHaveCount(0);
   await expect(page.locator(".cadre-rail-droit")).toHaveCount(0);
   expect((await page.locator("main").boundingBox()).x + (await page.locator("main").boundingBox()).width).toBe(1280);
@@ -351,9 +351,14 @@ test("REQ071_parcours_34_regler_sans_json", async ({ page }) => {
   await expect(page.locator(".cadre-rail-droit")).toHaveCount(0);
 
   // 1-2. Ctrl+P, `>` : « Configuration » en premier ; Entrée ouvre le dialogue.
-  await page.keyboard.press("Control+p");
-  await page.keyboard.type(">");
-  await expect(page.getByRole("option")).toHaveCount(4);
+  // Le serveur de langage de main.rs se relie après l'ouverture : on rouvre la liste jusqu'à y voir ses quatre commandes (REQ-226), en dernier.
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+p");
+    await page.keyboard.type(">");
+    await expect(page.getByRole("option")).toHaveCount(8, { timeout: 1000 });
+  }).toPass({ timeout: 15000 });
+  await expect(page.getByRole("option").nth(4)).toHaveText("Aller à la définition");
   await expect(page.getByRole("option", { name: "Environnements" })).toBeVisible();
   await page.keyboard.press("Enter");
   const dlg = dialoguePrefs(page);
