@@ -363,6 +363,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     peutFormater: editeur.peutFormater,
     peutExporter: editeur.peutExporter,
     peutAllerCode: editeur.peutAllerCode,
+    peutRenommer: editeur.peutRenommer,
     symbolesFichier: editeur.symbolesFichier,
     symbolesProjet: editeur.symbolesProjet,
     surSymbole: editeur.allerSymbole,
@@ -371,6 +372,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
       if (id === "exporter") return exporterEnPdf(editeur.pourExport());
       if (id === "definition" || id === "implementation" || id === "type") return editeur.allerCode(id);
       if (id === "references") return editeur.references();
+      if (id === "renommer") return editeur.renommer();
       if (id === "configuration") {
         panneauConfig = ouvrirConfiguration({
           surFermeture: () => { panneauConfig = null; avant?.focus?.({ preventScroll: true }); },

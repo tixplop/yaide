@@ -63,11 +63,12 @@ export function filtrer(chemins, texte) {
  * `peutFormater()` : vrai si l'onglet actif se formate ; « Formater le document » s'ajoute alors (REQ-118), calculé à chaque frappe.
  * `peutExporter()` : vrai si l'onglet actif est un fichier texte ; « Exporter en PDF » s'ajoute alors en dernier (REQ-177), après « Formater le document ».
  * `peutAllerCode()` : vrai si l'onglet actif est un onglet de code relié à son serveur : les quatre commandes du code s'ajoutent alors en dernier (REQ-226).
+ * `peutRenommer()` : vrai si l'onglet actif est un onglet de code relié à un serveur qui sait renommer : « Renommer le symbole » suit alors les commandes du code (REQ-230).
  * `symbolesFichier()` et `symbolesProjet(texte)` : `null` sans serveur, sinon une promesse de symboles `{ nom, parent?, chemin?, sorte, ligne, colonne }` ; un texte qui commence par `@` liste ceux du fichier,
  * par `#` ceux du projet (REQ-228) ; Entrée → `surSymbole(symbole)`. Ctrl+Maj+O ouvre avec `@`, Ctrl+T avec `#`.
  * Un texte qui commence par `>` liste les commandes : `surCommande(id, avant)`, `avant` étant l'élément qui avait le focus avant l'ouverture.
  */
-export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}, surCommande = () => {}, commandes: toutes = COMMANDES, peutFormater = () => false, peutExporter = () => false, peutAllerCode = () => false, symbolesFichier = () => null, symbolesProjet = () => null, surSymbole = () => {} }) {
+export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}, surCommande = () => {}, commandes: toutes = COMMANDES, peutFormater = () => false, peutExporter = () => false, peutAllerCode = () => false, peutRenommer = () => false, symbolesFichier = () => null, symbolesProjet = () => null, surSymbole = () => {} }) {
   let detruit = false;
   let dlg = null;
 
@@ -163,6 +164,7 @@ export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}
       if (peutFormater()) commandes.push({ id: "formater", nom: "Formater le document" });
       if (peutExporter()) commandes.push({ id: "exporter", nom: "Exporter en PDF" });
       if (peutAllerCode()) commandes.push(...COMMANDES_CODE);
+      if (peutRenommer()) commandes.push({ id: "renommer", nom: "Renommer le symbole" });
       const noms = commandes.map((c) => c.nom);
       const trouves = reste === "" ? noms.map((chemin) => ({ chemin })) : filtrer(noms, reste);
       if (trouves.length === 0) return zone.replaceChildren(indication({ texte: "Aucune commande trouvée." }));

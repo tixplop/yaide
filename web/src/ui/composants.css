@@ -671,6 +671,12 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-resume-dossier { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); }
 .ya-resume-nom { flex: none; white-space: nowrap; color: var(--ink); }
 .ya-resume-compte { flex: none; margin-left: auto; padding-left: 12px; font: 12px/16px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+/* Renommer un symbole et son aperçu (REQ-230, C-007 `centre`) : les noms en police mono, le champ en lecture seule pendant l'attente. */
+.ya-renommer .ya-input { font-family: var(--font-mono); }
+.ya-renommer .ya-input[readonly] { color: var(--ink-muted); }
+.ya-renommer .ya-mono { font-family: var(--font-mono); font-size: 13px; font-weight: 600; }
+.ya-apercu-resume { margin: var(--space-1) 0 0; font: 13px/20px var(--font-sans); color: var(--ink); }
+.ya-apercu-aide { margin: calc(-1 * var(--space-1)) 0 var(--space-1); font: 12px/16px var(--font-sans); color: var(--ink-muted); }
 
 /* C-006 `objets`, ligne de raccourci (V-021, REQ-234) : nom, raccourci, puis « Rétablir » et « Modifier » ; en attente, le message passe sous la ligne. */
 .ya-objet-raccourci-ligne { height: auto; min-height: 30px; padding: 0 4px 0 8px; display: grid; grid-template-columns: minmax(0, 1fr) var(--largeur-raccourci) 152px; column-gap: 12px; align-items: center; }

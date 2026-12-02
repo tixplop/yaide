@@ -106,6 +106,27 @@ export function references(vue, dansProjet = () => true) {
   return { identifiant, attente };
 }
 
+/** Vrai si `vue` est reliée à un serveur de langage qui sait renommer (`renameProvider`, REQ-230). */
+export const peutRenommer = (vue) => LSPPlugin.get(vue)?.client.hasCapability("renameProvider") === true;
+
+/**
+ * Demande au serveur de renommer l'identifiant sous le curseur de `vue` en `nom` (`textDocument/rename`, REQ-230). Rend `null` sans serveur relié ou sans cette capacité, sinon une promesse de
+ * `{ client, edition, fichiers: [{ chemin, nombre }] }` (`edition` : le `WorkspaceEdit` du serveur, à donner à `appliquerAuServeur` ; `fichiers` : chemins absolus, nombre de modifications ;
+ * vide si le serveur ne propose rien). Rien n'est appliqué. Rejet : une erreur portant `coupure: true` si la connexion est perdue ; le message du serveur (objet `{ message }`) ;
+ * ou une erreur dite à l'utilisateur si un fichier est hors du projet (`dansProjet(chemin)` faux) ou si l'édition crée, renomme ou supprime un fichier.
+ */
+export function renommer(vue, nom, dansProjet = () => true) {
+  const plugin = LSPPlugin.get(vue);
+  if (!plugin || !peutRenommer(vue)) return null;
+  plugin.client.sync();
+  return demander(plugin.client, "textDocument/rename", { textDocument: { uri: plugin.uri }, position: plugin.toPosition(vue.state.selection.main.head), newName: nom }).then((edition) => {
+    const fichiers = lireEdition(edition);
+    const dehors = horsDuProjet(fichiers, dansProjet);
+    if (dehors) throw new Error(`${dehors} est hors du projet et de ses worktrees`);
+    return { client: plugin.client, edition, fichiers: fichiers.map((f) => ({ chemin: f.chemin, nombre: f.modifications.length })) };
+  });
+}
+
 const SORTES = ["fichier", "module", "espace de noms", "paquet", "classe", "méthode", "propriété", "champ", "constructeur", "énumération", "interface", "fonction", "variable", "constante", "chaîne", "nombre", "booléen", "tableau", "objet", "clé", "null", "membre d'énumération", "structure", "évènement", "opérateur", "paramètre de type"];
 /** La sorte d'un symbole (1 à 26 du protocole) en mots. */
 export const nomDeSorte = (k) => SORTES[k - 1] ?? "symbole";

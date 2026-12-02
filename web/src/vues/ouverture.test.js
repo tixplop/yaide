@@ -419,6 +419,28 @@ test("REQ226_AC5_AC7_onglet_de_code_relie_quatre_commandes_en_dernier_sinon_aucu
   b.v.detruire();
 });
 
+test("REQ230_AC7_Renommer_le_symbole_suit_les_commandes_du_code_seulement_si_le_serveur_sait_renommer_et_Entree_agit", async () => {
+  simuler(json({ chemins: [] }));
+  const surCommande = vi.fn();
+  let renommer = true;
+  const { entree, declencheur, v } = await ouvrir({ surCommande, peutAllerCode: () => true, peutRenommer: () => renommer });
+  const noms = () => [...document.querySelectorAll("dialog [role=option] .liste-libelle")].map((l) => l.textContent);
+  taper(entree, ">");
+  expect(noms().slice(-5)).toEqual(["Aller à la définition", "Aller à l'implémentation", "Aller au type", "Trouver toutes les références", "Renommer le symbole"]);
+  taper(entree, ">renom");
+  expect(noms()).toEqual(["Renommer le symbole"]);
+  touche(entree, "Enter");
+  expect(surCommande).toHaveBeenCalledWith("renommer", declencheur);
+  expect(document.querySelector("dialog")).toBeNull();
+  v.detruire();
+
+  renommer = false;
+  const b = await ouvrir({ peutAllerCode: () => true, peutRenommer: () => renommer });
+  taper(b.entree, ">renom");
+  expect(document.querySelector("dialog").textContent).toContain("Aucune commande trouvée.");
+  b.v.detruire();
+});
+
 // ---- REQ-228 : symboles du fichier (@) et du projet (#) ----
 const touches = (init) => document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 const SYMBOLES = [
