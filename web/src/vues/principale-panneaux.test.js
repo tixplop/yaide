@@ -933,3 +933,83 @@ test("REQ227_AC4_panneau_replie_Maj_F12_le_deplie_sur_Recherche_et_le_focus_rest
   mettreAJour([]);
   vi.restoreAllMocks();
 });
+
+/** Fait publier aux serveurs de langage de la page les diagnostics `Map` uri → liste (REQ-229). */
+function publierDiagnostics(diagnostics) {
+  const abonnes = new Set();
+  vi.spyOn(lsp, "diagnostics").mockImplementation(() => diagnostics);
+  vi.spyOn(lsp, "abonnerDiagnostics").mockImplementation((f) => {
+    abonnes.add(f);
+    return () => abonnes.delete(f);
+  });
+  return () => abonnes.forEach((f) => f());
+}
+const PB = (ligne, car, severity, message) => ({ range: { start: { line: ligne, character: car }, end: { line: ligne, character: car + 1 } }, severity, message });
+const DIAGNOSTICS = () =>
+  new Map([
+    ["file:///home/x/projet/src/main.rs", [PB(2, 8, 1, "a"), PB(10, 28, 1, "b")]],
+    ["file:///home/x/projet/src/outils.rs", [PB(3, 8, 2, "c")]],
+  ]);
+
+test("REQ229_AC5_AC1_onglet_Problemes_apres_Git_compteur_hors_du_nom_clic_et_P_montrent_le_panneau_le_focus_sur_la_premiere_option", async () => {
+  simulerServeur(ETAT_GIT([]));
+  publierDiagnostics(DIAGNOSTICS());
+  const { vue } = monter();
+  await attendre();
+  expect(nomsRail(vue)).toEqual(["Fichiers", "Recherche", "Git", "Problèmes"]);
+  const onglet = [...vue.querySelectorAll("[role=tab]")].find((t) => t.getAttribute("aria-label") === "Problèmes");
+  expect(onglet.getAttribute("aria-label")).toBe("Problèmes");
+  expect(onglet.querySelector(".ya-badge").textContent).toBe("3");
+  expect(onglet.querySelector(".ya-badge").getAttribute("aria-hidden")).toBe("true");
+  expect(vue.querySelector(".problemes-corps").hidden).toBe(true);
+  onglet.click();
+  await attendre();
+  expect(vue.querySelector("aside h2").textContent).toBe("Problèmes");
+  expect(vue.querySelector(".problemes-corps").hidden).toBe(false);
+  expect(vue.querySelector(".fichiers").hidden).toBe(true);
+  expect(document.activeElement).toBe(vue.querySelector(".problemes-corps [role=option]"));
+  // P avec le focus sur le rail : comme F, R et G.
+  const fichiers = [...vue.querySelectorAll("[role=tab]")].find((t) => t.getAttribute("aria-label") === "Fichiers");
+  fichiers.click();
+  fichiers.focus();
+  clavier(fichiers, "p");
+  expect(vue.querySelector("aside h2").textContent).toBe("Problèmes");
+  expect(onglet.getAttribute("aria-selected")).toBe("true");
+  expect(document.activeElement).toBe(vue.querySelector(".problemes-corps [role=option]"));
+});
+
+test("REQ229_AC3_AC7_le_compteur_du_rail_suit_les_publications_aucun_probleme_le_focus_sur_replier", async () => {
+  simulerServeur(ETAT_GIT([]));
+  const diagnostics = DIAGNOSTICS();
+  const notifier = publierDiagnostics(diagnostics);
+  const { vue } = monter();
+  await attendre();
+  const badge = () => vue.querySelector("[role=tab][aria-label=Problèmes] .ya-badge");
+  expect(badge().textContent).toBe("3");
+  diagnostics.delete("file:///home/x/projet/src/main.rs");
+  notifier();
+  expect(badge().textContent).toBe("1");
+  diagnostics.clear();
+  notifier();
+  expect(badge()).toBeNull();
+  vue.querySelector("[role=tab][aria-label=Problèmes]").click();
+  await attendre();
+  expect(vue.querySelector(".problemes-corps [role=status]").textContent).toBe("Aucun problème.");
+  expect(document.activeElement.getAttribute("aria-label")).toBe("Replier le panneau");
+  expect(document.activeElement.closest("aside")).not.toBeNull();
+});
+
+test("REQ070_AC18_cinq_fonctions_desactivees_Tab_passe_par_Fichiers_seul_dans_le_rail_Bas_mene_a_Problemes", async () => {
+  simulerTout();
+  const { vue } = monter({ reglages: { fonctions: { recherche: false, git: false, shells: false, agents: false, claude: false } } });
+  await attendre();
+  const arrets = [...vue.querySelectorAll("button, [role=tab], [tabindex]")].filter((e) => e.tabIndex >= 0 && !e.closest("[hidden]"));
+  const noms = arrets.map((e) => e.getAttribute("aria-label")).filter(Boolean);
+  const debut = noms.indexOf("Arrêter Yaide");
+  expect(noms.slice(debut, debut + 3)).toEqual(["Arrêter Yaide", "Fichiers", "Replier le panneau"]);
+  expect(noms).not.toContain("Problèmes");
+  const fichiers = vue.querySelector("[role=tab][aria-label=Fichiers]");
+  fichiers.focus();
+  clavier(fichiers, "ArrowDown");
+  expect(document.activeElement.getAttribute("aria-label")).toBe("Problèmes");
+});

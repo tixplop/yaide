@@ -26,10 +26,11 @@ const couleurDe = (page, token) =>
   }, token);
 const soulignement = (locator) => locator.evaluate((e) => ({ style: getComputedStyle(e).textDecorationStyle, couleur: getComputedStyle(e).textDecorationColor, ligne: getComputedStyle(e).textDecorationLine }));
 
-test("REQ224_AC3_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcours_P184_installation_diagnostics_completion_survol_signature", async ({ page }) => {
+test("REQ224_AC3_REQ229_AC1_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcours_P184_installation_diagnostics_completion_survol_signature", async ({ page }) => {
   const dossier = depotExemple();
   fs.writeFileSync(path.join(dossier, "src", "main.rs"), "fn main() {\n    let a = 1;\n    let b = foo;\n    let c = bar;\n    let d = baz;\n    let e = qux;\n}\n");
   fs.writeFileSync(path.join(dossier, "notes.md"), "foo bar baz\n\nDeuxième ligne\n");
+  fs.writeFileSync(path.join(dossier, "src", "outils.rs"), "// outils\n\npub fn outils() {\n    let vide = 1;\n}\n");
   telechargement = await fauxTelechargement({ pause: 500 });
   yaide = await lancerYaide({ dossier, lsp: false, env: telechargement.env });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
@@ -104,6 +105,25 @@ test("REQ224_AC3_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcours_P184_inst
   await expect(bulle(page).locator("strong")).toHaveText("riche");
   await expect(bulle(page).locator("script, img")).toHaveCount(0);
   expect(await page.evaluate(() => window.__pwn)).toBeUndefined();
+
+  // Panneau « Problèmes » (AC-229-1) : le rail porte 3 (foo, bar, et l'avertissement de `src/outils.rs`, non ouvert) ; clic → la liste ; Entrée sur l'avertissement → `src/outils.rs` à 4:9.
+  const rail = page.getByRole("tab", { name: "Problèmes" });
+  await expect(rail.locator(".ya-badge")).toHaveText("3");
+  await rail.click();
+  await expect(page.getByRole("heading", { name: "Problèmes" })).toBeVisible();
+  const problemes = page.getByRole("listbox", { name: "Problèmes" });
+  await expect(problemes.getByRole("option")).toHaveText([/cannot find value `foo`/, /unused variable: `bar`/, /unused variable: `vide`/]);
+  await expect(problemes.getByRole("option").nth(0)).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(editeur(page, "outils.rs")).toBeFocused();
+  await expect(page.getByRole("tab", { name: /outils\.rs/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("footer")).toContainText("Ln 4, Col 9");
+  // Retour à main.rs et à Fichiers pour la suite du parcours.
+  await page.getByRole("button", { name: "Fermer outils.rs" }).click();
+  await page.getByRole("tab", { name: /main\.rs/ }).click();
+  await page.getByRole("tab", { name: "Fichiers" }).click();
 
   // Complétion (AC-225-2, AC-225-9) : `x.` ouvre la liste, Bas puis Entrée insère ; Ctrl+Espace ailleurs ; Tab insère sans indenter ; Échap ferme.
   const code = editeur(page, "main.rs");

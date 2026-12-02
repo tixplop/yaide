@@ -26,9 +26,9 @@ class FauxSocket {
     if (msg.method === "initialize") this.repondre(msg.id, { capabilities: { textDocumentSync: 1, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, referencesProvider: true, documentSymbolProvider: true, workspaceSymbolProvider: true } });
     else if (msg.id !== undefined && msg.method in this.reponses) this.repondre(msg.id, this.reponses[msg.method]);
   }
-  close() {
+  close(propre = false) {
     this.readyState = 3;
-    this.onclose?.();
+    this.onclose?.({ wasClean: propre });
   }
   ouvrir() {
     this.readyState = 1;
@@ -434,4 +434,41 @@ test("REQ228_AC2_symboles_du_projet_requete_aux_serveurs_prets_de_la_racine_hors
   expect(requetes(s, "workspace/symbol")[0].params).toEqual({ query: "ai" });
   expect(lsp.symbolesProjet("../essai/x.rs", "ai")).toBeNull(); // pas de serveur pour cette racine
   expect(await lsp.symbolesProjet(undefined, "ai")).toHaveLength(3);
+});
+
+test("REQ229_AC4_AC3_les_diagnostics_suivent_les_publications_et_partent_avec_un_serveur_arrete_ou_libere", async () => {
+  const prevenu = vi.fn();
+  lsp.abonnerDiagnostics(prevenu);
+  const publier = (s, uri, diagnostics) => s.recevoir({ jsonrpc: "2.0", method: "textDocument/publishDiagnostics", params: { uri, diagnostics } });
+  const d = [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 2 } }, severity: 1, message: "oups" }];
+  const { o } = onglet("src/main.rs");
+  const s = await pret();
+  publier(s, "file:///projet/src/main.rs", d);
+  expect(lsp.diagnostics().get("file:///projet/src/main.rs")).toHaveLength(1);
+  expect(prevenu).toHaveBeenCalledTimes(1);
+  // Liste vide : le fichier n'a plus de problème.
+  publier(s, "file:///projet/src/main.rs", []);
+  expect(lsp.diagnostics().size).toBe(0);
+  // Coupure réseau : la liste reste telle quelle ; au retour, elle repart de zéro puis suit les publications.
+  publier(s, "file:///projet/src/main.rs", d);
+  s.close(false);
+  expect(lsp.diagnostics().size).toBe(1);
+  lsp.retourConnexion();
+  await attendre(() => expect(sockets).toHaveLength(2));
+  const s2 = await pret(sockets[1]);
+  expect(lsp.diagnostics().size).toBe(0);
+  // Le processus s'arrête (fermeture propre du serveur de Yaide) : ses problèmes partent, les abonnés sont prévenus.
+  publier(s2, "file:///projet/src/main.rs", d);
+  const avant = prevenu.mock.calls.length;
+  s2.close(true);
+  expect(lsp.diagnostics().size).toBe(0);
+  expect(prevenu.mock.calls.length).toBe(avant + 1);
+  // Plus aucun fichier du serveur ouvert dans la page : ses problèmes partent.
+  lsp.retourConnexion();
+  await attendre(() => expect(sockets).toHaveLength(3));
+  const s3 = await pret(sockets[2]);
+  publier(s3, "file:///projet/src/main.rs", d);
+  expect(lsp.diagnostics().size).toBe(1);
+  lsp.fermer(o);
+  await attendre(() => expect(lsp.diagnostics().size).toBe(0));
 });

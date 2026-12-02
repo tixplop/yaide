@@ -8,12 +8,12 @@ import { indication } from "../ui/indication.js";
 import { menu } from "../ui/menu.js";
 import { message } from "../ui/message.js";
 import { ouvrirProfils as ouvrirProfilsReel } from "./profils.js";
+import { pluriel } from "../pluriel.js";
 
 const INTERVALLE = 500;
 const TEXTE_VIDE = "Écrivez un message pour commencer.";
 const TEXTE_AUCUN_PROFIL = "Aucun profil. Créez-en un avec Ctrl+P, puis > Profils de modèle.";
 
-const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 
 /** Collections de la base (REQ-108), relues à chaque ouverture de la liste « # ». */
 function sourceCollections(api) {

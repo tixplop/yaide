@@ -5,6 +5,7 @@
 //   définition, implémentation et type d'un mot : sa ligne `fn <mot>` du même fichier, sinon `outils` → `src/outils.rs`, ligne 3, colonne 8 (REQ-226) ;
 //   références d'un mot : toutes ses occurrences dans les fichiers ouverts, déclaration comprise (REQ-227) ;
 //   symboles d'un fichier ouvert : ses `struct X` (sorte 23) et `fn x` (sorte 12), de noms hiérarchiques à plat ; symboles du projet : les `fn x` des `src/*.rs` du disque dont le nom contient la requête (REQ-228) ;
+//   `src/outils.rs`, quand il n'est pas ouvert : un avertissement en 4:9, publié avec les diagnostics de tout autre fichier (REQ-229) ;
 //   aide à la signature de `f(a: i32, b: i32)`, le paramètre en cours selon les virgules après la dernière parenthèse ouvrante.
 // FAUX_LSP_TEMOIN : fichier où chaque message reçu est noté, une ligne JSON.
 import fs from "node:fs";
@@ -27,6 +28,11 @@ function publier(uri) {
     }
   });
   envoyer({ method: "textDocument/publishDiagnostics", params: { uri, diagnostics } });
+  // Un serveur qui analyse aussi les fichiers fermés : `src/outils.rs` (non ouvert) a un avertissement en 4:9 (REQ-229).
+  if (!uri.endsWith("/src/outils.rs")) {
+    const outils = uri.replace(/\/[^/]*$/, "/outils.rs");
+    envoyer({ method: "textDocument/publishDiagnostics", params: { uri: outils, diagnostics: [{ range: { start: { line: 3, character: 8 }, end: { line: 3, character: 12 } }, severity: 2, message: "unused variable: `vide`" }] } });
+  }
 }
 
 function mot({ textDocument, position }) {

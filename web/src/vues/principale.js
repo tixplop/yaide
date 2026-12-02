@@ -26,6 +26,7 @@ import { exporterEnPdf } from "../export-pdf-page.js";
 import { ouvrirConfiguration } from "./configuration.js";
 import { ouvrirProfils } from "./profils.js";
 import { ouvrirProviders } from "./providers.js";
+import { vueProblemes } from "./problemes.js";
 import { vueRecherche } from "./recherche.js";
 import { statutsDe } from "../statuts.js";
 import { suivreVersion } from "../version.js";
@@ -443,12 +444,21 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     surChoix: afficherPanneau,
   });
 
+  // Problèmes (REQ-229) : les diagnostics gardés par `lsp.js`, jamais désactivés par une fonction.
+  const problemes = vueProblemes({
+    lsp,
+    projet: chemin,
+    surOuvrir: editeur.allerSymbole,
+    surNombre: (n) => rail.definirCompteur("problemes", n),
+    focuserRepli: () => repliEntete.focus(),
+  });
+
   const choisies = {};
   let detruite = false;
   racine = cadre({
     barreTitre: { projet: nomDuDossier(chemin), chemin, surOuvrir: () => ouverture.ouvrir(), actions: [boutonGuide.enveloppe, boutonPanneau.enveloppe, avec.shells ? shells.repli.enveloppe : null, theme.enveloppe, sortir.enveloppe, boutonArret.enveloppe].filter(Boolean) },
     rail: { onglets: rail, commandes: avec.shells ? shells.commandes : [] },
-    panneau: { titre: "Fichiers", repli: repliEntete.enveloppe, entete: fichiers.entete, corps: [fichiers.corps, recherche?.corps, git.corps].filter(Boolean) },
+    panneau: { titre: "Fichiers", repli: repliEntete.enveloppe, entete: fichiers.entete, corps: [fichiers.corps, recherche?.corps, git.corps, problemes.corps].filter(Boolean) },
     agent: { titre: "Agents", repli: repliAgent.enveloppe, corps: avec.agents ? [agents.corps] : [] },
     railDroit: { commandes: avec.agents ? [boutonAgent.enveloppe, boutonAgents.enveloppe] : [], pied: boutonMcp ? [boutonWorkflows.enveloppe, boutonBase.enveloppe, boutonMcp.enveloppe] : [] },
     fonctions: avec,
@@ -553,6 +563,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     fichiers.corps.hidden = fichiers.entete.hidden = !visible;
     recherche?.montrer(id === "recherche");
     git.montrer(id === "git");
+    problemes.montrer(id === "problemes");
   }
   afficherPanneau("fichiers");
 
@@ -575,6 +586,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     }
     corps.focus();
     if (onglet.getAttribute("aria-label") === "Recherche") recherche?.focuser();
+    if (onglet.getAttribute("aria-label") === "Problèmes") problemes.focuser();
   });
   // Focus sur le rail : F, R et G affichent le panneau et y mettent le focus.
   // Les deux boutons de commande du rail comptent aussi : la garde est posée sur toute la colonne.
@@ -591,6 +603,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     }
     corps.focus();
     if (p.id === "recherche") recherche?.focuser();
+    if (p.id === "problemes") problemes.focuser();
   });
   racine.addEventListener("keydown", (e) => {
     if (!avec.agents || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || !e.target.closest(".cadre-rail-droit button") || e.key.toLowerCase() !== "a") return;
@@ -674,6 +687,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     fichiers.detruire();
     git.detruire();
     recherche?.detruire();
+    problemes.detruire();
     agents?.detruire();
     ouverture.detruire();
     panneauConfig?.fermer();

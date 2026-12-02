@@ -3,6 +3,7 @@ import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
 import { dialogue } from "../ui/dialogue.js";
 import { message } from "../ui/message.js";
+import { pluriel } from "../pluriel.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const NOUVELLE = "";
@@ -16,7 +17,6 @@ const STRATEGIES = [
 ];
 /** Entier écrit en chiffres seulement (après `trim`), ou `undefined`. */
 const nombreEntier = (texte) => (/^\d+$/.test(texte.trim()) ? Number(texte.trim()) : undefined);
-const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 
 /** Phrase du dialogue : les chemins dans l'ordre de l'arbre. */
 export function phraseAjout(noms) {

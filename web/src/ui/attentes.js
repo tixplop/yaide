@@ -1,6 +1,7 @@
 import { bouton } from "./bouton.js";
 import { champ } from "./champ.js";
 import { message } from "./message.js";
+import { pluriel } from "../pluriel.js";
 
 // C-015 `attentes` : les demandes d'opencode qui attendent une réponse, dans l'ordre d'arrivée.
 // `surAutorisation(id, decision)`, `surReponse(id, reponse)` et `surIgnorer(id)` rendent le résultat de `opencode.js`
@@ -16,7 +17,6 @@ const NOMBRE = /^[-+]?(\d+\.?\d*|\.\d+)$/;
 const ENTIER = /^[-+]?\d+$/;
 
 const borne = (v) => (v !== undefined && Number.isFinite(Number(v)) ? Number(v) : undefined);
-const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 
 // --- Champs d'une question -----------------------------------------------------------------------
 

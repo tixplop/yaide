@@ -7,6 +7,7 @@ import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
 import { menu } from "../ui/menu.js";
 import { message } from "../ui/message.js";
+import { pluriel } from "../pluriel.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const PAR_DEFAUT = "Profil par défaut";
@@ -79,7 +80,6 @@ function cheminDuProjet(chemin) {
   return true;
 }
 const sansPoint = (t) => String(t ?? "erreur").replace(/\.$/, "");
-const plusieurs = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 
 /** Rond de C-016 ; un nom vide donne un rond vide. */
 const rond = (texte, nom, couleur) => avatar({ avatar: texte, nom: nom.trim() || " ", couleur: COULEURS.includes(couleur) ? couleur : "violet" });
@@ -132,7 +132,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
     const total = document.createElement("div");
     const compte = document.createElement("span");
     compte.className = "ya-agents-compte";
-    compte.textContent = agents.length ? plusieurs(agents.length, "agent") : "";
+    compte.textContent = agents.length ? pluriel(agents.length, "agent") : "";
     total.append(compte);
     const nouveau = bouton({ icone: "user-plus", nomAccessible: "Nouvel agent", infoBulle: "Nouvel agent", positionInfoBulle: "gauche" });
     nouveau.addEventListener("click", () => ouvrirFiche(null));

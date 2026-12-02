@@ -278,6 +278,11 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
   function pret(e, ws, racineUri) {
     e.racineUri = racineUri;
     e.etat = "pret";
+    // Reconnexion : les problèmes d'avant la coupure partent avant les nouvelles publications.
+    if (e.diagnostics.size) {
+      e.diagnostics.clear();
+      abonnes.forEach((f) => f());
+    }
     e.client ??= nouveauClient(e);
     const handlers = new Set();
     e.recu = (donnees) => handlers.forEach((h) => h(donnees));
@@ -291,10 +296,16 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
     for (const onglet of e.onglets) equiper(e, onglet);
   }
 
-  function perdu(e, ws) {
+  // `propre` : le serveur de Yaide a fermé la WebSocket (le processus s'est arrêté) ; une coupure réseau garde la liste des problèmes telle quelle.
+  function perdu(e, ws, propre) {
     if (ws !== e.ws) return;
     if (e.etat === "pret") e.client.disconnect();
     e.etat = "ferme";
+    // Serveur arrêté : ses problèmes partent (le panneau « Problèmes », REQ-229).
+    if (propre && e.diagnostics.size) {
+      e.diagnostics.clear();
+      abonnes.forEach((f) => f());
+    }
   }
 
   async function connecter(e) {
@@ -316,7 +327,7 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
       }
       e.recu?.(ev.data);
     };
-    ws.onclose = () => perdu(e, ws);
+    ws.onclose = (ev) => perdu(e, ws, ev?.wasClean === true);
     ws.onerror = () => {};
   }
 

@@ -6,6 +6,7 @@ import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
 import { message } from "../ui/message.js";
 import { onglets } from "../ui/onglets.js";
+import { pluriel } from "../pluriel.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const PROVIDERS = [
@@ -25,7 +26,6 @@ const SECTIONS = [
   { id: "recherche", libelle: "Recherche" },
 ];
 
-const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
 const nombres = (c) => `${pluriel(c.fichiers, "fichier")} · ${pluriel(c.passages, "passage")}`;
 const milliers = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
 const STRATEGIES = { taille_fixe: "Taille fixe", paragraphes: "Paragraphes", sections_markdown: "Sections Markdown" };
