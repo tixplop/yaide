@@ -43,7 +43,7 @@ struct Etat {
     workflows: crate::workflows::Workflows,
     executions: Arc<std::sync::Mutex<crate::workflows::execution::Etat>>,
     opencode: opencode::Opencode,
-    lsp: crate::lsp::processus::Gestionnaire,
+    lsp: Arc<crate::lsp::processus::Gestionnaire>,
     client_opencode: reqwest::Client,
     version: version::Version,
     jeton_apercu: String,
@@ -610,15 +610,12 @@ async fn ws_lsp(State(etat): State<Partage>, Query(q): Requete, ws: WebSocketUpg
     let rel = param(&q, "chemin").to_string();
     let projet = etat.projet_dir.clone();
     let rel_racine = rel.clone();
-    let racine = tokio::task::spawn_blocking(move || {
-        let (dossier, reste) = fichiers::aiguiller(&projet, &rel_racine, &mut None)?;
-        fichiers::resoudre(&dossier, &reste)?;
-        dossier.canonicalize().map_err(fichiers::Erreur::from)
-    })
-    .await
-    .unwrap_or_else(|e| Err(fichiers::Erreur::Autre(e.to_string())));
+    let racine =
+        tokio::task::spawn_blocking(move || lsp::client::racine_du_fichier(&projet, &rel_racine))
+            .await
+            .unwrap_or_else(|e| Err(fichiers::Erreur::Autre(e.to_string())));
     let racine = match racine {
-        Ok(r) => r,
+        Ok((r, _)) => r,
         Err(e) => return erreur_fichier(e),
     };
     let Some(serveur) = lsp::processus::serveur_pour(&rel) else {
@@ -2678,6 +2675,10 @@ pub async fn servir(
     reglages.reprendre_du_projet(&projet.join(".yaide"), &journal);
     mcp::reprendre_du_projet(&config.join("mcp.json"), &projet.join(".yaide/mcp.json"));
     let agents = Arc::new(Agents::new(projet.join(".yaide"), reglages.clone()));
+    let lsp = Arc::new(crate::lsp::processus::Gestionnaire::new(
+        journal.clone(),
+        config.to_path_buf(),
+    ));
     let agent = Arc::new(
         Gestionnaire::new(
             projet.to_path_buf(),
@@ -2685,7 +2686,8 @@ pub async fn servir(
             agents.clone(),
             Limites::default(),
         )
-        .avec_journal(journal.clone()),
+        .avec_journal(journal.clone())
+        .avec_lsp(lsp.clone()),
     );
     let agent_arret = agent.clone();
     let port = listener
@@ -2704,7 +2706,7 @@ pub async fn servir(
         workflows: crate::workflows::Workflows::new(projet.join(".yaide")),
         executions: Default::default(),
         opencode: opencode::Opencode::new(journal.clone()),
-        lsp: crate::lsp::processus::Gestionnaire::new(journal.clone(), config.to_path_buf()),
+        lsp,
         client_opencode: reqwest::Client::builder()
             .no_proxy()
             .connect_timeout(std::time::Duration::from_secs(5))

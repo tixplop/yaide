@@ -5,6 +5,7 @@ import { lignes, reinitialiser } from "./journal.js";
 import { EditorView } from "@codemirror/view";
 import { regler, retablir } from "./raccourcis.js";
 import { completionStatus, currentCompletions, selectedCompletionIndex } from "@codemirror/autocomplete";
+import capacites from "../../src/lsp/capacites.json";
 import { aller, creerLsp, nomDeSorte, references, sanitizeHTML, serveurDe } from "./lsp.js";
 
 // jsdom n'a pas de mise en page : CodeMirror mesure avec ces deux méthodes.
@@ -100,6 +101,13 @@ test("serveurDe : l'extension donne le serveur et le langage, un markdown n'en a
   expect(serveurDe("notes.md")).toBeNull();
   expect(serveurDe("data.csv")).toBeNull();
   expect(serveurDe("constructor")).toBeNull();
+});
+
+test("REQ237_AC2_les_capacites_de_initialize_valent_exactement_capacites_json", async () => {
+  onglet("src/main.rs", "fn main() {}\n");
+  const s = await pret();
+  const init = s.methodes().find((m) => m.method === "initialize");
+  expect(init.params.capabilities).toStrictEqual(capacites);
 });
 
 test("REQ225_AC5_frappe_didChange_dernier_onglet_didClose_et_websocket_fermee_deux_onglets_une_connexion", async () => {

@@ -74,10 +74,53 @@ pub struct Partage {
     initialized_envoye: bool,
     /// Document → connexion → nombre d'ouvertures.
     documents: HashMap<String, HashMap<Conn, usize>>,
+    /// Document ouvert → son texte tel que le serveur le voit (REQ-237, DEC-142).
+    textes: HashMap<String, String>,
+    /// Document → derniers diagnostics publiés par le serveur (liste vide : retiré).
+    diagnostics: HashMap<String, Vec<Value>>,
 }
 
 fn methode(m: &Value) -> Option<&str> {
     m.get("method").and_then(Value::as_str)
+}
+
+/// Position `(ligne, caractère en unités UTF-16)` du protocole → décalage en octets dans `texte`,
+/// ramenée à la fin de la ligne, puis du texte, si elle les dépasse.
+fn decalage(texte: &str, pos: &Value) -> usize {
+    let ligne = pos["line"].as_u64().unwrap_or(0);
+    let mut debut = 0;
+    for _ in 0..ligne {
+        match texte[debut..].find('\n') {
+            Some(i) => debut += i + 1,
+            None => return texte.len(),
+        }
+    }
+    let mut restant = pos["character"].as_u64().unwrap_or(0);
+    for (i, c) in texte[debut..].char_indices() {
+        if c == '\n' || restant == 0 {
+            return debut + i;
+        }
+        restant = restant.saturating_sub(c.len_utf16() as u64);
+    }
+    texte.len()
+}
+
+/// Applique les `contentChanges` d'un `didChange` : texte complet, ou plage en unités UTF-16.
+fn appliquer(texte: &mut String, changements: &[Value]) {
+    for c in changements {
+        let Some(nouveau) = c["text"].as_str() else {
+            continue;
+        };
+        match c.get("range").filter(|r| r.is_object()) {
+            None => *texte = nouveau.to_string(),
+            Some(r) => {
+                let (d, f) = (decalage(texte, &r["start"]), decalage(texte, &r["end"]));
+                if d <= f {
+                    texte.replace_range(d..f, nouveau);
+                }
+            }
+        }
+    }
 }
 
 fn uri(m: &Value) -> Option<String> {
@@ -126,6 +169,7 @@ impl Partage {
             let conns = self.documents.get_mut(&doc).expect("document connu");
             if conns.remove(&conn).is_some() && conns.is_empty() {
                 self.documents.remove(&doc);
+                self.textes.remove(&doc);
                 sortie.vers_processus.push(json!({
                     "jsonrpc": "2.0",
                     "method": "textDocument/didClose",
@@ -185,13 +229,32 @@ impl Partage {
                     "initialized" => !std::mem::replace(&mut self.initialized_envoye, true),
                     "textDocument/didOpen" => match uri(&msg) {
                         Some(u) => {
-                            let conns = self.documents.entry(u).or_default();
+                            let conns = self.documents.entry(u.clone()).or_default();
                             let premier = conns.is_empty();
                             *conns.entry(conn).or_insert(0) += 1;
+                            if premier {
+                                let texte = msg.pointer("/params/textDocument/text");
+                                self.textes.insert(
+                                    u,
+                                    texte.and_then(Value::as_str).unwrap_or("").to_string(),
+                                );
+                            }
                             premier
                         }
                         None => true,
                     },
+                    "textDocument/didChange" => {
+                        if let (Some(u), Some(c)) = (
+                            uri(&msg),
+                            msg.pointer("/params/contentChanges")
+                                .and_then(Value::as_array),
+                        ) {
+                            if let Some(t) = self.textes.get_mut(&u) {
+                                appliquer(t, c);
+                            }
+                        }
+                        true
+                    }
                     "textDocument/didClose" => match uri(&msg) {
                         Some(u) => self.fermer(conn, &u),
                         None => true,
@@ -232,6 +295,7 @@ impl Partage {
         }
         if conns.is_empty() {
             self.documents.remove(doc);
+            self.textes.remove(doc);
             true
         } else {
             false
@@ -242,7 +306,10 @@ impl Partage {
     pub fn du_processus(&mut self, msg: Value) -> Sortie {
         let mut sortie = Sortie::default();
         match (methode(&msg), msg.get("id").cloned()) {
-            (Some(_), None) => {
+            (Some(m), None) => {
+                if m == "textDocument/publishDiagnostics" {
+                    self.garder_diagnostics(&msg);
+                }
                 for c in &self.connexions {
                     sortie.vers_connexions.push((*c, msg.clone()));
                 }
@@ -281,6 +348,31 @@ impl Partage {
             (None, None) => {}
         }
         sortie
+    }
+
+    fn garder_diagnostics(&mut self, msg: &Value) {
+        let Some(u) = msg.pointer("/params/uri").and_then(Value::as_str) else {
+            return;
+        };
+        match msg.pointer("/params/diagnostics").and_then(Value::as_array) {
+            Some(d) if !d.is_empty() => {
+                self.diagnostics.insert(u.to_string(), d.clone());
+            }
+            _ => {
+                self.diagnostics.remove(u);
+            }
+        }
+    }
+
+    /// Le texte que le serveur voit du document `uri`, s'il est ouvert par une connexion.
+    pub fn texte(&self, uri: &str) -> Option<&str> {
+        self.textes.get(uri).map(String::as_str)
+    }
+
+    /// Les derniers diagnostics publiés, par document.
+    #[allow(dead_code)] // lu par `lsp_diagnostics` (T-566)
+    pub fn diagnostics(&self) -> &HashMap<String, Vec<Value>> {
+        &self.diagnostics
     }
 
     /// Documents ouverts par au moins une connexion.
@@ -514,6 +606,91 @@ mod tests {
         assert_eq!(
             p.du_processus(edit.clone()).vers_connexions,
             vec![(a, edit)]
+        );
+    }
+
+    fn ouvrir_texte(u: &str, t: &str) -> Value {
+        json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":u,"languageId":"rust","version":1,"text":t}}})
+    }
+    fn changer(u: &str, changes: Value) -> Value {
+        json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":u,"version":2},"contentChanges":changes}})
+    }
+
+    #[test]
+    fn REQ237_AC2_texte_vu_par_le_serveur_ouverture_changement_complet_et_fermeture() {
+        let mut p = Partage::default();
+        let (a, b) = (p.ajouter(), p.ajouter());
+        assert_eq!(p.texte("file:///x.rs"), None);
+        p.de_connexion(a, ouvrir_texte("file:///x.rs", "fn a() {}\n"));
+        assert_eq!(p.texte("file:///x.rs"), Some("fn a() {}\n"));
+        // Un second `didOpen` n'atteint pas le serveur : le texte vu par lui reste celui du premier.
+        p.de_connexion(b, ouvrir_texte("file:///x.rs", "autre"));
+        assert_eq!(p.texte("file:///x.rs"), Some("fn a() {}\n"));
+        let s = p.de_connexion(
+            a,
+            changer("file:///x.rs", json!([{"text": "// 1\n// 2\nfn a() {}\n"}])),
+        );
+        assert_eq!(s.vers_processus.len(), 1);
+        assert_eq!(p.texte("file:///x.rs"), Some("// 1\n// 2\nfn a() {}\n"));
+        // Changement d'un document inconnu : ignoré.
+        p.de_connexion(a, changer("file:///inconnu.rs", json!([{"text": "x"}])));
+        assert_eq!(p.texte("file:///inconnu.rs"), None);
+        // Fermé par la dernière connexion seulement.
+        let c = doc("textDocument/didClose", "file:///x.rs");
+        p.de_connexion(a, c.clone());
+        assert!(p.texte("file:///x.rs").is_some());
+        p.de_connexion(b, c);
+        assert_eq!(p.texte("file:///x.rs"), None);
+    }
+
+    #[test]
+    fn REQ237_AC2_changements_par_plages_en_unites_utf16() {
+        let mut p = Partage::default();
+        let a = p.ajouter();
+        let u = "file:///x.rs";
+        p.de_connexion(a, ouvrir_texte(u, "let é = 1;\nlet 😀 = 2;\nfin"));
+        let plage = |l1: u64, c1: u64, l2: u64, c2: u64, t: &str| json!({"range": {"start": {"line": l1, "character": c1}, "end": {"line": l2, "character": c2}}, "text": t});
+        // `é` : 1 unité ; remplace `é` (colonnes 4 à 5).
+        p.de_connexion(a, changer(u, json!([plage(0, 4, 0, 5, "e")])));
+        assert_eq!(p.texte(u), Some("let e = 1;\nlet 😀 = 2;\nfin"));
+        // 😀 : 2 unités ; `= 2` commence à la colonne 7.
+        p.de_connexion(a, changer(u, json!([plage(1, 7, 1, 8, "==")])));
+        assert_eq!(p.texte(u), Some("let e = 1;\nlet 😀 == 2;\nfin"));
+        // Plusieurs changements dans l'ordre, un insert, une plage sur deux lignes, une position au-delà de la ligne.
+        p.de_connexion(
+            a,
+            changer(
+                u,
+                json!([
+                    plage(2, 0, 2, 0, "// "),
+                    plage(0, 10, 1, 0, "\n"),
+                    plage(2, 99, 2, 99, "!")
+                ]),
+            ),
+        );
+        assert_eq!(p.texte(u), Some("let e = 1;\nlet 😀 == 2;\n// fin!"));
+    }
+
+    #[test]
+    fn REQ237_AC2_derniers_diagnostics_publies_par_document() {
+        let mut p = Partage::default();
+        p.ajouter();
+        let pub_ = |u: &str, d: Value| json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":u,"diagnostics":d}});
+        let d1 = json!([{"message": "un", "severity": 1}]);
+        p.du_processus(pub_("file:///a.rs", d1.clone()));
+        p.du_processus(pub_("file:///b.rs", json!([{"message": "deux"}])));
+        assert_eq!(p.diagnostics().len(), 2);
+        assert_eq!(
+            p.diagnostics()["file:///a.rs"],
+            d1.as_array().unwrap().clone()
+        );
+        // La dernière publication remplace ; une liste vide retire le document.
+        p.du_processus(pub_("file:///a.rs", json!([{"message": "trois"}])));
+        assert_eq!(p.diagnostics()["file:///a.rs"][0]["message"], "trois");
+        p.du_processus(pub_("file:///a.rs", json!([])));
+        assert_eq!(
+            p.diagnostics().keys().collect::<Vec<_>>(),
+            vec!["file:///b.rs"]
         );
     }
 }

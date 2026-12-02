@@ -1,0 +1,93 @@
+{
+  "general": {
+    "markdown": {
+      "parser": "marked"
+    }
+  },
+  "textDocument": {
+    "completion": {
+      "completionItem": {
+        "snippetSupport": true,
+        "documentationFormat": [
+          "markdown",
+          "plaintext"
+        ],
+        "insertReplaceSupport": false
+      },
+      "completionList": {
+        "itemDefaults": [
+          "commitCharacters",
+          "editRange",
+          "insertTextFormat"
+        ]
+      },
+      "completionItemKind": {
+        "valueSet": []
+      },
+      "contextSupport": true
+    },
+    "hover": {
+      "contentFormat": [
+        "markdown",
+        "plaintext"
+      ]
+    },
+    "formatting": {},
+    "rename": {},
+    "signatureHelp": {
+      "contextSupport": true,
+      "signatureInformation": {
+        "documentationFormat": [
+          "markdown",
+          "plaintext"
+        ],
+        "parameterInformation": {
+          "labelOffsetSupport": true
+        },
+        "activeParameterSupport": true
+      }
+    },
+    "definition": {},
+    "declaration": {},
+    "implementation": {},
+    "typeDefinition": {},
+    "references": {},
+    "publishDiagnostics": {
+      "versionSupport": true
+    },
+    "codeAction": {
+      "codeActionLiteralSupport": {
+        "codeActionKind": {
+          "valueSet": [
+            "",
+            "quickfix",
+            "refactor",
+            "refactor.extract",
+            "refactor.inline",
+            "refactor.rewrite",
+            "source",
+            "source.organizeImports"
+          ]
+        }
+      },
+      "isPreferredSupport": true,
+      "disabledSupport": true,
+      "resolveSupport": {
+        "properties": [
+          "edit"
+        ]
+      },
+      "dataSupport": true
+    },
+    "rangeFormatting": {}
+  },
+  "window": {
+    "showMessage": {}
+  },
+  "workspace": {
+    "applyEdit": true,
+    "workspaceEdit": {
+      "documentChanges": true
+    }
+  }
+}

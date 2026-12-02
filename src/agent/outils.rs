@@ -9,6 +9,8 @@ use super::outils_config;
 use super::provider::DefOutil;
 use super::reglages::{self, Erreur, Reglages};
 use super::web;
+use crate::lsp::client;
+use crate::lsp::processus::Gestionnaire as GestionnaireLsp;
 use crate::{connaissance, fichiers, recherche};
 
 use serde_json::{json, Value};
@@ -56,6 +58,8 @@ pub struct Contexte {
     pub limites: Limites,
     pub agents: Arc<Agents>,
     pub reglages: Arc<Reglages>,
+    /// Les processus des serveurs de langage, partagés avec les pages (REQ-237, DEC-142).
+    pub lsp: Arc<GestionnaireLsp>,
 }
 
 fn ok(contenu: String) -> Resultat {
@@ -221,6 +225,16 @@ fn schema_whiteboard() -> Value {
     })
 }
 
+/// Les arguments qui désignent un symbole : un fichier, puis une position ou un nom (REQ-237).
+fn lsp_proprietes() -> Value {
+    json!({
+        "path": {"type": "string", "description": "File path, relative to the project"},
+        "line": {"type": "integer", "minimum": 1, "description": "Line, starting at 1; with column"},
+        "column": {"type": "integer", "minimum": 1, "description": "Column in characters, starting at 1, as in the results of grep; with line"},
+        "symbol": {"type": "string", "description": "Name of a symbol of the file, instead of line and column; an error lists the candidates if several symbols have this name"},
+    })
+}
+
 pub fn definitions() -> Vec<DefOutil> {
     let texte = |d: &str| json!({"type": "string", "description": d});
     let entier = |d: &str| json!({"type": "integer", "description": d});
@@ -296,6 +310,24 @@ pub fn definitions() -> Vec<DefOutil> {
             "Fetch an http(s) page and return its text without HTML tags.",
             json!({"url": texte("Page address")}),
             &["url"],
+        ),
+        def(
+            "lsp_definition",
+            "Find where the symbol at a position (or with a name) is defined, with the language server of the file (started if needed). Returns one location per line: path:line:column: text of the line. Paths are relative to the project, absolute outside it (the standard library, for example).",
+            lsp_proprietes(),
+            &["path"],
+        ),
+        def(
+            "lsp_implementation",
+            "Find the implementations of the trait, interface or method at a position (or with a name), with the language server of the file (started if needed). Returns one location per line: path:line:column: text of the line.",
+            lsp_proprietes(),
+            &["path"],
+        ),
+        def(
+            "lsp_hover",
+            "Give the type and the documentation of the symbol at a position (or with a name), as the language server of the file (started if needed) writes them, in markdown.",
+            lsp_proprietes(),
+            &["path"],
         ),
         def(
             "list_agents",
@@ -413,7 +445,7 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
     }
     let cle = match nom {
         "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write" | "kanban_read"
-        | "kanban_write" => "path",
+        | "kanban_write" | "lsp_definition" | "lsp_implementation" | "lsp_hover" => "path",
         "bash" => "command",
         "glob" | "grep" => "pattern",
         "websearch" => "query",
@@ -571,6 +603,9 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
         "webfetch" => web::recuperer(&ctx.client, requis(a, "url")?, ctx.limites.web)
             .await
             .map(ok),
+        "lsp_definition" | "lsp_implementation" | "lsp_hover" => {
+            lsp_position(nom, a, ctx).await.map(ok)
+        }
         "knowledge_list" => connaissance_lister(ctx).map(ok),
         "knowledge_search" => connaissance_chercher(requis(a, "query")?, &a["collections"], ctx)
             .await
@@ -582,6 +617,40 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
             None => Err(format!("Unknown tool: {nom}.")),
         },
     }
+}
+
+/// Les outils `lsp_definition`, `lsp_implementation` et `lsp_hover` (REQ-237) : une requête au
+/// serveur de langage du fichier, à la position désignée.
+async fn lsp_position(nom: &str, a: &Value, ctx: &Contexte) -> Result<String, String> {
+    let (methode, aucun) = match nom {
+        "lsp_definition" => ("textDocument/definition", "No definition found."),
+        "lsp_implementation" => ("textDocument/implementation", "No implementation found."),
+        _ => ("textDocument/hover", "No hover information."),
+    };
+    let chemin = requis(a, "path")?;
+    let mut c =
+        client::Client::ouvrir(&ctx.lsp, &ctx.projet, ctx.reglages.dossier(), chemin).await?;
+    let doc = c.document()?;
+    let reponse = async {
+        let position = c.position(&doc, a).await?;
+        c.demander(
+            methode,
+            json!({"textDocument": {"uri": doc.uri}, "position": position}),
+        )
+        .await
+    }
+    .await;
+    c.fermer(&doc);
+    let reponse = reponse?;
+    if nom == "lsp_hover" {
+        return Ok(client::survol(&reponse));
+    }
+    let lignes = c.emplacements(&reponse);
+    Ok(if lignes.is_empty() {
+        aucun.to_string()
+    } else {
+        lignes.join("\n")
+    })
 }
 
 /// Outil `knowledge_list` : une ligne par collection, sans requête au provider de la base.
@@ -830,7 +899,7 @@ fn sauver_agent(a: &Value, ctx: &Contexte) -> Result<String, String> {
     .to_string())
 }
 
-fn phrase(e: fichiers::Erreur) -> String {
+pub(crate) fn phrase(e: fichiers::Erreur) -> String {
     use fichiers::Erreur::*;
     match e {
         Interdit => "The path is outside the project.".into(),
@@ -1065,6 +1134,7 @@ mod tests {
             client: reqwest::Client::new(),
             limites: Limites::default(),
             agents: agents.clone(),
+            lsp: Arc::new(GestionnaireLsp::new(Arc::default(), projet.join("cfg-lsp"))),
             reglages,
         }
     }
@@ -1131,6 +1201,9 @@ mod tests {
                 "grep",
                 "websearch",
                 "webfetch",
+                "lsp_definition",
+                "lsp_implementation",
+                "lsp_hover",
                 "list_agents",
                 "save_agent",
                 "subagent",

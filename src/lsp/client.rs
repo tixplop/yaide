@@ -1,0 +1,691 @@
+//! Client LSP des outils `lsp_*` (REQ-237, DEC-142) : une `Connexion` au processus partagé du
+//! serveur de langage, comme celle d'une page, dont l'outil se sert le temps d'un appel.
+
+use crate::agent::outils::phrase;
+use crate::environnements;
+use crate::fichiers;
+use crate::lsp::processus::{serveur_pour, Connexion, Echec, Environnement, Gestionnaire, Serveur};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Délai d'une réponse du serveur.
+const DELAI: Duration = Duration::from_secs(60);
+
+/// Les capacités de l'`initialize`, celles qu'envoie la page (`web/src/lsp.js`, comparées par un test).
+const CAPACITES: &str = include_str!("capacites.json");
+
+const SERVEURS: &str = ".rs (rust-analyzer), .js .ts (typescript-language-server), .c .cpp (clangd), .java (jdtls), .py (pyright), .go (gopls)";
+
+const GENRES: [&str; 26] = [
+    "file",
+    "module",
+    "namespace",
+    "package",
+    "class",
+    "method",
+    "property",
+    "field",
+    "constructor",
+    "enum",
+    "interface",
+    "function",
+    "variable",
+    "constant",
+    "string",
+    "number",
+    "boolean",
+    "array",
+    "object",
+    "key",
+    "null",
+    "enum member",
+    "struct",
+    "event",
+    "operator",
+    "type parameter",
+];
+
+/// Le genre d'un symbole (1 à 26 du protocole) en un mot.
+pub fn genre(sorte: u64) -> &'static str {
+    GENRES
+        .get((sorte as usize).wrapping_sub(1))
+        .copied()
+        .unwrap_or("symbol")
+}
+
+fn sans_point(m: &str) -> &str {
+    m.trim_end().trim_end_matches('.')
+}
+
+fn sans_serveur(chemin: &str) -> String {
+    let cible = match Path::new(chemin).extension().and_then(|e| e.to_str()) {
+        Some(e) => format!(".{e} files"),
+        None => "this file".to_string(),
+    };
+    format!("No language server for {cible}. Language servers: {SERVEURS}.")
+}
+
+fn installation_impossible(e: &Echec) -> String {
+    match &e.programme {
+        Some(p) => format!("{p} could not be installed: {}.", sans_point(&e.raison)),
+        None => format!("{}.", sans_point(&e.raison)),
+    }
+}
+
+fn sans_reponse(serveur: &str) -> String {
+    format!("{serveur} did not answer within {} s.", DELAI.as_secs())
+}
+
+fn sans_capacite(serveur: &str, operation: &str) -> String {
+    format!("{serveur} does not support {operation}.")
+}
+
+fn refus(serveur: &str, message: &str) -> String {
+    format!("{serveur}: {}.", sans_point(message))
+}
+
+/// La clé de capacité du serveur et le nom de l'opération pour les messages, d'une méthode.
+fn capacite(methode: &str) -> Option<(&'static str, &'static str)> {
+    Some(match methode {
+        "textDocument/definition" => ("definitionProvider", "definition"),
+        "textDocument/implementation" => ("implementationProvider", "implementation"),
+        "textDocument/hover" => ("hoverProvider", "hover"),
+        "textDocument/documentSymbol" => ("documentSymbolProvider", "document symbols"),
+        _ => return None,
+    })
+}
+
+/// La racine du fichier `rel` du projet : le projet ou le worktree qui le contient, et le reste
+/// du chemin dans cette racine. Même règle pour la page (`ws_lsp`) et les outils.
+pub fn racine_du_fichier(projet: &Path, rel: &str) -> Result<(PathBuf, String), fichiers::Erreur> {
+    let (dossier, reste) = fichiers::aiguiller(projet, rel, &mut None)?;
+    fichiers::resoudre(&dossier, &reste)?;
+    Ok((dossier.canonicalize()?, reste))
+}
+
+/// L'environnement par défaut de l'utilisateur : son nom et ses variables.
+fn environnement_par_defaut(config: &Path) -> Option<Environnement> {
+    environnements::lister(&config.join("environnements.json"))
+        .ok()?
+        .into_iter()
+        .find(|e| e.defaut)
+        .map(|e| (e.nom, e.variables.0))
+}
+
+/// Comme `encodeURIComponent` de la page, pour que les deux écrivent la même adresse.
+fn encoder(segment: &str) -> String {
+    segment
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+fn uri_de(racine_uri: &str, reste: &str) -> String {
+    let segments: Vec<String> = reste
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(encoder)
+        .collect();
+    format!(
+        "{}/{}",
+        racine_uri.trim_end_matches('/'),
+        segments.join("/")
+    )
+}
+
+fn language_id(chemin: &str) -> &'static str {
+    match Path::new(chemin).extension().and_then(|e| e.to_str()) {
+        Some("rs") => "rust",
+        Some("js" | "mjs" | "cjs") => "javascript",
+        Some("jsx") => "javascriptreact",
+        Some("ts" | "mts" | "cts") => "typescript",
+        Some("tsx") => "typescriptreact",
+        Some("c" | "h") => "c",
+        Some("cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx") => "cpp",
+        Some("java") => "java",
+        Some("py" | "pyi") => "python",
+        Some("go") => "go",
+        _ => "plaintext",
+    }
+}
+
+/// Les lignes d'un texte, comme les compte le protocole.
+fn lignes(texte: &str) -> impl Iterator<Item = &str> {
+    texte.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l))
+}
+
+/// Ligne et colonne (à partir de 1, en caractères) → position du protocole (ligne depuis 0,
+/// caractère en unités UTF-16). Erreur : la position est hors du texte.
+pub fn vers_lsp(texte: &str, ligne: usize, colonne: usize) -> Result<(u32, u32), String> {
+    let hors = || format!("Position {ligne}:{colonne} is outside the file.");
+    let l = lignes(texte).nth(ligne.checked_sub(1).ok_or_else(hors)?);
+    let l = l.ok_or_else(hors)?;
+    let avant = colonne.checked_sub(1).ok_or_else(hors)?;
+    if avant > l.chars().count() {
+        return Err(hors());
+    }
+    let car: usize = l.chars().take(avant).map(char::len_utf16).sum();
+    Ok(((ligne - 1) as u32, car as u32))
+}
+
+/// Caractère du protocole (UTF-16) dans `ligne` → colonne à partir de 1, en caractères.
+pub fn depuis_lsp(ligne: &str, caractere: u64) -> usize {
+    let (mut unites, mut n) = (0, 0);
+    for c in ligne.chars() {
+        if unites >= caractere {
+            break;
+        }
+        unites += c.len_utf16() as u64;
+        n += 1;
+    }
+    n + 1
+}
+
+struct Symbole {
+    nom: String,
+    sorte: u64,
+    ligne: u64,
+    caractere: u64,
+}
+
+/// Les symboles d'une réponse `documentSymbol` (hiérarchique ou à plat), dans l'ordre du fichier.
+fn symboles(reponse: &Value) -> Vec<Symbole> {
+    fn visiter(liste: &[Value], sortie: &mut Vec<Symbole>) {
+        for s in liste {
+            let debut = s
+                .pointer("/selectionRange/start")
+                .or_else(|| s.pointer("/location/range/start"));
+            if let (Some(nom), Some(d)) = (s["name"].as_str(), debut) {
+                sortie.push(Symbole {
+                    nom: nom.to_string(),
+                    sorte: s["kind"].as_u64().unwrap_or(0),
+                    ligne: d["line"].as_u64().unwrap_or(0),
+                    caractere: d["character"].as_u64().unwrap_or(0),
+                });
+            }
+            if let Some(enfants) = s["children"].as_array() {
+                visiter(enfants, sortie);
+            }
+        }
+    }
+    let mut sortie = Vec::new();
+    if let Some(l) = reponse.as_array() {
+        visiter(l, &mut sortie);
+    }
+    sortie
+}
+
+/// La position LSP du symbole `nom` d'une réponse `documentSymbol`. Erreur : aucun symbole de
+/// ce nom, ou plusieurs (listés avec leur ligne et leur colonne).
+fn position_du_symbole(
+    reponse: &Value,
+    texte: &str,
+    nom: &str,
+    chemin: &str,
+) -> Result<Value, String> {
+    let trouves: Vec<Symbole> = symboles(reponse)
+        .into_iter()
+        .filter(|s| s.nom == nom)
+        .collect();
+    match trouves.as_slice() {
+        [] => Err(format!("No symbol named {nom} in {chemin}.")),
+        [s] => Ok(json!({"line": s.ligne, "character": s.caractere})),
+        _ => {
+            let liste: Vec<String> = trouves
+                .iter()
+                .map(|s| {
+                    let l = lignes(texte).nth(s.ligne as usize).unwrap_or("");
+                    format!(
+                        "{} ({}) {}:{}",
+                        s.nom,
+                        genre(s.sorte),
+                        s.ligne + 1,
+                        depuis_lsp(l, s.caractere)
+                    )
+                })
+                .collect();
+            Err(format!(
+                "Several symbols named {nom} in {chemin}; give line and column of one:\n{}",
+                liste.join("\n")
+            ))
+        }
+    }
+}
+
+/// La réponse du client à une requête du serveur (DEC-142).
+fn reponse_au_serveur(requete: &Value) -> Value {
+    let id = requete["id"].clone();
+    match requete["method"].as_str() {
+        Some("workspace/configuration") => {
+            let n = requete
+                .pointer("/params/items")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            json!({"jsonrpc": "2.0", "id": id, "result": vec![Value::Null; n]})
+        }
+        Some("client/registerCapability" | "window/workDoneProgress/create") => {
+            json!({"jsonrpc": "2.0", "id": id, "result": null})
+        }
+        _ => {
+            json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not found"}})
+        }
+    }
+}
+
+/// Le texte d'un survol, tel que le serveur l'écrit ; `No hover information.` s'il est vide.
+pub fn survol(reponse: &Value) -> String {
+    fn texte(c: &Value) -> String {
+        match c {
+            Value::String(s) => s.clone(),
+            Value::Array(l) => l.iter().map(texte).collect::<Vec<_>>().join("\n\n"),
+            Value::Object(o) => match (o.get("language").and_then(Value::as_str), o.get("value")) {
+                (Some(l), Some(v)) => format!("```{l}\n{}\n```", v.as_str().unwrap_or("")),
+                (None, Some(v)) => v.as_str().unwrap_or("").to_string(),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        }
+    }
+    let t = texte(&reponse["contents"]);
+    if t.trim().is_empty() {
+        "No hover information.".to_string()
+    } else {
+        t
+    }
+}
+
+/// Un document vu par le serveur le temps d'un appel.
+pub struct Document {
+    pub uri: String,
+    pub texte: String,
+    /// Ouvert par l'outil : il le ferme ensuite. Sinon une page l'a ouvert.
+    ouvert: bool,
+}
+
+/// La connexion d'un outil au serveur de langage d'un fichier.
+pub struct Client {
+    connexion: Connexion,
+    serveur: &'static Serveur,
+    /// Le projet, tel que les chemins rendus s'y rapportent.
+    projet: PathBuf,
+    racine: PathBuf,
+    racine_uri: String,
+    capacites: Value,
+    suivant: u64,
+    /// Le fichier de l'appel : son chemin donné, et son reste dans la racine.
+    chemin: String,
+    reste: String,
+}
+
+impl Client {
+    /// Se connecte au serveur du fichier `chemin` (relatif au projet), lancé et installé au
+    /// besoin, et l'initialise. Erreur : le message à rendre au modèle.
+    pub async fn ouvrir(
+        lsp: &Gestionnaire,
+        projet: &Path,
+        config: &Path,
+        chemin: &str,
+    ) -> Result<Client, String> {
+        let serveur = serveur_pour(chemin).ok_or_else(|| sans_serveur(chemin))?;
+        let (p, c) = (projet.to_path_buf(), chemin.to_string());
+        let (racine, reste) = tokio::task::spawn_blocking(move || racine_du_fichier(&p, &c))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(phrase)?;
+        let (suivi, _progres) = tokio::sync::mpsc::unbounded_channel();
+        let connexion = lsp
+            .connecter(&racine, serveur, environnement_par_defaut(config), &suivi)
+            .await
+            .map_err(|e| installation_impossible(&e))?;
+        let racine_uri =
+            url::Url::from_file_path(&racine).map_or_else(|_| String::new(), String::from);
+        let mut client = Client {
+            connexion,
+            serveur,
+            projet: projet.canonicalize().unwrap_or(projet.to_path_buf()),
+            racine,
+            racine_uri,
+            capacites: Value::Null,
+            suivant: 0,
+            chemin: chemin.to_string(),
+            reste,
+        };
+        let capacites: Value = serde_json::from_str(CAPACITES).map_err(|e| e.to_string())?;
+        let rep = client
+            .requete(
+                "initialize",
+                json!({
+                    "processId": null,
+                    "clientInfo": {"name": "yaide"},
+                    "rootUri": client.racine_uri,
+                    "capabilities": capacites,
+                }),
+            )
+            .await?;
+        client.capacites = rep["capabilities"].clone();
+        client
+            .connexion
+            .envoyer(json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
+        Ok(client)
+    }
+
+    /// Une requête et sa réponse, au plus 60 s ; les requêtes du serveur reçoivent leur réponse.
+    async fn requete(&mut self, methode: &str, params: Value) -> Result<Value, String> {
+        self.suivant += 1;
+        let id = json!(self.suivant);
+        let nom = self.serveur.nom;
+        self.connexion
+            .envoyer(json!({"jsonrpc": "2.0", "id": id, "method": methode, "params": params}));
+        let attente = async {
+            loop {
+                let Some(m) = self.connexion.recu.recv().await else {
+                    return Err(format!("{nom} stopped before it answered."));
+                };
+                match (m.get("method"), m.get("id")) {
+                    (Some(_), Some(_)) => self.connexion.envoyer(reponse_au_serveur(&m)),
+                    (None, Some(r)) if *r == id => return Ok(m),
+                    _ => {}
+                }
+            }
+        };
+        let Ok(rep) = tokio::time::timeout(DELAI, attente).await else {
+            self.connexion.envoyer(
+                json!({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": id}}),
+            );
+            return Err(sans_reponse(nom));
+        };
+        let rep = rep?;
+        match rep.pointer("/error/message").and_then(Value::as_str) {
+            Some(m) => Err(refus(nom, m)),
+            None => Ok(rep["result"].clone()),
+        }
+    }
+
+    /// Comme `requete`, après avoir vérifié que le serveur sait faire cette opération.
+    pub async fn demander(&mut self, methode: &str, params: Value) -> Result<Value, String> {
+        if let Some((cle, operation)) = capacite(methode) {
+            if matches!(
+                self.capacites.get(cle),
+                None | Some(Value::Null | Value::Bool(false))
+            ) {
+                return Err(sans_capacite(self.serveur.nom, operation));
+            }
+        }
+        self.requete(methode, params).await
+    }
+
+    /// Le fichier de l'appel, tel que le serveur le voit : le texte de l'onglet d'une page si
+    /// elle l'a ouvert, sinon le disque, que l'outil ouvre auprès du serveur (`fermer`).
+    pub fn document(&self) -> Result<Document, String> {
+        let uri = uri_de(&self.racine_uri, &self.reste);
+        if let Some(texte) = self.connexion.texte(&uri) {
+            return Ok(Document {
+                uri,
+                texte,
+                ouvert: false,
+            });
+        }
+        let (texte, _) = fichiers::lire(&self.racine, &self.reste).map_err(phrase)?;
+        self.connexion.envoyer(json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {"textDocument": {
+                "uri": uri,
+                "languageId": language_id(&self.chemin),
+                "version": 1,
+                "text": texte,
+            }},
+        }));
+        Ok(Document {
+            uri,
+            texte,
+            ouvert: true,
+        })
+    }
+
+    /// Ferme le document que `document` a ouvert.
+    pub fn fermer(&self, doc: &Document) {
+        if doc.ouvert {
+            self.connexion.envoyer(json!({
+                "jsonrpc": "2.0",
+                "method": "textDocument/didClose",
+                "params": {"textDocument": {"uri": doc.uri}},
+            }));
+        }
+    }
+
+    /// La position LSP désignée par `line` et `column`, ou par `symbol` (cherché dans les
+    /// symboles du fichier).
+    pub async fn position(&mut self, doc: &Document, a: &Value) -> Result<Value, String> {
+        let entier = |c: &str| a[c].as_u64().filter(|n| *n >= 1);
+        if let (Some(l), Some(c)) = (entier("line"), entier("column")) {
+            let (ligne, car) = vers_lsp(&doc.texte, l as usize, c as usize)?;
+            return Ok(json!({"line": ligne, "character": car}));
+        }
+        let Some(nom) = a["symbol"].as_str().filter(|n| !n.is_empty()) else {
+            return Err("Give line and column, or symbol.".to_string());
+        };
+        let rep = self
+            .demander(
+                "textDocument/documentSymbol",
+                json!({"textDocument": {"uri": doc.uri}}),
+            )
+            .await?;
+        position_du_symbole(&rep, &doc.texte, nom, &self.chemin)
+    }
+
+    /// Les emplacements d'une réponse (`Location`, liste de `Location` ou de `LocationLink`),
+    /// un par ligne : `chemin:ligne:colonne: texte de la ligne`.
+    pub fn emplacements(&self, reponse: &Value) -> Vec<String> {
+        let liste = match reponse {
+            Value::Array(l) => l.clone(),
+            Value::Object(_) => vec![reponse.clone()],
+            _ => Vec::new(),
+        };
+        let mut textes: HashMap<String, Option<String>> = HashMap::new();
+        let mut sortie = Vec::new();
+        for e in &liste {
+            let uri = e["uri"].as_str().or_else(|| e["targetUri"].as_str());
+            let debut = e
+                .pointer("/range/start")
+                .or_else(|| e.pointer("/targetSelectionRange/start"));
+            let (Some(uri), Some(debut)) = (uri, debut) else {
+                continue;
+            };
+            let texte = textes
+                .entry(uri.to_string())
+                .or_insert_with(|| self.lire(uri))
+                .as_deref()
+                .unwrap_or("");
+            let ligne = debut["line"].as_u64().unwrap_or(0);
+            let l = lignes(texte).nth(ligne as usize).unwrap_or("");
+            let colonne = depuis_lsp(l, debut["character"].as_u64().unwrap_or(0));
+            sortie.push(
+                format!("{}:{}:{colonne}: {l}", self.afficher(uri), ligne + 1)
+                    .trim_end()
+                    .to_string(),
+            );
+        }
+        sortie
+    }
+
+    /// Le texte d'un document : celui d'une page qui l'a ouvert, sinon celui du disque.
+    fn lire(&self, uri: &str) -> Option<String> {
+        self.connexion.texte(uri).or_else(|| {
+            let chemin = url::Url::parse(uri).ok()?.to_file_path().ok()?;
+            std::fs::read_to_string(chemin).ok()
+        })
+    }
+
+    /// Le chemin d'un document : relatif au projet, absolu en dehors.
+    fn afficher(&self, uri: &str) -> String {
+        let Some(chemin) = url::Url::parse(uri)
+            .ok()
+            .and_then(|u| u.to_file_path().ok())
+        else {
+            return uri.to_string();
+        };
+        match chemin.strip_prefix(&self.projet) {
+            Ok(r) => r.display().to_string(),
+            Err(_) => chemin.display().to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(non_snake_case)]
+    use super::*;
+
+    #[test]
+    fn REQ237_AC3_positions_en_caracteres_vers_utf16_et_retour() {
+        // `let é = aide();` colonne 9 (le `a`) : é compte 1 en UTF-16, caractère 8.
+        assert_eq!(vers_lsp("fn x() {}\nlet é = aide();\n", 2, 9), Ok((1, 8)));
+        // 😀 compte 2 : caractère 9 pour la colonne 9.
+        assert_eq!(vers_lsp("let 😀 = aide();", 1, 9), Ok((0, 9)));
+        // Fin de ligne permise, au-delà refusée ; ligne 0 ou colonne 0 refusées.
+        assert_eq!(vers_lsp("ab\r\ncd", 1, 3), Ok((0, 2)));
+        assert_eq!(vers_lsp("ab\r\ncd", 2, 1), Ok((1, 0)));
+        assert!(vers_lsp("ab", 1, 4).is_err());
+        assert!(vers_lsp("ab", 2, 1).is_err());
+        assert!(vers_lsp("ab", 0, 1).is_err());
+        assert!(vers_lsp("ab", 1, 0).is_err());
+        // Retour : la colonne rendue compte les caractères.
+        assert_eq!(depuis_lsp("let é = aide();", 8), 9);
+        assert_eq!(depuis_lsp("let 😀 = aide();", 9), 9);
+        assert_eq!(depuis_lsp("ab", 99), 3);
+    }
+
+    fn symbole(nom: &str, sorte: u64, ligne: u64, car: u64, enfants: Value) -> Value {
+        let p = json!({"line": ligne, "character": car});
+        json!({"name": nom, "kind": sorte, "children": enfants,
+            "range": {"start": p, "end": p}, "selectionRange": {"start": p, "end": p}})
+    }
+
+    const TEXTE: &str = "struct Outils;\nimpl Outils {\n    pub fn aide() {}\n}\nfn libre() {}\n";
+
+    #[test]
+    fn REQ237_AC3_symbole_cherche_par_nom_imbrique_deux_symboles_absent() {
+        let imbrique = json!([
+            symbole("Outils", 23, 0, 7, json!([])),
+            symbole(
+                "Outils",
+                2,
+                1,
+                5,
+                json!([symbole("aide", 6, 2, 11, json!([]))])
+            ),
+            symbole("libre", 12, 4, 3, json!([])),
+        ]);
+        // Un seul `aide`, dans l'`impl` : la position que rend `documentSymbol`.
+        assert_eq!(
+            position_du_symbole(&imbrique, TEXTE, "aide", "src/main.rs"),
+            Ok(json!({"line": 2, "character": 11}))
+        );
+        // Deux `Outils` : l'erreur les liste avec leur ligne et leur colonne (depuis 1).
+        let e = position_du_symbole(&imbrique, TEXTE, "Outils", "src/main.rs").unwrap_err();
+        assert!(
+            e.contains("Several symbols named Outils in src/main.rs"),
+            "{e}"
+        );
+        assert!(
+            e.ends_with("\nOutils (struct) 1:8\nOutils (module) 2:6"),
+            "{e}"
+        );
+        // Absent.
+        assert_eq!(
+            position_du_symbole(&imbrique, TEXTE, "absent", "src/main.rs"),
+            Err("No symbol named absent in src/main.rs.".to_string())
+        );
+        // Forme à plat (`SymbolInformation`).
+        let plat = json!([{"name": "libre", "kind": 12, "location": {"uri": "file:///x", "range": {"start": {"line": 4, "character": 3}, "end": {"line": 4, "character": 8}}}}]);
+        assert_eq!(
+            position_du_symbole(&plat, TEXTE, "libre", "a.rs"),
+            Ok(json!({"line": 4, "character": 3}))
+        );
+        assert_eq!(genre(12), "function");
+        assert_eq!(genre(6), "method");
+        assert_eq!(genre(99), "symbol");
+    }
+
+    #[test]
+    fn REQ237_AC7_messages_sans_serveur_installation_impossible_delai_capacite_et_refus() {
+        assert_eq!(
+            sans_serveur("notes.md"),
+            "No language server for .md files. Language servers: .rs (rust-analyzer), .js .ts (typescript-language-server), .c .cpp (clangd), .java (jdtls), .py (pyright), .go (gopls)."
+        );
+        assert!(sans_serveur("Makefile").starts_with("No language server for this file."));
+        let echec = Echec {
+            raison: "téléchargement impossible : connexion refusée".into(),
+            programme: Some("rust-analyzer".into()),
+        };
+        assert_eq!(
+            installation_impossible(&echec),
+            "rust-analyzer could not be installed: téléchargement impossible : connexion refusée."
+        );
+        let sans_programme = Echec {
+            raison: "rust-analyzer est introuvable.".into(),
+            programme: None,
+        };
+        assert_eq!(
+            installation_impossible(&sans_programme),
+            "rust-analyzer est introuvable."
+        );
+        assert_eq!(
+            sans_reponse("rust-analyzer"),
+            "rust-analyzer did not answer within 60 s."
+        );
+        assert_eq!(
+            sans_capacite("rust-analyzer", "implementation"),
+            "rust-analyzer does not support implementation."
+        );
+        assert_eq!(refus("rust-analyzer", "boom"), "rust-analyzer: boom.");
+        assert_eq!(refus("rust-analyzer", "boom."), "rust-analyzer: boom.");
+    }
+
+    #[test]
+    fn REQ237_AC1_reponses_aux_requetes_du_serveur() {
+        let r = |m: &str, p: Value| reponse_au_serveur(&json!({"id": 7, "method": m, "params": p}));
+        assert_eq!(
+            r("workspace/configuration", json!({"items": [{}, {}]}))["result"],
+            json!([null, null])
+        );
+        assert_eq!(
+            r("client/registerCapability", json!({}))["result"],
+            Value::Null
+        );
+        assert_eq!(
+            r("window/workDoneProgress/create", json!({}))["result"],
+            Value::Null
+        );
+        let e = r("workspace/inconnue", json!({}));
+        assert_eq!(e["error"]["code"], -32601);
+        assert_eq!(e["id"], 7);
+    }
+
+    #[test]
+    fn REQ237_AC1_uri_comme_la_page_et_survol_tel_quel() {
+        assert_eq!(
+            uri_de("file:///p/", "src/a b/é.rs"),
+            "file:///p/src/a%20b/%C3%A9.rs"
+        );
+        assert_eq!(uri_de("file:///p", "x(1)!.rs"), "file:///p/x(1)!.rs");
+        let md = json!({"contents": {"kind": "markdown", "value": "```rust\nfn a()\n```"}});
+        assert_eq!(survol(&md), "```rust\nfn a()\n```");
+        assert_eq!(survol(&json!({"contents": "texte"})), "texte");
+        assert_eq!(
+            survol(&json!({"contents": [{"language": "rust", "value": "fn a()"}, "doc"]})),
+            "```rust\nfn a()\n```\n\ndoc"
+        );
+        assert_eq!(survol(&json!({"contents": ""})), "No hover information.");
+        assert_eq!(survol(&Value::Null), "No hover information.");
+    }
+}

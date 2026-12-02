@@ -220,6 +220,19 @@ impl Connexion {
         let sortie = i.partage.de_connexion(self.conn, msg);
         self.processus.envoyer(&i, sortie);
     }
+
+    /// Le texte que le serveur voit du document `uri`, s'il est ouvert (REQ-237).
+    pub fn texte(&self, uri: &str) -> Option<String> {
+        let i = self.processus.interne.lock().unwrap();
+        i.partage.texte(uri).map(String::from)
+    }
+
+    /// Les derniers diagnostics publiés par le serveur, par document (REQ-237).
+    #[allow(dead_code)] // lu par `lsp_diagnostics` (T-566)
+    pub fn diagnostics(&self) -> HashMap<String, Vec<Value>> {
+        let i = self.processus.interne.lock().unwrap();
+        i.partage.diagnostics().clone()
+    }
 }
 
 impl Drop for Connexion {

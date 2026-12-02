@@ -5,7 +5,8 @@
 // `exit` quitte avec 0. Toute autre requête rend { echo: <méthode>, params } ; la requête `yaide/quitter` fait
 // quitter le processus avec le code 1.
 // Réglages (REFACTORING, REQ-230, REQ-231) : FAUX_LSP_CAPACITES (JSON) : capacités rendues par `initialize` ;
-// FAUX_LSP_REPONSES (JSON) : méthode → résultat rendu à la place de l'écho. `workspace/executeCommand` dont le premier argument est un
+// FAUX_LSP_REPONSES (JSON) : méthode → résultat rendu à la place de l'écho (`$RACINE` y devient le `rootUri` de l'`initialize`) ;
+// FAUX_LSP_ERREURS (JSON) : méthode → message d'une erreur rendue à la place du résultat (REQ-237). `workspace/executeCommand` dont le premier argument est un
 // `WorkspaceEdit` envoie `workspace/applyEdit` avec lui, note la réponse reçue ({ evt: "reponse", id, result }), puis répond à la commande.
 import fs from "node:fs";
 import path from "node:path";
@@ -21,6 +22,8 @@ noter({ evt: "lancement", programme: path.basename(process.argv[1]), args: proce
 
 const CAPACITES = JSON.parse(process.env.FAUX_LSP_CAPACITES ?? "{}");
 const REPONSES = JSON.parse(process.env.FAUX_LSP_REPONSES ?? "{}");
+const ERREURS = JSON.parse(process.env.FAUX_LSP_ERREURS ?? "{}");
+let racine = "";
 const commandes = new Map(); // id de l'applyEdit → id de la commande en attente
 
 function traiter(m) {
@@ -54,12 +57,14 @@ function traiter(m) {
     });
   }
   if (m.id === undefined || m.method === undefined) return;
-  if (m.method === "initialize") envoyer({ id: m.id, result: { capabilities: CAPACITES } });
+  if (m.method === "initialize") racine = m.params?.rootUri ?? "";
+  if (m.method in ERREURS) envoyer({ id: m.id, error: { code: -32803, message: ERREURS[m.method] } });
+  else if (m.method === "initialize") envoyer({ id: m.id, result: { capabilities: CAPACITES } });
   else if (m.method === "workspace/executeCommand" && m.params?.arguments?.[0]) {
     const id = `edit-${m.id}`;
     commandes.set(id, m.id);
     envoyer({ id, method: "workspace/applyEdit", params: { edit: m.params.arguments[0] } });
-  } else if (m.method in REPONSES) envoyer({ id: m.id, result: REPONSES[m.method] });
+  } else if (m.method in REPONSES) envoyer({ id: m.id, result: JSON.parse(JSON.stringify(REPONSES[m.method]).replaceAll("$RACINE", racine)) });
   else if (m.method === "shutdown") envoyer({ id: m.id, result: null });
   else envoyer({ id: m.id, result: { echo: m.method, params: m.params } });
 }

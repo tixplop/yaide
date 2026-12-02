@@ -155,6 +155,8 @@ pub struct Gestionnaire {
     journal: Mutex<declencheurs::Journal>,
     /// Journal des logs de Yaide (REQ-186).
     logs: Arc<Journal>,
+    /// Les serveurs de langage de l'instance, partagés avec les pages (REQ-237, DEC-142).
+    lsp: Arc<crate::lsp::processus::Gestionnaire>,
     declenches: Mutex<HashMap<String, (String, String)>>,
     /// L'état des exécutions de workflows et le gestionnaire lui-même, pour `run_workflow`
     /// (REQ-196) ; branchés par le serveur.
@@ -363,6 +365,10 @@ impl Gestionnaire {
         agents: Arc<Agents>,
         limites: Limites,
     ) -> Self {
+        let lsp = crate::lsp::processus::Gestionnaire::new(
+            Arc::default(),
+            reglages.dossier().to_path_buf(),
+        );
         Gestionnaire {
             dossier: projet.join(".yaide").join("conversations"),
             mcp: Mcp::new(projet.clone(), reglages.dossier().join("mcp.json")),
@@ -375,9 +381,16 @@ impl Gestionnaire {
             declencheurs: Mutex::new(declencheurs::Etat::default()),
             journal: Mutex::new(declencheurs::Journal::default()),
             logs: Arc::default(),
+            lsp: Arc::new(lsp),
             declenches: Mutex::new(HashMap::new()),
             workflows: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Branche les serveurs de langage de l'instance (REQ-237), avant le partage du gestionnaire.
+    pub fn avec_lsp(mut self, lsp: Arc<crate::lsp::processus::Gestionnaire>) -> Self {
+        self.lsp = lsp;
+        self
     }
 
     /// Branche l'outil `run_workflow` (REQ-196) sur l'état des exécutions du serveur.
@@ -872,6 +885,7 @@ Always give file paths relative to the project root.",
             limites: self.limites.clone(),
             agents: self.agents.clone(),
             reglages: self.reglages.clone(),
+            lsp: self.lsp.clone(),
         }
     }
 

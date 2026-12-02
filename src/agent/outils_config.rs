@@ -617,6 +617,10 @@ mod tests {
             client: reqwest::Client::new(),
             limites: Limites::default(),
             agents,
+            lsp: Arc::new(crate::lsp::processus::Gestionnaire::new(
+                Arc::default(),
+                config.clone(),
+            )),
             reglages,
         };
         Banc {
