@@ -59,20 +59,24 @@ function dossierFauxLsp() {
 
 /**
  * Faux serveur de téléchargement des serveurs de langage (REQ-224) : sert un faux `rust-analyzer` (`e2e/faux-lsp.mjs` en mode riche) en `.gz`, en dix morceaux séparés de `pause` ms.
- * Rend `{ env, requetes, fermer }` : `env` va dans l'option `env` de `lancerYaide` (table des versions et adresse de téléchargement).
+ * `retenir` : après les 5 premiers morceaux, le serveur attend que le test appelle `liberer()` avant d'envoyer les 5 autres (`fermer()` libère aussi).
+ * Rend `{ env, requetes, liberer, fermer }` : `env` va dans l'option `env` de `lancerYaide` (table des versions et adresse de téléchargement).
  */
-export async function fauxTelechargement({ pause = 150 } = {}) {
+export async function fauxTelechargement({ pause = 150, retenir = false } = {}) {
   const faux = path.join(path.dirname(fileURLToPath(import.meta.url)), "faux-lsp.mjs");
   const script = `#!${process.execPath}\nprocess.env.FAUX_LSP_RICHE = "1";\nimport(${JSON.stringify(faux)});\n`;
   const octets = zlib.gzipSync(Buffer.from(script));
   const fichier = "rust-analyzer-x86_64-unknown-linux-musl.gz";
   const requetes = [];
+  let liberer;
+  const libere = new Promise((ok) => (liberer = ok));
   const serveur = http.createServer(async (req, res) => {
     requetes.push(req.url);
     if (req.url !== `/${fichier}`) return res.writeHead(404).end();
     res.writeHead(200, { "Content-Length": octets.length });
     const taille = Math.ceil(octets.length / 10);
     for (let i = 0; i < octets.length; i += taille) {
+      if (retenir && i === 5 * taille) await libere;
       res.write(octets.subarray(i, i + taille));
       await new Promise((ok) => setTimeout(ok, pause));
     }
@@ -86,7 +90,8 @@ export async function fauxTelechargement({ pause = 150 } = {}) {
   return {
     env: { YAIDE_LSP_TABLE: table, YAIDE_URL_LSP: `http://127.0.0.1:${serveur.address().port}` },
     requetes,
-    fermer: () => new Promise((ok) => (serveur.closeAllConnections(), serveur.close(ok))),
+    liberer,
+    fermer: () => new Promise((ok) => (liberer(), serveur.closeAllConnections(), serveur.close(ok))),
   };
 }
 

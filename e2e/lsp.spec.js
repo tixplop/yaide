@@ -31,7 +31,7 @@ test("REQ224_AC3_REQ229_AC1_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcour
   fs.writeFileSync(path.join(dossier, "src", "main.rs"), "fn main() {\n    let a = 1;\n    let b = foo;\n    let c = bar;\n    let d = baz;\n    let e = qux;\n}\n");
   fs.writeFileSync(path.join(dossier, "notes.md"), "foo bar baz\n\nDeuxième ligne\n");
   fs.writeFileSync(path.join(dossier, "src", "outils.rs"), "// outils\n\npub fn outils() {\n    let vide = 1;\n}\n");
-  telechargement = await fauxTelechargement({ pause: 500 });
+  telechargement = await fauxTelechargement({ pause: 50, retenir: true });
   yaide = await lancerYaide({ dossier, lsp: false, env: telechargement.env });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await page.evaluate(() => {
@@ -56,6 +56,7 @@ test("REQ224_AC3_REQ229_AC1_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcour
   await ligne(page2, "main.rs").click();
   const attente2 = page2.getByRole("status").filter({ hasText: /^Installation de rust-analyzer…/ });
   await expect(attente2).toBeVisible();
+  telechargement.liberer();
   await expect(page.getByRole("status").filter({ hasText: "rust-analyzer est installé." })).toBeVisible({ timeout: 20000 });
   await expect(page2.getByRole("status").filter({ hasText: "rust-analyzer est installé." })).toBeVisible({ timeout: 20000 });
   await expect(attente).toHaveCount(0);
