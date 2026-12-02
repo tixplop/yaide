@@ -1,4 +1,5 @@
 import { LSPClient, LSPPlugin, Workspace, serverDiagnostics } from "@codemirror/lsp-client";
+import { EditorView } from "@codemirror/view";
 import { adresseLsp, lireEnvironnements } from "./api.js";
 import { estSous } from "./onglets-fichiers.js";
 import { afficher, retirer } from "./ui/toasts.js";
@@ -34,6 +35,39 @@ export function serveurDe(chemin) {
   const ext = /\.([^./]+)$/.exec(chemin)?.[1];
   const s = ext && Object.hasOwn(PAR_EXTENSION, ext) ? PAR_EXTENSION[ext] : null;
   return s ? { serveur: s[0], languageId: s[1] } : null;
+}
+
+const GENRES = {
+  definition: { methode: "textDocument/definition", capacite: "definitionProvider", aucun: "Aucune définition trouvée." },
+  implementation: { methode: "textDocument/implementation", capacite: "implementationProvider", aucun: "Aucune implémentation trouvée." },
+  type: { methode: "textDocument/typeDefinition", capacite: "typeDefinitionProvider", aucun: "Aucun type trouvé." },
+};
+
+/**
+ * Va à la définition, à l'implémentation ou au type (`genre`) de l'identifiant en `pos` (REQ-226) : la première cible, dans cet éditeur ou dans l'onglet que `displayFile` ouvre,
+ * le curseur dessus, la ligne au milieu, le focus dans l'éditeur. Aucune cible : toast « Aucune … trouvée. ». Rend `false` sans serveur relié ou sans cette capacité (rien ne se passe).
+ */
+export function aller(vue, genre, pos = vue.state.selection.main.head) {
+  const plugin = LSPPlugin.get(vue);
+  const g = GENRES[genre];
+  if (!plugin || plugin.client.hasCapability(g.capacite) === false) return false;
+  plugin.client.sync();
+  return plugin.client
+    .withMapping((mapping) =>
+      plugin.client.request(g.methode, { textDocument: { uri: plugin.uri }, position: plugin.toPosition(pos) }).then(async (reponse) => {
+        const cible = Array.isArray(reponse) ? reponse[0] : reponse;
+        if (!cible) return afficher({ texte: g.aucun });
+        const uri = cible.uri ?? cible.targetUri;
+        const debut = (cible.range ?? cible.targetSelectionRange).start;
+        const vueCible = uri === plugin.uri ? vue : await plugin.client.workspace.displayFile(uri);
+        if (!vueCible) return;
+        const p = mapping.getMapping(uri) ? mapping.mapPosition(uri, debut) : plugin.fromPosition(debut, vueCible.state.doc);
+        vueCible.dispatch({ selection: { anchor: p }, effects: EditorView.scrollIntoView(p, { y: "center" }) });
+        vueCible.focus();
+      }),
+    )
+    .catch(() => {}) // coupure ou refus du serveur : rien ne change
+    .then(() => true);
 }
 
 const BALISES_ACTIVES = "script,style,iframe,object,embed,link,meta,base,form,input,button,textarea,select,svg,math,audio,video,source,template,frame,frameset";
@@ -126,6 +160,7 @@ const environnementParDefaut = async () => {
  * `ouvrirSocket`, `environnement`, `racines` (worktrees) et `afficherFichier(uri)` (un onglet de Yaide, rend l'éditeur ou `null`) s'injectent pour les tests.
  */
 export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environnement = environnementParDefaut, racines = () => lister().map((w) => w.chemin), afficherFichier = async () => null } = {}) {
+  let affichage = afficherFichier;
   const entrees = new Map();
   const abonnes = new Set();
   const erreurs = new Set(); // programmes dont le toast d'échec est affiché
@@ -158,12 +193,8 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
       timeout: 5000,
       sanitizeHTML,
       workspace: (c) =>
-        new EspaceYaide(c, async (uri) => {
-          const prefixe = `${e.racineUri.replace(/\/$/, "")}/`;
-          if (!uri.startsWith(prefixe)) return null;
-          const rel = uri.slice(prefixe.length).split("/").map(decodeURIComponent).join("/");
-          return afficherFichier(e.racine ? `${e.racine}/${rel}` : rel);
-        }),
+        // Chemin absolu de la cible : l'éditeur le rend relatif au projet, ou le refuse (hors du projet et de ses worktrees).
+        new EspaceYaide(c, async (uri) => affichage(decodeURIComponent(new URL(uri).pathname))),
       notificationHandlers: {
         // Garde les diagnostics de tous les fichiers (le panneau « Problèmes ») ; les informations et indications ne sont pas montrées dans l'éditeur. Rend `false` : `serverDiagnostics` fait le reste.
         "textDocument/publishDiagnostics": (_c, params) => {
@@ -261,6 +292,14 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
         e.ws?.close();
         abonnes.forEach((f) => f());
       }, 0);
+    },
+    /** L'éditeur de la page donne ici `afficherFichier` : ouvrir (ou reprendre) l'onglet d'un fichier du projet. */
+    definirAffichage(f) {
+      affichage = f;
+    },
+    /** Vrai si l'onglet `onglet` (rendu par `ouvrir`) a ses aides : son serveur est prêt (REQ-226). */
+    relie(onglet) {
+      return Boolean(onglet?.equipe && entrees.get(onglet.cle)?.etat === "pret");
     },
     retourConnexion() {
       for (const e of entrees.values()) if (e.etat === "ferme" && e.onglets.size) connecter(e);

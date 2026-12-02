@@ -15,6 +15,13 @@ const COMMANDES = [
   { id: "environnements", nom: "Environnements" },
   { id: "serveur-mcp", nom: "Serveur MCP de Yaide" },
 ];
+// Onglet de code relié à son serveur de langage (REQ-226), après les autres commandes.
+const COMMANDES_CODE = [
+  { id: "definition", nom: "Aller à la définition" },
+  { id: "implementation", nom: "Aller à l'implémentation" },
+  { id: "type", nom: "Aller au type" },
+  { id: "references", nom: "Trouver toutes les références" },
+];
 const nomDe = (chemin) => chemin.split("/").pop();
 
 const minuscules = (texte) => Array.from(texte, (c) => Array.from(c.toLowerCase())[0] ?? c);
@@ -52,9 +59,10 @@ export function filtrer(chemins, texte) {
  * `commandes` : les commandes proposées (« Configuration » et « Environnements » seulement si les agents sont désactivés).
  * `peutFormater()` : vrai si l'onglet actif se formate ; « Formater le document » s'ajoute alors (REQ-118), calculé à chaque frappe.
  * `peutExporter()` : vrai si l'onglet actif est un fichier texte ; « Exporter en PDF » s'ajoute alors en dernier (REQ-177), après « Formater le document ».
+ * `peutAllerCode()` : vrai si l'onglet actif est un onglet de code relié à son serveur : les quatre commandes du code s'ajoutent alors en dernier (REQ-226).
  * Un texte qui commence par `>` liste les commandes : `surCommande(id, avant)`, `avant` étant l'élément qui avait le focus avant l'ouverture.
  */
-export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}, surCommande = () => {}, commandes: toutes = COMMANDES, peutFormater = () => false, peutExporter = () => false }) {
+export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}, surCommande = () => {}, commandes: toutes = COMMANDES, peutFormater = () => false, peutExporter = () => false, peutAllerCode = () => false }) {
   let detruit = false;
   let dlg = null;
 
@@ -97,6 +105,7 @@ export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}
       const commandes = [...toutes];
       if (peutFormater()) commandes.push({ id: "formater", nom: "Formater le document" });
       if (peutExporter()) commandes.push({ id: "exporter", nom: "Exporter en PDF" });
+      if (peutAllerCode()) commandes.push(...COMMANDES_CODE);
       const noms = commandes.map((c) => c.nom);
       const trouves = reste === "" ? noms.map((chemin) => ({ chemin })) : filtrer(noms, reste);
       if (trouves.length === 0) return zone.replaceChildren(indication({ texte: "Aucune commande trouvée." }));

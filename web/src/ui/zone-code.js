@@ -18,7 +18,8 @@ import { themeCourant, themeTableur } from "./theme.js";
 import { tableur } from "./tableur.js";
 import { lireCsv, debutChamp, celluleA } from "../csv.js";
 import { rechercheFichier } from "./recherche-fichier.js";
-import { lienDeDocument, ligneDuTitre } from "../references.js";
+import { lienDeDocument, ligneDuTitre, estMac } from "../references.js";
+import { aller } from "../lsp.js";
 
 const MODES = ["edition", "diff"];
 
@@ -313,6 +314,30 @@ async function survol(vue, pos) {
 }
 const bulleSurvol = hoverTooltip(survol, { hoverTime: 300, hideOn: (tr) => tr.docChanged });
 
+// Aller à la définition (REQ-226) : F12, Ctrl+F12 (implémentation), Ctrl+clic (Cmd+clic sur macOS) sous le pointeur, sans second curseur ; pointeur `pointer` tant que Ctrl est enfoncé.
+const toucheCtrl = () => (estMac() ? "Meta" : "Control");
+const avecCtrl = (e) => (estMac() ? e.metaKey : e.ctrlKey);
+const navigation = [
+  keymap.of([
+    { key: "F12", run: (vue) => aller(vue, "definition"), preventDefault: true },
+    { key: "Ctrl-F12", run: (vue) => aller(vue, "implementation"), preventDefault: true },
+  ]),
+  EditorView.clickAddsSelectionRange.of(() => false),
+  EditorView.baseTheme({ "&.cm-ctrl-enfonce .cm-content, &.cm-ctrl-enfonce .cm-line": { cursor: "pointer" } }),
+  EditorView.domEventHandlers({
+    mousedown(e, vue) {
+      const pos = e.button === 0 && avecCtrl(e) ? vue.posAtCoords({ x: e.clientX, y: e.clientY }) : null;
+      if (pos === null || !aller(vue, "definition", pos)) return false;
+      vue.dispatch({ selection: { anchor: pos } });
+      e.preventDefault();
+      return true;
+    },
+    keydown: (e, vue) => void (e.key === toucheCtrl() && vue.dom.classList.add("cm-ctrl-enfonce")),
+    keyup: (e, vue) => void (e.key === toucheCtrl() && vue.dom.classList.remove("cm-ctrl-enfonce")),
+    blur: (_e, vue) => void vue.dom.classList.remove("cm-ctrl-enfonce"),
+  }),
+];
+
 /** Les aides du serveur de langage d'un onglet de code (REQ-225) : `lsp` = `{ client, uri, languageId }` de `lsp.js`. */
 function extensionsLsp({ client, uri, languageId }) {
   return [
@@ -326,6 +351,7 @@ function extensionsLsp({ client, uri, languageId }) {
     linter(null, { tooltipFilter: () => [] }),
     bulleSurvol,
     bulles,
+    navigation,
   ];
 }
 

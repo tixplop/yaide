@@ -1773,6 +1773,36 @@ test("REQ087_AC5_AC11_chaque_refus_dit_son_texte_un_seul_message_focus_sur_le_li
   expect(nomsOnglets()).toEqual(["Agent"]);
 });
 
+function monterNavigation() {
+  let afficherFichier;
+  const dire = vi.fn();
+  const e = vueEditeur({ dire, chemin: PROJET, lsp: { definirAffichage: (f) => (afficherFichier = f), relie: () => false, ouvrir: () => null, fermer: () => {} } });
+  editeurs.push(e);
+  document.body.append(e.fil, e.barre, e.code);
+  return { e, dire, afficher: (c) => afficherFichier(c) };
+}
+
+test("REQ226_AC2_AC4_afficherFichier_un_worktree_s_ouvre_hors_du_projet_toast_de_REQ_087_deja_ouvert_meme_onglet_actif", async () => {
+  const { e, dire, afficher } = monterNavigation();
+  fauxFichiers({ "src/outils.rs": "pub fn o() {}\n", "src/main.rs": "fn main() {}\n", "../essai/src/lib.rs": "pub fn l() {}\n", "../../../../usr/lib/rust/lib.rs": { cause: "interdit", message: "Ce chemin sort du projet." } });
+  // Un worktree : chemin absolu depuis l'URI, rendu relatif au projet.
+  const vueEssai = await afficher(`${PROJET}/../essai/src/lib.rs`);
+  expect(vueEssai).toBe(e.code.querySelector(".zone-code").vue);
+  expect(onglet("lib.rs").title).toBe("../essai/src/lib.rs");
+  // Hors du projet et de ses worktrees : le toast de REQ-087, rien ne s'ouvre.
+  expect(await afficher("/usr/lib/rust/lib.rs")).toBeNull();
+  expect(dire).toHaveBeenLastCalledWith({ texte: "/usr/lib/rust/lib.rs est hors du projet et de ses worktrees. Yaide ne l'ouvre pas.", variante: "alerte", fermable: true });
+  expect(nomsOnglets()).toEqual(["lib.rs"]);
+  // Déjà ouvert mais pas actif : le même onglet redevient actif, sans second onglet.
+  await afficher(`${PROJET}/src/outils.rs`);
+  e.ouvrir({ chemin: "src/main.rs", contenu: "fn main() {}\n", version: "1" });
+  expect(actifNom()).toBe("main.rs");
+  expect(onglet("outils.rs").getAttribute("aria-selected")).toBe("false");
+  await afficher(`${PROJET}/src/outils.rs`);
+  expect(nomsOnglets().filter((n) => n === "outils.rs")).toHaveLength(1);
+  expect(actifNom()).toBe("outils.rs");
+});
+
 test("REQ087_AC7_session_opencode_et_sous_agent_ouvrent_dans_leur_groupe_et_gardent_leur_fil", async () => {
   const { e } = monterAg({ chemin: PROJET });
   fauxFichiers({ "src/main.rs": "a\nb\n" });

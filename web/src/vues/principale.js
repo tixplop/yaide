@@ -359,9 +359,11 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     surLecture: editeur.lecture,
     peutFormater: editeur.peutFormater,
     peutExporter: editeur.peutExporter,
+    peutAllerCode: editeur.peutAllerCode,
     surCommande: (id, avant) => {
       if (id === "formater") return editeur.formater();
       if (id === "exporter") return exporterEnPdf(editeur.pourExport());
+      if (id === "definition" || id === "implementation" || id === "type") return editeur.allerCode(id);
       if (id === "configuration") {
         panneauConfig = ouvrirConfiguration({
           surFermeture: () => { panneauConfig = null; avant?.focus?.({ preventScroll: true }); },

@@ -2,6 +2,7 @@
 // Silencieux par défaut : capacités vides, aucune publication. Avec FAUX_LSP_RICHE=1 :
 //   diagnostics recalculés à chaque `didOpen` et `didChange`, d'après le texte : `foo` erreur, `bar` avertissement, `baz` information, `qux` indication ;
 //   complétion « alpha », « beta » ; survol d'un mot (sauf `baz` et `qux`) : markdown avec `<script>` et `<img onerror>` ;
+//   définition, implémentation et type d'un mot : sa ligne `fn <mot>` du même fichier, sinon `outils` → `src/outils.rs`, ligne 3, colonne 8 (REQ-226) ;
 //   aide à la signature de `f(a: i32, b: i32)`, le paramètre en cours selon les virgules après la dernière parenthèse ouvrante.
 // FAUX_LSP_TEMOIN : fichier où chaque message reçu est noté, une ligne JSON.
 import fs from "node:fs";
@@ -32,6 +33,15 @@ function mot({ textDocument, position }) {
   return null;
 }
 
+function definition({ textDocument, position }) {
+  const w = mot({ textDocument, position });
+  if (!w) return null;
+  const ligne = docs.get(textDocument.uri).split("\n").findIndex((t) => t.startsWith(`fn ${w.texte}`));
+  if (ligne >= 0) return [{ uri: textDocument.uri, range: { start: { line: ligne, character: 3 }, end: { line: ligne, character: 3 + w.texte.length } } }];
+  if (w.texte !== "outils") return null;
+  return [{ uri: textDocument.uri.replace(/[^/]*$/, "outils.rs"), range: { start: { line: 2, character: 7 }, end: { line: 2, character: 13 } } }];
+}
+
 function signature({ textDocument, position }) {
   const lignes = docs.get(textDocument.uri).split("\n").slice(0, position.line + 1);
   lignes[lignes.length - 1] = lignes.at(-1).slice(0, position.character);
@@ -47,7 +57,7 @@ function repondre(m) {
     case "initialize":
       return {
         capabilities: riche
-          ? { textDocumentSync: 1, completionProvider: { triggerCharacters: ["."] }, hoverProvider: true, signatureHelpProvider: { triggerCharacters: ["(", ","] } }
+          ? { textDocumentSync: 1, completionProvider: { triggerCharacters: ["."] }, hoverProvider: true, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, signatureHelpProvider: { triggerCharacters: ["(", ","] } }
           : {},
       };
     case "shutdown":
@@ -60,6 +70,10 @@ function repondre(m) {
       const range = { start: { line: m.params.position.line, character: w.de }, end: { line: m.params.position.line, character: w.a } };
       return { contents: { kind: "markdown", value: `\`\`\`rust\nfn ${w.texte}()\n\`\`\`\n\nPoint d'entrée **riche** <script>window.__pwn = 1</script><img src="x" alt="logo" onerror="window.__pwn = 2">` }, range };
     }
+    case "textDocument/definition":
+    case "textDocument/implementation":
+    case "textDocument/typeDefinition":
+      return definition(m.params);
     case "textDocument/signatureHelp":
       return signature(m.params);
     default:

@@ -393,3 +393,27 @@ test("REQ189_AC15_serveur_mcp_suit_environnements_et_precede_formater_et_exporte
   expect(noms()).toEqual(["Configuration", "Environnements", "Serveur MCP de Yaide"]);
   b.v.detruire();
 });
+
+test("REQ226_AC5_AC7_onglet_de_code_relie_quatre_commandes_en_dernier_sinon_aucune_et_entree_agit", async () => {
+  simuler(json({ chemins: [] }));
+  const surCommande = vi.fn();
+  let code = true;
+  const { entree, declencheur, v } = await ouvrir({ surCommande, peutExporter: () => true, peutAllerCode: () => code });
+  const noms = () => [...document.querySelectorAll("dialog [role=option] .liste-libelle")].map((l) => l.textContent);
+  taper(entree, ">");
+  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Exporter en PDF", "Aller à la définition", "Aller à l'implémentation", "Aller au type", "Trouver toutes les références"]);
+  taper(entree, ">type");
+  expect(noms()).toEqual(["Aller au type"]);
+  touche(entree, "Enter");
+  expect(surCommande).toHaveBeenCalledWith("type", declencheur);
+  expect(document.querySelector("dialog")).toBeNull();
+  v.detruire();
+
+  code = false;
+  const b = await ouvrir({ peutAllerCode: () => code });
+  taper(b.entree, ">");
+  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide"]);
+  taper(b.entree, ">déf");
+  expect(document.querySelector("dialog").textContent).toContain("Aucune commande trouvée.");
+  b.v.detruire();
+});

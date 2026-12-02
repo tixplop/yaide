@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { zoneCode } from "./ui/zone-code.js";
 import { zoneToasts } from "./ui/toasts.js";
 import { lignes, reinitialiser } from "./journal.js";
-import { creerLsp, sanitizeHTML, serveurDe } from "./lsp.js";
+import { EditorView } from "@codemirror/view";
+import { aller, creerLsp, sanitizeHTML, serveurDe } from "./lsp.js";
 
 // jsdom n'a pas de mise en page : CodeMirror mesure avec ces deux méthodes.
 Range.prototype.getClientRects ??= () => [];
@@ -16,12 +17,14 @@ class FauxSocket {
     this.url = url;
     this.readyState = 0;
     this.envoyes = [];
+    this.reponses = {}; // méthode → résultat que le faux serveur de langage donne
     sockets.push(this);
   }
   send(m) {
     this.envoyes.push(m);
     const msg = JSON.parse(m);
-    if (msg.method === "initialize") this.repondre(msg.id, { capabilities: { textDocumentSync: 1 } });
+    if (msg.method === "initialize") this.repondre(msg.id, { capabilities: { textDocumentSync: 1, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true } });
+    else if (msg.id !== undefined && msg.method in this.reponses) this.repondre(msg.id, this.reponses[msg.method]);
   }
   close() {
     this.readyState = 3;
@@ -48,15 +51,17 @@ let sockets;
 let zone;
 let lsp;
 let zones;
+let afficherCible;
 
 beforeEach(() => {
   sockets = [];
   zones = [];
+  afficherCible = async () => null;
   reinitialiser();
   document.body.replaceChildren();
   zone = zoneToasts();
   document.body.append(zone);
-  lsp = creerLsp({ ouvrirSocket: (u) => new FauxSocket(u), environnement: async () => "", racines: () => ["../essai"] });
+  lsp = creerLsp({ ouvrirSocket: (u) => new FauxSocket(u), environnement: async () => "", racines: () => ["../essai"], afficherFichier: (c) => afficherCible(c) });
 });
 afterEach(() => {
   for (const z of zones) z.detruire();
@@ -234,4 +239,110 @@ test("REQ224_AC9_echec_apres_installation_retire_l_attente_l_erreur_reste_et_par
   await attendre(() => expect(textes()).toEqual(["Installation de rust-analyzer…"]));
   s.recevoir({ yaide: "installe", programme: "rust-analyzer" });
   await attendre(() => expect(textes()).toEqual(["rust-analyzer est installé."]));
+});
+
+// ---- REQ-226 : aller à la définition, à l'implémentation, au type ----
+
+const loc = (uri, line, character) => ({ uri, range: { start: { line, character }, end: { line, character: character + 1 } } });
+const touche = (z, init) => z.vue.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+const F12 = { key: "F12", code: "F12", keyCode: 123 };
+const DOC = "fn aide() {}\nfn main() { aide(); }\n";
+const requetes = (s, methode) => s.methodes().filter((m) => m.method === methode);
+
+test("REQ226_AC1_F12_dans_le_meme_fichier_le_curseur_va_a_la_definition_et_le_focus_reste_dans_l_editeur", async () => {
+  const { z } = onglet("src/main.rs", DOC);
+  const s = await pret();
+  s.reponses["textDocument/definition"] = [loc("file:///projet/src/main.rs", 0, 3)];
+  z.vue.dispatch({ selection: { anchor: DOC.indexOf("aide();") + 1 } });
+  touche(z, F12);
+  await attendre(() => expect(z.vue.state.selection.main.head).toBe(3));
+  expect(requetes(s, "textDocument/definition")[0].params.position).toEqual({ line: 1, character: 13 });
+  expect(z.vue.state.selection.ranges).toHaveLength(1);
+  expect(document.activeElement).toBe(z.vue.contentDOM);
+  expect(textes()).toEqual([]);
+  // Ctrl+clic ne pose pas de second curseur dans un onglet relié à son serveur.
+  expect(z.vue.state.facet(EditorView.clickAddsSelectionRange)[0]({ ctrlKey: true, metaKey: true })).toBe(false);
+});
+
+test("REQ226_AC2_cible_dans_un_autre_fichier_son_onglet_le_curseur_a_la_ligne_et_a_la_colonne_donnees", async () => {
+  const { z } = onglet("src/main.rs", DOC);
+  const s = await pret();
+  const cible = zoneCode({ contenu: "// outils\n\npub fn outil() {}\n", nom: "outils.rs", langage: "rust" });
+  document.body.append(cible);
+  zones.push(cible);
+  const ouverts = [];
+  afficherCible = async (c) => (ouverts.push(c), cible.vue);
+  s.reponses["textDocument/definition"] = { uri: "file:///projet/src/outils.rs", range: { start: { line: 2, character: 7 }, end: { line: 2, character: 12 } } };
+  touche(z, F12);
+  await attendre(() => expect(cible.vue.state.selection.main.head).toBe("// outils\n\n".length + 7));
+  expect(ouverts).toEqual(["/projet/src/outils.rs"]);
+  expect(document.activeElement).toBe(cible.vue.contentDOM);
+});
+
+test("REQ226_AC3_Ctrl_F12_demande_l_implementation_et_aller_au_type_la_definition_du_type", async () => {
+  const { z } = onglet("src/main.rs", DOC);
+  const s = await pret();
+  s.reponses["textDocument/implementation"] = [loc("file:///projet/src/main.rs", 0, 3)];
+  s.reponses["textDocument/typeDefinition"] = [loc("file:///projet/src/main.rs", 1, 3)];
+  z.vue.dispatch({ selection: { anchor: DOC.indexOf("aide();") } });
+  touche(z, { ...F12, ctrlKey: true });
+  await attendre(() => expect(z.vue.state.selection.main.head).toBe(3));
+  expect(requetes(s, "textDocument/implementation")).toHaveLength(1);
+  expect(requetes(s, "textDocument/definition")).toHaveLength(0);
+  expect(await aller(z.vue, "type")).toBe(true);
+  await attendre(() => expect(z.vue.state.selection.main.head).toBe(DOC.indexOf("\n") + 1 + 3));
+  expect(requetes(s, "textDocument/typeDefinition")).toHaveLength(1);
+});
+
+test("REQ226_AC4_cible_hors_de_la_racine_du_serveur_confiee_a_l_editeur_avec_son_chemin_absolu_et_reponse_vide_aucune_definition", async () => {
+  const { z } = onglet("src/main.rs", DOC);
+  const s = await pret();
+  afficherCible = vi.fn(async () => null);
+  s.reponses["textDocument/definition"] = [loc("file:///essai/src/lib.rs", 0, 0)];
+  touche(z, F12);
+  await attendre(() => expect(afficherCible).toHaveBeenCalledWith("/essai/src/lib.rs")); // un worktree hors de la racine du serveur : l'éditeur décide
+  s.reponses["textDocument/definition"] = [];
+  touche(z, F12);
+  await attendre(() => expect(textes()).toContain("Aucune définition trouvée."));
+  s.reponses["textDocument/definition"] = null;
+  expect(await aller(z.vue, "definition")).toBe(true);
+});
+
+test("REQ226_AC6_aucune_implementation_et_aucun_type_toasts_en_status", async () => {
+  const { z } = onglet("src/main.rs", DOC);
+  const s = await pret();
+  s.reponses["textDocument/implementation"] = null;
+  s.reponses["textDocument/typeDefinition"] = [];
+  touche(z, { ...F12, ctrlKey: true });
+  await attendre(() => expect(textes()).toEqual(["Aucune implémentation trouvée."]));
+  await aller(z.vue, "type");
+  await attendre(() => expect(textes()).toEqual(["Aucune implémentation trouvée.", "Aucun type trouvé."]));
+  for (const t of zone.querySelectorAll(".ya-toast")) expect(t.getAttribute("role")).toBe("status");
+});
+
+test("REQ226_AC7_serveur_en_echec_F12_Ctrl_F12_Maj_F12_ne_font_rien_et_aucun_toast", async () => {
+  const { z } = onglet("src/main.rs", DOC);
+  await attendre(() => expect(sockets).toHaveLength(1));
+  sockets[0].ouvrir();
+  sockets[0].recevoir({ yaide: "echec", programme: "rust-analyzer", raison: "réseau coupé" });
+  sockets[0].close();
+  const avant = ["Installation de rust-analyzer impossible : réseau coupé."];
+  await attendre(() => expect(textes()).toEqual(avant));
+  z.vue.dispatch({ selection: { anchor: 5 } });
+  for (const init of [F12, { ...F12, ctrlKey: true }, { ...F12, shiftKey: true }]) touche(z, init);
+  expect(await aller(z.vue, "definition")).toBe(false);
+  await pause(50);
+  expect(z.vue.state.selection.main.head).toBe(5);
+  expect(textes()).toEqual(avant);
+  expect(sockets[0].methodes().filter((m) => m.method?.startsWith("textDocument/") && m.method !== "textDocument/didOpen")).toEqual([]);
+});
+
+test("REQ226_AC5_relie_dit_si_l_onglet_a_son_serveur_pret", async () => {
+  const { o } = onglet("src/main.rs", DOC);
+  expect(lsp.relie(o)).toBe(false);
+  const s = await pret();
+  expect(lsp.relie(o)).toBe(true);
+  s.close();
+  expect(lsp.relie(o)).toBe(false);
+  expect(lsp.relie(null)).toBe(false);
 });

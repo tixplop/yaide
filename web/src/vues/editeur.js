@@ -19,6 +19,7 @@ import { menu } from "../ui/menu.js";
 import { message } from "../ui/message.js";
 import { onglets } from "../ui/onglets.js";
 import { zoneCode } from "../ui/zone-code.js";
+import { aller } from "../lsp.js";
 import { workflow } from "../ui/workflow.js";
 import { ZOOM_MAX, ZOOM_MIN, cadrer, zoomer } from "../workflow.js";
 import { vueAgent } from "./agent.js";
@@ -1873,6 +1874,34 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const o = trouver(actif);
     return o && estTexte(o) && !o.whiteboard && !o.kanban ? o : null;
   };
+  // Aller à la définition, à l'implémentation, au type (REQ-226) : l'onglet actif est un onglet de code relié à son serveur.
+  const ongletCode = () => {
+    const o = trouver(actif);
+    return o && lsp?.relie(o.lsp) && o.zone.vue ? o : null;
+  };
+  function allerCode(genre) {
+    const o = ongletCode();
+    if (!o) return;
+    o.zone.vue.focus();
+    aller(o.zone.vue, genre);
+  }
+  /** Le fichier `ecrit` (chemin absolu) s'ouvre dans un onglet (ou son onglet devient actif) ; rend l'éditeur, ou `null` après un toast de refus. */
+  async function afficherFichier(ecrit) {
+    const chemin = depuisProjet(ecrit, cheminProjet);
+    if (chemin === undefined) return null;
+    if (!trouver(chemin)) {
+      const lecture = await lireFichier(chemin);
+      if (detruit) return null;
+      if (lecture.coupure || lecture.cause) {
+        dire({ texte: texteRefusLecture(lecture, ecrit), variante: "alerte", fermable: true });
+        return null;
+      }
+      ouvrir({ chemin, contenu: lecture.contenu, version: lecture.version });
+    } else ouvrir({ chemin });
+    return trouver(chemin)?.zone.vue ?? null;
+  }
+  lsp?.definirAffichage?.(afficherFichier);
+
   let alerteFormatage = null;
   function formater() {
     const langage = langageFormatable();
@@ -2279,6 +2308,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       const o = ongletExportable();
       return o && { chemin: o.chemin, texte: o.zone.vue.state.doc.toString(), focus: () => o.zone.vue.focus() };
     },
+    /** Vrai si l'onglet actif est un onglet de code relié à son serveur de langage (REQ-226). */
+    peutAllerCode: () => ongletCode() !== null,
+    /** `genre` : `definition`, `implementation` ou `type` : agit à la place du curseur de l'onglet actif, le focus dans son éditeur (REQ-226). */
+    allerCode,
     /** Met en forme le texte de l'onglet actif en une seule modification, ou dit pourquoi c'est impossible. */
     formater,
     /** Chemin du fichier dont le diff est ouvert, ou null. */

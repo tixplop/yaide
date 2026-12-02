@@ -167,3 +167,56 @@ test("REQ224_AC3_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcours_P184_inst
   await page.keyboard.up("Control");
   await expect(page.locator(".cm-cursorLayer .cm-cursor")).toHaveCount(2);
 });
+
+// P-185 : aller à la définition par F12 et par Ctrl+clic (REQ-226).
+test("REQ226_AC1_AC2_AC6_parcours_P185_F12_et_Ctrl_clic_vers_la_definition_dans_le_fichier_et_dans_un_autre", async ({ page }) => {
+  const dossier = depotExemple();
+  const remplissage = "\n".repeat(200);
+  fs.writeFileSync(path.join(dossier, "src", "main.rs"), `fn main() {\n    aide();\n    outils();\n}\n${remplissage}fn aide() {}\n${remplissage}`);
+  fs.writeFileSync(path.join(dossier, "src", "outils.rs"), "// outils\n\npub fn outils() {}\n");
+  telechargement = await fauxTelechargement({ pause: 0 });
+  yaide = await lancerYaide({ dossier, lsp: false, env: telechargement.env });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await ligne(page, "src").click();
+  await ligne(page, "main.rs").click();
+  const code = editeur(page, "main.rs");
+  await expect(code).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "rust-analyzer est installé." })).toBeVisible({ timeout: 20000 });
+  await expect(page.locator(".cm-lintRange")).toHaveCount(0);
+  const barre = page.locator("footer");
+
+  // F12 sur l'appel de aide() : le curseur va à la définition, 200 lignes plus bas, dans le tiers central ; le focus reste dans l'éditeur.
+  await page.locator(".cm-line", { hasText: "aide();" }).getByText("aide", { exact: true }).click();
+  await expect(barre).toContainText(/Ln 2, Col \d/);
+  await page.keyboard.press("F12");
+  await expect(barre).toContainText("Ln 205, Col 4");
+  await expect(code).toBeFocused();
+  const tiers = () =>
+    page.evaluate(() => {
+      const cible = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent === "fn aide() {}").getBoundingClientRect();
+      let zone = document.querySelector(".cm-content");
+      while (zone && !(/auto|scroll/.test(getComputedStyle(zone).overflowY) && zone.scrollHeight > zone.clientHeight)) zone = zone.parentElement;
+      const vue = zone.getBoundingClientRect();
+      return (cible.top + cible.height / 2 - vue.top) / vue.height;
+    });
+  await expect.poll(async () => (await tiers()) > 1 / 3 && (await tiers()) < 2 / 3).toBe(true);
+
+  // Ctrl+clic sur l'appel : même chemin, un seul curseur ; le pointeur est `pointer` avec Ctrl enfoncé.
+  await page.keyboard.press("Control+Home");
+  const appel = code.getByText("aide", { exact: true }).first();
+  await appel.scrollIntoViewIfNeeded();
+  await page.keyboard.down("Control");
+  await expect(page.locator(".cm-content")).toHaveCSS("cursor", "pointer");
+  await appel.click({ modifiers: ["Control"] });
+  await page.keyboard.up("Control");
+  await expect(barre).toContainText("Ln 205, Col 4");
+  await expect(page.locator(".cm-cursorLayer .cm-cursor")).toHaveCount(1);
+
+  // Définition dans un autre fichier : `src/outils.rs` s'ouvre dans un onglet, le curseur sur la cible, le focus dans l'éditeur.
+  await page.keyboard.press("Control+Home");
+  await page.locator(".cm-line", { hasText: "outils();" }).getByText("outils", { exact: true }).click();
+  await page.keyboard.press("F12");
+  await expect(editeur(page, "outils.rs")).toBeFocused();
+  await expect(page.getByRole("tab", { name: /outils\.rs/ })).toHaveAttribute("aria-selected", "true");
+  await expect(barre).toContainText("Ln 3, Col 8");
+});
