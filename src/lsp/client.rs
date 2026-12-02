@@ -4,6 +4,7 @@
 use crate::agent::outils::phrase;
 use crate::environnements;
 use crate::fichiers;
+use crate::lsp::modifications;
 use crate::lsp::processus::{serveur_pour, Connexion, Echec, Environnement, Gestionnaire, Serveur};
 use crate::recherche;
 use serde_json::{json, Value};
@@ -96,6 +97,9 @@ fn capacite(methode: &str) -> Option<(&'static str, &'static str)> {
         "textDocument/references" => ("referencesProvider", "references"),
         "textDocument/documentSymbol" => ("documentSymbolProvider", "document symbols"),
         "workspace/symbol" => ("workspaceSymbolProvider", "workspace symbols"),
+        "textDocument/rename" => ("renameProvider", "rename"),
+        "textDocument/formatting" => ("documentFormattingProvider", "formatting"),
+        "textDocument/rangeFormatting" => ("documentRangeFormattingProvider", "range formatting"),
         _ => return None,
     })
 }
@@ -161,7 +165,7 @@ fn language_id(chemin: &str) -> &'static str {
 }
 
 /// Les lignes d'un texte, comme les compte le protocole.
-fn lignes(texte: &str) -> impl Iterator<Item = &str> {
+pub fn lignes_du_texte(texte: &str) -> impl Iterator<Item = &str> {
     texte.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l))
 }
 
@@ -169,7 +173,7 @@ fn lignes(texte: &str) -> impl Iterator<Item = &str> {
 /// caractère en unités UTF-16). Erreur : la position est hors du texte.
 pub fn vers_lsp(texte: &str, ligne: usize, colonne: usize) -> Result<(u32, u32), String> {
     let hors = || format!("Position {ligne}:{colonne} is outside the file.");
-    let l = lignes(texte).nth(ligne.checked_sub(1).ok_or_else(hors)?);
+    let l = lignes_du_texte(texte).nth(ligne.checked_sub(1).ok_or_else(hors)?);
     let l = l.ok_or_else(hors)?;
     let avant = colonne.checked_sub(1).ok_or_else(hors)?;
     if avant > l.chars().count() {
@@ -231,7 +235,9 @@ fn symboles(reponse: &Value) -> Vec<Symbole> {
 impl Symbole {
     /// `nom (genre) ligne:colonne`, la colonne comptée sur la ligne de `texte`.
     fn decrire(&self, texte: &str) -> String {
-        let l = lignes(texte).nth(self.ligne as usize).unwrap_or("");
+        let l = lignes_du_texte(texte)
+            .nth(self.ligne as usize)
+            .unwrap_or("");
         format!(
             "{} ({}) {}:{}",
             self.nom,
@@ -653,7 +659,7 @@ impl Client {
     fn lieu(&self, uri: &str, debut: Option<&Value>, texte: &str) -> Lieu {
         let nombre = |c: &str| debut.map_or(0, |d| d[c].as_u64().unwrap_or(0));
         let ligne = nombre("line");
-        let l = lignes(texte).nth(ligne as usize).unwrap_or("");
+        let l = lignes_du_texte(texte).nth(ligne as usize).unwrap_or("");
         Lieu {
             chemin: self.afficher(uri),
             ligne: ligne + 1,
@@ -741,6 +747,12 @@ impl Client {
                 _ => {}
             }
         }
+    }
+
+    /// Écrit sur le disque les modifications d'un `WorkspaceEdit` rendu par le serveur, sur le
+    /// texte qu'il voit (REQ-238) ; le résultat à rendre au modèle.
+    pub fn appliquer(&self, edit: &Value) -> Result<String, String> {
+        modifications::appliquer(edit, &self.projet, &|uri| self.lire(uri))
     }
 
     /// Le texte d'un document : celui d'une page qui l'a ouvert, sinon celui du disque.

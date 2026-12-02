@@ -454,3 +454,200 @@ fn REQ237_AC7_projet_sans_fichier_de_langage_reconnu() {
     assert_eq!(texte, "No file of the project has a language server.");
     assert!(s.lancements().is_empty());
 }
+
+// ---- REQ-238 : renommage et formatage écrits sur le disque ----
+
+const PRINCIPAL_10: &str =
+    "fn main() {\n// 2\n// 3\n// 4\nlet é = aide();\n// 6\n// 7\n// 8\naide();\n}\n";
+
+fn edition(ligne: u32, debut: u32, fin: u32, texte: &str) -> Value {
+    json!({"range": {"start": {"line": ligne, "character": debut}, "end": {"line": ligne, "character": fin}}, "newText": texte})
+}
+
+fn lire_fichier(s: &Serveur, rel: &str) -> String {
+    std::fs::read_to_string(s.projet.join(rel)).unwrap()
+}
+
+fn renommage() -> Value {
+    json!({"changes": {
+        "$RACINE/src/main.rs": [edition(4, 8, 12, "aider"), edition(8, 0, 4, "aider")],
+        "$RACINE/src/outils.rs": [edition(3, 7, 11, "aider")],
+    }})
+}
+
+#[test]
+fn REQ238_AC1_AC8_rename_changes_puis_document_changes_fichiers_ecrits_resultat_exact() {
+    let attendu = "Modified 2 files (3 edits):\nsrc/main.rs: lines 5, 9\nsrc/outils.rs: line 4";
+    let document_changes = json!({"documentChanges": [
+        {"textDocument": {"uri": "$RACINE/src/main.rs", "version": null}, "edits": [edition(4, 8, 12, "aider"), edition(8, 0, 4, "aider")]},
+        {"textDocument": {"uri": "$RACINE/src/outils.rs", "version": null}, "edits": [edition(3, 7, 11, "aider")]},
+    ]});
+    for (nom, reponse) in [
+        ("rename-changes", renommage()),
+        ("rename-doc", document_changes),
+    ] {
+        let s = lancer_outils(
+            nom,
+            json!({"renameProvider": true}),
+            json!({"textDocument/rename": reponse}),
+            json!({}),
+        );
+        std::fs::write(s.projet.join("src/main.rs"), PRINCIPAL_10).unwrap();
+        let mut c = s.client_mcp();
+        // AC8 : les deux outils sont dans `tools/list`, avec leurs arguments obligatoires.
+        let outils = c.outils();
+        let trouve = |n: &str| outils.iter().find(|t| t["name"] == n).cloned();
+        let rename = trouve("lsp_rename").expect("lsp_rename absent de tools/list");
+        assert_eq!(
+            rename["inputSchema"]["required"],
+            json!(["path", "new_name"])
+        );
+        assert!(trouve("lsp_format").is_some(), "lsp_format absent");
+        // AC1 : appel `tools/call` ; position LSP (4, 8) et `newName`.
+        let (erreur, texte) = c.appeler(
+            "lsp_rename",
+            json!({"path": "src/main.rs", "line": 5, "column": 9, "new_name": "aider"}),
+        );
+        assert!(!erreur, "{nom} : {texte}");
+        assert_eq!(texte, attendu, "{nom}");
+        let r = s.recus("textDocument/rename");
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0]["params"]["newName"], "aider");
+        assert_eq!(
+            r[0]["params"]["position"],
+            json!({"line": 4, "character": 8})
+        );
+        assert_eq!(
+            lire_fichier(&s, "src/main.rs"),
+            "fn main() {\n// 2\n// 3\n// 4\nlet é = aider();\n// 6\n// 7\n// 8\naider();\n}\n"
+        );
+        assert_eq!(
+            lire_fichier(&s, "src/outils.rs"),
+            "// 1\n// 2\n// 3\npub fn aider() {\n}\n"
+        );
+    }
+}
+
+#[test]
+fn REQ238_AC2_onglet_modifie_disque_recoit_texte_de_l_onglet_et_fichier_sans_onglet_vient_du_disque(
+) {
+    let s = lancer_outils(
+        "rename-onglet",
+        json!({"renameProvider": true}),
+        json!({"textDocument/rename": {"changes": {
+            "$RACINE/src/main.rs": [edition(6, 8, 12, "aider")],
+            "$RACINE/src/outils.rs": [edition(3, 7, 11, "aider")],
+        }}}),
+        json!({}),
+    );
+    let mut page = s.ouvrir("src/main.rs", "");
+    page.initialiser();
+    let u = uri(&s, "src/main.rs");
+    page.ouvrir_document(&u, PRINCIPAL);
+    let modifie = format!("// ajout 1\n// ajout 2\n{PRINCIPAL}");
+    page.notification(
+        "textDocument/didChange",
+        json!({"textDocument": {"uri": u, "version": 2}, "contentChanges": [{"text": modifie}]}),
+    );
+    assert!(attendre(
+        || !s.recus("textDocument/didChange").is_empty(),
+        10
+    ));
+    let mut c = s.client_mcp();
+    let (erreur, texte) = c.appeler(
+        "lsp_rename",
+        json!({"path": "src/main.rs", "line": 7, "column": 9, "new_name": "aider"}),
+    );
+    assert!(!erreur, "{texte}");
+    assert_eq!(
+        texte,
+        "Modified 2 files (2 edits):\nsrc/main.rs: line 7\nsrc/outils.rs: line 4"
+    );
+    assert_eq!(
+        lire_fichier(&s, "src/main.rs"),
+        "// ajout 1\n// ajout 2\nfn main() {\n// 2\n// 3\n// 4\nlet é = aider();\n}\n"
+    );
+    assert_eq!(
+        lire_fichier(&s, "src/outils.rs"),
+        "// 1\n// 2\n// 3\npub fn aider() {\n}\n"
+    );
+    page.fermer();
+}
+
+#[test]
+fn REQ238_AC3_serveur_sans_rename_n_ecrit_rien() {
+    let appel = json!({"path": "src/main.rs", "line": 5, "column": 9, "new_name": "aider"});
+    // Serveur sans `renameProvider`.
+    let s = lancer_outils(
+        "rename-sans",
+        json!({"hoverProvider": true}),
+        json!({}),
+        json!({}),
+    );
+    let (erreur, texte) = s.client_mcp().appeler("lsp_rename", appel);
+    assert!(erreur);
+    assert_eq!(texte, "rust-analyzer does not support rename.");
+    assert!(s.recus("textDocument/rename").is_empty());
+}
+
+#[test]
+fn REQ238_AC7_format_document_avec_options_format_plage_et_capacite_absente() {
+    let s = lancer_outils(
+        "format",
+        json!({"documentFormattingProvider": true, "documentRangeFormattingProvider": true}),
+        json!({
+            "textDocument/formatting": [edition(1, 0, 4, "// deux")],
+            "textDocument/rangeFormatting": [edition(2, 0, 4, "// trois\n// bis")],
+        }),
+        json!({}),
+    );
+    let mut c = s.client_mcp();
+    let (erreur, texte) = c.appeler("lsp_format", json!({"path": "src/main.rs"}));
+    assert!(!erreur, "{texte}");
+    assert_eq!(texte, "Modified 1 file (1 edit):\nsrc/main.rs: line 2");
+    let f = s.recus("textDocument/formatting");
+    assert_eq!(f.len(), 1);
+    assert_eq!(
+        f[0]["params"]["options"],
+        json!({"tabSize": 2, "insertSpaces": true})
+    );
+    assert_eq!(
+        lire_fichier(&s, "src/main.rs"),
+        "fn main() {\n// deux\n// 3\n// 4\nlet é = aide();\n}\n"
+    );
+    // Lignes 3 à 5 : du début de la ligne 3 à la fin de la ligne 5 (`let é = aide();`, 15).
+    std::fs::write(s.projet.join("src/main.rs"), PRINCIPAL).unwrap();
+    let (erreur, texte) = c.appeler(
+        "lsp_format",
+        json!({"path": "src/main.rs", "start_line": 3, "end_line": 5}),
+    );
+    assert!(!erreur, "{texte}");
+    assert_eq!(texte, "Modified 1 file (1 edit):\nsrc/main.rs: lines 3-4");
+    let p = s.recus("textDocument/rangeFormatting");
+    assert_eq!(p.len(), 1);
+    assert_eq!(
+        p[0]["params"]["range"],
+        json!({"start": {"line": 2, "character": 0}, "end": {"line": 4, "character": 15}})
+    );
+    assert_eq!(
+        p[0]["params"]["options"],
+        json!({"tabSize": 2, "insertSpaces": true})
+    );
+    assert_eq!(
+        lire_fichier(&s, "src/main.rs"),
+        "fn main() {\n// 2\n// trois\n// bis\n// 4\nlet é = aide();\n}\n"
+    );
+    // Capacité absente.
+    let sans = lancer_outils(
+        "format-sans",
+        json!({"documentFormattingProvider": true}),
+        json!({}),
+        json!({}),
+    );
+    let (erreur, texte) = sans.client_mcp().appeler(
+        "lsp_format",
+        json!({"path": "src/main.rs", "start_line": 1, "end_line": 2}),
+    );
+    assert!(erreur);
+    assert_eq!(texte, "rust-analyzer does not support range formatting.");
+}

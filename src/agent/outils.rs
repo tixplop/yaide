@@ -351,6 +351,26 @@ pub fn definitions() -> Vec<DefOutil> {
             &["path"],
         ),
         def(
+            "lsp_rename",
+            "Rename the symbol at a position (or with a name) everywhere in the project, with the language server of the file (started if needed). The changes are written to the disk, with no preview. Returns the files and lines modified.",
+            {
+                let mut p = lsp_proprietes();
+                p["new_name"] = texte("New name of the symbol");
+                p
+            },
+            &["path", "new_name"],
+        ),
+        def(
+            "lsp_format",
+            "Format a file, or some of its lines, with the language server of the file (started if needed). The file is written to the disk. Returns the lines modified.",
+            json!({
+                "path": texte("File path, relative to the project"),
+                "start_line": json!({"type": "integer", "minimum": 1, "description": "First line to format, starting at 1; with end_line"}),
+                "end_line": json!({"type": "integer", "minimum": 1, "description": "Last line to format, whole lines; omit both to format the whole file"}),
+            }),
+            &["path"],
+        ),
+        def(
             "list_agents",
             "List the custom agents of the project (folder, name, avatar, color, profile, paths of the persona and instructions files), the available colors and the model profiles (id, name, model, default). Read those files with read.",
             json!({}),
@@ -467,7 +487,7 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
     let cle = match nom {
         "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write" | "kanban_read"
         | "kanban_write" | "lsp_definition" | "lsp_implementation" | "lsp_references"
-        | "lsp_hover" => "path",
+        | "lsp_hover" | "lsp_rename" | "lsp_format" => "path",
         "lsp_symbols" | "lsp_diagnostics" => {
             let c = if arguments["path"].as_str().is_some_and(|p| !p.is_empty()) {
                 "path"
@@ -636,6 +656,8 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
         "lsp_definition" | "lsp_implementation" | "lsp_references" | "lsp_hover" => {
             lsp_position(nom, a, ctx).await.map(ok)
         }
+        "lsp_rename" => lsp_rename(a, ctx).await.map(ok),
+        "lsp_format" => lsp_format(a, ctx).await.map(ok),
         "lsp_symbols" => lsp_symbols(a, ctx).await.map(ok),
         "lsp_diagnostics" => lsp_diagnostics(a, ctx).await.map(ok),
         "knowledge_list" => connaissance_lister(ctx).map(ok),
@@ -684,6 +706,66 @@ async fn lsp_position(nom: &str, a: &Value, ctx: &Contexte) -> Result<String, St
     } else {
         plafonner(lignes)
     })
+}
+
+/// L'outil `lsp_rename` (REQ-238) : `textDocument/rename`, la réponse écrite sur le disque.
+async fn lsp_rename(a: &Value, ctx: &Contexte) -> Result<String, String> {
+    let chemin = requis(a, "path")?;
+    let nouveau = requis(a, "new_name")?;
+    let mut c =
+        client::Client::ouvrir(&ctx.lsp, &ctx.projet, ctx.reglages.dossier(), chemin).await?;
+    let doc = c.document()?;
+    let reponse = async {
+        let position = c.position(&doc, a).await?;
+        c.demander(
+            "textDocument/rename",
+            json!({"textDocument": {"uri": doc.uri}, "position": position, "newName": nouveau}),
+        )
+        .await
+    }
+    .await;
+    c.fermer(&doc);
+    c.appliquer(&reponse?)
+}
+
+/// L'outil `lsp_format` (REQ-238) : le document ou des lignes entières, les modifications écrites.
+async fn lsp_format(a: &Value, ctx: &Contexte) -> Result<String, String> {
+    let chemin = requis(a, "path")?;
+    let ligne = |c: &str| match entier(a, c)? {
+        Some(0) => Err(format!("Invalid argument: {c}.")),
+        v => Ok(v),
+    };
+    let (debut, fin) = (ligne("start_line")?, ligne("end_line")?);
+    let mut c =
+        client::Client::ouvrir(&ctx.lsp, &ctx.projet, ctx.reglages.dossier(), chemin).await?;
+    let doc = c.document()?;
+    let options = json!({"tabSize": 2, "insertSpaces": true});
+    let reponse = async {
+        let mut params = json!({"textDocument": {"uri": doc.uri}, "options": options});
+        let methode = if debut.is_some() || fin.is_some() {
+            let debut = debut.unwrap_or(1);
+            let fin = fin.unwrap_or_else(|| client::lignes_du_texte(&doc.texte).count());
+            if debut > fin {
+                return Err("start_line is after end_line.".to_string());
+            }
+            let longueur = client::lignes_du_texte(&doc.texte)
+                .nth(fin - 1)
+                .ok_or(format!("Line {fin} is outside the file."))?
+                .encode_utf16()
+                .count();
+            params["range"] = json!({
+                "start": {"line": debut - 1, "character": 0},
+                "end": {"line": fin - 1, "character": longueur},
+            });
+            "textDocument/rangeFormatting"
+        } else {
+            "textDocument/formatting"
+        };
+        c.demander(methode, params).await
+    }
+    .await;
+    c.fermer(&doc);
+    c.appliquer(&json!({"changes": {doc.uri.clone(): reponse?}}))
 }
 
 /// Les lignes, `recherche::MAX_RESULTATS` au plus, puis la mention de `grep` s'il y en avait plus.
@@ -1227,6 +1309,10 @@ mod tests {
             argument_principal("lsp_diagnostics", &json!({"path": "a.rs"})),
             "a.rs"
         );
+        // REQ238_AC8
+        for outil in ["lsp_rename", "lsp_format"] {
+            assert_eq!(argument_principal(outil, &json!({"path": "a.rs"})), "a.rs");
+        }
     }
 
     fn dossier(nom: &str) -> PathBuf {
@@ -1324,6 +1410,8 @@ mod tests {
                 "lsp_symbols",
                 "lsp_diagnostics",
                 "lsp_hover",
+                "lsp_rename",
+                "lsp_format",
                 "list_agents",
                 "save_agent",
                 "subagent",

@@ -86,7 +86,7 @@ fn methode(m: &Value) -> Option<&str> {
 
 /// Position `(ligne, caractère en unités UTF-16)` du protocole → décalage en octets dans `texte`,
 /// ramenée à la fin de la ligne, puis du texte, si elle les dépasse.
-fn decalage(texte: &str, pos: &Value) -> usize {
+pub(crate) fn decalage(texte: &str, pos: &Value) -> usize {
     let ligne = pos["line"].as_u64().unwrap_or(0);
     let mut debut = 0;
     for _ in 0..ligne {
@@ -97,7 +97,8 @@ fn decalage(texte: &str, pos: &Value) -> usize {
     }
     let mut restant = pos["character"].as_u64().unwrap_or(0);
     for (i, c) in texte[debut..].char_indices() {
-        if c == '\n' || restant == 0 {
+        let fin_de_ligne = c == '\n' || (c == '\r' && texte[debut + i + 1..].starts_with('\n'));
+        if fin_de_ligne || restant == 0 {
             return debut + i;
         }
         restant = restant.saturating_sub(c.len_utf16() as u64);
