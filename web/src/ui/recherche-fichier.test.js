@@ -481,3 +481,32 @@ test("REQ207_AC2_AC17_ouvrir_sans_remplacement_retire_la_ligne_et_oublie_son_tex
   z.recherche.ouvrir({ remplacement: true });
   expect(panneau(z).querySelectorAll("input")[1].value).toBe("");
 });
+
+test("REQ235_AC3 Occurrence suivante et précédente : le nouveau raccourci les lance dans l'éditeur ouvert et dans un éditeur créé ensuite, l'ancien plus", async () => {
+  const { regler, retablir } = await import("../raccourcis.js");
+  vi.stubGlobal("fetch", vi.fn(async (_u, o = {}) => new Response(o.body ?? "{}", { status: 200 })));
+  try {
+    const ouvert = monter();
+    await regler("occurrence-suivante", "Ctrl-Alt-n");
+    await regler("occurrence-precedente", "Ctrl-Alt-p");
+    const ensuite = monter();
+    for (const z of [ouvert, ensuite]) {
+      z.recherche.ouvrir();
+      taper(z, "yaide");
+      z.vue.dispatch({ selection: { anchor: 6 } });
+      const frappe = (key, extra) => z.vue.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
+      const sel = () => [z.vue.state.selection.main.from, z.vue.state.selection.main.to];
+      frappe("F3");
+      frappe("F3", { shiftKey: true });
+      expect(sel()).toEqual([6, 6]);
+      frappe("n", { ctrlKey: true, altKey: true });
+      expect(sel()).toEqual([9, 14]);
+      frappe("p", { ctrlKey: true, altKey: true });
+      expect(sel()).toEqual([0, 5]);
+    }
+  } finally {
+    await retablir("occurrence-suivante");
+    await retablir("occurrence-precedente");
+    vi.unstubAllGlobals();
+  }
+});

@@ -246,6 +246,29 @@ test("REQ050_AC6_onglet_deplace_garde_son_texte_et_ctrl_s_ecrit_au_nouveau_chemi
   vi.unstubAllGlobals();
 });
 
+test("REQ235_AC3 Enregistrer : le nouveau raccourci écrit le fichier, l'ancien plus", async () => {
+  const { regler } = await import("../raccourcis.js");
+  const ecrits = [];
+  vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+    if (String(url).includes("/api/raccourcis")) return { ok: true, status: 200, json: async () => JSON.parse(init.body) };
+    if (init?.method === "PUT") ecrits.push(init.body);
+    return { ok: true, status: 200, json: async () => ({ version: "2" }) };
+  }));
+  const { e } = monter();
+  e.ouvrir({ chemin: "a.txt", contenu: "abc", version: "1" });
+  e.code.querySelector(".zone-code").vue.dispatch({ changes: { from: 3, insert: "def" } });
+  await regler("enregistrer", "Ctrl-Alt-s");
+  const frappe = (extra) => document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", bubbles: true, cancelable: true, ...extra }));
+  frappe({ ctrlKey: true });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(ecrits).toEqual([]);
+  frappe({ ctrlKey: true, altKey: true });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(ecrits).toEqual(["abcdef"]);
+  await regler("enregistrer", "Mod-s");
+  vi.unstubAllGlobals();
+});
+
 // ---- REQ-061 : menu des onglets et série de fermetures ----
 
 const onglets = () => [...document.querySelectorAll("[role=tab]")];

@@ -1,5 +1,6 @@
 import { champ } from "./champ.js";
 import { bouton } from "./bouton.js";
+import { afficher, ariaKeyshortcuts, correspond, toucheDe } from "../raccourcis.js";
 import { compteur } from "./compteur.js";
 
 // REQ-159, REQ-160, REQ-161 (C-008) : panneau de recherche hors de CodeMirror, et recherche et surlignage d'un texte dans le DOM.
@@ -85,6 +86,9 @@ export function retirerMarques(element) {
 
 // Panneau `role="search"` : champ, bascules « Respecter la casse » et « Expression régulière », compteur, flèches, croix, zone `status` ;
 // après `montrerRemplacement()`, une seconde rangée : champ « Remplacer », « Remplacer » et « Tout remplacer ».
+// Info-bulle et `aria-keyshortcuts` d'une commande, d'après le registre ; rien sans raccourci.
+const infoTouche = (id) => (toucheDe(id) === null ? {} : { raccourci: afficher(toucheDe(id)), touche: ariaKeyshortcuts(id) });
+
 export function panneauRecherche({ nom, surTexte, surSuivante, surPrecedente, surFermer, surDisposition = () => {}, surOptions = () => {}, surRemplacer = () => {}, surToutRemplacer = () => {} }) {
   const panneau = document.createElement("div");
   panneau.className = "ya-recherche-fichier";
@@ -97,8 +101,8 @@ export function panneauRecherche({ nom, surTexte, surSuivante, surPrecedente, su
   zoneCompteur.className = "ya-recherche-compteur";
   const casse = bouton({ icone: "case-sensitive", nomAccessible: "Respecter la casse", presse: false });
   const regex = bouton({ icone: "regex", nomAccessible: "Expression régulière", presse: false });
-  const precedente = bouton({ icone: "chevron-up", nomAccessible: "Occurrence précédente", raccourci: "Maj+F3", touche: "Shift+F3" });
-  const suivante = bouton({ icone: "chevron-down", nomAccessible: "Occurrence suivante", raccourci: "F3", touche: "F3" });
+  const precedente = bouton({ icone: "chevron-up", nomAccessible: "Occurrence précédente", ...infoTouche("occurrence-precedente") });
+  const suivante = bouton({ icone: "chevron-down", nomAccessible: "Occurrence suivante", ...infoTouche("occurrence-suivante") });
   const croix = bouton({ icone: "x", nomAccessible: "Fermer la recherche", raccourci: "Échap", touche: "Escape" });
   const commandes = document.createElement("div");
   commandes.className = "ya-recherche-commandes";
@@ -130,12 +134,13 @@ export function panneauRecherche({ nom, surTexte, surSuivante, surPrecedente, su
   saisie.addEventListener("input", () => surTexte(saisie.value));
   panneau.addEventListener("keydown", (ev) => {
     const mod = ev.ctrlKey || ev.metaKey;
+    const suivant = correspond(ev, "occurrence-suivante");
     if (ev.key === "Escape") surFermer();
     else if (ev.key === "Enter" && !mod && ev.target === saisieRemplacer) {
       if (!ev.shiftKey) agir(un, surRemplacer)();
-    } else if ((ev.key === "Enter" && !mod && ev.target === saisie) || ev.key === "F3") (ev.shiftKey ? surPrecedente : surSuivante)();
-    else if (mod && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "f") rechercheSeule();
-    else if (ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "h") montrer();
+    } else if ((ev.key === "Enter" && !mod && ev.target === saisie) || suivant || correspond(ev, "occurrence-precedente")) (suivant || (ev.key === "Enter" && !ev.shiftKey) ? surSuivante : surPrecedente)();
+    else if (correspond(ev, "rechercher")) rechercheSeule();
+    else if (correspond(ev, "remplacer")) montrer();
     else return;
     ev.preventDefault();
     ev.stopPropagation();

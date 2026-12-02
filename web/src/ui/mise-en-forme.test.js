@@ -3,7 +3,8 @@ import { EditorView } from "@codemirror/view";
 import { history, undo } from "@codemirror/commands";
 import { syntaxTree, ensureSyntaxTree } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+import { runScopeHandlers } from "@codemirror/view";
 import { zoneCode } from "./zone-code.js";
 import { gras, italique, souligne, codeEnLigne, extensionMiseEnForme, titre, citation, listePuces, listeNumerotee, lien, image, whiteboard, tableau, separateur, blocCode } from "./mise-en-forme.js";
 
@@ -371,4 +372,45 @@ test("REQ170_AC19_whiteboard_ajoute_jdiag_sauf_s_il_finit_deja_par_jdiag_ou_inse
   expect(choisi(w)).toBe("whiteboard");
   undo(w);
   expect(texte(w)).toBe("a  b");
+});
+
+test("REQ235_AC3 Gras, Italique, Souligné : le nouveau raccourci agit dans l'éditeur ouvert et dans un éditeur créé ensuite, l'ancien plus", async () => {
+  const { regler, retablir } = await import("../raccourcis.js");
+  vi.stubGlobal("fetch", vi.fn(async (_u, o = {}) => new Response(o.body ?? "{}", { status: 200 })));
+  const frappe = (vue, key, extra) => runScopeHandlers(vue, new KeyboardEvent("keydown", { key, ...extra }), "editor");
+  const creer = () => {
+    const z = zoneCode({ contenu: "mot", langage: "markdown", hybride: true });
+    document.body.append(z);
+    z.vue.dispatch({ selection: { anchor: 0, head: 3 } });
+    return z.vue;
+  };
+  const commandes = [
+    ["gras", "b", "g"],
+    ["italique", "i", "h"],
+    ["souligne", "u", "j"],
+  ];
+  try {
+    const ouvert = creer();
+    const attendu = {};
+    for (const [id, ancienne] of commandes) {
+      const temoin = creer();
+      frappe(temoin, ancienne, { ctrlKey: true });
+      attendu[id] = temoin.state.doc.toString();
+      expect(attendu[id]).not.toBe("mot");
+    }
+    for (const [id, , nouvelle] of commandes) await regler(id, `Ctrl-Alt-${nouvelle}`);
+    const ensuite = creer();
+    for (const v of [ouvert, ensuite]) {
+      for (const [id, ancienne, nouvelle] of commandes) {
+        v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: "mot" }, selection: { anchor: 0, head: 3 } });
+        frappe(v, ancienne, { ctrlKey: true });
+        expect(v.state.doc.toString()).toBe("mot");
+        expect(frappe(v, nouvelle, { ctrlKey: true, altKey: true })).toBe(true);
+        expect(v.state.doc.toString()).toBe(attendu[id]);
+      }
+    }
+  } finally {
+    for (const [id] of commandes) await retablir(id);
+    vi.unstubAllGlobals();
+  }
 });

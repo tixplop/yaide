@@ -3,6 +3,8 @@ import { zoneCode } from "./ui/zone-code.js";
 import { zoneToasts } from "./ui/toasts.js";
 import { lignes, reinitialiser } from "./journal.js";
 import { EditorView } from "@codemirror/view";
+import { regler, retablir } from "./raccourcis.js";
+import { completionStatus, currentCompletions, selectedCompletionIndex } from "@codemirror/autocomplete";
 import { aller, creerLsp, nomDeSorte, references, sanitizeHTML, serveurDe } from "./lsp.js";
 
 // jsdom n'a pas de mise en page : CodeMirror mesure avec ces deux méthodes.
@@ -23,7 +25,7 @@ class FauxSocket {
   send(m) {
     this.envoyes.push(m);
     const msg = JSON.parse(m);
-    if (msg.method === "initialize") this.repondre(msg.id, { capabilities: { textDocumentSync: 1, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, referencesProvider: true, documentSymbolProvider: true, workspaceSymbolProvider: true } });
+    if (msg.method === "initialize") this.repondre(msg.id, { capabilities: { textDocumentSync: 1, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, referencesProvider: true, completionProvider: {}, signatureHelpProvider: { triggerCharacters: [] }, documentSymbolProvider: true, workspaceSymbolProvider: true } });
     else if (msg.id !== undefined && msg.method in this.reponses) this.repondre(msg.id, this.reponses[msg.method]);
   }
   close(propre = false) {
@@ -471,4 +473,104 @@ test("REQ229_AC4_AC3_les_diagnostics_suivent_les_publications_et_partent_avec_un
   expect(lsp.diagnostics().size).toBe(1);
   lsp.fermer(o);
   await attendre(() => expect(lsp.diagnostics().size).toBe(0));
+});
+
+// ---- REQ-235 : les commandes du LSP suivent le registre des raccourcis ----
+
+/** Règle des raccourcis le temps de `corps`, puis les remet par défaut. */
+async function avecRaccourcis(reglages, corps) {
+  vi.stubGlobal("fetch", vi.fn(async (_u, o = {}) => new Response(o.body ?? "{}", { status: 200 })));
+  try {
+    for (const [id, t] of Object.entries(reglages)) await regler(id, t);
+    await corps();
+  } finally {
+    for (const id of Object.keys(reglages)) await retablir(id);
+    vi.unstubAllGlobals();
+  }
+}
+const ctrlAlt = (lettre) => ({ key: lettre, code: `Key${lettre.toUpperCase()}`, keyCode: lettre.toUpperCase().charCodeAt(0), ctrlKey: true, altKey: true });
+
+test("REQ235_AC3 Aller à la définition et à l'implémentation : la nouvelle touche part au serveur, l'ancienne non, dans l'éditeur ouvert et dans un éditeur créé ensuite", async () => {
+  const premier = onglet("src/main.rs", DOC);
+  const s = await pret();
+  await avecRaccourcis({ definition: "Ctrl-Alt-d", implementation: "Ctrl-Alt-i" }, async () => {
+    const second = onglet("src/lib.rs", DOC);
+    await attendre(() => expect(s.methodes().filter((m) => m.method === "textDocument/didOpen")).toHaveLength(2));
+    let n = 0;
+    for (const { z } of [premier, second]) {
+      touche(z, F12);
+      touche(z, { ...F12, ctrlKey: true });
+      await pause(30);
+      expect(requetes(s, "textDocument/definition")).toHaveLength(n);
+      expect(requetes(s, "textDocument/implementation")).toHaveLength(n);
+      touche(z, ctrlAlt("d"));
+      touche(z, ctrlAlt("i"));
+      n += 1;
+      await attendre(() => expect(requetes(s, "textDocument/definition")).toHaveLength(n));
+      await attendre(() => expect(requetes(s, "textDocument/implementation")).toHaveLength(n));
+    }
+  });
+});
+
+test("REQ235_AC3 Trouver toutes les références : la nouvelle touche appelle l'éditeur, l'ancienne non, dans l'éditeur ouvert et dans un éditeur créé ensuite", async () => {
+  const demande = vi.fn();
+  const creer = () => {
+    const z = zoneCode({ contenu: DOC, nom: "main.rs", langage: "rust", surReferences: demande });
+    document.body.append(z);
+    zones.push(z);
+    return z;
+  };
+  const ouvert = creer();
+  await avecRaccourcis({ references: "Ctrl-Alt-r" }, async () => {
+    const ensuite = creer();
+    let n = 0;
+    for (const z of [ouvert, ensuite]) {
+      touche(z, { key: "F12", code: "F12", keyCode: 123, shiftKey: true });
+      expect(demande).toHaveBeenCalledTimes(n);
+      touche(z, ctrlAlt("r"));
+      expect(demande).toHaveBeenCalledTimes(++n);
+    }
+  });
+});
+
+test("REQ235_AC3 Complétion et Aide à la signature : les nouvelles touches ouvrent la liste et la bulle, les anciennes non ; la liste ouverte garde flèches, Entrée et Échap", async () => {
+  const mots = "fn alpha() {}\nfn al";
+  const premier = onglet("src/main.rs", mots);
+  const s = await pret();
+  s.reponses["textDocument/completion"] = { isIncomplete: false, items: [{ label: "alpha" }, { label: "alpine" }] };
+  s.reponses["textDocument/signatureHelp"] = { signatures: [{ label: "alpha(a)", parameters: [{ label: "a" }] }], activeSignature: 0, activeParameter: 0 };
+  const ctrlEspace = { key: " ", code: "Space", keyCode: 32, ctrlKey: true };
+  await avecRaccourcis({ completion: "Ctrl-Alt-k", "aide-signature": "Ctrl-Alt-s" }, async () => {
+    const second = onglet("src/lib.rs", mots);
+    await attendre(() => expect(s.methodes().filter((m) => m.method === "textDocument/didOpen")).toHaveLength(2));
+    for (const { z } of [premier, second]) {
+      z.vue.dispatch({ selection: { anchor: z.vue.state.doc.length } });
+      const comp = requetes(s, "textDocument/completion").length;
+      const sig = requetes(s, "textDocument/signatureHelp").length;
+      touche(z, ctrlEspace);
+      touche(z, { ...ctrlEspace, shiftKey: true });
+      await pause(30);
+      expect(completionStatus(z.vue.state)).toBeNull();
+      expect(requetes(s, "textDocument/completion")).toHaveLength(comp);
+      expect(requetes(s, "textDocument/signatureHelp")).toHaveLength(sig);
+      touche(z, ctrlAlt("s"));
+      touche(z, ctrlAlt("k"));
+      await attendre(() => expect(completionStatus(z.vue.state)).toBe("active"));
+      expect(requetes(s, "textDocument/signatureHelp")).toHaveLength(sig + 1);
+      expect(currentCompletions(z.vue.state).length).toBe(2);
+      expect(selectedCompletionIndex(z.vue.state)).toBe(0);
+      await pause(100); // la liste ignore les touches pendant son délai d'interaction
+      touche(z, { key: "ArrowDown", keyCode: 40 });
+      expect(selectedCompletionIndex(z.vue.state)).toBe(1);
+      touche(z, { key: "Escape", keyCode: 27 });
+      expect(completionStatus(z.vue.state)).toBeNull();
+      touche(z, ctrlAlt("k"));
+      await attendre(() => expect(completionStatus(z.vue.state)).toBe("active"));
+      await pause(100);
+      touche(z, { key: "Enter", keyCode: 13 });
+      expect(z.vue.state.doc.toString()).toMatch(/fn alpha$/);
+      expect(completionStatus(z.vue.state)).toBeNull();
+      z.vue.dispatch({ changes: { from: 0, to: z.vue.state.doc.length, insert: mots }, selection: { anchor: mots.length } });
+    }
+  });
 });

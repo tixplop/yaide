@@ -110,13 +110,15 @@ const registre = new Set();
  * Extension CodeMirror : `liaisons` = `{ commande: run }`. Les touches suivent `raccourcis.json` ; chaque changement reconfigure le compartiment de tous les éditeurs ouverts.
  */
 export function keymap(liaisons) {
+  // Les touches sont lues à la création de l'état de chaque éditeur : une extension construite à l'import ne les fige pas.
+  const dynamique = () => cmKeymap.computeN([], () => [liaisonsDe(liaisons)]);
   const compartiment = new Compartment();
   const suivi = ViewPlugin.define((vue) => {
     const entree = { vue, compartiment, liaisons };
     registre.add(entree);
     return { destroy: () => registre.delete(entree) };
   });
-  return [compartiment.of(cmKeymap.of(liaisonsDe(liaisons))), suivi];
+  return [compartiment.of(dynamique()), suivi];
 }
 
 abonner(() => {

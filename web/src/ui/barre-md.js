@@ -1,5 +1,5 @@
 import { bouton } from "./bouton.js";
-import { estMac } from "../references.js";
+import { abonner, afficher, ariaKeyshortcuts, toucheDe } from "../raccourcis.js";
 import { gras, italique, souligne, barre, codeEnLigne, lien, image, whiteboard, titre, citation, listePuces, listeNumerotee, blocCode, tableau, separateur } from "./mise-en-forme.js";
 
 // Barre « Mise en forme » (REQ-170, C-008) : quinze boutons à icône en quatre groupes, posés au-dessus d'un éditeur
@@ -8,9 +8,9 @@ import { gras, italique, souligne, barre, codeEnLigne, lien, image, whiteboard, 
 const GROUPES = [
   [["Titre", "heading", titre]],
   [
-    ["Gras", "bold", gras, "B"],
-    ["Italique", "italic", italique, "I"],
-    ["Souligné", "underline", souligne, "U"],
+    ["Gras", "bold", gras, "gras"],
+    ["Italique", "italic", italique, "italique"],
+    ["Souligné", "underline", souligne, "souligne"],
     ["Barré", "strikethrough", barre],
     ["Code en ligne", "code", codeEnLigne],
     ["Lien", "link", lien],
@@ -29,11 +29,13 @@ const GROUPES = [
   ],
 ];
 
+// Valeurs d'option de `bouton` pour le raccourci actuel d'une commande ; rien sans raccourci.
+const infoTouche = (commande) => (commande && toucheDe(commande) !== null ? { raccourci: afficher(toucheDe(commande)), touche: ariaKeyshortcuts(commande) } : {});
+
 let compteur = 0;
 
 /** Rend l'élément `div.ya-barre-md` ; `detruire()` retire l'écouteur d'Alt+F10 posé sur l'éditeur. */
 export function barreMd({ vue }) {
-  const mac = estMac();
   const racine = document.createElement("div");
   racine.className = "ya-barre-md";
   racine.setAttribute("role", "toolbar");
@@ -42,17 +44,19 @@ export function barreMd({ vue }) {
   racine.setAttribute("aria-controls", vue.contentDOM.id);
 
   const boutons = [];
+  const suivis = []; // boutons dont le raccourci suit le registre : [bouton, nom, commande]
   for (const defs of GROUPES) {
     const groupe = document.createElement("div");
     groupe.className = "ya-barre-md-groupe";
-    for (const [nom, icone, action, lettre] of defs) {
+    for (const [nom, icone, action, commande] of defs) {
       const b = bouton({
         icone,
         variante: "discret",
         nomAccessible: nom,
         positionInfoBulle: "dessus",
-        ...(lettre ? { raccourci: `${mac ? "Cmd" : "Ctrl"}+${lettre}`, touche: `${mac ? "Meta" : "Control"}+${lettre}` } : {}),
+        ...infoTouche(commande),
       });
+      if (commande) suivis.push([b, nom, commande]);
       b.tabIndex = -1;
       b.addEventListener("click", () => {
         vue.dispatch(action(vue.state));
@@ -107,6 +111,18 @@ export function barreMd({ vue }) {
     boutons[courant].focus();
   };
   vue.contentDOM.addEventListener("keydown", alt);
-  racine.detruire = () => vue.contentDOM.removeEventListener("keydown", alt);
+  // Un raccourci réglé pendant que la barre est ouverte met à jour l'info-bulle et `aria-keyshortcuts`.
+  const desabonner = abonner(() => {
+    for (const [b, nom, commande] of suivis) {
+      const { raccourci, touche } = infoTouche(commande);
+      b.definirInfoBulle(raccourci ? `${nom} (${raccourci})` : nom);
+      if (touche) b.setAttribute("aria-keyshortcuts", touche);
+      else b.removeAttribute("aria-keyshortcuts");
+    }
+  });
+  racine.detruire = () => {
+    vue.contentDOM.removeEventListener("keydown", alt);
+    desabonner();
+  };
   return racine;
 }

@@ -1,7 +1,7 @@
 import { EditorState, Compartment, Prec, StateField, RangeSetBuilder, RangeSet } from "@codemirror/state";
-import { autocompletion, acceptCompletion } from "@codemirror/autocomplete";
+import { autocompletion, acceptCompletion, closeCompletion, moveCompletionSelection, startCompletion } from "@codemirror/autocomplete";
 import { forEachDiagnostic, linter } from "@codemirror/lint";
-import { LSPPlugin, serverCompletion, signatureHelp } from "@codemirror/lsp-client";
+import { LSPPlugin, serverCompletion, signatureHelp, showSignatureHelp, nextSignature, prevSignature } from "@codemirror/lsp-client";
 import { EditorView, Decoration, GutterMarker, ViewPlugin, hoverTooltip, keymap, lineNumbers, lineNumberWidgetMarker, gutterLineClass, drawSelection, highlightActiveLineGutter } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { syntaxHighlighting, syntaxTree } from "@codemirror/language";
@@ -20,6 +20,7 @@ import { lireCsv, debutChamp, celluleA } from "../csv.js";
 import { rechercheFichier } from "./recherche-fichier.js";
 import { lienDeDocument, ligneDuTitre, estMac } from "../references.js";
 import { aller } from "../lsp.js";
+import { keymap as keymapRegistre } from "../raccourcis.js";
 
 const MODES = ["edition", "diff"];
 
@@ -318,10 +319,7 @@ const bulleSurvol = hoverTooltip(survol, { hoverTime: 300, hideOn: (tr) => tr.do
 const toucheCtrl = () => (estMac() ? "Meta" : "Control");
 const avecCtrl = (e) => (estMac() ? e.metaKey : e.ctrlKey);
 const navigation = [
-  keymap.of([
-    { key: "F12", run: (vue) => aller(vue, "definition"), preventDefault: true },
-    { key: "Ctrl-F12", run: (vue) => aller(vue, "implementation"), preventDefault: true },
-  ]),
+  keymapRegistre({ definition: (vue) => aller(vue, "definition"), implementation: (vue) => aller(vue, "implementation") }),
   EditorView.clickAddsSelectionRange.of(() => false),
   EditorView.baseTheme({ "&.cm-ctrl-enfonce .cm-content, &.cm-ctrl-enfonce .cm-line": { cursor: "pointer" } }),
   EditorView.domEventHandlers({
@@ -343,11 +341,29 @@ function extensionsLsp({ client, uri, languageId }) {
   return [
     client.plugin(uri, languageId),
     serverCompletion(),
-    autocompletion({ icons: false }),
-    // Tab insère le choix de la liste ouverte avant `indentWithTab` ; sans liste, la commande rend `false`.
-    Prec.highest(keymap.of([{ key: "Tab", run: acceptCompletion }])),
+    autocompletion({ icons: false, defaultKeymap: false }),
+    // Les touches de la liste ouverte restent fixes ; seule l'ouverture (Complétion) suit le registre. Tab insère le choix avant `indentWithTab`.
+    Prec.highest([
+      keymap.of([
+        { key: "Escape", run: closeCompletion },
+        { key: "ArrowDown", run: moveCompletionSelection(true) },
+        { key: "ArrowUp", run: moveCompletionSelection(false) },
+        { key: "PageDown", run: moveCompletionSelection(true, "page") },
+        { key: "PageUp", run: moveCompletionSelection(false, "page") },
+        { key: "Enter", run: acceptCompletion },
+        { key: "Tab", run: acceptCompletion },
+      ]),
+      keymapRegistre({ completion: startCompletion }),
+    ]),
     EditorState.phrases.of({ Completions: "Complétions" }),
-    signatureHelp(),
+    signatureHelp({ keymap: false }),
+    Prec.high([
+      keymapRegistre({ "aide-signature": showSignatureHelp }),
+      keymap.of([
+        { key: "Mod-Shift-ArrowUp", run: prevSignature },
+        { key: "Mod-Shift-ArrowDown", run: nextSignature },
+      ]),
+    ]),
     linter(null, { tooltipFilter: () => [] }),
     bulleSurvol,
     bulles,
@@ -399,7 +415,7 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
     );
     extensions.push(compartimentLangage.of(langage ? supportLangage(langage) : []));
     // Maj+F12 (REQ-227) : toutes les références ; l'appelant décide s'il y a un serveur.
-    if (surReferences) extensions.push(keymap.of([{ key: "Shift-F12", run: (vue) => (surReferences(vue), true), preventDefault: true }]));
+    if (surReferences) extensions.push(keymapRegistre({ references: (vue) => (surReferences(vue), true) }));
   }
   const rech = recherche && !diff ? rechercheFichier({ nom: recherche.nom ?? nom }) : null;
   if (rech) extensions.push(rech.extension);

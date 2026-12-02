@@ -5,6 +5,7 @@ import { syntaxTree } from "@codemirror/language";
 import { rendreMarkdown } from "./apercu.js";
 import { estMac, lienDeDocument } from "../references.js";
 import { bouton } from "./bouton.js";
+import { correspond } from "../raccourcis.js";
 import { chargerMermaid, adresseDiagramme, dessinConnu, dessinerTexte } from "./diagramme.js";
 
 // Mode hybride (REQ-062, DEC-041) : le markdown est mis en forme dans l'éditeur, d'après l'arbre de
@@ -837,7 +838,7 @@ function ouvrirSaisie(vue, el, source, rangee, colonne, point) {
       e.preventDefault();
       e.stopPropagation();
       valider(voisine(e.shiftKey ? -1 : 1));
-    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+    } else if (correspond(e, "enregistrer")) {
       valider(); // l'événement continue vers Ctrl+S de la page
     } else e.stopPropagation();
   });

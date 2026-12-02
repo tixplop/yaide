@@ -338,3 +338,35 @@ test("REQ207_AC2_AC15_AC17_ctrl_f_retire_la_ligne_et_oublie_remplacer_ctrl_h_la_
   expect(champRemplacer(p).value).toBe("");
   expect(document.activeElement).toBe(champRemplacer(p));
 });
+
+test("REQ235_AC3 le champ du panneau suit le registre : Occurrence suivante et précédente, Rechercher, Remplacer ; info-bulles et aria-keyshortcuts aussi", async () => {
+  const { regler, retablir } = await import("../raccourcis.js");
+  vi.stubGlobal("fetch", vi.fn(async (_u, o = {}) => new Response(o.body ?? "{}", { status: 200 })));
+  try {
+    await regler("occurrence-suivante", "Ctrl-Alt-n");
+    await regler("occurrence-precedente", null);
+    await regler("rechercher", "Ctrl-Alt-f");
+    await regler("remplacer", "Ctrl-Alt-j");
+    const { p, appels } = monter();
+    const champ = p.element.querySelector("input");
+    const bt = (nom) => p.element.querySelector(`button[aria-label="${nom}"]`);
+    expect(bt("Occurrence suivante").getAttribute("aria-keyshortcuts")).toBe("Control+Alt+N");
+    expect(bt("Occurrence précédente").hasAttribute("aria-keyshortcuts")).toBe(false);
+    touche(champ, "F3");
+    touche(champ, "F3", { shiftKey: true });
+    expect(appels).toEqual([]);
+    touche(champ, "n", { ctrlKey: true, altKey: true });
+    expect(appels).toEqual(["suivante"]);
+    touche(champ, "h", { ctrlKey: true });
+    expect(p.element.querySelectorAll("input")).toHaveLength(1);
+    touche(champ, "j", { ctrlKey: true, altKey: true });
+    expect(p.element.querySelectorAll("input")).toHaveLength(2);
+    touche(champ, "f", { ctrlKey: true });
+    expect(p.element.querySelectorAll("input")).toHaveLength(2);
+    touche(champ, "f", { ctrlKey: true, altKey: true });
+    expect(p.element.querySelectorAll("input")).toHaveLength(1);
+  } finally {
+    for (const id of ["occurrence-suivante", "occurrence-precedente", "rechercher", "remplacer"]) await retablir(id);
+    vi.unstubAllGlobals();
+  }
+});

@@ -560,3 +560,33 @@ test("REQ207_AC1_ctrl_h_sur_la_grille_ouvre_la_recherche_avec_la_ligne_de_rempla
   expect(document.activeElement).toBe(saisieCsv());
   expect(lignes(panneauCsv())).toEqual(REMPLACER);
 });
+
+test("REQ235_AC3 Rechercher et Remplacer dans le fichier : la nouvelle touche ouvre le panneau (avec remplacement pour Remplacer), l'ancienne rien", async () => {
+  const { regler, retablir } = await import("../raccourcis.js");
+  vi.stubGlobal("fetch", vi.fn(async (_u, o = {}) => new Response(o.body ?? "{}", { status: 200 })));
+  try {
+    const e = monter({});
+    await regler("rechercher", "Ctrl-Alt-f");
+    await regler("remplacer", "Ctrl-Alt-j");
+    for (const chemin of ["README.md", "main.rs"]) {
+      aller(e, chemin); // main.rs : éditeur créé après le réglage
+      const z = zoneDe(chemin);
+      z.vue.focus();
+      ctrlF(z.vue.contentDOM);
+      ctrlH(z.vue.contentDOM);
+      expect(panneau(chemin)).toBeNull();
+      // Rechercher ne vaut que pour un markdown ou un CSV ; Remplacer, pour tout fichier texte.
+      expect(ctrlF(z.vue.contentDOM, { key: "f", altKey: true }).defaultPrevented).toBe(chemin === "README.md");
+      if (chemin === "README.md") {
+        expect(champs(chemin)).toHaveLength(1);
+        z.recherche.fermer();
+      }
+      ctrlH(z.vue.contentDOM, { key: "j", altKey: true });
+      expect(lignes(panneau(chemin))).toEqual(REMPLACER);
+    }
+  } finally {
+    await retablir("rechercher");
+    await retablir("remplacer");
+    vi.unstubAllGlobals();
+  }
+});

@@ -1,4 +1,5 @@
 import { nomDeSorte } from "../lsp.js";
+import { correspond } from "../raccourcis.js";
 import { listerChemins, lireFichier } from "../api.js";
 import { estImage } from "../onglets-fichiers.js";
 import { champ } from "../ui/champ.js";
@@ -227,9 +228,8 @@ export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}
   }
 
   const surTouche = (e) => {
-    const touche = e.key.toLowerCase();
     const sans = !e.altKey && !e.metaKey && e.ctrlKey;
-    const initial = !sans ? null : touche === "p" && !e.shiftKey ? "" : touche === "o" && e.shiftKey ? "@" : touche === "t" && !e.shiftKey ? "#" : null;
+    const initial = sans && e.key.toLowerCase() === "p" && !e.shiftKey ? "" : correspond(e, "symboles-fichier") ? "@" : correspond(e, "symboles-projet") ? "#" : null;
     if (initial === null || e.target.closest?.(".terminal")) return;
     e.preventDefault();
     if (document.querySelector("[role=dialog], dialog[open]")) return;

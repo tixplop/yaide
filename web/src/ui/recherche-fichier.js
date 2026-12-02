@@ -1,5 +1,6 @@
 import { StateEffect, StateField, EditorSelection, Prec } from "@codemirror/state";
-import { EditorView, Decoration, ViewPlugin, keymap } from "@codemirror/view";
+import { EditorView, Decoration, ViewPlugin } from "@codemirror/view";
+import { keymap } from "../raccourcis.js";
 import { SearchQuery } from "@codemirror/search";
 import { panneauRecherche } from "./panneau-recherche.js";
 
@@ -198,10 +199,10 @@ export function rechercheFichier({ nom }) {
     // Le haut de l'éditeur laisse la hauteur réelle du panneau (une ou deux rangées) et 8 px.
     EditorView.scrollMargins.of((v) => (v.state.field(champRecherche).ouvert && panneaux.has(v) ? { top: panneaux.get(v).element.offsetHeight + 8 } : null)),
     Prec.high(
-      keymap.of([
-        { key: "F3", run: (v) => (v.state.field(champRecherche).ouvert ? (aller(v, 1), true) : false) },
-        { key: "Shift-F3", run: (v) => (v.state.field(champRecherche).ouvert ? (aller(v, -1), true) : false) },
-      ]),
+      keymap({
+        "occurrence-suivante": (v) => (v.state.field(champRecherche).ouvert ? (aller(v, 1), true) : false),
+        "occurrence-precedente": (v) => (v.state.field(champRecherche).ouvert ? (aller(v, -1), true) : false),
+      }),
     ),
   ];
   return {

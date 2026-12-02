@@ -1720,3 +1720,26 @@ test("REQ178_AC7_ligne_du_curseur_garde_le_retrait_et_montre_ses_marques", () =>
   expect(puceDe(r)).toEqual([["-", "•"]]);
   expect(visibles(r)).toEqual(["  ", "-", " "]);
 });
+
+test("REQ235_AC3 Enregistrer réglé ailleurs : la saisie d'une cellule le valide avant que l'événement atteigne document, l'ancien Ctrl+S non", async () => {
+  const { regler, retablir } = await import("../raccourcis.js");
+  vi.stubGlobal("fetch", vi.fn(async (_u, o = {}) => new Response(o.body ?? "{}", { status: 200 })));
+  try {
+    await regler("enregistrer", "Ctrl-Alt-s");
+    const m = monterH();
+    let vu = null;
+    const ecoute = () => (vu = m.vue.state.doc.toString());
+    document.addEventListener("keydown", ecoute);
+    m.clic(m.cellules()[4]);
+    m.taper("oui");
+    m.touche(m.saisie(), "s", { ctrlKey: true });
+    expect(vu).toBeNull(); // l'ancien raccourci est avalé par la saisie, sans valider
+    m.touche(m.saisie(), "s", { ctrlKey: true, altKey: true });
+    document.removeEventListener("keydown", ecoute);
+    expect(vu).toContain("| `--nom` | oui |");
+    m.fin();
+  } finally {
+    await retablir("enregistrer");
+    vi.unstubAllGlobals();
+  }
+});

@@ -514,3 +514,27 @@ test("REQ228_refus_du_serveur_et_coupure_dits_dans_le_dialogue", async () => {
   expect(document.querySelector("dialog").textContent).toContain("Connexion perdue. Réessayez au retour.");
   b.v.detruire();
 });
+
+test("REQ235_AC3 Symboles du fichier et du projet : le nouveau raccourci ouvre la palette, l'ancien plus", async () => {
+  const { regler } = await import("../raccourcis.js");
+  vi.stubGlobal("fetch", vi.fn(async (_u, o = {}) => (o.method === "PUT" ? json(JSON.parse(o.body)) : json({ chemins: [] }))));
+  const v = vueOuverture({ dire: vi.fn(), surSymbole: vi.fn(), symbolesFichier: () => Promise.resolve([]), symbolesProjet: async () => [] });
+  await regler("symboles-fichier", "Ctrl-Alt-o");
+  await regler("symboles-projet", "Ctrl-Alt-t");
+  touches({ key: "O", ctrlKey: true, shiftKey: true });
+  touches({ key: "t", ctrlKey: true });
+  expect(document.querySelector("dialog")).toBeNull();
+  touches({ key: "o", ctrlKey: true, altKey: true });
+  await attendre();
+  expect(document.querySelector("dialog input").value).toBe("@");
+  document.querySelector("dialog input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  v.detruire();
+  const w = vueOuverture({ dire: vi.fn(), surSymbole: vi.fn(), symbolesProjet: async () => [] });
+  document.querySelector("dialog")?.remove();
+  touches({ key: "t", ctrlKey: true, altKey: true });
+  await attendre();
+  expect(document.querySelector("dialog input").value).toBe("#");
+  w.detruire();
+  await regler("symboles-fichier", "Ctrl-Shift-o");
+  await regler("symboles-projet", "Ctrl-t");
+});

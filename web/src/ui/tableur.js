@@ -2,7 +2,7 @@ import { undo, redo, isolateHistory } from "@codemirror/commands";
 import { lireCsv, changerCellule, insererColonne, supprimerColonne, insererRangee, supprimerRangee } from "../csv.js";
 import { champSaisie, decalageDuClic, aidesSurvol } from "./hybride.js";
 import { afficherPanneau, viderRecherche, panneauRecherche, chercherTexte, remplacerTexte, marquerOccurrences, retirerMarques } from "./panneau-recherche.js";
-import { estMac } from "../references.js";
+import { correspond } from "../raccourcis.js";
 
 // Tableur d'un fichier CSV (C-008 `hybride` sur un `.csv`, REQ-157, DEC-109). `vue` est l'EditorView de l'onglet,
 // masquée par l'appelant : le document y reste la source, chaque saisie validée y est une transaction.
@@ -296,14 +296,14 @@ export function tableur({ vue, nom }) {
         e.preventDefault();
         e.stopPropagation();
         valider(voisine(l, r, c, e.shiftKey ? -1 : 1));
-      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+      } else if (correspond(e, "enregistrer")) {
         valider(); // l'événement continue vers Ctrl+S de la page
-      } else if (((estMac() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") || (e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "h")) {
-        // Ctrl+F ou Ctrl+H : la saisie est validée d'abord, puis la recherche s'ouvre (la cellule saisie n'est plus dans la page).
+      } else if (correspond(e, "rechercher") || correspond(e, "remplacer")) {
+        // Rechercher ou Remplacer : la saisie est validée d'abord, puis la recherche s'ouvre (la cellule saisie n'est plus dans la page).
         e.preventDefault();
         e.stopPropagation();
         valider(null, false);
-        ouvrir({ remplacement: e.key.toLowerCase() === "h" });
+        ouvrir({ remplacement: correspond(e, "remplacer") });
       } else e.stopPropagation();
     });
     span.addEventListener("blur", () => valider(null, false));
@@ -333,9 +333,10 @@ export function tableur({ vue, nom }) {
     const { r, c } = active;
     const pas = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1] }[e.key];
     const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
-    if (e.key === "F3" && rech.ouvert && !mod && !e.altKey) {
+    const suivante = correspond(e, "occurrence-suivante");
+    if (rech.ouvert && (suivante || correspond(e, "occurrence-precedente"))) {
       e.preventDefault();
-      aller(e.shiftKey ? -1 : 1);
+      aller(suivante ? 1 : -1);
     } else if (pas && !mod && !e.shiftKey) {
       e.preventDefault();
       activer(r + pas[0], c + pas[1]);

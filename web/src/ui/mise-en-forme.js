@@ -1,5 +1,6 @@
 import { ChangeSet, EditorSelection, Prec, StateEffect, StateField } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
+import { keymap } from "../raccourcis.js";
 
 // Mise en forme markdown (REQ-169) : chaque action prend un EditorState et rend une transaction isolée dans
 // l'historique (un Ctrl+Z la défait entière). Réutilisée telle quelle par la barre « Mise en forme » (REQ-170).
@@ -233,11 +234,7 @@ function agir(action) {
 export const extensionMiseEnForme = [
   champFrappes,
   Prec.high(
-    keymap.of([
-      { key: "Mod-b", run: agir(gras), preventDefault: true },
-      { key: "Mod-i", run: agir(italique), preventDefault: true },
-      { key: "Mod-u", run: agir(souligne), preventDefault: true },
-    ]),
+    keymap({ gras: agir(gras), italique: agir(italique), souligne: agir(souligne) }),
   ),
   EditorView.inputHandler.of((vue, from, to, texte) => {
     const s = vue.state.selection.main;

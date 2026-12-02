@@ -20,6 +20,7 @@ import { message } from "../ui/message.js";
 import { onglets } from "../ui/onglets.js";
 import { zoneCode } from "../ui/zone-code.js";
 import { aller, references } from "../lsp.js";
+import { correspond } from "../raccourcis.js";
 import { lister as listerWorktrees } from "../worktree.js";
 import { workflow } from "../ui/workflow.js";
 import { ZOOM_MAX, ZOOM_MIN, cadrer, zoomer } from "../workflow.js";
@@ -27,7 +28,7 @@ import { vueAgent } from "./agent.js";
 import { resoudreImage } from "../images-md.js";
 import { dessinerWhiteboard } from "../ui/whiteboard-image.js";
 import { adresseDiagramme } from "../ui/diagramme.js";
-import { depuisProjet, lienDeDocument, ligneDuTitre, estMac } from "../references.js";
+import { depuisProjet, lienDeDocument, ligneDuTitre } from "../references.js";
 import { depotOnglets } from "./depot-onglets.js";
 import { vueClaude } from "./claude.js";
 import { vueOpencode } from "./opencode.js";
@@ -2118,8 +2119,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   const surTouche = (e) => {
     // REQ-159 : Ctrl+F (Cmd+F sur macOS) cherche dans l'éditeur d'un onglet markdown ou CSV (REQ-160) ou dans un whiteboard lisible (REQ-161) ; ailleurs, la recherche du navigateur reste.
     // REQ-207 : Ctrl+H (Ctrl aussi sur macOS) ouvre la recherche avec le remplacement dans tout onglet de fichier ; Ctrl+F y revient au champ quand elle est ouverte.
-    const f = (estMac() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f";
-    const h = e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "h";
+    const f = correspond(e, "rechercher");
+    const h = correspond(e, "remplacer");
     if (f || h) {
       const o = trouver(actif);
       const z = o?.zone;
@@ -2130,7 +2131,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       }
       return;
     }
-    const s = e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "s";
+    const s = correspond(e, "enregistrer");
     if (!s || e.target.closest?.(".terminal")) return;
     e.preventDefault();
     if (document.querySelector("[role=dialog], dialog[open]")) return;

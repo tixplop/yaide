@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
 import { zoneCode } from "./zone-code.js";
+import { regler, retablir } from "../raccourcis.js";
 
 const plateforme = vi.hoisted(() => ({ mac: false }));
 vi.mock("../references.js", async (original) => ({ ...(await original()), estMac: () => plateforme.mac }));
@@ -24,7 +25,10 @@ const touche = (cible, key, options = {}) => {
   cible.dispatchEvent(e);
   return e;
 };
-afterEach(() => {
+afterEach(async () => {
+  vi.stubGlobal("fetch", vi.fn(async (_u, o = {}) => new Response(o.body ?? "{}", { status: 200 })));
+  await retablir("gras");
+  vi.unstubAllGlobals();
   document.body.innerHTML = "";
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -265,4 +269,27 @@ test("REQ170_AC20_ligne_5_vide_curseur_col_14_texte_sans_image_marques_en_muted"
   expect(z.querySelector(".cm-content img")).toBeNull();
   const marques = [...z.querySelectorAll(".cm-content .cm-hy-marque")].map((e) => e.textContent);
   expect(marques).toEqual(expect.arrayContaining(["![[", "]]"]));
+});
+
+test("REQ234_AC12 info-bulle et aria-keyshortcuts de Gras suivent le registre, aussi sur une barre déjà ouverte ; sans touche, ni raccourci ni attribut", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn(async (_u, o = {}) => new Response(o.body ?? "{}", { status: 200 })));
+  const infoBulle = (z) => {
+    bt(z, "Gras").enveloppe.dispatchEvent(new Event("pointerenter"));
+    vi.advanceTimersByTime(400);
+    const texte = [...document.querySelectorAll('[role="tooltip"]')].find((t) => t.dataset.ouverte === "true").textContent;
+    bt(z, "Gras").enveloppe.dispatchEvent(new Event("pointerleave"));
+    return texte;
+  };
+  const z = zone();
+  expect(infoBulle(z)).toBe("Gras (Ctrl+B)");
+  await regler("gras", "Ctrl-Alt-g");
+  expect(bt(z, "Gras").getAttribute("aria-keyshortcuts")).toBe("Control+Alt+G");
+  expect(infoBulle(z)).toBe("Gras (Ctrl+Alt+G)");
+  await regler("gras", null);
+  expect(bt(z, "Gras").hasAttribute("aria-keyshortcuts")).toBe(false);
+  expect(infoBulle(z)).toBe("Gras");
+  const z2 = zone(); // barre créée sans touche
+  expect(bt(z2, "Gras").hasAttribute("aria-keyshortcuts")).toBe(false);
+  expect(infoBulle(z2)).toBe("Gras");
 });
