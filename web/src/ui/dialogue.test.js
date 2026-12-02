@@ -3,6 +3,8 @@ import { beforeAll, expect, test, vi } from "vitest";
 import { bouton } from "./bouton.js";
 import { amenerDansLaVue, dialogue, dialogueChoix, groupe, ligneAdresse } from "./dialogue.js";
 import { champ } from "./champ.js";
+import { indication } from "./indication.js";
+import { liste } from "./liste.js";
 
 const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
 const regle = (sel) => {
@@ -588,4 +590,47 @@ test("REQ213_AC7_AC8_action_destructive_a_gauche_puis_annuler_et_principal", () 
   expect(supprimer.classList.contains("ya-btn-danger")).toBe(true);
   const css = readFileSync("web/src/ui/composants.css", "utf8");
   expect(css).toMatch(/\.dialogue-actions > \.ya-btn-danger:first-child\s*{[^}]*margin-right:\s*auto/);
+});
+
+// C-007 « Liste filtrée » (REQ-234) et « Renommer » (REQ-230).
+test("REQ234_AC9_liste_filtree_meme_hauteur_avec_21_lignes_une_ligne_ou_le_vide", () => {
+  const mesure = (contenu) => {
+    const fermer = bouton({ libelle: "Fermer", variante: "secondaire" });
+    const d = dialogue({ titre: "Raccourcis clavier", position: "reglages", listeFiltree: true, contenu, actions: [fermer], focusInitial: fermer, surAnnuler() {} });
+    return d.element;
+  };
+  const objets = (n) => liste({ variante: "objets", nom: "Commandes", lignes: Array.from({ length: n }, (_, i) => ({ id: `c${i}`, libelle: `Commande ${i}`, raccourci: "F2", defaut: "F2" })) });
+  const trois = [mesure([objets(21)]), mesure([objets(1)]), mesure([indication({ texte: "Aucune commande trouvée.", centre: true })])];
+  for (const el of trois) {
+    expect(el.classList.contains("ya-reglages-liste")).toBe(true);
+    expect(el.classList.contains("ya-reglages")).toBe(true);
+  }
+  // La hauteur vient d'une seule règle, du token : elle ne dépend pas du contenu.
+  expect(regle(".ya-reglages-liste")).toContain("height: min(var(--hauteur-dialogue-sections), calc(100vh - 2 * var(--space-4)))");
+  expect(regle(".ya-reglages-liste .dialogue-contenu")).toContain("overflow: hidden");
+  expect(regle(".ya-reglages-liste .dialogue-contenu > .ya-objets")).toContain("flex: 1 1 auto");
+  expect(() => dialogue({ titre: "T", position: "centre", listeFiltree: true, focusInitial: document.createElement("button"), surAnnuler() {} })).toThrow(/listeFiltree/);
+});
+
+test("REQ230_AC9_deux_dialogues_centre_a_la_suite_au_meme_endroit_et_libelle_en_cours", () => {
+  const faire = (libelle) => {
+    const annuler = bouton({ libelle: "Annuler" });
+    const ok = bouton({ libelle, variante: "principal" });
+    return { d: dialogue({ titre: "Renommer", contenu: [champ({ libelle: "Nouveau nom", valeur: "aide" })], actions: [annuler, ok], focusInitial: annuler, surAnnuler() {} }), ok, annuler };
+  };
+  const a = faire("Renommer");
+  const b = faire("Appliquer");
+  // Même position : la seule règle `.dialogue` (marge haute et centrage), sans variante de position.
+  expect(a.d.element.className).toBe(b.d.element.className);
+  expect(a.d.element.className).toBe("dialogue");
+  expect(regle(".dialogue")).toContain("margin: 18vh auto 0");
+  a.d.enCours(true, "Recherche…");
+  expect(a.ok.textContent).toBe("Recherche…");
+  expect(a.ok.getAttribute("aria-busy")).toBe("true");
+  expect(a.ok.disabled).toBe(true);
+  expect(a.annuler.disabled).toBe(true);
+  a.d.enCours(false, "Recherche…");
+  expect(a.ok.textContent).toBe("Renommer");
+  expect(a.ok.hasAttribute("aria-busy")).toBe(false);
+  expect(a.ok.disabled).toBe(false);
 });

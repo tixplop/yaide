@@ -88,13 +88,15 @@ const surPerteDeFocus = () => ouvert?.fermer();
 // `zone` : élément (surface d'un whiteboard) qui porte le menu ; `position` est alors au pointeur, et le menu reste dans la zone.
 // `alignement: "droite"` (avec `ancre`) : le bord droit du menu est sur le bord droit du bouton, REQ-204.
 // `ancrage` (avec `ancre`) : menu d'une commande du rail, `rail-gauche` (à droite du bouton) ou `rail-droit` (à gauche), 4 px du bouton, à la hauteur de son haut.
-export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone, surFermeture }) {
+// `ligne` (sans `ancre` ni `position`) : menu sous la ligne du curseur de l'éditeur, `{ x, haut, bas }` ; 4 px sous `bas`, au-dessus de `haut` s'il manque de place, REQ-231.
+export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone, ligne, surFermeture }) {
   if (!nom) throw new Error("menu : nom requis");
   if (typeof surFermeture !== "function") throw new Error("menu : surFermeture requis");
   if (ancre !== undefined && typeof ancre.getBoundingClientRect !== "function") throw new Error("menu : ancre doit être un élément");
   if (ancrage !== undefined && (!ancre || !["rail-gauche", "rail-droit"].includes(ancrage))) throw new Error("menu : ancrage demande une ancre et vaut rail-gauche ou rail-droit");
   if (alignement !== undefined && (!ancre || ancrage || alignement !== "droite")) throw new Error("menu : alignement vaut droite et demande une ancre sans ancrage");
-  if (!ancre && (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y))) throw new Error("menu : position requise");
+  if (ligne !== undefined && (ancre || position || zone || ![ligne.x, ligne.haut, ligne.bas].every(Number.isFinite))) throw new Error("menu : ligne vaut { x, haut, bas } et exclut ancre, position et zone");
+  if (!ancre && !ligne && (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y))) throw new Error("menu : position requise");
   const pleins = groupes.filter((g) => g.length > 0);
   for (const c of pleins.flat()) {
     if (!c.libelle) throw new Error("menu : libelle requis");
@@ -114,6 +116,7 @@ export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone,
   racine.setAttribute("aria-label", nom);
   racine.setAttribute("popover", "manual");
   if (ancrage) racine.classList.add("ya-menu-rail");
+  if (ligne) racine.classList.add("ya-menu-ligne");
   // Le menu du navigateur ne s'ouvre jamais par-dessus celui de Yaide.
   racine.addEventListener("contextmenu", (e) => e.preventDefault());
   const commandes = [];
@@ -346,6 +349,10 @@ export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone,
     p = placer(depart, taille, { gauche: r.left, haut: r.top, largeur: r.width, hauteur: r.height }, 4);
     // Un cran de molette ou un pincer ferme le menu ; l'événement continue vers la zone.
     zone.addEventListener("wheel", fermer, { passive: true });
+  } else if (ligne) {
+    let y = ligne.bas + 4;
+    if (y + taille.hauteur > fenetre.hauteur && ligne.haut - 4 - taille.hauteur >= 0) y = ligne.haut - 4 - taille.hauteur;
+    p = { left: Math.max(0, Math.min(ligne.x, fenetre.largeur - taille.largeur)), top: y };
   } else if (ancrage) {
     // Remonté pour rester entier dans la fenêtre.
     p = { left: depart.x, top: Math.max(4, Math.min(depart.y, fenetre.hauteur - taille.hauteur - 4)) };
@@ -353,7 +360,7 @@ export function menu({ nom, groupes, position, ancre, ancrage, alignement, zone,
   racine.style.left = `${p.left}px`;
   racine.style.top = `${p.top}px`;
   // Une commande coupée par « … » garde son texte entier en `title`.
-  if (ancrage) for (const l of racine.querySelectorAll(".menu-libelle")) if (l.scrollWidth > l.clientWidth) l.title = l.textContent;
+  if (ancrage || ligne) for (const l of racine.querySelectorAll(".menu-libelle")) if (l.scrollWidth > l.clientWidth) l.title = l.textContent;
 
   // La commande disparaît ; la suivante prend le focus si elle l'avait, sinon la précédente.
   function retirer(libelle) {

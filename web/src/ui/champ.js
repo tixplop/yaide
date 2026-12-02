@@ -2,9 +2,10 @@ import { icone } from "./icones.js";
 import { COULEURS } from "./avatar.js";
 import { bouton } from "./bouton.js";
 import { menu } from "./menu.js";
+import { champRaccourci } from "./champ-raccourci.js";
 import { prochainesFoisCron } from "../api.js";
 
-const TYPES = ["texte", "motDePasse", "secret", "multiligne", "liste", "case", "couleur", "codeCouleur", "copie", "cron", "date"];
+const TYPES = ["texte", "motDePasse", "secret", "multiligne", "liste", "case", "couleur", "codeCouleur", "copie", "cron", "date", "raccourci"];
 const PRESENTATIONS = ["normale", "ligne", "barre"];
 const NOMS_COULEURS = { violet: "Violet", vert: "Vert", orange: "Orange", rose: "Rose", sarcelle: "Sarcelle", gris: "Gris" };
 // Palette `cartes` (REQ-213) : valeurs de REQ-210, libellés et jeton `--boite-<couleur>`.
@@ -26,7 +27,7 @@ const DELAI_FRAPPE_CRON = 300;
 const DELAI_REESSAI_CRON = 5000;
 const JOUR_CRON = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
-export function champ({ libelle, type = "texte", valeur = "", options = [], indication, aide, erreur, libelleMasque = false, desactive = false, lectureSeule = false, clavier, palette, presentation = "normale", avant, action, ligne = false, raison, sansRetour = false, nomCopier, surCopie, lignes }) {
+export function champ({ libelle, type = "texte", valeur = "", options = [], indication, aide, erreur, libelleMasque = false, desactive = false, lectureSeule = false, clavier, palette, presentation = "normale", avant, action, ligne = false, raison, sansRetour = false, nomCopier, surCopie, lignes, message, etat, surCombinaison, surValider, surAnnuler }) {
   if (!libelle) throw new Error("champ : libelle requis");
   if (!TYPES.includes(type)) throw new Error(`champ : type inconnu « ${type} »`);
   if (clavier !== undefined && !(clavier in CLAVIERS)) throw new Error(`champ : clavier inconnu « ${clavier} »`);
@@ -38,6 +39,7 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
   if (palette !== undefined && (type !== "couleur" || !["agents", "cartes"].includes(palette))) throw new Error("champ : palette « agents » ou « cartes », pour le type « couleur »");
   if (lignes !== undefined && (type !== "multiligne" || !Number.isInteger(lignes) || lignes < 1)) throw new Error("champ : lignes est un entier positif, pour le type « multiligne »");
   const n = ++compteur;
+  if (type === "raccourci") return champRaccourci({ libelle, valeur, message, etat, surCombinaison, surValider, surAnnuler, n });
   if (type === "copie") return champCopie({ libelle, valeur, aide, nomCopier, surCopie, n });
   if (type === "codeCouleur") return champCodeCouleur({ libelle, valeur, erreur, desactive, n });
   if (type === "couleur") return palette === "cartes" ? champCouleur(libelle, valeur || "none", n, desactive, CARTES, "ya-swatches-cartes") : champCouleur(libelle, valeur || "violet", n, desactive, CHOIX_AGENTS);

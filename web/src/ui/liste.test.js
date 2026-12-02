@@ -2027,3 +2027,83 @@ test("REQ228_AC1_ligne_de_symbole_nom_parent_sorte_et_caracteres_trouves_en_gras
   expect(css).toMatch(/\.ya-symboles \.liste-fin \{[^}]*margin-left: auto[^}]*color: var\(--ink-muted\)/);
   expect(css).toMatch(/\.ya-palette \.liste-trouve \{ color: var\(--accent-fg\); font-weight: var\(--graisse-forte\)/);
 });
+
+// C-006 `resume` (REQ-230) et ligne de raccourci de `objets` (REQ-234).
+const fichiers = (n) => Array.from({ length: n }, (_, i) => ({ id: `f${i}`, dossier: "src/", libelle: `f${i}.rs`, compte: i + 1 }));
+
+test("REQ230_AC10_resume_de_2_fichiers_ordre_donne_comptes_et_pas_d_arret_de_Tab", () => {
+  const l = liste({ variante: "resume", nom: "Fichiers touchés", lignes: [{ id: "a", dossier: "src/", libelle: "main.rs", compte: 2 }, { id: "b", dossier: "src/", libelle: "outils.rs", compte: 1 }] });
+  expect(l.tagName).toBe("UL");
+  expect(l.getAttribute("aria-label")).toBe("Fichiers touchés");
+  const lis = [...l.querySelectorAll("li")];
+  expect(lis.map((li) => li.querySelector(".ya-resume-dossier").textContent + li.querySelector(".ya-resume-nom").textContent)).toEqual(["src/main.rs", "src/outils.rs"]);
+  expect(lis.map((li) => li.querySelector(".ya-resume-compte").textContent)).toEqual(["2 modifications", "1 modification"]);
+  expect(l.hasAttribute("tabindex")).toBe(false);
+  // Un fichier à la racine : pas de dossier.
+  const r = liste({ variante: "resume", nom: "Fichiers touchés", lignes: [{ id: "a", libelle: "README.md", compte: 1 }] });
+  expect(r.querySelector(".ya-resume-dossier")).toBeNull();
+  expect(() => liste({ variante: "resume", lignes: [] })).toThrow(/nom/);
+  expect(() => liste({ variante: "resume", nom: "x", lignes: [{ id: "a", libelle: "a", compte: 0 }] })).toThrow(/compte/);
+});
+
+test("REQ230_AC10_resume_de_12_fichiers_defile_et_devient_un_arret_de_Tab", () => {
+  expect(liste({ variante: "resume", nom: "Fichiers touchés", lignes: fichiers(10) }).hasAttribute("tabindex")).toBe(false);
+  const l = liste({ variante: "resume", nom: "Fichiers touchés", lignes: fichiers(12) });
+  expect(l.getAttribute("tabindex")).toBe("0");
+  expect(regle(".ya-resume")).toContain("max-height: calc(10 * var(--size-row) + 2 * 2px + 2 * var(--trait))");
+  expect(regle(".ya-resume")).toContain("overflow-y: auto");
+  expect(regle(".ya-resume:focus-visible")).toContain("outline: var(--trait-fort) solid var(--accent-fg)");
+  expect(regle(".ya-resume-dossier")).toContain("text-overflow: ellipsis");
+  expect(regle(".ya-resume-nom")).toContain("flex: none");
+});
+
+function ligneRaccourci(extra = {}) {
+  const surModifier = vi.fn();
+  const surRetablir = vi.fn();
+  const l = liste({ variante: "objets", nom: "Commandes", lignes: [{ id: "renommer", libelle: "Renommer le symbole", raccourci: "F2", defaut: "F2", surModifier, surRetablir, ...extra }, { id: "type", libelle: "Aller au type", raccourci: "", defaut: "" }] });
+  return { l, surModifier, surRetablir };
+}
+
+test("REQ234_AC9_ligne_de_raccourci_nom_raccourci_ou_Aucun_et_Modifier_nomme", () => {
+  const { l, surModifier } = ligneRaccourci();
+  expect(l.classList.contains("ya-objets-lecture")).toBe(false);
+  const [a, b] = [...l.querySelectorAll("li")];
+  expect(a.querySelector(".ya-objet-nom").textContent).toBe("Renommer le symbole");
+  expect(a.querySelector(".ya-objet-raccourci").textContent).toBe("F2");
+  expect(b.querySelector(".ya-objet-raccourci").textContent).toBe("Aucun");
+  expect(b.querySelector(".ya-objet-aucun")).not.toBeNull();
+  expect([...a.children].map((x) => x.className.split(" ")[0])).toEqual(["ya-objet-nom", "ya-objet-raccourci", "ya-objet-actions"]);
+  const modifier = a.querySelector("button");
+  expect(modifier.getAttribute("aria-label")).toBe("Modifier le raccourci de Renommer le symbole");
+  expect(modifier.textContent).toBe("Modifier");
+  modifier.click();
+  expect(surModifier).toHaveBeenCalledWith("renommer");
+  expect(a.querySelectorAll("button")).toHaveLength(1);
+  expect(b.querySelectorAll("button")).toHaveLength(1);
+});
+
+test("REQ234_AC9_Retablir_seulement_si_different_du_defaut_juste_avant_Modifier", () => {
+  const { l, surRetablir } = ligneRaccourci({ raccourci: "Ctrl+Maj+R" });
+  const boutons = [...l.querySelector("li").querySelectorAll("button")];
+  expect(boutons.map((x) => x.textContent)).toEqual(["Rétablir", "Modifier"]);
+  expect(boutons[0].getAttribute("aria-label")).toBe("Rétablir F2 pour Renommer le symbole");
+  boutons[0].click();
+  expect(surRetablir).toHaveBeenCalledWith("renommer");
+  // Un défaut « Aucun » rétabli : même règle.
+  const aucun = liste({ variante: "objets", nom: "Commandes", lignes: [{ id: "t", libelle: "Aller au type", raccourci: "Ctrl+Y", defaut: "" }] });
+  expect(aucun.querySelector("button").getAttribute("aria-label")).toBe("Rétablir Aucun pour Aller au type");
+});
+
+test("REQ234_AC9_ligne_en_attente_le_champ_prend_la_place_du_raccourci_puis_le_rend", () => {
+  const { l } = ligneRaccourci();
+  const noeud = document.createElement("div");
+  noeud.className = "ya-raccourci";
+  l.attente("renommer", noeud);
+  const li = l.querySelector("li");
+  expect(li.querySelector(".ya-objet-raccourci")).toBeNull();
+  expect(li.children[1]).toBe(noeud);
+  l.attente("renommer", null);
+  expect(li.querySelector(".ya-objet-raccourci").textContent).toBe("F2");
+  expect(() => l.attente("inconnue", null)).toThrow(/inconnue/);
+  expect(regle(".ya-objet-raccourci-ligne")).toContain("grid-template-columns: minmax(0, 1fr) var(--largeur-raccourci) 152px");
+});

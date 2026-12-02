@@ -1034,3 +1034,79 @@ test("REQ034_AC26_un_seul_sous_menu_a_la_fois", () => {
   expect(un.getAttribute("aria-expanded")).toBe("false");
   expect(deux.getAttribute("aria-expanded")).toBe("true");
 });
+
+// C-013 « Actions de code » (REQ-231) : menu sous la ligne du curseur.
+const actionsCode = [[{ libelle: "Importer foo" }, { libelle: "Ignorer" }]];
+function avecTaille(largeur, hauteur, f) {
+  const w = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(largeur);
+  const h = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(hauteur);
+  try {
+    f();
+  } finally {
+    w.mockRestore();
+    h.mockRestore();
+  }
+}
+
+test("REQ231_AC8_menu_sous_la_ligne_du_curseur_a_sa_colonne_puis_retourne_au_dessus_pres_du_bas", () => {
+  avecTaille(260, 80, () => {
+    const m = menu({ nom: "Actions de code", ligne: { x: 300, haut: 100, bas: 120 }, surFermeture: () => {}, groupes: actionsCode });
+    ouverts.push(m);
+    expect(m.racine.style.left).toBe("300px");
+    expect(m.racine.style.top).toBe("124px");
+    expect(m.racine.classList.contains("ya-menu-ligne")).toBe(true);
+    m.fermer();
+    // Près du bas (fenêtre de 768 px) : le bas du menu est 4 px au-dessus du haut de la ligne.
+    const bas = menu({ nom: "Actions de code", ligne: { x: 300, haut: 700, bas: 720 }, surFermeture: () => {}, groupes: actionsCode });
+    ouverts.push(bas);
+    expect(bas.racine.style.top).toBe("616px");
+    bas.fermer();
+    // Près du bord droit : décalé vers la gauche.
+    const droite = menu({ nom: "Actions de code", ligne: { x: 1000, haut: 100, bas: 120 }, surFermeture: () => {}, groupes: actionsCode });
+    ouverts.push(droite);
+    expect(droite.racine.style.left).toBe("764px");
+    droite.fermer();
+  });
+});
+
+test("REQ231_AC8_haut_sur_la_premiere_action_donne_la_derniere_et_tab_ferme", () => {
+  const surFermeture = vi.fn();
+  const m = menu({ nom: "Actions de code", ligne: { x: 10, haut: 10, bas: 30 }, surFermeture, groupes: actionsCode });
+  ouverts.push(m);
+  const [a, b] = m.racine.querySelectorAll('[role="menuitem"]');
+  expect(document.activeElement).toBe(a);
+  cle(a, "ArrowUp");
+  expect(document.activeElement).toBe(b);
+  cle(b, "Tab");
+  expect(surFermeture).toHaveBeenCalledTimes(1);
+  expect(m.racine.isConnected).toBe(false);
+});
+
+test("REQ231_AC8_titre_de_200_caracteres_coupe_largeur_au_plus_480_px_et_title_entier", () => {
+  expect(regle(".ya-menu-ligne")).toMatch(/width: max-content/);
+  expect(regle(".ya-menu-ligne")).toMatch(/max-width: var\(--largeur-info-bulle-max\)/);
+  expect(regle(".ya-menu-ligne .menu-libelle")).toMatch(/text-overflow: ellipsis/);
+  expect(regle(".menu")).toMatch(/min-width: var\(--largeur-menu-min\)/);
+  const titre = "Add `use crate::reseau::serveur::Serveur` ".repeat(5).slice(0, 200);
+  expect(titre).toHaveLength(200);
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function () {
+    return this.textContent.length > 20 ? 900 : 50;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+  try {
+    const m = menu({ nom: "Actions de code", ligne: { x: 10, haut: 10, bas: 30 }, surFermeture: () => {}, groupes: [[{ libelle: "Ignorer" }, { libelle: titre }]] });
+    ouverts.push(m);
+    const l = [...m.racine.querySelectorAll(".menu-libelle")];
+    expect(l[0].hasAttribute("title")).toBe(false);
+    expect(l[1].title).toBe(titre);
+    m.fermer();
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+test("REQ231_AC8_ligne_incomplete_ou_avec_ancre_refusee", () => {
+  const g = actionsCode;
+  expect(() => menu({ nom: "x", ligne: { x: 1, haut: 2 }, surFermeture: () => {}, groupes: g })).toThrow(/ligne/);
+  expect(() => menu({ nom: "x", ligne: { x: 1, haut: 2, bas: 3 }, position: { x: 1, y: 1 }, surFermeture: () => {}, groupes: g })).toThrow(/ligne/);
+});

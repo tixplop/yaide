@@ -1064,3 +1064,26 @@ test("REQ225_AC7_REQ229_AC5_contrastes_des_paires_du_code_intelligent_et_de_la_l
     });
   }
 });
+
+// REQ-234 : `--largeur-raccourci` et paires de C-002 `raccourci` (design-system.md).
+test("REQ234_token_largeur_raccourci_168px", () => {
+  expect(readFileSync("web/src/ui/tokens.css", "utf8")).toMatch(/--largeur-raccourci:\s*168px;/);
+});
+
+test("REQ234_AC10_contrastes_du_champ_raccourci_dans_les_deux_themes", () => {
+  const paires = [
+    ["--warning", "--bg-300", 4.5, [8.3, 6.46]],
+    ["--warning", "--bg-400", 4.5, [6.84, 5.19]],
+    ["--danger", "--bg-300", 4.5, [5.26, 6.69]],
+    ["--ink-muted", "--bg-300", 4.5, [5.48, 6.69]],
+    ["--accent-fg", "--bg-300", 3, [5.78, 6.31]],
+  ];
+  for (const [texte, fond, seuil, mesures] of paires) {
+    THEMES.forEach((theme, i) => {
+      const r = ratio(theme, texte, fond);
+      const nom = `${texte} sur ${fond} (${theme})`;
+      expect(r, nom).toBeGreaterThanOrEqual(seuil);
+      egalA(r, mesures[i], nom);
+    });
+  }
+});

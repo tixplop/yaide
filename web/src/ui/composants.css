@@ -417,7 +417,8 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-cron-dates { margin: 0; padding: 0; list-style: none; color: var(--ink); }
 .ya-cron-jour, .ya-cron-heure { white-space: nowrap; }
 .ya-menu-rail { width: max-content; max-width: calc(100vw - 2 * var(--space-1)); }
-.ya-menu-rail .menu-libelle { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ya-menu-rail .menu-libelle, .ya-menu-ligne .menu-libelle { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ya-menu-ligne { width: max-content; max-width: var(--largeur-info-bulle-max); }
 .ya-menu .menu-commande:focus { background: var(--accent); color: var(--on-accent); outline: none; }
 .menu-libelle { flex: 1 1 auto; }
 .ya-menu .menu-touche { font-size: 12px; opacity: .75; }
@@ -663,6 +664,31 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-objets-lecture .ya-objet-nom { flex: 1 1 auto; min-width: 0; max-width: none; color: var(--ink); }
 .ya-objets-lecture:focus-visible { outline: var(--trait-fort) solid var(--accent-fg); outline-offset: calc(-1 * var(--trait-fort)); }
 
+/* C-006 `resume` (REQ-230) : fichiers touchés d'un renommage, à lire. 10 lignes visibles, puis la liste défile et devient un arrêt de Tab. */
+.ya-resume { list-style: none; margin: 0; padding: 2px; max-height: calc(10 * var(--size-row) + 2 * 2px + 2 * var(--trait)); overflow-y: auto; border: var(--trait) solid var(--line-strong); border-radius: var(--radius-sm); box-sizing: border-box; }
+.ya-resume:focus-visible { outline: var(--trait-fort) solid var(--accent-fg); outline-offset: calc(-1 * var(--trait-fort)); }
+.ya-resume-ligne { box-sizing: border-box; height: var(--size-row); display: flex; align-items: center; padding: 0 8px; font: 12.5px/16px var(--font-sans); color: var(--ink); }
+.ya-resume-dossier { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-muted); }
+.ya-resume-nom { flex: none; white-space: nowrap; color: var(--ink); }
+.ya-resume-compte { flex: none; margin-left: auto; padding-left: 12px; font: 12px/16px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+
+/* C-006 `objets`, ligne de raccourci (V-021, REQ-234) : nom, raccourci, puis « Rétablir » et « Modifier » ; en attente, le message passe sous la ligne. */
+.ya-objet-raccourci-ligne { height: auto; min-height: 30px; padding: 0 4px 0 8px; display: grid; grid-template-columns: minmax(0, 1fr) var(--largeur-raccourci) 152px; column-gap: 12px; align-items: center; }
+.ya-objet-raccourci-ligne > .ya-objet-nom { grid-column: 1; grid-row: 1; max-width: none; }
+.ya-objet-raccourci-ligne > .ya-objet-raccourci, .ya-objet-raccourci-ligne > .ya-raccourci > .ya-raccourci-saisie { grid-column: 2; grid-row: 1; }
+.ya-objet-raccourci-ligne > .ya-objet-actions { grid-column: 3; grid-row: 1; margin-left: 0; justify-content: flex-end; gap: var(--space-1); }
+.ya-objet-raccourci { font: 12px/16px var(--font-mono); color: var(--ink); }
+.ya-objet-aucun { font-family: var(--font-sans); color: var(--ink-muted); }
+.ya-objet-raccourci-ligne > .ya-raccourci > .ya-raccourci-message { grid-column: 1 / -1; grid-row: 2; }
+
+/* C-002 `raccourci` (V-021, REQ-234) : champ de capture, message dessous sur toute la largeur de la ligne. */
+.ya-raccourci { display: contents; }
+.ya-raccourci-saisie { width: var(--largeur-raccourci); padding: 0 var(--space-2); font: 12px/16px var(--font-mono); color: var(--ink); border-color: var(--accent-fg); outline: var(--trait) solid var(--accent-fg); outline-offset: 0; }
+.ya-raccourci-saisie[aria-invalid="true"], .ya-raccourci-saisie[aria-invalid="true"]:focus-visible { border-color: var(--danger); outline-color: var(--danger); }
+.ya-raccourci-message { margin-top: var(--space-1); font: 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ya-raccourci-conflit { color: var(--warning); }
+.ya-raccourci-refus { color: var(--danger); }
+
 /* C-006 `passages` (V-013) : résultats d'une recherche dans la base de connaissance. */
 .ya-passages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
 .ya-passage-tete { display: flex; align-items: baseline; gap: var(--space-3); }
@@ -714,6 +740,12 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-reglages-sections .dialogue-titre { margin: var(--space-4) var(--space-4) var(--space-2); }
 .ya-reglages-sections .dialogue-contenu { padding: var(--space-3) var(--space-4) 0; }
 .ya-reglages-sections .dialogue-actions { padding: 0 var(--space-4) var(--space-4); }
+/* C-007 « Liste filtrée » (V-021, REQ-234) : hauteur fixe, filtrer ne la change pas ; la liste prend ce qui reste et défile seule. */
+.ya-reglages-liste { height: min(var(--hauteur-dialogue-sections), calc(100vh - 2 * var(--space-4))); }
+.ya-reglages-liste .dialogue-titre { margin-bottom: var(--space-1); }
+.ya-reglages-liste .dialogue-contenu { overflow: hidden; }
+.ya-reglages-liste .dialogue-contenu > .ya-objets { flex: 1 1 auto; min-height: 0; }
+.ya-reglages-liste .dialogue-contenu > .indication-centre { flex: 1 1 auto; margin: var(--space-6) 0; }
 /* V-012 : l'aide du dialogue est à 12 px du titre et de la liste (le titre laisse 16 px). */
 .ya-reglages > .ya-aide-liste { margin: -4px 0 12px; }
 

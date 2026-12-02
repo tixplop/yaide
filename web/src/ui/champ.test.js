@@ -816,3 +816,140 @@ test("REQ218_AC7_Vider_l_echeance_s_active_a_la_sortie_d_une_date_incomplete_san
   expect(vider.disabled).toBe(false);
   c.remove();
 });
+
+// C-002 `raccourci` (V-021, REQ-234).
+function monterRaccourci(opts = {}) {
+  const surValider = vi.fn();
+  const surAnnuler = vi.fn();
+  const surCombinaison = vi.fn();
+  const c = champ({ libelle: "Nouveau raccourci de Renommer le symbole", type: "raccourci", message: "Tapez le raccourci, puis Entrée.", surValider, surAnnuler, surCombinaison, ...opts });
+  document.body.append(c);
+  return { c, surValider, surAnnuler, surCombinaison };
+}
+const frappe = (cible, key, init = {}) => {
+  const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+  cible.dispatchEvent(e);
+  return e;
+};
+
+test("REQ234_AC10_raccourci_vide_en_lecture_seule_avec_focus_decrit_par_son_message_et_etats", () => {
+  const { c } = monterRaccourci();
+  const s = c.saisie;
+  s.focus();
+  expect(document.activeElement).toBe(s);
+  expect(s.value).toBe("");
+  expect(s.readOnly).toBe(true);
+  expect(s.type).toBe("text");
+  expect(c.querySelector("label").textContent).toBe("Nouveau raccourci de Renommer le symbole");
+  expect(s.labels[0]).toBe(c.querySelector("label"));
+  const message = document.getElementById(s.getAttribute("aria-describedby"));
+  expect(message.textContent).toBe("Tapez le raccourci, puis Entrée.");
+  expect(message.getAttribute("role")).toBe("status");
+  expect(s.hasAttribute("aria-invalid")).toBe(false);
+  // Refus : aria-invalid, message dit ce que fera Entrée.
+  c.maj({ valeur: "Ctrl+P", message: "Ctrl+P est déjà pris par Yaide et ne se change pas.", etat: "refus" });
+  expect(s.getAttribute("aria-invalid")).toBe("true");
+  expect(message.textContent).toBe("Ctrl+P est déjà pris par Yaide et ne se change pas.");
+  expect(message.classList.contains("ya-raccourci-refus")).toBe(true);
+  // Conflit accepté : pas d'aria-invalid, couleur d'avertissement.
+  c.maj({ message: "Ctrl+S est déjà le raccourci de « Enregistrer ». Entrée le lui prend.", etat: "conflit" });
+  expect(s.hasAttribute("aria-invalid")).toBe(false);
+  expect(message.classList.contains("ya-raccourci-conflit")).toBe(true);
+  // Neutre : retiré, message redevenu l'aide.
+  c.maj({ valeur: "Ctrl+Maj+R", message: "Tapez le raccourci, puis Entrée.", etat: "neutre" });
+  expect(s.hasAttribute("aria-invalid")).toBe(false);
+  expect(message.className).toBe("ya-raccourci-message ya-raccourci-neutre");
+  expect(() => c.maj({ etat: "autre" })).toThrow(/etat/);
+  c.remove();
+});
+
+test("REQ234_AC10_la_frappe_s_ecrit_Tab_compris_et_un_modificateur_seul_ne_change_rien", () => {
+  const { c, surCombinaison, surValider, surAnnuler } = monterRaccourci();
+  const s = c.saisie;
+  s.focus();
+  for (const [key, init] of [["Control", { ctrlKey: true }], ["Shift", { shiftKey: true }], ["Alt", { altKey: true }], ["Meta", { metaKey: true }]]) {
+    const e = frappe(s, key, init);
+    expect(e.defaultPrevented).toBe(true);
+  }
+  expect(s.value).toBe("");
+  expect(surCombinaison).not.toHaveBeenCalled();
+  let e = frappe(s, "R", { ctrlKey: true, shiftKey: true, code: "KeyR" });
+  expect(s.value).toBe("Ctrl+Maj+R");
+  expect(e.defaultPrevented).toBe(true);
+  expect(surCombinaison).toHaveBeenCalledWith("Ctrl+Maj+R", expect.any(KeyboardEvent));
+  e = frappe(s, "Tab");
+  expect(e.defaultPrevented).toBe(true);
+  expect(s.value).toBe("Tab");
+  frappe(s, " ", { ctrlKey: true, shiftKey: true, code: "Space" });
+  expect(s.value).toBe("Ctrl+Maj+Espace");
+  frappe(s, "O", { shiftKey: true, altKey: true, code: "KeyO" });
+  expect(s.value).toBe("Maj+Alt+O");
+  frappe(s, "F2");
+  expect(s.value).toBe("F2");
+  frappe(s, ".", { ctrlKey: true, code: "Period" });
+  expect(s.value).toBe("Ctrl+.");
+  expect(surValider).not.toHaveBeenCalled();
+  expect(surAnnuler).not.toHaveBeenCalled();
+  c.remove();
+});
+
+test("REQ234_AC10_Entree_valide_Echap_et_perte_du_focus_annulent_une_seule_fois", () => {
+  let m = monterRaccourci();
+  m.c.saisie.focus();
+  frappe(m.c.saisie, "R", { ctrlKey: true, code: "KeyR" });
+  frappe(m.c.saisie, "Enter");
+  expect(m.surValider).toHaveBeenCalledWith("Ctrl+R");
+  m.c.saisie.blur();
+  expect(m.surAnnuler).not.toHaveBeenCalled();
+  m.c.remove();
+  m = monterRaccourci();
+  m.c.saisie.focus();
+  const e = frappe(m.c.saisie, "Escape");
+  expect(e.defaultPrevented).toBe(true);
+  expect(m.surAnnuler).toHaveBeenCalledTimes(1);
+  m.c.saisie.blur();
+  expect(m.surAnnuler).toHaveBeenCalledTimes(1);
+  expect(m.surValider).not.toHaveBeenCalled();
+  m.c.remove();
+  m = monterRaccourci();
+  m.c.saisie.focus();
+  m.c.saisie.blur();
+  expect(m.surAnnuler).toHaveBeenCalledTimes(1);
+  m.c.remove();
+  expect(() => champ({ libelle: "x", type: "raccourci" })).toThrow(/surValider/);
+});
+
+test("REQ234_AC10_raccourci_largeur_par_token_et_couleurs_des_etats", () => {
+  expect(regle(".ya-raccourci-saisie")).toContain("width: var(--largeur-raccourci)");
+  expect(regle(".ya-raccourci-saisie")).toContain("font: 12px/16px var(--font-mono)");
+  expect(regle(".ya-raccourci-conflit")).toContain("color: var(--warning)");
+  expect(regle(".ya-raccourci-refus")).toContain("color: var(--danger)");
+  expect(regle(".ya-raccourci-message")).toContain("color: var(--ink-muted)");
+});
+
+test("REQ234_AC10_la_touche_est_le_caractere_tape_pas_la_position_physique", () => {
+  const { c } = monterRaccourci();
+  c.saisie.focus();
+  frappe(c.saisie, "a", { ctrlKey: true, code: "KeyQ" });
+  expect(c.saisie.value).toBe("Ctrl+A");
+  frappe(c.saisie, "z", { ctrlKey: true, code: "KeyW" });
+  expect(c.saisie.value).toBe("Ctrl+Z");
+  // Maj+chiffre (« & ») et Alt sur macOS (« å ») : la position physique.
+  frappe(c.saisie, "&", { shiftKey: true, code: "Digit1" });
+  expect(c.saisie.value).toBe("Maj+1");
+  frappe(c.saisie, "å", { altKey: true, code: "KeyA" });
+  expect(c.saisie.value).toBe("Alt+A");
+  c.remove();
+});
+
+test("REQ234_AC10_Entree_refusee_laisse_l_attente_et_Echap_annule_ensuite", () => {
+  const m = monterRaccourci({ surValider: vi.fn(() => false) });
+  m.c.saisie.focus();
+  frappe(m.c.saisie, "a", { code: "KeyA" });
+  frappe(m.c.saisie, "Enter");
+  frappe(m.c.saisie, "Enter");
+  expect(m.surAnnuler).not.toHaveBeenCalled();
+  frappe(m.c.saisie, "Escape");
+  expect(m.surAnnuler).toHaveBeenCalledTimes(1);
+  m.c.remove();
+});

@@ -4,7 +4,7 @@ import { compteur as compteurDe } from "./compteur.js";
 import { icone } from "./icones.js";
 import { fermerInfoBulleDans, infoBulle } from "./info-bulle.js";
 
-const VARIANTES = ["plate", "arbre", "objets", "passages", "grille", "elements"];
+const VARIANTES = ["plate", "arbre", "objets", "passages", "grille", "elements", "resume"];
 const COLONNES = 5;
 let compteur = 0;
 
@@ -53,7 +53,7 @@ function listeObjets({ lignes, nom, surCase, surEcriture }) {
   const texte = lignes.some((l) => l.etat !== undefined);
   if (texte) ul.classList.add("ya-objets-texte");
   // Sans aucune action, la liste est en lecture seule : elle est elle-même l'arrêt de Tab, pour défiler au clavier.
-  if (lignes.every((l) => !l.actions?.length)) {
+  if (lignes.every((l) => !l.actions?.length && l.raccourci === undefined)) {
     ul.classList.add("ya-objets-lecture");
     ul.tabIndex = 0;
   }
@@ -68,6 +68,10 @@ function listeObjets({ lignes, nom, surCase, surEcriture }) {
     t.title = l.libelle;
     if (ul.tabIndex === 0 && l.policeCode) t.classList.add("liste-code");
     li.append(t);
+    if (l.raccourci !== undefined) {
+      li.classList.add("ya-objet-raccourci-ligne");
+      li.append(spanRaccourci(l.raccourci));
+    }
     if (l.etat !== undefined) {
       const e = document.createElement("span");
       e.className = "ya-objet-etat";
@@ -99,7 +103,7 @@ function listeObjets({ lignes, nom, surCase, surEcriture }) {
     }
     const boutons = document.createElement("span");
     boutons.className = "ya-objet-actions";
-    for (const a of l.actions ?? []) {
+    for (const a of l.raccourci === undefined ? (l.actions ?? []) : actionsRaccourci(l)) {
       if (a.libelle) {
         const b = actionTexte(a, l);
         boutons.append(b);
@@ -156,6 +160,14 @@ function listeObjets({ lignes, nom, surCase, surEcriture }) {
       occupe(c, false);
     }
   });
+  // Ligne de raccourci en attente (REQ-234) : le raccourci laisse la place à `noeud` (le C-002 `raccourci`) ; sans `noeud`, il revient.
+  ul.attente = (id, noeud) => {
+    const li = [...ul.children].find((x) => x.dataset.id === id);
+    if (!li) throw new Error(`liste : ligne inconnue « ${id} »`);
+    const l = lignes.find((x) => x.id === id);
+    const actuel = li.querySelector(":scope > .ya-objet-raccourci, :scope > .ya-raccourci");
+    actuel.replaceWith(noeud ?? spanRaccourci(l.raccourci));
+  };
   if (texte) {
     // `majLigne(id, { etat, actions })` : le bouton de même `id` d'action est gardé (libellé et nom changés, focus gardé) ;
     // un bouton qui part passe le focus au premier de la ligne. `enCours(id, idAction)` : libellé en cours, les autres boutons désactivés.
@@ -202,6 +214,21 @@ function listeObjets({ lignes, nom, surCase, surEcriture }) {
     };
   }
   return ul;
+}
+
+// Ligne de raccourci (V-021, REQ-234) : `raccourci` est le texte (« Ctrl+S »), vide pour « Aucun ». `defaut` : le raccourci d'origine ;
+// « Rétablir » n'est là que s'il diffère. `surRetablir(id)` et `surModifier(id)`.
+function spanRaccourci(texte) {
+  const r = document.createElement("span");
+  r.className = texte ? "ya-objet-raccourci" : "ya-objet-raccourci ya-objet-aucun";
+  r.textContent = texte || "Aucun";
+  return r;
+}
+function actionsRaccourci(l) {
+  const actions = [];
+  if ((l.raccourci || "") !== (l.defaut || "")) actions.push({ libelle: "Rétablir", nomAccessible: `Rétablir ${l.defaut || "Aucun"} pour ${l.libelle}`, surClic: l.surRetablir });
+  actions.push({ libelle: "Modifier", nomAccessible: `Modifier le raccourci de ${l.libelle}`, surClic: l.surModifier });
+  return actions;
 }
 
 // Bouton à libellé d'une ligne `objets` : son nom accessible est le libellé suivi du nom de l'objet.
@@ -332,6 +359,41 @@ function listeElements({ lignes, nom, nomElement, vide, apres, surSaisie, surRet
     e.li.scrollIntoView?.({ block: "nearest" });
   };
   return racine;
+}
+
+// Variante `resume` (C-006, REQ-230) : fichiers touchés d'un renommage, à lire. `<ul>` nommé, une `<li>` par ligne { id, dossier, libelle, compte } :
+// le dossier (avec sa barre finale) coupé par « … », le nom du fichier jamais, puis `compte` modifications à droite.
+// Au-delà de `LIGNES_RESUME` lignes la liste défile : elle devient un arrêt de Tab.
+const LIGNES_RESUME = 10;
+function listeResume({ lignes, nom }) {
+  if (!nom) throw new Error("liste : nom requis avec resume");
+  const ul = document.createElement("ul");
+  ul.className = "liste ya-resume";
+  ul.setAttribute("aria-label", nom);
+  if (lignes.length > LIGNES_RESUME) ul.tabIndex = 0;
+  for (const l of lignes) {
+    if (!l.libelle) throw new Error("liste : libelle requis");
+    if (!Number.isInteger(l.compte) || l.compte < 1) throw new Error("liste : compte requis (entier positif)");
+    const li = document.createElement("li");
+    li.className = "ya-resume-ligne";
+    li.dataset.id = l.id;
+    if (l.dossier) {
+      const d = document.createElement("span");
+      d.className = "ya-resume-dossier";
+      d.textContent = l.dossier;
+      li.append(d);
+    }
+    const f = document.createElement("span");
+    f.className = "ya-resume-nom";
+    f.textContent = l.libelle;
+    const c = document.createElement("span");
+    c.className = "ya-resume-compte";
+    c.textContent = `${l.compte} modification${l.compte > 1 ? "s" : ""}`;
+    li.append(f, c);
+    li.title = `${l.dossier ?? ""}${l.libelle}`;
+    ul.append(li);
+  }
+  return ul;
 }
 
 // Variante `passages` (C-006, V-013) : `<ol>` nommé, une `<li>` par passage { chemin, debut, fin, collection, score, texte }.
@@ -472,6 +534,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
   if (variante === "elements") return listeElements({ lignes, nom, nomElement, vide, apres, surSaisie, surRetrait });
   if (variante === "grille") return listeGrille({ lignes, groupes, selection, nom, surActiver });
   if (variante === "objets") return listeObjets({ lignes, nom, surCase, surEcriture });
+  if (variante === "resume") return listeResume({ lignes, nom });
   if (variante === "passages") return listePassages({ lignes, nom, surLien });
   lignes = lignes.map((l) => (l.severite ? problemeEnLigne(l) : l));
   for (const l of lignes) {

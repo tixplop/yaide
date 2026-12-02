@@ -4,17 +4,20 @@ import { liste } from "./liste.js";
 const POSITIONS = ["centre", "milieu", "palette", "reglages", "guide"];
 let compteur = 0;
 
-export function dialogue({ titre, contenu = [], actions = [], focusInitial, position = "centre", sansChamp = false, aide, sections, focusFermeture, surAnnuler }) {
+export function dialogue({ titre, contenu = [], actions = [], focusInitial, position = "centre", sansChamp = false, aide, sections, listeFiltree = false, focusFermeture, surAnnuler }) {
   if (!titre) throw new Error("dialogue : titre requis");
   if (sansChamp && position !== "palette") throw new Error("dialogue : sansChamp demande la position « palette »");
   if (!focusInitial && !sansChamp) throw new Error("dialogue : focusInitial requis");
   if (!surAnnuler) throw new Error("dialogue : surAnnuler requis");
   if (sections && position !== "reglages") throw new Error("dialogue : sections demande la position « reglages »");
+  if (listeFiltree && position !== "reglages") throw new Error("dialogue : listeFiltree demande la position « reglages »");
   if (focusFermeture && position !== "milieu") throw new Error("dialogue : focusFermeture demande la position « milieu »");
   if (!POSITIONS.includes(position)) throw new Error(`dialogue : position inconnue « ${position} »`);
   if (position === "guide" && (contenu.length !== 2 || actions.length !== 1)) throw new Error("dialogue : guide demande la liste, le texte et « Fermer » seul");
   const el = document.createElement("dialog");
   el.className = { centre: "dialogue", milieu: "dialogue ya-milieu", palette: "dialogue ya-palette", reglages: "dialogue ya-reglages", guide: "dialogue ya-guide" }[position];
+  // « Liste filtrée » (REQ-234) : hauteur fixe, la liste défile seule.
+  if (listeFiltree) el.classList.add("ya-reglages-liste");
   if (sansChamp) {
     el.classList.add("ya-palette-sans-champ");
     el.tabIndex = -1;
@@ -147,8 +150,20 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
       resultat.hidden = !message;
       if (message) amenerDansLaVue(message);
     },
-    enCours(oui) {
+    // `libelleEnCours` : pendant l'attente, le bouton principal l'affiche à la place de son libellé (« Recherche… »), puis le reprend.
+    enCours(oui, libelleEnCours) {
       for (const b of actions) b.disabled = oui;
+      const principal = actions.find((b) => b.classList.contains("ya-btn-primary"));
+      if (!libelleEnCours || !principal) return;
+      if (oui) {
+        principal.dataset.libelle = principal.textContent;
+        principal.textContent = libelleEnCours;
+        principal.setAttribute("aria-busy", "true");
+      } else if (principal.dataset.libelle !== undefined) {
+        principal.textContent = principal.dataset.libelle;
+        delete principal.dataset.libelle;
+        principal.removeAttribute("aria-busy");
+      }
     },
   };
 }
