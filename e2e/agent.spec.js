@@ -1754,10 +1754,10 @@ test("REQ173_AC1_parcours_133_toasts_du_debut_et_de_la_fin_d_un_tour_declenche",
   await avancer(page, async () => {}, { pas: 3000 });
   await page.evaluate(() => fetch("/api/fichier?chemin=docs%2Fa.md", { method: "PUT", body: "apres\n" }));
   const toasts = page.locator(".ya-toasts");
-  await avancer(page, () => expect(toasts.getByRole("status").filter({ hasText: "Relecteur démarre : fichier `docs/a.md` modifié." })).toHaveCount(1), { pas: 3000, timeout: 20000 });
+  await avancer(page, () => expect(toasts.getByRole("status").filter({ hasText: "Relecteur démarre : fichier `docs/a.md` modifié." })).toHaveCount(1, { timeout: 100 }), { pas: 3000, timeout: 20000 });
   await expect(page.locator(".cm-content:visible")).toBeFocused();
   liberer();
-  await avancer(page, () => expect(toasts.getByRole("status").filter({ hasText: "Relecteur a terminé : fichier `docs/a.md` modifié." })).toHaveCount(1), { pas: 3000, timeout: 20000 });
+  await avancer(page, () => expect(toasts.getByRole("status").filter({ hasText: "Relecteur a terminé : fichier `docs/a.md` modifié." })).toHaveCount(1, { timeout: 100 }), { pas: 3000, timeout: 20000 });
   await expect(page.locator(".cm-content:visible")).toBeFocused();
 });
 
