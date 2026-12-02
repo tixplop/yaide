@@ -548,7 +548,7 @@ fn REQ189_AC5_liste_des_outils_identique_a_celle_d_une_conversation() {
     let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
     let outils = c.outils();
     let noms: Vec<&str> = outils.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert!(noms.contains(&"read") && noms.contains(&"subagent"));
+    assert!(noms.contains(&"read") && noms.contains(&"subagent") && noms.contains(&"grep"));
     assert!(!noms
         .iter()
         .any(|n| n.starts_with("mcp__") || n.starts_with("knowledge")));
@@ -601,6 +601,15 @@ fn REQ189_AC6_appels_d_outils_comme_pour_un_agent() {
     let (erreur, texte) = c.appeler("read", json!({"path": "../x"}));
     assert!(erreur);
     assert_eq!(texte, "The path is outside the project.");
+    // REQ236_AC6 : le même texte que pour un agent
+    let (erreur, texte) = c.appeler("grep", json!({"pattern": "BONJOUR"}));
+    assert!(!erreur, "{texte}");
+    assert_eq!(texte, "notes/a.md:1:1: bonjour");
+    let (erreur, texte) = c.appeler("grep", json!({"pattern": "(", "regex": true}));
+    assert!(
+        erreur && texte.starts_with("Invalid regular expression: "),
+        "{texte}"
+    );
     let (erreur, texte) = c.appeler("bash", json!({"command": "exit 1"}));
     assert!(erreur, "{texte}");
     assert_eq!(texte, "Exit code: 1");

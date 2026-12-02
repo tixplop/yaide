@@ -16,6 +16,8 @@ portable-pty = "0.9"
 libc = "0.2"
 ignore = "0.4"
 globset = "0.4"
+regex-automata = { version = "0.4.18", default-features = false, features = ["std", "perf", "syntax", "meta", "nfa", "hybrid", "unicode"] }
+regex-syntax = "0.8.11"
 url = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "stream"] }
 serde = { version = "1", features = ["derive"] }

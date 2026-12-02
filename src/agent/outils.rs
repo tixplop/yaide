@@ -280,6 +280,12 @@ pub fn definitions() -> Vec<DefOutil> {
             &["pattern"],
         ),
         def(
+            "grep",
+            "Search the project files for a text or a regular expression, line by line. Returns one line per match: path:line:column: text. Git-ignored and binary files are left out. At most 500 matching lines are returned.",
+            json!({"pattern": texte("Text to find, as is (or a regular expression if regex is true)"), "regex": json!({"type": "boolean", "description": "true: pattern is a regular expression (Rust syntax; no backreferences or look-around); default false"}), "case_sensitive": json!({"type": "boolean", "description": "true: respect the case (default false)"}), "glob": texte("Only search paths matching this glob, relative to the project, such as src/**/*.rs")}),
+            &["pattern"],
+        ),
+        def(
             "websearch",
             "Search the web. Returns up to 10 results with title, URL and excerpt.",
             json!({"query": texte("Search query")}),
@@ -409,7 +415,7 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
         "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write" | "kanban_read"
         | "kanban_write" => "path",
         "bash" => "command",
-        "glob" => "pattern",
+        "glob" | "grep" => "pattern",
         "websearch" => "query",
         "webfetch" => "url",
         "subagent" => "prompt",
@@ -553,6 +559,7 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
         }
         "bash" => Ok(bash(projet, requis(a, "command")?, ctx.limites.bash).await),
         "glob" => glob(projet, requis(a, "pattern")?).await.map(ok),
+        "grep" => grep(projet, requis(a, "pattern")?, a).await.map(ok),
         "websearch" => web::chercher(
             &ctx.client,
             &ctx.limites.recherche,
@@ -897,6 +904,37 @@ async fn glob(projet: &Path, motif: &str) -> Result<String, String> {
     Ok(sortie)
 }
 
+async fn grep(projet: &Path, motif: &str, a: &Value) -> Result<String, String> {
+    if motif.is_empty() {
+        return Err("Missing or invalid argument: pattern.".into());
+    }
+    let options = recherche::Options {
+        expression: a["regex"].as_bool().unwrap_or(false),
+        casse: a["case_sensitive"].as_bool().unwrap_or(false),
+        glob: a["glob"].as_str().map(str::to_string),
+    };
+    let (racine, motif) = (projet.to_path_buf(), motif.to_string());
+    let rep =
+        tokio::task::spawn_blocking(move || recherche::chercher_avec(&racine, &motif, &options))
+            .await
+            .map_err(|e| e.to_string())??;
+    if rep.resultats.is_empty() {
+        return Ok("No matches.".into());
+    }
+    let mut lignes: Vec<String> = rep
+        .resultats
+        .iter()
+        .map(|r| format!("{}:{}:{}: {}", r.chemin, r.ligne, r.colonne, r.texte))
+        .collect();
+    if rep.limite {
+        lignes.push(format!(
+            "Only the first {} matching lines are shown. Narrow the search.",
+            recherche::MAX_RESULTATS
+        ));
+    }
+    Ok(lignes.join("\n"))
+}
+
 /// Tue tout le groupe de processus de la commande, à l'abandon comme à la fin.
 struct Garde(i32);
 
@@ -1090,6 +1128,7 @@ mod tests {
                 "kanban_write",
                 "bash",
                 "glob",
+                "grep",
                 "websearch",
                 "webfetch",
                 "list_agents",
@@ -1113,6 +1152,11 @@ mod tests {
         assert_eq!(
             argument_principal("glob", &json!({"pattern": "*.rs"})),
             "*.rs"
+        );
+        // REQ236_AC6
+        assert_eq!(
+            argument_principal("grep", &json!({"pattern": "fn main", "regex": true})),
+            "fn main"
         );
         assert_eq!(argument_principal("websearch", &json!({"query": "q"})), "q");
         assert_eq!(
@@ -2170,6 +2214,97 @@ mod tests {
         );
         let r = lancer_outil(&c, "bash", json!({"command": "seq 1 100"})).await;
         assert!(!r.contenu.contains("truncated"));
+    }
+
+    #[tokio::test]
+    async fn REQ236_AC1_a_AC5_grep() {
+        let d = dossier("grep");
+        let git = |args: &[&str]| {
+            assert!(std::process::Command::new("git")
+                .args(args)
+                .current_dir(&d)
+                .output()
+                .unwrap()
+                .status
+                .success())
+        };
+        git(&["init", "-q"]);
+        fs::create_dir_all(d.join("src")).unwrap();
+        fs::create_dir_all(d.join("cible")).unwrap();
+        fs::write(d.join("src/main.rs"), "// a\n\nfn main() {\n}\n").unwrap();
+        fs::write(d.join("notes.md"), "x\nbla FN MAIN\n").unwrap();
+        fs::write(d.join("src/lisez.md"), "fn main\n").unwrap();
+        fs::write(d.join("cible/i.rs"), "fn main\n").unwrap();
+        fs::write(d.join(".gitignore"), "cible/\n").unwrap();
+        fs::write(d.join("bin.dat"), b"fn main\0").unwrap();
+        fs::write(
+            d.join("gros.txt"),
+            format!("fn main{}", " ".repeat(5_300_000)),
+        )
+        .unwrap();
+        let c = ctx(&d);
+        let g = |v: Value| {
+            let c = &c;
+            async move { lancer_outil(c, "grep", v).await }
+        };
+        // REQ236_AC1 et AC3 : casse, ignorés, binaire, gros fichier
+        let r = g(json!({"pattern": "fn main"})).await;
+        assert_eq!(
+            r,
+            ok("notes.md:2:5: bla FN MAIN\nsrc/lisez.md:1:1: fn main\nsrc/main.rs:3:1: fn main() {"
+                .into())
+        );
+        let r = g(json!({"pattern": "fn main", "case_sensitive": true})).await;
+        assert_eq!(
+            r,
+            ok("src/lisez.md:1:1: fn main\nsrc/main.rs:3:1: fn main() {".into())
+        );
+        // REQ236_AC3 : filtre
+        let r = g(json!({"pattern": "fn main", "glob": "src/**/*.rs"})).await;
+        assert_eq!(r, ok("src/main.rs:3:1: fn main() {".into()));
+        let r = g(json!({"pattern": "fn main", "glob": "src/["})).await;
+        assert!(r.echec && r.contenu.starts_with("Invalid glob: "), "{r:?}");
+        // REQ236_AC2
+        let r = g(json!({"pattern": r"fn\s+\w+\(", "regex": true})).await;
+        assert_eq!(r, ok("src/main.rs:3:1: fn main() {".into()));
+        let r = g(json!({"pattern": "(", "regex": true})).await;
+        assert!(
+            r.echec && r.contenu.starts_with("Invalid regular expression: "),
+            "{r:?}"
+        );
+        fs::write(d.join("pts.txt"), "axb(\nz a.b( z\n").unwrap();
+        let r = g(json!({"pattern": "a.b(", "glob": "pts.txt"})).await;
+        assert_eq!(r, ok("pts.txt:2:3: z a.b( z".into()));
+        // REQ236_AC4
+        let r = g(json!({"pattern": "introuvable"})).await;
+        assert_eq!(r, ok("No matches.".into()));
+        for p in [json!({"pattern": ""}), json!({})] {
+            assert_eq!(g(p).await, echec("Missing or invalid argument: pattern."));
+        }
+        let mille = "ok\n".repeat(501);
+        fs::write(d.join("beaucoup.txt"), mille).unwrap();
+        let r = g(json!({"pattern": "ok", "glob": "beaucoup.txt"})).await;
+        let lignes: Vec<&str> = r.contenu.lines().collect();
+        assert_eq!(lignes.len(), 501);
+        assert_eq!(lignes[499], "beaucoup.txt:500:1: ok");
+        assert_eq!(
+            lignes[500],
+            "Only the first 500 matching lines are shown. Narrow the search."
+        );
+        // REQ236_AC5
+        fs::write(d.join("u.txt"), "let é = \"fn main\";\n").unwrap();
+        let r = g(json!({"pattern": "fn main", "glob": "u.txt"})).await;
+        assert_eq!(r, ok("u.txt:1:10: let é = \"fn main\";".into()));
+        fs::write(
+            d.join("l.txt"),
+            format!("{}fn main{}\n", "a".repeat(500), "b".repeat(500)),
+        )
+        .unwrap();
+        let r = g(json!({"pattern": "fn main", "glob": "l.txt"})).await;
+        let (_, texte) = r.contenu.split_once(": ").unwrap();
+        assert!(r.contenu.starts_with("l.txt:1:501: "), "{r:?}");
+        assert_eq!(texte.chars().count(), 300);
+        assert!(texte.contains("fn main"));
     }
 
     #[tokio::test]

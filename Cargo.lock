@@ -2551,6 +2551,8 @@ dependencies = [
  "libc",
  "portable-pty",
  "rcgen",
+ "regex-automata",
+ "regex-syntax",
  "reqwest",
  "ring",
  "rmcp",
