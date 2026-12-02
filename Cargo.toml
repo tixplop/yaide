@@ -23,6 +23,9 @@ serde_json = "1"
 rmcp = { version = "=3.9.0", default-features = false, features = ["client", "server", "transport-async-rw", "transport-streamable-http-server"] }
 croner = { version = "5.0.0", default-features = false, features = ["chrono"] }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 tungstenite = "0.29"

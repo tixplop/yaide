@@ -639,10 +639,36 @@ async fn client_lsp(
     serveur: &'static lsp::processus::Serveur,
     environnement: Option<lsp::processus::Environnement>,
 ) {
-    let mut connexion = match etat.lsp.connecter(&racine, serveur, environnement).await {
+    let (suivi, mut progres) = tokio::sync::mpsc::unbounded_channel();
+    let connexion = etat.lsp.connecter(&racine, serveur, environnement, &suivi);
+    tokio::pin!(connexion);
+    let resultat = loop {
+        tokio::select! {
+            r = &mut connexion => break r,
+            Some(m) = progres.recv() => {
+                if socket.send(Message::Text(m.to_string().into())).await.is_err() {
+                    return;
+                }
+            }
+        }
+    };
+    // Messages envoyés juste avant la fin de la connexion.
+    while let Ok(m) = progres.try_recv() {
+        if socket
+            .send(Message::Text(m.to_string().into()))
+            .await
+            .is_err()
+        {
+            return;
+        }
+    }
+    let mut connexion = match resultat {
         Ok(c) => c,
-        Err(raison) => {
-            let msg = serde_json::json!({ "yaide": "echec", "raison": raison });
+        Err(e) => {
+            let mut msg = serde_json::json!({ "yaide": "echec", "raison": e.raison });
+            if let Some(p) = e.programme {
+                msg["programme"] = p.into();
+            }
             let _ = socket.send(Message::Text(msg.to_string().into())).await;
             return;
         }

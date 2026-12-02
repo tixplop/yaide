@@ -1,0 +1,712 @@
+#![allow(non_snake_case)]
+//! Installation automatique des serveurs de langage (REQ-224) : faux serveur de téléchargement local.
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tungstenite::client::IntoClientRequest;
+use tungstenite::{Message, WebSocket};
+
+const EXE: &str = env!("CARGO_BIN_EXE_yaide");
+
+fn port_libre() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+fn curl(port: u16, methode: &str, chemin: &str, cookie: &str) -> u16 {
+    let sortie = Command::new("curl")
+        .args(["-sk", "-i", "--max-time", "10", "-X", methode])
+        .arg(format!("https://127.0.0.1:{port}{chemin}"))
+        .args(["-H", &format!("Origin: https://127.0.0.1:{port}")])
+        .args(["-H", &format!("Cookie: {cookie}")])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&sortie.stdout)
+        .split_whitespace()
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0)
+}
+fn cookie_de(port: u16) -> String {
+    let sortie = Command::new("curl")
+        .args(["-sk", "-i", "--max-time", "10", "-X", "POST"])
+        .arg(format!("https://127.0.0.1:{port}/api/connexion"))
+        .args(["-H", &format!("Origin: https://127.0.0.1:{port}")])
+        .args(["--data-binary", "mdp"])
+        .output()
+        .unwrap();
+    let texte = String::from_utf8_lossy(&sortie.stdout).into_owned();
+    let ligne = texte
+        .lines()
+        .find(|l| l.to_lowercase().starts_with("set-cookie:"))
+        .expect("pas de Set-Cookie");
+    ligne[11..].trim().split(';').next().unwrap().to_string()
+}
+fn node() -> PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|d| d.join("node"))
+        .find(|c| c.is_file())
+        .expect("node introuvable")
+}
+fn git(dossier: &Path, home: &Path, args: &[&str]) {
+    let s = Command::new("git")
+        .arg("-C")
+        .arg(dossier)
+        .args(args)
+        .env("HOME", home)
+        .env("GIT_CEILING_DIRECTORIES", home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdout(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(s.success(), "git {args:?}");
+}
+#[derive(Debug)]
+struct Tout;
+
+impl ServerCertVerifier for Tout {
+    fn verify_server_cert(
+        &self,
+        _: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &ServerName<'_>,
+        _: &[u8],
+        _: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+    fn verify_tls12_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+    fn verify_tls13_signature(
+        &self,
+        _: &[u8],
+        _: &CertificateDer<'_>,
+        _: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        Ok(HandshakeSignatureValid::assertion())
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+type Ws = WebSocket<StreamOwned<ClientConnection, TcpStream>>;
+fn essayer_ws(port: u16, cookie: &str, origine: &str, url: &str) -> Result<Ws, u16> {
+    let config =
+        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(Tout))
+            .with_no_client_auth();
+    let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let tls = ClientConnection::new(Arc::new(config), ServerName::try_from("127.0.0.1").unwrap())
+        .unwrap();
+    let flux = StreamOwned::new(tls, tcp);
+    let mut req = format!("wss://127.0.0.1:{port}{url}")
+        .into_client_request()
+        .unwrap();
+    if !cookie.is_empty() {
+        req.headers_mut().insert("Cookie", cookie.parse().unwrap());
+    }
+    req.headers_mut().insert("Origin", origine.parse().unwrap());
+    match tungstenite::client(req, flux) {
+        Ok((ws, _)) => {
+            ws.get_ref()
+                .sock
+                .set_read_timeout(Some(Duration::from_millis(100)))
+                .unwrap();
+            Ok(ws)
+        }
+        Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r))) => {
+            Err(r.status().as_u16())
+        }
+        Err(e) => panic!("poignée de main : {e}"),
+    }
+}
+fn attendre(mut condition: impl FnMut() -> bool, secondes: u64) -> bool {
+    let fin = Instant::now() + Duration::from_secs(secondes);
+    while Instant::now() < fin {
+        if condition() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+/// Un programme à installer, tel que la table de test le décrit.
+struct Archive {
+    nom: &'static str,
+    fichier: &'static str,
+    octets: Vec<u8>,
+    executable: &'static str,
+}
+
+fn somme(octets: &[u8]) -> String {
+    ring::digest::digest(&ring::digest::SHA256, octets)
+        .as_ref()
+        .iter()
+        .map(|o| format!("{o:02x}"))
+        .collect()
+}
+
+/// Le faux serveur de langage : un script qui charge `tests/faux-lsp.mjs`, suivi de texte
+/// pseudo-aléatoire (archive assez grosse pour un téléchargement en plusieurs morceaux).
+fn script() -> Vec<u8> {
+    let faux = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/faux-lsp.mjs");
+    let mut s = format!("#!{}\nimport('{}');\n// ", node().display(), faux.display());
+    let mut x: u32 = 12345;
+    for _ in 0..120_000 {
+        x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+        s.push(char::from(b'a' + (x >> 24) as u8 % 26));
+    }
+    s.push('\n');
+    s.into_bytes()
+}
+
+fn gz(contenu: &[u8]) -> Vec<u8> {
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    e.write_all(contenu).unwrap();
+    e.finish().unwrap()
+}
+
+fn archive_gz() -> Archive {
+    Archive {
+        nom: "rust-analyzer",
+        fichier: "rust-analyzer-x86_64-unknown-linux-musl.gz",
+        octets: gz(&script()),
+        executable: "rust-analyzer",
+    }
+}
+
+fn archive_zip() -> Archive {
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    z.start_file(
+        "clangd_23.1.0/bin/clangd",
+        zip::write::SimpleFileOptions::default().unix_permissions(0o755),
+    )
+    .unwrap();
+    z.write_all(&script()).unwrap();
+    Archive {
+        nom: "clangd",
+        fichier: "clangd-linux-23.1.0.zip",
+        octets: z.finish().unwrap().into_inner(),
+        executable: "clangd_23.1.0/bin/clangd",
+    }
+}
+
+fn archive_tar_gz() -> Archive {
+    let contenu = script();
+    let mut t = tar::Builder::new(flate2::write::GzEncoder::new(
+        Vec::new(),
+        flate2::Compression::default(),
+    ));
+    let mut h = tar::Header::new_gnu();
+    h.set_size(contenu.len() as u64);
+    h.set_mode(0o755);
+    t.append_data(&mut h, "bin/jdtls", &contenu[..]).unwrap();
+    Archive {
+        nom: "jdtls",
+        fichier: "jdt-language-server-1.63.0.tar.gz",
+        octets: t.into_inner().unwrap().finish().unwrap(),
+        executable: "bin/jdtls",
+    }
+}
+
+/// Faux serveur de téléchargement : sert les archives par leur nom de fichier, en dix morceaux
+/// séparés de `pause`, et compte les requêtes.
+struct Telechargement {
+    requetes: Arc<AtomicUsize>,
+}
+
+fn servir(port: u16, archives: &[&Archive], pause: Duration) -> Telechargement {
+    let requetes = Arc::new(AtomicUsize::new(0));
+    let fichiers: Vec<(String, Vec<u8>)> = archives
+        .iter()
+        .map(|a| (format!("/{}", a.fichier), a.octets.clone()))
+        .collect();
+    let ecoute = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let compte = requetes.clone();
+    std::thread::spawn(move || {
+        for flux in ecoute.incoming() {
+            let Ok(mut flux) = flux else { continue };
+            let (compte, fichiers) = (compte.clone(), fichiers.clone());
+            std::thread::spawn(move || {
+                let mut tampon = vec![0u8; 4096];
+                let n = flux.read(&mut tampon).unwrap_or(0);
+                let demande = String::from_utf8_lossy(&tampon[..n]).into_owned();
+                let chemin = demande.split_whitespace().nth(1).unwrap_or("").to_string();
+                compte.fetch_add(1, Ordering::SeqCst);
+                let Some((_, corps)) = fichiers.iter().find(|(c, _)| *c == chemin) else {
+                    let _ = flux.write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                    return;
+                };
+                let _ = flux.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        corps.len()
+                    )
+                    .as_bytes(),
+                );
+                for morceau in corps.chunks(corps.len() / 10 + 1) {
+                    if flux.write_all(morceau).is_err() {
+                        return;
+                    }
+                    let _ = flux.flush();
+                    std::thread::sleep(pause);
+                }
+            });
+        }
+    });
+    Telechargement { requetes }
+}
+
+impl Telechargement {
+    fn requetes(&self) -> usize {
+        self.requetes.load(Ordering::SeqCst)
+    }
+}
+
+struct Serveur {
+    child: Child,
+    port: u16,
+    cookie: String,
+    dir: PathBuf,
+    projet: PathBuf,
+}
+
+impl Serveur {
+    fn lsp(&self) -> PathBuf {
+        self.dir.join("cfg/yaide/lsp")
+    }
+    fn lancements(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.dir.join("temoin"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|e| e["evt"] == "lancement")
+            .collect()
+    }
+    fn journal(&self) -> Vec<(String, String)> {
+        let sortie = Command::new("curl")
+            .args(["-sk", "--max-time", "10"])
+            .arg(format!("https://127.0.0.1:{}/api/journal", self.port))
+            .args(["-H", &format!("Cookie: {}", self.cookie)])
+            .output()
+            .unwrap();
+        let v: Value = serde_json::from_slice(&sortie.stdout).unwrap();
+        v["lignes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| {
+                (
+                    l["severite"].as_str().unwrap().to_string(),
+                    l["message"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect()
+    }
+    fn lignes(&self, severite: &str, message: &str) -> usize {
+        self.journal()
+            .iter()
+            .filter(|(s, m)| s == severite && m == message)
+            .count()
+    }
+    /// Tous les fichiers du projet, `.git` exclu.
+    fn fichiers_du_projet(&self) -> Vec<PathBuf> {
+        fn parcourir(d: &Path, sortie: &mut Vec<PathBuf>) {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                if e.file_name() == ".git" {
+                    continue;
+                }
+                sortie.push(e.path());
+                if e.path().is_dir() {
+                    parcourir(&e.path(), sortie);
+                }
+            }
+        }
+        let mut v = Vec::new();
+        parcourir(&self.projet, &mut v);
+        v.sort();
+        v
+    }
+    /// Ouvre la WebSocket du fichier `chemin` du projet.
+    fn ouvrir(&self, chemin: &str) -> Ws {
+        let origine = format!("https://127.0.0.1:{}", self.port);
+        let url = format!("/api/lsp/ws?chemin={}", chemin.replace('/', "%2F"));
+        essayer_ws(self.port, &self.cookie, &origine, &url).unwrap()
+    }
+    /// Arrête Yaide et le relance sur le même dossier de configuration.
+    fn relancer(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.port = port_libre();
+        self.child = demarrer(&self.dir, &self.projet, self.port);
+        self.attendre_pret();
+    }
+    fn attendre_pret(&mut self) {
+        for _ in 0..1000 {
+            if curl(self.port, "GET", "/api/info", "") == 200 {
+                self.cookie = cookie_de(self.port);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("le serveur ne répond pas");
+    }
+}
+
+impl Drop for Serveur {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        for e in self.lancements() {
+            let _ = Command::new("kill")
+                .args(["-9", &e["pid"].to_string()])
+                .output();
+        }
+    }
+}
+
+fn demarrer(d: &Path, projet: &Path, port: u16) -> Child {
+    // Le `PATH` ne contient que `git` : aucun serveur de langage de la machine n'y est.
+    let sain = d.join("sain");
+    if !sain.exists() {
+        std::fs::create_dir_all(&sain).unwrap();
+        let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|p| p.join("git"))
+            .find(|p| p.is_file())
+            .unwrap();
+        std::os::unix::fs::symlink(git, sain.join("git")).unwrap();
+    }
+    Command::new(EXE)
+        .arg(projet)
+        .args(["--port", &port.to_string()])
+        .current_dir("/")
+        .env("XDG_CONFIG_HOME", d.join("cfg"))
+        .env("HOME", d)
+        .env("GIT_CEILING_DIRECTORIES", d)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("PATH", &sain)
+        .env("FAUX_LSP_TEMOIN", d.join("temoin"))
+        .env("YAIDE_LSP_TABLE", d.join("table.json"))
+        .env(
+            "YAIDE_URL_LSP",
+            std::fs::read_to_string(d.join("base")).unwrap(),
+        )
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+/// Lance Yaide sur un dépôt avec `src/main.rs`, `src/lib.rs`, `a.c` et `A.java`. L'adresse de
+/// téléchargement est le port `telechargement` ; la table de test (sommes de `archives`, ou
+/// `somme_fausse`) remplace toute la table de Yaide. `dans_le_path` : programmes fournis dans le `PATH`.
+fn lancer(nom: &str, telechargement: u16, archives: &[&Archive], somme_fausse: bool) -> Serveur {
+    let d = std::env::temp_dir().join(format!("lspinst-{nom}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let d = d.canonicalize().unwrap();
+    let mut c = Command::new(EXE)
+        .arg("passwd")
+        .env("XDG_CONFIG_HOME", d.join("cfg"))
+        .env("HOME", &d)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    c.stdin.take().unwrap().write_all(b"mdp\n").unwrap();
+    assert!(c.wait().unwrap().success());
+    std::fs::write(
+        d.join(".gitconfig"),
+        "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n",
+    )
+    .unwrap();
+    let projet = d.join("projet");
+    std::fs::create_dir_all(projet.join("src")).unwrap();
+    for (f, c) in [
+        ("src/main.rs", "fn main() {}\n"),
+        ("src/lib.rs", "pub fn f() {}\n"),
+        ("a.c", "int main() { return 0; }\n"),
+        ("A.java", "class A {}\n"),
+    ] {
+        std::fs::write(projet.join(f), c).unwrap();
+    }
+    git(&projet, &d, &["init", "-q"]);
+    git(&projet, &d, &["add", "."]);
+    git(&projet, &d, &["commit", "-q", "-m", "premier"]);
+    let table: Vec<Value> = archives
+        .iter()
+        .map(|a| {
+            json!({
+                "nom": a.nom,
+                "url": format!("https://exemple.invalid/{}", a.fichier),
+                "somme": if somme_fausse { "0".repeat(64) } else { somme(&a.octets) },
+                "executable": a.executable,
+            })
+        })
+        .collect();
+    std::fs::write(d.join("table.json"), Value::Array(table).to_string()).unwrap();
+    std::fs::write(d.join("base"), format!("http://127.0.0.1:{telechargement}")).unwrap();
+    let port = port_libre();
+    let mut s = Serveur {
+        child: demarrer(&d, &projet, port),
+        port,
+        cookie: String::new(),
+        projet: projet.canonicalize().unwrap(),
+        dir: d,
+    };
+    s.attendre_pret();
+    s
+}
+
+/// Messages reçus jusqu'à `pret` ou `echec` (inclus) ; fin sans l'un des deux : panique.
+fn jusqu_au_bout(ws: &mut Ws) -> Vec<Value> {
+    let fin = Instant::now() + Duration::from_secs(30);
+    let mut vus = Vec::new();
+    while Instant::now() < fin {
+        match ws.read() {
+            Ok(Message::Text(t)) => {
+                let v: Value = serde_json::from_str(t.as_str()).unwrap();
+                let fini = v["yaide"] == "pret" || v["yaide"] == "echec";
+                vus.push(v);
+                if fini {
+                    return vus;
+                }
+            }
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(e) => panic!("WebSocket fermée : {e} ; reçu {vus:?}"),
+        }
+    }
+    panic!("ni `pret` ni `echec` ; reçu {vus:?}");
+}
+
+fn dernier(messages: &[Value]) -> &Value {
+    messages.last().unwrap()
+}
+
+fn est_executable(p: &Path) -> bool {
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+#[test]
+fn REQ224_AC1_gz_zip_et_tar_gz_installes_executables_lances_et_pas_retelecharges() {
+    let (ra, cl, jd) = (archive_gz(), archive_zip(), archive_tar_gz());
+    let port = port_libre();
+    let faux = servir(port, &[&ra, &cl, &jd], Duration::ZERO);
+    let mut s = lancer("ac1", port, &[&ra, &cl, &jd], false);
+    for (fichier, serveur, exe) in [
+        (
+            "src/main.rs",
+            "rust-analyzer",
+            "rust-analyzer/rust-analyzer",
+        ),
+        ("a.c", "clangd", "clangd/clangd_23.1.0/bin/clangd"),
+        ("A.java", "jdtls", "jdtls/bin/jdtls"),
+    ] {
+        let mut ws = s.ouvrir(fichier);
+        let recus = jusqu_au_bout(&mut ws);
+        assert_eq!(dernier(&recus)["yaide"], "pret", "{recus:?}");
+        assert_eq!(dernier(&recus)["serveur"], serveur);
+        assert!(est_executable(&s.lsp().join(exe)), "{exe} ; reçu {recus:?}");
+        assert!(
+            attendre(
+                || s.lancements()
+                    .iter()
+                    .any(|e| e["programme"] == exe.rsplit('/').next().unwrap()),
+                10
+            ),
+            "{serveur} lancé"
+        );
+    }
+    assert_eq!(faux.requetes(), 3);
+    s.relancer();
+    for fichier in ["src/lib.rs", "a.c", "A.java"] {
+        let mut ws = s.ouvrir(fichier);
+        assert_eq!(dernier(&jusqu_au_bout(&mut ws))["yaide"], "pret");
+    }
+    assert_eq!(faux.requetes(), 3, "aucun téléchargement après relance");
+}
+
+#[test]
+fn REQ224_AC2_serveur_dans_le_path_sans_requete_et_deux_pages_une_seule_requete() {
+    let ra = archive_gz();
+    let port = port_libre();
+    let faux = servir(port, &[&ra], Duration::from_millis(100));
+    let mut s = lancer("ac2", port, &[&ra], false);
+    // Un `rust-analyzer` du `PATH` : rien n'est téléchargé.
+    let bin = s.dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("rust-analyzer"), script()).unwrap();
+    std::fs::set_permissions(
+        bin.join("rust-analyzer"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    s.port = port_libre();
+    s.child = Command::new(EXE)
+        .arg(&s.projet)
+        .args(["--port", &s.port.to_string()])
+        .current_dir("/")
+        .env("XDG_CONFIG_HOME", s.dir.join("cfg"))
+        .env("HOME", &s.dir)
+        .env("GIT_CEILING_DIRECTORIES", &s.dir)
+        .env(
+            "PATH",
+            format!("{}:{}", bin.display(), s.dir.join("sain").display()),
+        )
+        .env("FAUX_LSP_TEMOIN", s.dir.join("temoin"))
+        .env("YAIDE_LSP_TABLE", s.dir.join("table.json"))
+        .env("YAIDE_URL_LSP", format!("http://127.0.0.1:{port}"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    s.attendre_pret();
+    let mut ws = s.ouvrir("src/main.rs");
+    assert_eq!(dernier(&jusqu_au_bout(&mut ws))["yaide"], "pret");
+    assert_eq!(faux.requetes(), 0);
+    assert!(!s.lsp().join("rust-analyzer").exists());
+    drop(ws);
+
+    // Absent du `PATH` : deux pages ensemble, une seule requête, les deux obtiennent le serveur.
+    s.relancer();
+    let mut a = s.ouvrir("src/main.rs");
+    let mut b = s.ouvrir("src/lib.rs");
+    assert_eq!(dernier(&jusqu_au_bout(&mut a))["yaide"], "pret");
+    assert_eq!(dernier(&jusqu_au_bout(&mut b))["yaide"], "pret");
+    assert_eq!(faux.requetes(), 1);
+}
+
+#[test]
+fn REQ224_AC3_progression_croissante_puis_installe_et_lignes_du_journal_une_fois() {
+    let ra = archive_gz();
+    let port = port_libre();
+    let _faux = servir(port, &[&ra], Duration::from_millis(80));
+    let s = lancer("ac3", port, &[&ra], false);
+    let mut a = s.ouvrir("src/main.rs");
+    let mut b = s.ouvrir("src/lib.rs");
+    for ws in [&mut a, &mut b] {
+        let recus = jusqu_au_bout(ws);
+        assert_eq!(dernier(&recus)["yaide"], "pret");
+        let progression: Vec<u64> = recus
+            .iter()
+            .filter(|m| m["yaide"] == "installation")
+            .inspect(|m| assert_eq!(m["programme"], "rust-analyzer"))
+            .filter_map(|m| m["progression"].as_u64())
+            .collect();
+        assert!(progression.len() >= 2, "{recus:?}");
+        assert!(
+            progression.windows(2).all(|w| w[0] <= w[1]),
+            "{progression:?}"
+        );
+        assert!(progression.last().unwrap() <= &100);
+        let installe = recus.iter().position(|m| m["yaide"] == "installe").unwrap();
+        assert_eq!(recus[installe]["programme"], "rust-analyzer");
+        assert!(recus[..installe]
+            .iter()
+            .all(|m| m["yaide"] == "installation"));
+    }
+    assert_eq!(s.lignes("Information", "Installation de rust-analyzer…"), 1);
+    assert_eq!(s.lignes("Information", "rust-analyzer est installé."), 1);
+}
+
+#[test]
+fn REQ224_AC4_adresse_fermee_echec_puis_reussite_quand_elle_rouvre() {
+    let ra = archive_gz();
+    let port = port_libre();
+    let s = lancer("ac4", port, &[&ra], false);
+    let mut ws = s.ouvrir("src/main.rs");
+    let recus = jusqu_au_bout(&mut ws);
+    assert_eq!(
+        dernier(&recus),
+        &json!({"yaide": "echec", "programme": "rust-analyzer", "raison": "serveur de téléchargement injoignable"})
+    );
+    assert_eq!(
+        s.lignes(
+            "Erreur",
+            "Installation de rust-analyzer impossible : serveur de téléchargement injoignable."
+        ),
+        1
+    );
+    assert!(!s.lsp().join("rust-analyzer").exists());
+    assert!(s.lancements().is_empty());
+    let _faux = servir(port, &[&ra], Duration::ZERO);
+    let mut ws = s.ouvrir("src/lib.rs");
+    assert_eq!(dernier(&jusqu_au_bout(&mut ws))["yaide"], "pret");
+    assert!(est_executable(&s.lsp().join("rust-analyzer/rust-analyzer")));
+}
+
+#[test]
+fn REQ224_AC5_somme_fausse_rien_installe_rien_lance() {
+    let ra = archive_gz();
+    let port = port_libre();
+    let faux = servir(port, &[&ra], Duration::ZERO);
+    let s = lancer("ac5", port, &[&ra], true);
+    let mut ws = s.ouvrir("src/main.rs");
+    let recus = jusqu_au_bout(&mut ws);
+    assert_eq!(
+        dernier(&recus),
+        &json!({"yaide": "echec", "programme": "rust-analyzer", "raison": "somme de contrôle incorrecte"})
+    );
+    assert_eq!(faux.requetes(), 1);
+    assert_eq!(
+        s.lignes(
+            "Erreur",
+            "Installation de rust-analyzer impossible : somme de contrôle incorrecte."
+        ),
+        1
+    );
+    let reste: Vec<_> = std::fs::read_dir(s.lsp())
+        .map(|d| d.flatten().map(|e| e.file_name()).collect())
+        .unwrap_or_default();
+    assert!(reste.is_empty(), "dossier `lsp/` : {reste:?}");
+    assert!(s.lancements().is_empty());
+}
+
+#[test]
+fn REQ224_AC7_lsp_sous_le_dossier_de_configuration_et_projet_inchange() {
+    let ra = archive_gz();
+    let port = port_libre();
+    let _faux = servir(port, &[&ra], Duration::ZERO);
+    let s = lancer("ac7", port, &[&ra], false);
+    let avant = s.fichiers_du_projet();
+    let mut ws = s.ouvrir("src/main.rs");
+    assert_eq!(dernier(&jusqu_au_bout(&mut ws))["yaide"], "pret");
+    assert!(est_executable(
+        &s.dir.join("cfg/yaide/lsp/rust-analyzer/rust-analyzer")
+    ));
+    assert_eq!(s.fichiers_du_projet(), avant);
+}

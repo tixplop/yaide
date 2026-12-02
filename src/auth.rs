@@ -13,7 +13,7 @@ fn cle_hmac(cle: &[u8]) -> hmac::Key {
     hmac::Key::new(hmac::HMAC_SHA256, cle)
 }
 
-fn hex(octets: &[u8]) -> String {
+pub fn hex(octets: &[u8]) -> String {
     octets.iter().map(|o| format!("{o:02x}")).collect()
 }
 

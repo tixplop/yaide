@@ -15,6 +15,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{watch, Mutex, Notify};
 
 use crate::journal::{Journal, Severite};
+use crate::lsp::installation::Installateur;
 use crate::lsp::relais::{ecrire, Conn, Decodeur, Partage, Sortie};
 use crate::opencode::{signaler, texte_environnement};
 use crate::shells::{delai_sigkill, executable_dans};
@@ -71,13 +72,13 @@ pub fn serveur_pour(chemin: &str) -> Option<&'static Serveur> {
     })
 }
 
-/// Le programme, cherché dans `path` puis dans `lsp/` du dossier de configuration.
-fn trouver(programme: &str, path: Option<OsString>, config: &Path) -> Option<PathBuf> {
-    let dossiers = path
+/// Le `PATH` où chercher : celui de l'environnement du projet, sinon celui de Yaide.
+fn chemin_de_recherche(variables: &[(String, String)]) -> Option<OsString> {
+    variables
         .iter()
-        .flat_map(std::env::split_paths)
-        .chain(std::iter::once(config.join("lsp")));
-    executable_dans(dossiers, programme)
+        .find(|(k, _)| k == "PATH")
+        .map(|(_, v)| OsString::from(v))
+        .or_else(|| std::env::var_os("PATH"))
 }
 
 /// Pourquoi un processus n'a pas été lancé : seul l'échec système va au journal.
@@ -244,8 +245,23 @@ pub struct Gestionnaire {
     /// Posé dès le début de l'arrêt de Yaide : plus aucun lancement.
     arret: AtomicBool,
     journal: Arc<Journal>,
-    config: PathBuf,
+    installateur: Arc<Installateur>,
     inactivite: Duration,
+}
+
+/// Pourquoi une page n'obtient pas son serveur ; `programme` : celui dont l'installation a échoué.
+pub struct Echec {
+    pub raison: String,
+    pub programme: Option<&'static str>,
+}
+
+impl From<String> for Echec {
+    fn from(raison: String) -> Self {
+        Echec {
+            raison,
+            programme: None,
+        }
+    }
 }
 
 /// `YAIDE_LSP_INACTIVITE` : secondes d'inactivité avant l'arrêt, 600 par défaut.
@@ -258,43 +274,56 @@ impl Gestionnaire {
         Gestionnaire {
             entrees: Default::default(),
             arret: Default::default(),
+            installateur: Installateur::new(journal.clone(), config),
             journal,
-            config,
             inactivite: inactivite_depuis(std::env::var("YAIDE_LSP_INACTIVITE").ok().as_deref()),
         }
     }
 
     /// Connecte une page au processus de `serveur` pour `racine` (et `environnement`), lancé au
-    /// besoin. Erreur : la raison, à rendre à la page.
+    /// besoin, après son installation si besoin (`suivi` reçoit sa progression). Erreur : la
+    /// raison, à rendre à la page.
     pub async fn connecter(
         &self,
         racine: &Path,
         serveur: &'static Serveur,
         environnement: Option<Environnement>,
-    ) -> Result<Connexion, String> {
+        suivi: &UnboundedSender<Value>,
+    ) -> Result<Connexion, Echec> {
         let (nom_env, variables) = match environnement {
             Some((n, v)) => (Some(n), v),
             None => (None, Vec::new()),
         };
+        let path = chemin_de_recherche(&variables);
+        if self.trouver(serveur, path).is_none() {
+            if let Some(Err(raison)) = self.installateur.installer(serveur.nom, suivi).await {
+                return Err(Echec {
+                    raison,
+                    programme: Some(serveur.nom),
+                });
+            }
+        }
         let cle = (racine.to_path_buf(), serveur.nom, nom_env.clone());
         let entree = self.entrees.lock().unwrap().entry(cle).or_default().clone();
         let mut place = entree.lock().await;
         if self.arret.load(Ordering::SeqCst) {
-            return Err("Yaide s'arrête".to_string());
+            return Err("Yaide s'arrête".to_string().into());
         }
         if let Some(p) = place.as_ref().filter(|p| !p.est_fini()) {
             return Ok(p.ajouter());
         }
         let p = self
             .lancer(racine, serveur, &variables, &entree)
-            .map_err(|e| match e {
-                ErreurLancement::Introuvable(r) => r,
-                ErreurLancement::Systeme(r) => {
-                    self.journal.ecrire(
-                        Severite::Erreur,
-                        &format!("{} n'a pas démarré : {r}", serveur.nom),
-                    );
-                    r
+            .map_err(|e| -> Echec {
+                match e {
+                    ErreurLancement::Introuvable(r) => r.into(),
+                    ErreurLancement::Systeme(r) => {
+                        self.journal.ecrire(
+                            Severite::Erreur,
+                            &format!("{} n'a pas démarré : {r}", serveur.nom),
+                        );
+                        r.into()
+                    }
                 }
             })?;
         let fin = nom_env.map_or(String::new(), |n| format!(", {}", texte_environnement(&n)));
@@ -306,6 +335,13 @@ impl Gestionnaire {
         Ok(p.ajouter())
     }
 
+    /// Le programme du serveur, cherché dans `path` puis parmi ceux que Yaide a installés.
+    fn trouver(&self, serveur: &Serveur, path: Option<OsString>) -> Option<PathBuf> {
+        let dossiers = path.iter().flat_map(std::env::split_paths);
+        executable_dans(dossiers, serveur.programme)
+            .or_else(|| self.installateur.installe(serveur.nom))
+    }
+
     fn lancer(
         &self,
         racine: &Path,
@@ -313,14 +349,11 @@ impl Gestionnaire {
         variables: &[(String, String)],
         entree: &Entree,
     ) -> Result<Arc<Processus>, ErreurLancement> {
-        let path = variables
-            .iter()
-            .find(|(k, _)| k == "PATH")
-            .map(|(_, v)| OsString::from(v))
-            .or_else(|| std::env::var_os("PATH"));
-        let chemin = trouver(serveur.programme, path, &self.config).ok_or_else(|| {
-            ErreurLancement::Introuvable(format!("{} est introuvable.", serveur.programme))
-        })?;
+        let chemin = self
+            .trouver(serveur, chemin_de_recherche(variables))
+            .ok_or_else(|| {
+                ErreurLancement::Introuvable(format!("{} est introuvable.", serveur.programme))
+            })?;
         let mut enfant = Command::new(chemin)
             .args(serveur.args)
             .current_dir(racine)
