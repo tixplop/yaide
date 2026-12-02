@@ -5,6 +5,7 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -13,44 +14,108 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
 use crate::journal::{Journal, Severite};
+use crate::shells::executable_dans;
 
 /// Un programme installable : son adresse, la somme SHA-256 de l'archive et le chemin de
 /// l'exécutable une fois l'archive ouverte dans `lsp/<nom>/`. Le format se lit dans l'adresse :
-/// `.gz` (un seul fichier), `.tar.gz` ou `.zip`.
-#[derive(Clone, Debug, Deserialize)]
+/// `.gz` (un seul fichier), `.tar.gz` ou `.zip`. Sans adresse, le programme se construit :
+/// `npm` (paquets `nom@version` installés par `npm install --prefix`) ou `go` (paquet
+/// `chemin@version` installé par `go install`). `requis` : le programme dont il a besoin
+/// (Node.js, Java ou Go, DEC-138), pris dans le `PATH` sinon installé avant lui.
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Entree {
     pub nom: String,
+    #[serde(default)]
     pub url: String,
+    #[serde(default)]
     pub somme: String,
     pub executable: String,
+    #[serde(default)]
+    pub requis: Option<String>,
+    #[serde(default)]
+    pub npm: Vec<String>,
+    #[serde(default)]
+    pub go: Option<String>,
 }
 
-/// La table des versions fixées par Yaide (DEC-136).
+/// Pourquoi une installation a échoué : le programme (peut être un programme requis) et la raison.
+pub struct EchecInstallation {
+    pub programme: String,
+    pub raison: String,
+}
+
+/// La table des versions fixées par Yaide (DEC-136, DEC-138).
 fn table_fixee() -> Vec<Entree> {
-    let e = |nom: &str, url: &str, somme: &str, executable: &str| Entree {
+    let archive = |nom: &str, url: &str, somme: &str, executable: &str| Entree {
         nom: nom.into(),
         url: url.into(),
         somme: somme.into(),
         executable: executable.into(),
+        ..Default::default()
+    };
+    let par_npm = |nom: &str, paquets: &[&str], executable: &str| Entree {
+        nom: nom.into(),
+        executable: executable.into(),
+        requis: Some("Node.js".into()),
+        npm: paquets.iter().map(|p| p.to_string()).collect(),
+        ..Default::default()
     };
     vec![
-        e(
+        archive(
             "rust-analyzer",
             "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-30/rust-analyzer-x86_64-unknown-linux-musl.gz",
             "d251baae7b884360a6c0b40c9c1b15292936686c06183624a26b1742c9bd7f2a",
             "rust-analyzer",
         ),
-        e(
+        archive(
             "clangd",
             "https://github.com/clangd/clangd/releases/download/23.1.0/clangd-linux-23.1.0.zip",
             "e53b1a96196095faedb7642cf64964f7fb9ad4a0c1f00dd2c172a3d9dcbafdfd",
             "clangd_23.1.0/bin/clangd",
         ),
-        e(
-            "jdtls",
-            "https://download.eclipse.org/jdtls/milestones/1.63.0/jdt-language-server-1.63.0-202610191322.tar.gz",
-            "b1f2abe0b3cccb462cf64fb4a5587c7d09df60cf8be7748b152cbd89d018bdc4",
-            "bin/jdtls",
+        Entree {
+            requis: Some("Java".into()),
+            ..archive(
+                "jdtls",
+                "https://download.eclipse.org/jdtls/milestones/1.63.0/jdt-language-server-1.63.0-202610191322.tar.gz",
+                "b1f2abe0b3cccb462cf64fb4a5587c7d09df60cf8be7748b152cbd89d018bdc4",
+                "bin/jdtls",
+            )
+        },
+        par_npm(
+            "typescript-language-server",
+            &["typescript-language-server@6.1.0", "typescript@5.9.3"],
+            "node_modules/.bin/typescript-language-server",
+        ),
+        par_npm(
+            "pyright",
+            &["pyright@1.1.414"],
+            "node_modules/.bin/pyright-langserver",
+        ),
+        Entree {
+            nom: "gopls".into(),
+            executable: "gopls".into(),
+            requis: Some("Go".into()),
+            go: Some("golang.org/x/tools/gopls@v0.24.0".into()),
+            ..Default::default()
+        },
+        archive(
+            "Node.js",
+            "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz",
+            "a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c",
+            "node-v26.14.0-linux-x64/bin/node",
+        ),
+        archive(
+            "Java",
+            "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz",
+            "18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0",
+            "jdk-21.0.13.1+2-jre/bin/java",
+        ),
+        archive(
+            "Go",
+            "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz",
+            "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840",
+            "go/bin/go",
         ),
     ]
 }
@@ -106,6 +171,10 @@ impl Installateur {
         })
     }
 
+    pub fn dossier_lsp(&self) -> PathBuf {
+        self.config.join("lsp")
+    }
+
     fn entree(&self, nom: &str) -> Option<&Entree> {
         self.table.iter().find(|e| e.nom == nom)
     }
@@ -123,12 +192,73 @@ impl Installateur {
         )
     }
 
-    /// Installe `nom` (une seule fois, même demandé ensemble) ; `suivi` reçoit les messages
-    /// `installation` puis `installe` pour la page. `None` : rien à installer pour ce nom.
+    /// Un programme requis est-il là : `node` et `npm`, `java` de version 21 ou plus, ou `go` ?
+    async fn present(&self, requis: &str, path: Option<&OsString>) -> bool {
+        let cherche = |n: &str| executable_dans(path.iter().flat_map(std::env::split_paths), n);
+        match requis {
+            "Node.js" => cherche("node").is_some() && cherche("npm").is_some(),
+            "Java" => match cherche("java") {
+                Some(java) => version_java(&java).await.is_some_and(|v| v >= 21),
+                None => false,
+            },
+            "Go" => cherche("go").is_some(),
+            _ => false,
+        }
+    }
+
+    /// Le `PATH` du serveur `nom` : celui de `path`, précédé du `bin` de son programme requis
+    /// quand Yaide l'a installé.
+    pub fn path_du_serveur(&self, nom: &str, path: Option<OsString>) -> Option<OsString> {
+        let bin = self
+            .entree(nom)
+            .and_then(|e| e.requis.as_deref())
+            .and_then(|r| self.installe(r))
+            .and_then(|p| p.parent().map(Path::to_path_buf));
+        match bin {
+            Some(b) => std::env::join_paths(
+                std::iter::once(b).chain(path.iter().flat_map(std::env::split_paths)),
+            )
+            .ok(),
+            None => path,
+        }
+    }
+
+    /// Installe `nom` (une seule fois, même demandé ensemble), son programme requis d'abord s'il
+    /// manque dans `path` ; `suivi` reçoit les messages `installation` puis `installe` pour la
+    /// page. `None` : rien à installer pour ce nom.
     pub async fn installer(
         self: &Arc<Self>,
         nom: &str,
         suivi: &UnboundedSender<Value>,
+        path: Option<OsString>,
+    ) -> Option<Result<PathBuf, EchecInstallation>> {
+        let entree = self.entree(nom)?.clone();
+        if let Some(requis) = entree.requis.as_deref() {
+            if !self.present(requis, path.as_ref()).await {
+                if let Some(Err(raison)) = self.installer_un(requis, suivi, None).await {
+                    return Some(Err(EchecInstallation {
+                        programme: requis.to_string(),
+                        raison,
+                    }));
+                }
+            }
+        }
+        let path = self.path_du_serveur(nom, path);
+        Some(
+            self.installer_un(nom, suivi, path)
+                .await?
+                .map_err(|raison| EchecInstallation {
+                    programme: nom.to_string(),
+                    raison,
+                }),
+        )
+    }
+
+    async fn installer_un(
+        self: &Arc<Self>,
+        nom: &str,
+        suivi: &UnboundedSender<Value>,
+        path: Option<OsString>,
     ) -> Option<Result<PathBuf, String>> {
         let entree = self.entree(nom)?.clone();
         let mut rx = {
@@ -142,7 +272,7 @@ impl Installateur {
                     let (tx, rx) = watch::channel(Etat::Cours(None));
                     en_cours.insert(nom.to_string(), rx.clone());
                     let moi = self.clone();
-                    tokio::spawn(async move { moi.executer(entree, tx).await });
+                    tokio::spawn(async move { moi.executer(entree, tx, path).await });
                     rx
                 }
             }
@@ -173,11 +303,16 @@ impl Installateur {
     }
 
     /// L'installation elle-même, avec ses lignes du journal ; elle va au bout même si les pages partent.
-    async fn executer(self: Arc<Self>, entree: Entree, tx: watch::Sender<Etat>) {
+    async fn executer(
+        self: Arc<Self>,
+        entree: Entree,
+        tx: watch::Sender<Etat>,
+        path: Option<OsString>,
+    ) {
         let nom = entree.nom.clone();
         self.journal
             .ecrire(Severite::Information, &format!("Installation de {nom}…"));
-        let resultat = self.telecharger(&entree, &tx).await;
+        let resultat = self.telecharger(&entree, &tx, path.as_ref()).await;
         match &resultat {
             Ok(()) => self
                 .journal
@@ -191,12 +326,17 @@ impl Installateur {
         tx.send_replace(Etat::Fini(resultat));
     }
 
-    async fn telecharger(&self, entree: &Entree, tx: &watch::Sender<Etat>) -> Result<(), String> {
+    async fn telecharger(
+        &self,
+        entree: &Entree,
+        tx: &watch::Sender<Etat>,
+        path: Option<&OsString>,
+    ) -> Result<(), String> {
         let lsp = self.config.join("lsp");
         let temporaire = lsp.join(format!(".{}-installation", entree.nom));
         let _ = std::fs::remove_dir_all(&temporaire);
         std::fs::create_dir_all(&temporaire).map_err(|e| e.to_string())?;
-        let resultat = self.preparer(entree, &temporaire, &lsp, tx).await;
+        let resultat = self.preparer(entree, &temporaire, &lsp, tx, path).await;
         let _ = std::fs::remove_dir_all(&temporaire);
         resultat
     }
@@ -207,23 +347,23 @@ impl Installateur {
         temporaire: &Path,
         lsp: &Path,
         tx: &watch::Sender<Etat>,
+        path: Option<&OsString>,
     ) -> Result<(), String> {
-        let url = adresse(entree, self.base.as_deref());
-        let archive = temporaire.join("archive");
-        let somme = self.recevoir(&url, &archive, tx).await?;
-        if !somme.eq_ignore_ascii_case(&entree.somme) {
-            return Err("somme de contrôle incorrecte".to_string());
-        }
         let contenu = temporaire.join("contenu");
-        let (a, c, exe, url2) = (
-            archive,
-            contenu.clone(),
-            entree.executable.clone(),
-            url.clone(),
-        );
-        tokio::task::spawn_blocking(move || ouvrir(&a, &url2, &c, &exe))
-            .await
-            .map_err(|e| e.to_string())??;
+        if entree.url.is_empty() {
+            construire(entree, &contenu, path).await?;
+        } else {
+            let url = adresse(entree, self.base.as_deref());
+            let archive = temporaire.join("archive");
+            let somme = self.recevoir(&url, &archive, tx).await?;
+            if !somme.eq_ignore_ascii_case(&entree.somme) {
+                return Err("somme de contrôle incorrecte".to_string());
+            }
+            let (a, c, exe) = (archive, contenu.clone(), entree.executable.clone());
+            tokio::task::spawn_blocking(move || ouvrir(&a, &url, &c, &exe))
+                .await
+                .map_err(|e| e.to_string())??;
+        }
         let destination = lsp.join(&entree.nom);
         let _ = std::fs::remove_dir_all(&destination);
         std::fs::rename(&contenu, &destination).map_err(|e| e.to_string())
@@ -277,6 +417,83 @@ impl Installateur {
         sortie.flush().await.map_err(|e| e.to_string())?;
         Ok(crate::auth::hex(contexte.finish().as_ref()))
     }
+}
+
+/// Version majeure d'un `java -version` : `openjdk version "21.0.5" …` donne 21, `"1.8.0_402"` donne 8.
+fn majeure_java(texte: &str) -> Option<u32> {
+    let apres = texte.split("version \"").nth(1)?;
+    let version = apres.split('"').next()?;
+    let mut parties = version.split('.');
+    let premiere: u32 = parties
+        .next()?
+        .split(['-', '+', '_'])
+        .next()?
+        .parse()
+        .ok()?;
+    if premiere == 1 {
+        parties.next()?.split(['-', '+', '_']).next()?.parse().ok()
+    } else {
+        Some(premiere)
+    }
+}
+
+async fn version_java(java: &Path) -> Option<u32> {
+    let sortie = tokio::process::Command::new(java)
+        .arg("-version")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .await
+        .ok()?;
+    majeure_java(&String::from_utf8_lossy(&sortie.stderr))
+}
+
+/// Construit un programme dans `contenu` : `npm install --prefix` ou `go install` (`GOBIN`).
+async fn construire(
+    entree: &Entree,
+    contenu: &Path,
+    path: Option<&OsString>,
+) -> Result<(), String> {
+    std::fs::create_dir_all(contenu).map_err(|e| e.to_string())?;
+    let (outil, args): (&str, Vec<String>) = if let Some(paquet) = &entree.go {
+        ("go", vec!["install".into(), paquet.clone()])
+    } else {
+        let mut a = vec![
+            "install".to_string(),
+            "--prefix".into(),
+            contenu.display().to_string(),
+        ];
+        a.extend(entree.npm.iter().cloned());
+        ("npm", a)
+    };
+    let programme = executable_dans(path.iter().flat_map(std::env::split_paths), outil)
+        .ok_or_else(|| format!("{outil} est introuvable"))?;
+    let mut commande = tokio::process::Command::new(programme);
+    commande
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    if let Some(p) = path {
+        commande.env("PATH", p);
+    }
+    if entree.go.is_some() {
+        commande.env("GOBIN", contenu);
+    }
+    let sortie = commande
+        .output()
+        .await
+        .map_err(|e| format!("{outil} : {e}"))?;
+    if !sortie.status.success() {
+        let erreur = String::from_utf8_lossy(&sortie.stderr);
+        let derniere = erreur.lines().rev().find(|l| !l.trim().is_empty());
+        return Err(match derniere {
+            Some(l) => format!("{outil} a échoué : {}", l.trim().trim_end_matches('.')),
+            None => format!("{outil} a échoué"),
+        });
+    }
+    if !contenu.join(&entree.executable).is_file() {
+        return Err("exécutable absent du résultat".to_string());
+    }
+    Ok(())
 }
 
 /// Ouvre `archive` dans `dossier` selon le format de `url`, et vérifie que `executable` y est.
@@ -338,9 +555,35 @@ mod tests {
     fn table_fixee_a_les_trois_serveurs_et_des_sommes_sha256() {
         let t = table_depuis(None);
         let noms: Vec<_> = t.iter().map(|e| e.nom.as_str()).collect();
-        assert_eq!(noms, ["rust-analyzer", "clangd", "jdtls"]);
+        assert_eq!(
+            noms,
+            [
+                "rust-analyzer",
+                "clangd",
+                "jdtls",
+                "typescript-language-server",
+                "pyright",
+                "gopls",
+                "Node.js",
+                "Java",
+                "Go"
+            ]
+        );
         assert!(t
             .iter()
+            .filter(|e| !e.url.is_empty())
             .all(|e| e.somme.len() == 64 && e.somme.chars().all(|c| c.is_ascii_hexdigit())));
+    }
+
+    #[test]
+    fn version_majeure_de_java() {
+        assert_eq!(
+            majeure_java("openjdk version \"21.0.5\" 2024-10-15"),
+            Some(21)
+        );
+        assert_eq!(majeure_java("openjdk version \"20\" 2023"), Some(20));
+        assert_eq!(majeure_java("java version \"1.8.0_402\""), Some(8));
+        assert_eq!(majeure_java("openjdk version \"22-ea\""), Some(22));
+        assert_eq!(majeure_java("commande introuvable"), None);
     }
 }

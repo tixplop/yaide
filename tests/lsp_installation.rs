@@ -160,6 +160,7 @@ struct Archive {
     fichier: &'static str,
     octets: Vec<u8>,
     executable: &'static str,
+    requis: Option<&'static str>,
 }
 
 fn somme(octets: &[u8]) -> String {
@@ -196,6 +197,7 @@ fn archive_gz() -> Archive {
         fichier: "rust-analyzer-x86_64-unknown-linux-musl.gz",
         octets: gz(&script()),
         executable: "rust-analyzer",
+        requis: None,
     }
 }
 
@@ -212,25 +214,133 @@ fn archive_zip() -> Archive {
         fichier: "clangd-linux-23.1.0.zip",
         octets: z.finish().unwrap().into_inner(),
         executable: "clangd_23.1.0/bin/clangd",
+        requis: None,
     }
 }
 
-fn archive_tar_gz() -> Archive {
-    let contenu = script();
+fn tar_gz(fichiers: &[(&str, &[u8])]) -> Vec<u8> {
     let mut t = tar::Builder::new(flate2::write::GzEncoder::new(
         Vec::new(),
         flate2::Compression::default(),
     ));
-    let mut h = tar::Header::new_gnu();
-    h.set_size(contenu.len() as u64);
-    h.set_mode(0o755);
-    t.append_data(&mut h, "bin/jdtls", &contenu[..]).unwrap();
+    for (nom, contenu) in fichiers {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(contenu.len() as u64);
+        h.set_mode(0o755);
+        t.append_data(&mut h, nom, *contenu).unwrap();
+    }
+    t.into_inner().unwrap().finish().unwrap()
+}
+
+fn archive_tar_gz() -> Archive {
     Archive {
         nom: "jdtls",
         fichier: "jdt-language-server-1.63.0.tar.gz",
-        octets: t.into_inner().unwrap().finish().unwrap(),
+        octets: tar_gz(&[
+            ("bin/jdtls", &script()),
+            ("plugins/org.eclipse.equinox.launcher_1.0.jar", b"jar"),
+        ]),
         executable: "bin/jdtls",
+        requis: Some("Java"),
     }
+}
+
+const FAUX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/faux-lsp.mjs");
+
+/// Faux `java` : `-version` dit la version `majeure`, sinon c'est le faux serveur de langage.
+fn faux_java(majeure: u32) -> Vec<u8> {
+    format!(
+        "#!{}\nif (process.argv[2] === '-version') {{ process.stderr.write('openjdk version \"{majeure}\" 2026-01-01\\n'); process.exit(0); }}\nimport('{FAUX}');\n",
+        node().display()
+    )
+    .into_bytes()
+}
+
+/// Faux `npm` : note ses arguments et son `PATH`, écrit le faux serveur de chaque paquet dans `--prefix`.
+fn faux_npm() -> Vec<u8> {
+    format!(
+        r#"#!/bin/sh
+echo "$@" >> "$FAUX_LSP_TEMOIN.npm"
+echo "$PATH" >> "$FAUX_LSP_TEMOIN.path"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --prefix) P="$2"; shift;;
+    typescript-language-server@*) N="$N typescript-language-server";;
+    pyright@*) N="$N pyright-langserver";;
+  esac
+  shift
+done
+mkdir -p "$P/node_modules/.bin"
+for n in $N; do
+  printf '%s\n' '#!{}' "import('{FAUX}');" > "$P/node_modules/.bin/$n"
+  chmod 755 "$P/node_modules/.bin/$n"
+done
+"#,
+        node().display()
+    )
+    .into_bytes()
+}
+
+/// Faux `go` : note ses arguments, écrit le faux `gopls` dans `GOBIN`.
+fn faux_go() -> Vec<u8> {
+    format!(
+        r#"#!/bin/sh
+echo "$@" >> "$FAUX_LSP_TEMOIN.go"
+printf '%s\n' '#!{}' "import('{FAUX}');" > "$GOBIN/gopls"
+chmod 755 "$GOBIN/gopls"
+"#,
+        node().display()
+    )
+    .into_bytes()
+}
+
+fn archive_node() -> Archive {
+    Archive {
+        nom: "Node.js",
+        fichier: "node-v22-linux-x64.tar.gz",
+        octets: tar_gz(&[
+            ("node-v22/bin/node", b"#!/bin/sh\n"),
+            ("node-v22/bin/npm", &faux_npm()),
+        ]),
+        executable: "node-v22/bin/node",
+        requis: None,
+    }
+}
+
+fn archive_java() -> Archive {
+    Archive {
+        nom: "Java",
+        fichier: "jre-21-linux.tar.gz",
+        octets: tar_gz(&[("jdk-21/bin/java", &faux_java(21))]),
+        executable: "jdk-21/bin/java",
+        requis: None,
+    }
+}
+
+fn archive_go() -> Archive {
+    Archive {
+        nom: "Go",
+        fichier: "go-test.linux-amd64.tar.gz",
+        octets: tar_gz(&[("go/bin/go", &faux_go())]),
+        executable: "go/bin/go",
+        requis: None,
+    }
+}
+
+/// Les serveurs installés par `npm` et `go install` : sans adresse, avec leur programme requis.
+fn serveurs_construits() -> Vec<Value> {
+    vec![
+        json!({"nom": "typescript-language-server", "executable": "node_modules/.bin/typescript-language-server",
+               "requis": "Node.js", "npm": ["typescript-language-server@1.0.0", "typescript@2.0.0"]}),
+        json!({"nom": "pyright", "executable": "node_modules/.bin/pyright-langserver",
+               "requis": "Node.js", "npm": ["pyright@3.0.0"]}),
+        json!({"nom": "gopls", "executable": "gopls", "requis": "Go", "go": "golang.org/x/tools/gopls@v9.9.9"}),
+    ]
+}
+
+fn ecrire_exe(chemin: &Path, contenu: &[u8]) {
+    std::fs::write(chemin, contenu).unwrap();
+    std::fs::set_permissions(chemin, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 /// Faux serveur de téléchargement : sert les archives par leur nom de fichier, en dix morceaux
@@ -396,11 +506,14 @@ fn demarrer(d: &Path, projet: &Path, port: u16) -> Child {
     let sain = d.join("sain");
     if !sain.exists() {
         std::fs::create_dir_all(&sain).unwrap();
-        let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
-            .map(|p| p.join("git"))
-            .find(|p| p.is_file())
-            .unwrap();
-        std::os::unix::fs::symlink(git, sain.join("git")).unwrap();
+        // `mkdir` et `chmod` : les faux `npm` et `go` en ont besoin.
+        for outil in ["git", "mkdir", "chmod"] {
+            let chemin = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+                .map(|p| p.join(outil))
+                .find(|p| p.is_file())
+                .unwrap();
+            std::os::unix::fs::symlink(chemin, sain.join(outil)).unwrap();
+        }
     }
     Command::new(EXE)
         .arg(projet)
@@ -410,7 +523,10 @@ fn demarrer(d: &Path, projet: &Path, port: u16) -> Child {
         .env("HOME", d)
         .env("GIT_CEILING_DIRECTORIES", d)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("PATH", &sain)
+        .env(
+            "PATH",
+            format!("{}:{}", d.join("bin").display(), sain.display()),
+        )
         .env("FAUX_LSP_TEMOIN", d.join("temoin"))
         .env("YAIDE_LSP_TABLE", d.join("table.json"))
         .env(
@@ -427,6 +543,18 @@ fn demarrer(d: &Path, projet: &Path, port: u16) -> Child {
 /// téléchargement est le port `telechargement` ; la table de test (sommes de `archives`, ou
 /// `somme_fausse`) remplace toute la table de Yaide. `dans_le_path` : programmes fournis dans le `PATH`.
 fn lancer(nom: &str, telechargement: u16, archives: &[&Archive], somme_fausse: bool) -> Serveur {
+    lancer_avec(nom, telechargement, archives, &[], somme_fausse)
+}
+
+/// Comme `lancer`, avec `supplement` : entrées de la table sans archive. Le dossier `bin/` du test
+/// est en tête du `PATH` de Yaide, vide au départ.
+fn lancer_avec(
+    nom: &str,
+    telechargement: u16,
+    archives: &[&Archive],
+    supplement: &[Value],
+    somme_fausse: bool,
+) -> Serveur {
     let d = std::env::temp_dir().join(format!("lspinst-{nom}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -454,13 +582,17 @@ fn lancer(nom: &str, telechargement: u16, archives: &[&Archive], somme_fausse: b
         ("src/lib.rs", "pub fn f() {}\n"),
         ("a.c", "int main() { return 0; }\n"),
         ("A.java", "class A {}\n"),
+        ("a.ts", "export {};\n"),
+        ("x.py", "x = 1\n"),
+        ("m.go", "package main\n"),
     ] {
         std::fs::write(projet.join(f), c).unwrap();
     }
     git(&projet, &d, &["init", "-q"]);
     git(&projet, &d, &["add", "."]);
     git(&projet, &d, &["commit", "-q", "-m", "premier"]);
-    let table: Vec<Value> = archives
+    std::fs::create_dir_all(d.join("bin")).unwrap();
+    let mut table: Vec<Value> = archives
         .iter()
         .map(|a| {
             json!({
@@ -468,9 +600,11 @@ fn lancer(nom: &str, telechargement: u16, archives: &[&Archive], somme_fausse: b
                 "url": format!("https://exemple.invalid/{}", a.fichier),
                 "somme": if somme_fausse { "0".repeat(64) } else { somme(&a.octets) },
                 "executable": a.executable,
+                "requis": a.requis,
             })
         })
         .collect();
+    table.extend(supplement.iter().cloned());
     std::fs::write(d.join("table.json"), Value::Array(table).to_string()).unwrap();
     std::fs::write(d.join("base"), format!("http://127.0.0.1:{telechargement}")).unwrap();
     let port = port_libre();
@@ -521,18 +655,25 @@ fn est_executable(p: &Path) -> bool {
 
 #[test]
 fn REQ224_AC1_gz_zip_et_tar_gz_installes_executables_lances_et_pas_retelecharges() {
-    let (ra, cl, jd) = (archive_gz(), archive_zip(), archive_tar_gz());
+    let (ra, cl, jd, ja) = (
+        archive_gz(),
+        archive_zip(),
+        archive_tar_gz(),
+        archive_java(),
+    );
     let port = port_libre();
-    let faux = servir(port, &[&ra, &cl, &jd], Duration::ZERO);
-    let mut s = lancer("ac1", port, &[&ra, &cl, &jd], false);
-    for (fichier, serveur, exe) in [
+    let faux = servir(port, &[&ra, &cl, &jd, &ja], Duration::ZERO);
+    let mut s = lancer("ac1", port, &[&ra, &cl, &jd, &ja], false);
+    // jdtls est lancé par `java -jar` : le programme lancé est `java`, installé avant lui.
+    for (fichier, serveur, exe, lance) in [
         (
             "src/main.rs",
             "rust-analyzer",
             "rust-analyzer/rust-analyzer",
+            "rust-analyzer",
         ),
-        ("a.c", "clangd", "clangd/clangd_23.1.0/bin/clangd"),
-        ("A.java", "jdtls", "jdtls/bin/jdtls"),
+        ("a.c", "clangd", "clangd/clangd_23.1.0/bin/clangd", "clangd"),
+        ("A.java", "jdtls", "jdtls/bin/jdtls", "java"),
     ] {
         let mut ws = s.ouvrir(fichier);
         let recus = jusqu_au_bout(&mut ws);
@@ -541,21 +682,19 @@ fn REQ224_AC1_gz_zip_et_tar_gz_installes_executables_lances_et_pas_retelecharges
         assert!(est_executable(&s.lsp().join(exe)), "{exe} ; reçu {recus:?}");
         assert!(
             attendre(
-                || s.lancements()
-                    .iter()
-                    .any(|e| e["programme"] == exe.rsplit('/').next().unwrap()),
+                || s.lancements().iter().any(|e| e["programme"] == lance),
                 10
             ),
             "{serveur} lancé"
         );
     }
-    assert_eq!(faux.requetes(), 3);
+    assert_eq!(faux.requetes(), 4);
     s.relancer();
     for fichier in ["src/lib.rs", "a.c", "A.java"] {
         let mut ws = s.ouvrir(fichier);
         assert_eq!(dernier(&jusqu_au_bout(&mut ws))["yaide"], "pret");
     }
-    assert_eq!(faux.requetes(), 3, "aucun téléchargement après relance");
+    assert_eq!(faux.requetes(), 4, "aucun téléchargement après relance");
 }
 
 #[test]
@@ -565,7 +704,7 @@ fn REQ224_AC2_serveur_dans_le_path_sans_requete_et_deux_pages_une_seule_requete(
     let faux = servir(port, &[&ra], Duration::from_millis(100));
     let mut s = lancer("ac2", port, &[&ra], false);
     // Un `rust-analyzer` du `PATH` : rien n'est téléchargé.
-    let bin = s.dir.join("bin");
+    let bin = s.dir.join("bin-ra");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("rust-analyzer"), script()).unwrap();
     std::fs::set_permissions(
@@ -709,4 +848,187 @@ fn REQ224_AC7_lsp_sous_le_dossier_de_configuration_et_projet_inchange() {
         &s.dir.join("cfg/yaide/lsp/rust-analyzer/rust-analyzer")
     ));
     assert_eq!(s.fichiers_du_projet(), avant);
+}
+
+/// Les noms des programmes des messages `installation` / `installe`, dans l'ordre, sans doublon voisin.
+fn etapes(messages: &[Value]) -> Vec<String> {
+    let mut v: Vec<String> = messages
+        .iter()
+        .filter(|m| m["yaide"] == "installation" || m["yaide"] == "installe")
+        .map(|m| {
+            format!(
+                "{} {}",
+                m["yaide"].as_str().unwrap(),
+                m["programme"].as_str().unwrap()
+            )
+        })
+        .collect();
+    v.dedup();
+    v
+}
+
+fn lire(s: &Serveur, suffixe: &str) -> Vec<String> {
+    std::fs::read_to_string(s.dir.join(format!("temoin.{suffixe}")))
+        .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+#[test]
+fn REQ224_AC6_sans_node_ni_go_leurs_archives_puis_npm_et_go_install_et_serveurs_lances() {
+    let (nj, go) = (archive_node(), archive_go());
+    let port = port_libre();
+    let faux = servir(port, &[&nj, &go], Duration::ZERO);
+    let s = lancer_avec("ac6ng", port, &[&nj, &go], &serveurs_construits(), false);
+    let mut ws = s.ouvrir("a.ts");
+    let recus = jusqu_au_bout(&mut ws);
+    assert_eq!(dernier(&recus)["yaide"], "pret", "{recus:?}");
+    assert_eq!(dernier(&recus)["serveur"], "typescript-language-server");
+    assert_eq!(
+        etapes(&recus),
+        [
+            "installation Node.js",
+            "installe Node.js",
+            "installation typescript-language-server",
+            "installe typescript-language-server"
+        ]
+    );
+    for (sev, m) in [
+        ("Information", "Installation de Node.js…"),
+        ("Information", "Node.js est installé."),
+        ("Information", "Installation de typescript-language-server…"),
+        ("Information", "typescript-language-server est installé."),
+    ] {
+        assert_eq!(s.lignes(sev, m), 1, "{m}");
+    }
+    let npm = lire(&s, "npm");
+    assert_eq!(npm.len(), 1);
+    assert!(
+        npm[0].starts_with("install --prefix ")
+            && npm[0].ends_with(" typescript-language-server@1.0.0 typescript@2.0.0"),
+        "{npm:?}"
+    );
+    let bin_node = s.lsp().join("Node.js/node-v22/bin");
+    assert!(
+        lire(&s, "path")[0].starts_with(&format!("{}:", bin_node.display())),
+        "le bin de Node.js est dans le PATH de npm : {:?}",
+        lire(&s, "path")
+    );
+    assert!(attendre(
+        || s.lancements()
+            .iter()
+            .any(|e| e["programme"] == "typescript-language-server"),
+        10
+    ));
+
+    // Go absent : son archive, puis `go install` avec GOBIN, puis gopls lancé.
+    let mut ws = s.ouvrir("m.go");
+    let recus = jusqu_au_bout(&mut ws);
+    assert_eq!(dernier(&recus)["yaide"], "pret", "{recus:?}");
+    assert_eq!(
+        etapes(&recus),
+        [
+            "installation Go",
+            "installe Go",
+            "installation gopls",
+            "installe gopls"
+        ]
+    );
+    assert_eq!(lire(&s, "go"), ["install golang.org/x/tools/gopls@v9.9.9"]);
+    assert!(est_executable(&s.lsp().join("gopls/gopls")));
+    assert!(attendre(
+        || s.lancements().iter().any(|e| e["programme"] == "gopls"),
+        10
+    ));
+    assert_eq!(
+        faux.requetes(),
+        2,
+        "seulement les archives de Node.js et de Go"
+    );
+}
+
+#[test]
+fn REQ224_AC1_AC6_node_et_go_du_path_sans_requete_pyright_et_gopls_installes_une_seule_fois() {
+    let (nj, go) = (archive_node(), archive_go());
+    let port = port_libre();
+    let faux = servir(port, &[&nj, &go], Duration::ZERO);
+    let mut s = lancer_avec("ac6pg", port, &[&nj, &go], &serveurs_construits(), false);
+    ecrire_exe(&s.dir.join("bin/node"), b"#!/bin/sh\n");
+    ecrire_exe(&s.dir.join("bin/npm"), &faux_npm());
+    ecrire_exe(&s.dir.join("bin/go"), &faux_go());
+    s.relancer();
+    for (fichier, serveur) in [("x.py", "pyright"), ("m.go", "gopls")] {
+        let mut ws = s.ouvrir(fichier);
+        let recus = jusqu_au_bout(&mut ws);
+        assert_eq!(dernier(&recus)["yaide"], "pret", "{recus:?}");
+        assert_eq!(
+            etapes(&recus),
+            [
+                format!("installation {serveur}"),
+                format!("installe {serveur}")
+            ]
+        );
+    }
+    assert_eq!(faux.requetes(), 0, "Node.js et Go sont dans le PATH");
+    assert!(est_executable(
+        &s.lsp().join("pyright/node_modules/.bin/pyright-langserver")
+    ));
+    assert_eq!(lire(&s, "npm").len(), 1);
+    assert_eq!(lire(&s, "go").len(), 1);
+    s.relancer();
+    for fichier in ["x.py", "m.go"] {
+        let mut ws = s.ouvrir(fichier);
+        let recus = jusqu_au_bout(&mut ws);
+        assert_eq!(dernier(&recus)["yaide"], "pret", "{recus:?}");
+        assert!(etapes(&recus).is_empty(), "rien à refaire : {recus:?}");
+    }
+    assert_eq!(lire(&s, "npm").len(), 1, "pyright pas réinstallé");
+    assert_eq!(lire(&s, "go").len(), 1, "gopls pas réinstallé");
+    assert!(attendre(
+        || s.lancements()
+            .iter()
+            .any(|e| e["programme"] == "pyright-langserver"),
+        10
+    ));
+}
+
+/// Ouvre `A.java` avec un faux `java` de version `majeure` dans le `PATH` ; rend le nombre de
+/// requêtes de téléchargement, si Java est installé, et le programme et les arguments lancés.
+fn scenario_java(nom: &str, majeure: u32) -> (usize, bool, Value) {
+    let (jd, ja) = (archive_tar_gz(), archive_java());
+    let port = port_libre();
+    let faux = servir(port, &[&jd, &ja], Duration::ZERO);
+    let mut s = lancer(nom, port, &[&jd, &ja], false);
+    ecrire_exe(&s.dir.join("bin/java"), &faux_java(majeure));
+    s.relancer();
+    let mut ws = s.ouvrir("A.java");
+    let recus = jusqu_au_bout(&mut ws);
+    assert_eq!(dernier(&recus)["yaide"], "pret", "{recus:?}");
+    assert!(attendre(|| !s.lancements().is_empty(), 10));
+    let lancement = s.lancements().remove(0);
+    (faux.requetes(), s.lsp().join("Java").exists(), lancement)
+}
+
+#[test]
+fn REQ224_AC6_java_20_du_path_compte_comme_absent_java_21_non_et_jdtls_lance_par_java_jar() {
+    let (requetes, installe, lancement) = scenario_java("ac6j20", 20);
+    assert_eq!(requetes, 2, "jdtls et le JRE");
+    assert!(installe);
+    assert_eq!(lancement["programme"], "java");
+    let args = lancement["args"].to_string();
+    assert!(
+        args.contains("-jar") && args.contains("org.eclipse.equinox.launcher_1.0.jar"),
+        "{args}"
+    );
+    assert!(
+        args.contains("config_linux") && args.contains("-data"),
+        "{args}"
+    );
+
+    let (requetes, installe, lancement) = scenario_java("ac6j21", 21);
+    assert_eq!(requetes, 1, "jdtls seul : Java 21 est dans le PATH");
+    assert!(!installe);
+    assert_eq!(lancement["programme"], "java");
+    assert!(lancement["args"].to_string().contains("-jar"));
 }

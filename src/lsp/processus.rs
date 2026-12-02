@@ -252,7 +252,7 @@ pub struct Gestionnaire {
 /// Pourquoi une page n'obtient pas son serveur ; `programme` : celui dont l'installation a échoué.
 pub struct Echec {
     pub raison: String,
-    pub programme: Option<&'static str>,
+    pub programme: Option<String>,
 }
 
 impl From<String> for Echec {
@@ -295,11 +295,11 @@ impl Gestionnaire {
             None => (None, Vec::new()),
         };
         let path = chemin_de_recherche(&variables);
-        if self.trouver(serveur, path).is_none() {
-            if let Some(Err(raison)) = self.installateur.installer(serveur.nom, suivi).await {
+        if self.trouver(serveur, path.clone()).is_none() {
+            if let Some(Err(e)) = self.installateur.installer(serveur.nom, suivi, path).await {
                 return Err(Echec {
-                    raison,
-                    programme: Some(serveur.nom),
+                    raison: e.raison,
+                    programme: Some(e.programme),
                 });
             }
         }
@@ -342,6 +342,63 @@ impl Gestionnaire {
             .or_else(|| self.installateur.installe(serveur.nom))
     }
 
+    /// jdtls installé par Yaide : `java -jar` du launcher de son dossier, avec sa configuration
+    /// et un dossier de travail par racine.
+    fn jdtls_par_java(
+        &self,
+        chemin: &Path,
+        racine: &Path,
+        path: Option<&OsString>,
+    ) -> Result<(PathBuf, Vec<OsString>), ErreurLancement> {
+        let dossier = chemin.parent().and_then(Path::parent).unwrap_or(chemin);
+        let java = executable_dans(path.iter().flat_map(std::env::split_paths), "java")
+            .ok_or_else(|| ErreurLancement::Introuvable("java est introuvable.".to_string()))?;
+        let lanceur = std::fs::read_dir(dossier.join("plugins"))
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                    n.starts_with("org.eclipse.equinox.launcher_") && n.ends_with(".jar")
+                })
+            })
+            .ok_or_else(|| {
+                ErreurLancement::Introuvable("le lanceur de jdtls est introuvable.".to_string())
+            })?;
+        let somme = ring::digest::digest(
+            &ring::digest::SHA256,
+            std::os::unix::ffi::OsStrExt::as_bytes(racine.as_os_str()),
+        );
+        let donnees = self
+            .installateur
+            .dossier_lsp()
+            .join("jdtls-donnees")
+            .join(&crate::auth::hex(somme.as_ref())[..16]);
+        let mut args: Vec<OsString> = [
+            "-Declipse.application=org.eclipse.jdt.ls.core.id1",
+            "-Dosgi.bundles.defaultStartLevel=4",
+            "-Declipse.product=org.eclipse.jdt.ls.core.product",
+            "-Dlog.level=ALL",
+            "--add-modules=ALL-SYSTEM",
+            "--add-opens",
+            "java.base/java.util=ALL-UNNAMED",
+            "--add-opens",
+            "java.base/java.lang=ALL-UNNAMED",
+            "-jar",
+        ]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+        args.push(lanceur.into());
+        args.push("-configuration".into());
+        args.push(dossier.join("config_linux").into());
+        args.push("-data".into());
+        args.push(donnees.into());
+        Ok((java, args))
+    }
+
     fn lancer(
         &self,
         racine: &Path,
@@ -354,10 +411,26 @@ impl Gestionnaire {
             .ok_or_else(|| {
                 ErreurLancement::Introuvable(format!("{} est introuvable.", serveur.programme))
             })?;
-        let mut enfant = Command::new(chemin)
-            .args(serveur.args)
+        // Le `bin` du programme requis, installé par Yaide, passe devant dans le `PATH` du serveur.
+        let path = self
+            .installateur
+            .path_du_serveur(serveur.nom, chemin_de_recherche(variables));
+        let (programme, args) = if serveur.nom == "jdtls"
+            && self.installateur.installe("jdtls").as_ref() == Some(&chemin)
+        {
+            self.jdtls_par_java(&chemin, racine, path.as_ref())?
+        } else {
+            (chemin, serveur.args.iter().map(OsString::from).collect())
+        };
+        let mut commande = Command::new(programme);
+        commande
+            .args(args)
             .current_dir(racine)
-            .envs(variables.iter().map(|(k, v)| (k, v)))
+            .envs(variables.iter().map(|(k, v)| (k, v)));
+        if let Some(p) = &path {
+            commande.env("PATH", p);
+        }
+        let mut enfant = commande
             .env("PWD", racine)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
