@@ -1,0 +1,440 @@
+//! Processus des serveurs de langage : un par (racine, serveur, environnement), partagé entre
+//! les connexions, arrêté après inactivité (REQ-223, DEC-139).
+
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as MutexStd, Weak};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::process::Command;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+use tokio::sync::{watch, Mutex, Notify};
+
+use crate::journal::{Journal, Severite};
+use crate::lsp::relais::{ecrire, Conn, Decodeur, Partage, Sortie};
+use crate::opencode::{signaler, texte_environnement};
+use crate::shells::{delai_sigkill, executable_dans};
+
+/// Un serveur de langage : son nom, son programme et ses arguments.
+pub struct Serveur {
+    pub nom: &'static str,
+    programme: &'static str,
+    args: &'static [&'static str],
+}
+
+const RUST_ANALYZER: Serveur = Serveur {
+    nom: "rust-analyzer",
+    programme: "rust-analyzer",
+    args: &[],
+};
+const TYPESCRIPT: Serveur = Serveur {
+    nom: "typescript-language-server",
+    programme: "typescript-language-server",
+    args: &["--stdio"],
+};
+const CLANGD: Serveur = Serveur {
+    nom: "clangd",
+    programme: "clangd",
+    args: &[],
+};
+const JDTLS: Serveur = Serveur {
+    nom: "jdtls",
+    programme: "jdtls",
+    args: &[],
+};
+const PYRIGHT: Serveur = Serveur {
+    nom: "pyright",
+    programme: "pyright-langserver",
+    args: &["--stdio"],
+};
+const GOPLS: Serveur = Serveur {
+    nom: "gopls",
+    programme: "gopls",
+    args: &[],
+};
+
+/// Le serveur de langage d'un fichier, d'après son extension ; `None` : pas de serveur.
+pub fn serveur_pour(chemin: &str) -> Option<&'static Serveur> {
+    let ext = Path::new(chemin).extension()?.to_str()?;
+    Some(match ext {
+        "rs" => &RUST_ANALYZER,
+        "js" | "mjs" | "cjs" | "jsx" | "ts" | "mts" | "cts" | "tsx" => &TYPESCRIPT,
+        "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" => &CLANGD,
+        "java" => &JDTLS,
+        "py" | "pyi" => &PYRIGHT,
+        "go" => &GOPLS,
+        _ => return None,
+    })
+}
+
+/// Le programme, cherché dans `path` puis dans `lsp/` du dossier de configuration.
+fn trouver(programme: &str, path: Option<OsString>, config: &Path) -> Option<PathBuf> {
+    let dossiers = path
+        .iter()
+        .flat_map(std::env::split_paths)
+        .chain(std::iter::once(config.join("lsp")));
+    executable_dans(dossiers, programme)
+}
+
+/// Pourquoi un processus n'a pas été lancé : seul l'échec système va au journal.
+enum ErreurLancement {
+    Introuvable(String),
+    Systeme(String),
+}
+
+/// Environnement du processus : son nom et ses variables.
+pub type Environnement = (String, Vec<(String, String)>);
+
+type Cle = (PathBuf, &'static str, Option<String>);
+type Entree = Arc<Mutex<Option<Arc<Processus>>>>;
+
+struct Interne {
+    partage: Partage,
+    canaux: HashMap<Conn, UnboundedSender<Value>>,
+}
+
+struct Processus {
+    nom: &'static str,
+    dossier: String,
+    pgid: i32,
+    interne: MutexStd<Interne>,
+    stdin: UnboundedSender<Vec<u8>>,
+    /// Change à chaque connexion ajoutée ou retirée : repère les minuteries d'inactivité périmées.
+    generation: AtomicU64,
+    /// Posé avant tout arrêt voulu : la sortie du processus n'est alors pas une erreur.
+    voulu: AtomicBool,
+    fini: watch::Receiver<bool>,
+    reponse_arret: Notify,
+    entree: Weak<Mutex<Option<Arc<Processus>>>>,
+    inactivite: Duration,
+    journal: Arc<Journal>,
+}
+
+const ID_ARRET: &str = "yaide-arret";
+
+impl Processus {
+    fn est_fini(&self) -> bool {
+        *self.fini.borrow()
+    }
+
+    fn envoyer(&self, interne: &Interne, sortie: Sortie) {
+        for m in sortie.vers_processus {
+            let _ = self.stdin.send(ecrire(&m));
+        }
+        for (c, m) in sortie.vers_connexions {
+            if let Some(tx) = interne.canaux.get(&c) {
+                let _ = tx.send(m);
+            }
+        }
+    }
+
+    fn ajouter(self: &Arc<Self>) -> Connexion {
+        let (tx, rx) = unbounded_channel();
+        let mut i = self.interne.lock().unwrap();
+        let conn = i.partage.ajouter();
+        // Processus déjà fini : le canal se ferme aussitôt, la page voit la fermeture.
+        if !self.est_fini() {
+            i.canaux.insert(conn, tx);
+        }
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        Connexion {
+            processus: self.clone(),
+            conn,
+            recu: rx,
+        }
+    }
+
+    fn du_processus(&self, msg: Value) {
+        if msg.get("id") == Some(&json!(ID_ARRET)) && msg.get("method").is_none() {
+            self.reponse_arret.notify_one();
+            return;
+        }
+        let mut i = self.interne.lock().unwrap();
+        let sortie = i.partage.du_processus(msg);
+        self.envoyer(&i, sortie);
+    }
+
+    /// `shutdown`, puis `exit` ; SIGKILL au groupe si le processus ne finit pas.
+    async fn arreter(&self) {
+        self.voulu.store(true, Ordering::SeqCst);
+        if self.est_fini() {
+            return;
+        }
+        let _ = self.stdin.send(ecrire(
+            &json!({"jsonrpc": "2.0", "id": ID_ARRET, "method": "shutdown"}),
+        ));
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.reponse_arret.notified()).await;
+        let _ = self
+            .stdin
+            .send(ecrire(&json!({"jsonrpc": "2.0", "method": "exit"})));
+        let mut fini = self.fini.clone();
+        if tokio::time::timeout(delai_sigkill(), fini.wait_for(|f| *f))
+            .await
+            .is_err()
+        {
+            signaler(self.pgid, libc::SIGKILL);
+            let _ = fini.wait_for(|f| *f).await;
+        }
+    }
+
+    /// Arrête le processus s'il n'a plus de connexion à la fin du délai.
+    fn programmer_inactivite(self: &Arc<Self>, generation: u64) {
+        let p = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(p.inactivite).await;
+            let Some(entree) = p.entree.upgrade() else {
+                return;
+            };
+            // Le verrou de l'entrée est gardé : une connexion qui arrive attend l'arrêt.
+            let mut place = entree.lock().await;
+            let encore = place.as_ref().is_some_and(|x| Arc::ptr_eq(x, &p));
+            if !encore || p.generation.load(Ordering::SeqCst) != generation || p.est_fini() {
+                return;
+            }
+            *place = None;
+            p.arreter().await;
+            p.journal.ecrire(
+                Severite::Information,
+                &format!("{} arrêté après inactivité ({}).", p.nom, p.dossier),
+            );
+        });
+    }
+}
+
+/// Connexion d'une page à un processus ; la retirer (la lâcher) ferme ses documents.
+pub struct Connexion {
+    processus: Arc<Processus>,
+    conn: Conn,
+    /// Messages du serveur pour la page ; `None` : le processus s'est arrêté.
+    pub recu: UnboundedReceiver<Value>,
+}
+
+impl Connexion {
+    pub fn envoyer(&self, msg: Value) {
+        let mut i = self.processus.interne.lock().unwrap();
+        let sortie = i.partage.de_connexion(self.conn, msg);
+        self.processus.envoyer(&i, sortie);
+    }
+}
+
+impl Drop for Connexion {
+    fn drop(&mut self) {
+        let p = &self.processus;
+        let vide = {
+            let mut i = p.interne.lock().unwrap();
+            i.canaux.remove(&self.conn);
+            let sortie = i.partage.retirer(self.conn);
+            p.envoyer(&i, sortie);
+            i.canaux.is_empty()
+        };
+        let generation = p.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        if vide {
+            p.programmer_inactivite(generation);
+        }
+    }
+}
+
+/// Les processus de serveurs de langage de l'instance.
+pub struct Gestionnaire {
+    entrees: MutexStd<HashMap<Cle, Entree>>,
+    /// Posé dès le début de l'arrêt de Yaide : plus aucun lancement.
+    arret: AtomicBool,
+    journal: Arc<Journal>,
+    config: PathBuf,
+    inactivite: Duration,
+}
+
+/// `YAIDE_LSP_INACTIVITE` : secondes d'inactivité avant l'arrêt, 600 par défaut.
+fn inactivite_depuis(valeur: Option<&str>) -> Duration {
+    Duration::from_secs(valeur.and_then(|v| v.trim().parse().ok()).unwrap_or(600))
+}
+
+impl Gestionnaire {
+    pub fn new(journal: Arc<Journal>, config: PathBuf) -> Self {
+        Gestionnaire {
+            entrees: Default::default(),
+            arret: Default::default(),
+            journal,
+            config,
+            inactivite: inactivite_depuis(std::env::var("YAIDE_LSP_INACTIVITE").ok().as_deref()),
+        }
+    }
+
+    /// Connecte une page au processus de `serveur` pour `racine` (et `environnement`), lancé au
+    /// besoin. Erreur : la raison, à rendre à la page.
+    pub async fn connecter(
+        &self,
+        racine: &Path,
+        serveur: &'static Serveur,
+        environnement: Option<Environnement>,
+    ) -> Result<Connexion, String> {
+        let (nom_env, variables) = match environnement {
+            Some((n, v)) => (Some(n), v),
+            None => (None, Vec::new()),
+        };
+        let cle = (racine.to_path_buf(), serveur.nom, nom_env.clone());
+        let entree = self.entrees.lock().unwrap().entry(cle).or_default().clone();
+        let mut place = entree.lock().await;
+        if self.arret.load(Ordering::SeqCst) {
+            return Err("Yaide s'arrête".to_string());
+        }
+        if let Some(p) = place.as_ref().filter(|p| !p.est_fini()) {
+            return Ok(p.ajouter());
+        }
+        let p = self
+            .lancer(racine, serveur, &variables, &entree)
+            .map_err(|e| match e {
+                ErreurLancement::Introuvable(r) => r,
+                ErreurLancement::Systeme(r) => {
+                    self.journal.ecrire(
+                        Severite::Erreur,
+                        &format!("{} n'a pas démarré : {r}", serveur.nom),
+                    );
+                    r
+                }
+            })?;
+        let fin = nom_env.map_or(String::new(), |n| format!(", {}", texte_environnement(&n)));
+        self.journal.ecrire(
+            Severite::Information,
+            &format!("{} démarré ({}{fin}).", serveur.nom, p.dossier),
+        );
+        *place = Some(p.clone());
+        Ok(p.ajouter())
+    }
+
+    fn lancer(
+        &self,
+        racine: &Path,
+        serveur: &'static Serveur,
+        variables: &[(String, String)],
+        entree: &Entree,
+    ) -> Result<Arc<Processus>, ErreurLancement> {
+        let path = variables
+            .iter()
+            .find(|(k, _)| k == "PATH")
+            .map(|(_, v)| OsString::from(v))
+            .or_else(|| std::env::var_os("PATH"));
+        let chemin = trouver(serveur.programme, path, &self.config).ok_or_else(|| {
+            ErreurLancement::Introuvable(format!("{} est introuvable.", serveur.programme))
+        })?;
+        let mut enfant = Command::new(chemin)
+            .args(serveur.args)
+            .current_dir(racine)
+            .envs(variables.iter().map(|(k, v)| (k, v)))
+            .env("PWD", racine)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| ErreurLancement::Systeme(format!("{} : {e}", serveur.programme)))?;
+        let pgid = enfant.id().unwrap_or(0) as i32;
+        let mut stdin = enfant.stdin.take().expect("entrée du processus");
+        let mut stdout = enfant.stdout.take().expect("sortie du processus");
+        let (tx_stdin, mut rx_stdin) = unbounded_channel::<Vec<u8>>();
+        let (tx_fini, fini) = watch::channel(false);
+        let p = Arc::new(Processus {
+            nom: serveur.nom,
+            dossier: racine
+                .file_name()
+                .map_or(String::new(), |n| n.to_string_lossy().into_owned()),
+            pgid,
+            interne: MutexStd::new(Interne {
+                partage: Partage::default(),
+                canaux: HashMap::new(),
+            }),
+            stdin: tx_stdin,
+            generation: AtomicU64::new(0),
+            voulu: AtomicBool::new(false),
+            fini,
+            reponse_arret: Notify::new(),
+            entree: Arc::downgrade(entree),
+            inactivite: self.inactivite,
+            journal: self.journal.clone(),
+        });
+        tokio::spawn(async move {
+            while let Some(octets) = rx_stdin.recv().await {
+                if stdin.write_all(&octets).await.is_err() || stdin.flush().await.is_err() {
+                    break;
+                }
+            }
+        });
+        let lecteur = p.clone();
+        tokio::spawn(async move {
+            let mut decodeur = Decodeur::default();
+            let mut tampon = [0u8; 8192];
+            while let Ok(n @ 1..) = stdout.read(&mut tampon).await {
+                let Ok(messages) = decodeur.pousser(&tampon[..n]) else {
+                    break;
+                };
+                for m in messages {
+                    lecteur.du_processus(m);
+                }
+            }
+        });
+        let guetteur = p.clone();
+        tokio::spawn(async move {
+            let statut = enfant.wait().await;
+            let _ = tx_fini.send(true);
+            if !guetteur.voulu.load(Ordering::SeqCst) {
+                let cause = match statut.ok().and_then(|s| s.code()) {
+                    Some(c) => format!("s'est arrêté avec le code {c}"),
+                    None => "s'est arrêté".to_string(),
+                };
+                guetteur.journal.ecrire(
+                    Severite::Erreur,
+                    &format!("{} {cause} ({}).", guetteur.nom, guetteur.dossier),
+                );
+            }
+            // Les pages voient la fermeture de leur canal.
+            guetteur.interne.lock().unwrap().canaux.clear();
+        });
+        Ok(p)
+    }
+
+    /// Arrêt de Yaide : tous les processus s'arrêtent ensemble.
+    pub async fn arreter(&self) {
+        self.arret.store(true, Ordering::SeqCst);
+        let entrees: Vec<Entree> = self.entrees.lock().unwrap().values().cloned().collect();
+        let mut taches = tokio::task::JoinSet::new();
+        for e in entrees {
+            taches.spawn(async move {
+                if let Some(p) = e.lock().await.take() {
+                    p.arreter().await;
+                }
+            });
+        }
+        while taches.join_next().await.is_some() {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serveur_par_extension() {
+        let nom = |c: &str| serveur_pour(c).map(|s| s.nom);
+        assert_eq!(nom("src/main.rs"), Some("rust-analyzer"));
+        assert_eq!(nom("a.ts"), Some("typescript-language-server"));
+        assert_eq!(nom("b.mjs"), Some("typescript-language-server"));
+        assert_eq!(nom("c.hpp"), Some("clangd"));
+        assert_eq!(nom("A.java"), Some("jdtls"));
+        assert_eq!(nom("x.pyi"), Some("pyright"));
+        assert_eq!(nom("m.go"), Some("gopls"));
+        assert_eq!(nom("notes.md"), None);
+        assert_eq!(nom("Makefile"), None);
+    }
+
+    #[test]
+    fn inactivite_par_defaut_600_s() {
+        assert_eq!(inactivite_depuis(None), Duration::from_secs(600));
+        assert_eq!(inactivite_depuis(Some("1")), Duration::from_secs(1));
+        assert_eq!(inactivite_depuis(Some("x")), Duration::from_secs(600));
+    }
+}

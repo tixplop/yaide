@@ -1,4 +1,5 @@
 //! Presse-papiers de Windows rempli par le serveur quand Yaide tourne dans WSL (REQ-181).
+use crate::shells::dans_le_path;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -11,20 +12,9 @@ pub struct Erreur {
     pub detail: String,
 }
 
-fn dans_le_path(nom: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|p| {
-        std::env::split_paths(&p).any(|d| {
-            std::fs::metadata(d.join(nom)).is_ok_and(|m| {
-                use std::os::unix::fs::PermissionsExt;
-                m.is_file() && m.permissions().mode() & 0o111 != 0
-            })
-        })
-    })
-}
-
 /// Vrai si `powershell.exe` et `wslpath` sont dans le `PATH` (lu à chaque appel).
 pub fn disponible() -> bool {
-    dans_le_path("powershell.exe") && dans_le_path("wslpath")
+    dans_le_path("powershell.exe").is_some() && dans_le_path("wslpath").is_some()
 }
 
 fn chemin_windows(wslpath: &str, chemin: &Path) -> Result<String, Erreur> {

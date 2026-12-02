@@ -387,14 +387,25 @@ fn conversation_gardee(uuid: &str) -> bool {
         .any(|d| d.path().join(format!("{uuid}.jsonl")).is_file())
 }
 
-/// Premier fichier exécutable `claude` dans les dossiers du `PATH`, cherché à chaque appel.
-pub fn trouver_claude() -> Option<std::path::PathBuf> {
+/// Premier fichier exécutable `nom` dans `dossiers`.
+pub fn executable_dans(
+    dossiers: impl IntoIterator<Item = std::path::PathBuf>,
+    nom: &str,
+) -> Option<std::path::PathBuf> {
     use std::os::unix::fs::PermissionsExt;
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|d| d.join("claude"))
-        .find(|c| {
-            std::fs::metadata(c).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
+    dossiers.into_iter().map(|d| d.join(nom)).find(|c| {
+        std::fs::metadata(c).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
+}
+
+/// Premier fichier exécutable `nom` dans les dossiers du `PATH`, cherché à chaque appel.
+pub fn dans_le_path(nom: &str) -> Option<std::path::PathBuf> {
+    executable_dans(std::env::split_paths(&std::env::var_os("PATH")?), nom)
+}
+
+/// Premier fichier exécutable `claude` dans les dossiers du `PATH`.
+pub fn trouver_claude() -> Option<std::path::PathBuf> {
+    dans_le_path("claude")
 }
 
 impl Shell {

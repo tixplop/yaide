@@ -7,8 +7,8 @@ use crate::decoupage::Decoupage;
 use crate::environnements;
 use crate::journal::{self, Journal, Severite};
 use crate::{
-    auth, commande_mise_a_jour, config, connaissance, depot, fichiers, git, opencode, recherche,
-    shells, version, windows,
+    auth, commande_mise_a_jour, config, connaissance, depot, fichiers, git, lsp, opencode,
+    recherche, shells, version, windows,
 };
 use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
@@ -43,6 +43,7 @@ struct Etat {
     workflows: crate::workflows::Workflows,
     executions: Arc<std::sync::Mutex<crate::workflows::execution::Etat>>,
     opencode: opencode::Opencode,
+    lsp: crate::lsp::processus::Gestionnaire,
     client_opencode: reqwest::Client,
     version: version::Version,
     jeton_apercu: String,
@@ -600,6 +601,84 @@ async fn ws_shell(
             })
         }
         None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Relais d'un serveur de langage (REQ-223) : la racine vient du chemin du fichier, comme pour
+/// les fichiers ; hors du projet et de ses worktrees, 403 ; sans serveur pour ce fichier, 404.
+async fn ws_lsp(State(etat): State<Partage>, Query(q): Requete, ws: WebSocketUpgrade) -> Response {
+    let rel = param(&q, "chemin").to_string();
+    let projet = etat.projet_dir.clone();
+    let rel_racine = rel.clone();
+    let racine = tokio::task::spawn_blocking(move || {
+        let (dossier, reste) = fichiers::aiguiller(&projet, &rel_racine, &mut None)?;
+        fichiers::resoudre(&dossier, &reste)?;
+        dossier.canonicalize().map_err(fichiers::Erreur::from)
+    })
+    .await
+    .unwrap_or_else(|e| Err(fichiers::Erreur::Autre(e.to_string())));
+    let racine = match racine {
+        Ok(r) => r,
+        Err(e) => return erreur_fichier(e),
+    };
+    let Some(serveur) = lsp::processus::serveur_pour(&rel) else {
+        return texte(StatusCode::NOT_FOUND, "aucun serveur");
+    };
+    let nom = param(&q, "environnement");
+    let environnement = (!nom.is_empty())
+        .then(|| opencode::variables_de(&etat.config.join("environnements.json"), nom))
+        .flatten()
+        .map(|v| (nom.to_string(), v));
+    ws.on_upgrade(move |socket| client_lsp(socket, etat, racine, serveur, environnement))
+}
+
+async fn client_lsp(
+    mut socket: WebSocket,
+    etat: Partage,
+    racine: PathBuf,
+    serveur: &'static lsp::processus::Serveur,
+    environnement: Option<lsp::processus::Environnement>,
+) {
+    let mut connexion = match etat.lsp.connecter(&racine, serveur, environnement).await {
+        Ok(c) => c,
+        Err(raison) => {
+            let msg = serde_json::json!({ "yaide": "echec", "raison": raison });
+            let _ = socket.send(Message::Text(msg.to_string().into())).await;
+            return;
+        }
+    };
+    let uri = url::Url::from_file_path(&racine).map_or_else(|_| String::new(), String::from);
+    let pret = serde_json::json!({ "yaide": "pret", "racine": uri, "serveur": serveur.nom });
+    if socket
+        .send(Message::Text(pret.to_string().into()))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    loop {
+        tokio::select! {
+            msg = connexion.recu.recv() => match msg {
+                Some(m) => {
+                    if socket.send(Message::Text(m.to_string().into())).await.is_err() {
+                        return;
+                    }
+                }
+                None => {
+                    let _ = socket.send(Message::Close(None)).await;
+                    return;
+                }
+            },
+            msg = socket.recv() => match msg {
+                Some(Ok(Message::Text(t))) => {
+                    if let Ok(v) = serde_json::from_str(t.as_str()) {
+                        connexion.envoyer(v);
+                    }
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                Some(Ok(_)) => {}
+            },
+        }
     }
 }
 
@@ -2573,6 +2652,7 @@ pub async fn servir(
         workflows: crate::workflows::Workflows::new(projet.join(".yaide")),
         executions: Default::default(),
         opencode: opencode::Opencode::new(journal.clone()),
+        lsp: crate::lsp::processus::Gestionnaire::new(journal.clone(), config.to_path_buf()),
         client_opencode: reqwest::Client::builder()
             .no_proxy()
             .connect_timeout(std::time::Duration::from_secs(5))
@@ -2732,6 +2812,7 @@ pub async fn servir(
         )
         .route("/api/shells/{id}", delete(fermer_shell))
         .route("/api/shells/{id}/ws", get(ws_shell))
+        .route("/api/lsp/ws", get(ws_lsp))
         .route("/api/fichiers", get(liste_fichiers))
         .route(
             "/api/fichier",
@@ -2829,6 +2910,7 @@ pub async fn servir(
             verification.abort();
             surveillance.abort();
             etat_arret.opencode.arreter().await;
+            etat_arret.lsp.arreter().await;
             agent_arret.arreter_mcp().await;
             registre.arreter().await;
             Ok(())

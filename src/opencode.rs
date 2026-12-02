@@ -2,7 +2,6 @@
 
 use ring::rand::{SecureRandom, SystemRandom};
 use std::collections::HashMap;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,17 +12,15 @@ use tokio::sync::Mutex;
 
 use crate::environnements;
 use crate::journal::{Journal, Severite};
-use crate::shells::{delai_sigkill, descendants, garder_fin_stderr, signaler_pid, vivant};
+use crate::shells::{
+    dans_le_path, delai_sigkill, descendants, garder_fin_stderr, signaler_pid, vivant,
+};
 
 pub const RAISON_PAR_DEFAUT: &str = "le serveur opencode ne répond pas";
 const STDERR_MAX: usize = 4096;
 
 fn trouver() -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|d| d.join("opencode"))
-        .find(|c| {
-            std::fs::metadata(c).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
+    dans_le_path("opencode")
 }
 
 /// Vrai si la sortie de `opencode --version` annonce une version 2.x.
@@ -88,14 +85,19 @@ pub struct Opencode {
     journal: Arc<Journal>,
 }
 
+/// « environnement dev » : le texte du journal qui nomme l'environnement.
+pub(crate) fn texte_environnement(nom: &str) -> String {
+    format!("environnement {nom}")
+}
+
 /// Fin de message du journal : « (environnement dev) » s'il y en a un.
 fn avec_environnement(environnement: Option<&str>) -> String {
-    environnement.map_or(String::new(), |n| format!(" (environnement {n})"))
+    environnement.map_or(String::new(), |n| format!(" ({})", texte_environnement(n)))
 }
 
 /// Les variables de l'environnement `nom` dans `fichier`, ou `None` s'il n'y est plus (ou si le
 /// fichier est illisible).
-fn variables_de(fichier: &Path, nom: &str) -> Option<Vec<(String, String)>> {
+pub(crate) fn variables_de(fichier: &Path, nom: &str) -> Option<Vec<(String, String)>> {
     environnements::lister(fichier)
         .ok()?
         .into_iter()
@@ -229,7 +231,7 @@ fn groupe_vivant(pgid: i32) -> bool {
     unsafe { libc::kill(-pgid, 0) == 0 }
 }
 
-fn signaler(pgid: i32, signal: i32) {
+pub(crate) fn signaler(pgid: i32, signal: i32) {
     // SAFETY : kill n'a pas d'effet mémoire ; pgid est le groupe d'un processus lancé par nous.
     unsafe { libc::kill(-pgid, signal) };
 }

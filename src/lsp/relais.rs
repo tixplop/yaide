@@ -1,9 +1,8 @@
 //! Relais LSP : messages à en-tête `Content-Length` et partage d'un processus
 //! entre plusieurs connexions (REQ-223, DEC-139). Module sans réseau ni processus.
-#![allow(dead_code)] // utilisé par les tâches suivantes (route WebSocket, REQ-223)
 
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// Identifiant d'une connexion (une page).
 pub type Conn = u64;
@@ -268,7 +267,8 @@ impl Partage {
     }
 
     /// Documents ouverts par au moins une connexion.
-    pub fn documents_ouverts(&self) -> HashSet<&str> {
+    #[cfg(test)]
+    pub fn documents_ouverts(&self) -> std::collections::HashSet<&str> {
         self.documents.keys().map(String::as_str).collect()
     }
 }
