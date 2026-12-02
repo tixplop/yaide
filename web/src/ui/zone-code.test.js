@@ -956,3 +956,32 @@ test("REQ171_AC2_AC3_AC4_clic_sur_une_case_ne_change_que_les_crochets_en_un_pas"
 test("REQ171_AC10_contour_de_focus_de_la_case_de_l_apercu_en_accent_fg_de_2px", () => {
   expect(css).toMatch(/\.zone-code-apercu \.ya-tache input:focus-visible\s*{[^}]*outline:\s*var\(--trait-fort\) solid var\(--accent-fg\)/);
 });
+
+test("REQ225_AC7_soulignes_wavy_danger_et_dashed_warning_sans_image_de_fond_ni_transition", () => {
+  const z = zoneCode({ contenu: "x" });
+  document.body.append(z);
+  const st = styles();
+  const regle = (sel) => new RegExp(`${sel.replace(/[.]/g, "\\.")}\\s*{([^}]*)}`).exec(st)?.[1] ?? "";
+  const erreur = regle(".cm-lintRange-error");
+  expect(erreur).toContain("text-decoration: underline wavy var(--danger)");
+  expect(erreur).toContain("background-image: none");
+  expect(erreur).toContain("text-underline-offset: 3px");
+  const avert = regle(".cm-lintRange-warning");
+  expect(avert).toContain("text-decoration: underline dashed var(--warning)");
+  expect(avert).toContain("background-image: none");
+  expect(st).not.toMatch(/transition/);
+  z.detruire();
+});
+
+test("REQ225_AC10_AC9_bulles_signature_et_liste_de_completion_par_les_tokens", () => {
+  const z = zoneCode({ contenu: "x" });
+  document.body.append(z);
+  const st = styles();
+  expect(st).toContain("max-width: var(--largeur-info-bulle-max)");
+  expect(st).toMatch(/\.ya-bulle-erreur[^{]*{box-shadow: inset 2px 0 0 var\(--danger\)/);
+  expect(st).toMatch(/\.cm-signature-actif[^{]*{[^}]*font-weight: 600[^}]*text-decoration: underline/);
+  expect(st).toMatch(/\.cm-completionMatchedText[^{]*{color: var\(--accent-fg\); font-weight: 600/);
+  expect(st).toMatch(/li\[aria-selected\][^{]*{background-color: var\(--list-focus\)[^}]*outline: 1px solid var\(--accent-fg\)/);
+  expect(st).toMatch(/\.cm-tooltip\.cm-tooltip-autocomplete > ul > li {[^}]*height: var\(--size-row\)/);
+  z.detruire();
+});

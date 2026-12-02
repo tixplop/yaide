@@ -37,6 +37,8 @@ const PANNEAUX = [
   { id: "fichiers", icone: "files", raccourci: "F", nomAccessible: "Fichiers", touche: "f", titre: "Fichiers" },
   { id: "recherche", icone: "search", raccourci: "R", nomAccessible: "Recherche", touche: "r", titre: "Recherche" },
   { id: "git", icone: "branch", raccourci: "G", nomAccessible: "Git", touche: "g", titre: "Git" },
+  // Lié à aucune fonction de REQ-070 : toujours là (REQ-229). Son compteur est neutre.
+  { id: "problemes", icone: "triangle-alert", raccourci: "P", nomAccessible: "Problèmes", touche: "p", titre: "Problèmes", compteurNeutre: true },
 ];
 
 function nomDuDossier(chemin) {
@@ -426,7 +428,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   const majRail = () => rail.definirCompteur("git", nombre);
   const rail = onglets({
     orientation: "verticale",
-    onglets: panneaux.map(({ id, icone, nomAccessible, raccourci }) => ({ id, icone, nomAccessible, raccourci })),
+    onglets: panneaux.map(({ id, icone, nomAccessible, raccourci, compteurNeutre }) => ({ id, icone, nomAccessible, raccourci, compteurNeutre })),
     actif: "fichiers",
     surChoix: afficherPanneau,
   });

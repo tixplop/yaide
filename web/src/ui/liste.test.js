@@ -1973,3 +1973,57 @@ test("REQ202_AC15_promesse_rejetee_la_case_reprend_son_etat", async () => {
 test("REQ202_AC15_surCase_sans_case_refuse", () => {
   expect(() => liste({ variante: "objets", nom: "x", lignes: [{ id: "a", libelle: "a" }], surCase: () => {} })).toThrow(/case/);
 });
+
+test("REQ229_AC5_ligne_de_probleme_nom_accessible_icone_de_severite_et_position", () => {
+  const l = liste({
+    nom: "Problèmes",
+    lignes: [
+      { id: "f", libelle: "main.rs", dossier: "src", groupe: true, icone: "file", compteur: 2 },
+      { id: "e", severite: "erreur", message: "type attendu\nsuite", ligne: 11, colonne: 29 },
+      { id: "a", severite: "avertissement", message: "variable inutilisée", ligne: 3, colonne: 9 },
+    ],
+  });
+  const [e, a] = items(l);
+  expect(e.getAttribute("aria-label")).toBe("Erreur, ligne 11, colonne 29 : type attendu\nsuite");
+  expect(a.getAttribute("aria-label")).toBe("Avertissement, ligne 3, colonne 9 : variable inutilisée");
+  expect(e.classList.contains("ya-pb")).toBe(true);
+  expect(e.querySelector(".liste-libelle").textContent).toBe("type attendu");
+  expect(e.title).toBe("type attendu\nsuite");
+  expect(e.querySelector(".liste-fin").textContent).toBe("11:29");
+  expect(e.querySelector(".liste-icone svg").innerHTML).toBe(icone("circle-alert-plein").innerHTML);
+  expect(a.querySelector(".liste-icone svg").innerHTML).toBe(icone("triangle-alert-plein").innerHTML);
+  expect(e.querySelector(".liste-icone svg").innerHTML).not.toBe(a.querySelector(".liste-icone svg").innerHTML);
+  expect(l.querySelector(".liste-groupe .ya-badge").textContent).toBe("2");
+  const css = readFileSync("web/src/ui/composants.css", "utf8");
+  expect(css).toMatch(/\.ya-pb-erreur \.liste-icone \{ color: var\(--danger\)/);
+  expect(css).toMatch(/\.ya-pb-avertissement \.liste-icone \{ color: var\(--warning\)/);
+  expect(() => liste({ lignes: [{ id: "x", severite: "info", message: "m", ligne: 1, colonne: 1 }] })).toThrow(/severite/);
+  expect(() => liste({ lignes: [{ id: "x", severite: "erreur", message: "m", ligne: 1 }] })).toThrow(/problème/);
+});
+
+test("REQ227_AC4_titre_de_resultats_h3_avec_code_qui_nomme_la_liste", () => {
+  const l = liste({ titre: "Références de `aide`", lignes: [{ id: "r", libelle: "outils.rs" }] });
+  document.body.append(l.titre, l);
+  expect(l.titre.tagName).toBe("H3");
+  expect(l.titre.querySelector("code").textContent).toBe("aide");
+  expect(l.titre.textContent).toBe("Références de aide");
+  expect(l.titre.title).toBe("Références de aide");
+  expect(l.getAttribute("aria-labelledby")).toBe(l.titre.id);
+  expect(l.getAttribute("role")).toBe("listbox");
+  expect(() => liste({ variante: "arbre", titre: "t", lignes: [] })).toThrow(/titre/);
+  l.titre.remove();
+  l.remove();
+});
+
+test("REQ228_AC1_ligne_de_symbole_nom_parent_sorte_et_caracteres_trouves_en_gras", () => {
+  const l = liste({ nom: "Symboles du projet", lignes: [{ id: "s", libelle: "aide", trouve: [0, 2], dossier: "Options", fin: "fonction" }] });
+  l.classList.add("ya-symboles");
+  const [e] = items(l);
+  expect(e.querySelector(".liste-libelle b.liste-trouve").textContent).toBe("ai");
+  expect(e.querySelector(".liste-libelle").textContent).toBe("aide");
+  expect(e.querySelector(".liste-parent").textContent).toBe("Options");
+  expect(e.querySelector(".liste-fin").textContent).toBe("fonction");
+  const css = readFileSync("web/src/ui/composants.css", "utf8");
+  expect(css).toMatch(/\.ya-symboles \.liste-fin \{[^}]*margin-left: auto[^}]*color: var\(--ink-muted\)/);
+  expect(css).toMatch(/\.ya-palette \.liste-trouve \{ color: var\(--accent-fg\); font-weight: var\(--graisse-forte\)/);
+});

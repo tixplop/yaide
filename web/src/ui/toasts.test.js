@@ -194,3 +194,36 @@ test("REQ186_AC2_le_toast_de_coupure_est_un_avertissement_et_son_allongement_a_C
   expect(lignes().map((l) => [l.severite, l.message])).toEqual([["avertissement", "Connexion perdue. Modifications gardées."]]);
   reinitialiser();
 });
+
+test("REQ224_AC8_toast_d_installation_status_pourcentage_aria_hidden_change_sur_place_reste_10_s_sans_journal", async () => {
+  const { lignes, reinitialiser } = await import("../journal.js");
+  reinitialiser();
+  afficher({ texte: "Installation de rust-analyzer…", cause: "installation:rust-analyzer", journal: false, progression: 42 });
+  image();
+  const t = toasts()[0];
+  expect(t.getAttribute("role")).toBe("status");
+  const p = t.querySelector(".message-progression");
+  expect(p.getAttribute("aria-hidden")).toBe("true");
+  expect(p.textContent).toBe(" 42 %");
+  expect(t.querySelector(".message-texte").firstChild.nodeValue).toBe("Installation de rust-analyzer…");
+  afficher({ texte: "Installation de rust-analyzer…", cause: "installation:rust-analyzer", journal: false, progression: 57 });
+  expect(toasts()).toHaveLength(1);
+  expect(toasts()[0].querySelector(".message-progression").textContent).toBe(" 57 %");
+  vi.advanceTimersByTime(10000);
+  expect(toasts()).toHaveLength(1);
+  expect(lignes()).toEqual([]);
+  retirer("installation:rust-analyzer");
+  expect(toasts()).toHaveLength(0);
+  afficher({ texte: "Installation de node…", cause: "installation:node", journal: false });
+  image();
+  expect(toasts()[0].querySelector(".message-progression")).toBeNull();
+  reinitialiser();
+});
+
+test("REQ224_AC8_progression_invalide_refusee_et_succes_d_installation_part_apres_6_s", () => {
+  expect(() => afficher({ texte: "x", progression: 101 })).toThrow(/progression/);
+  expect(() => afficher({ texte: "x", variante: "erreur", progression: 5 })).toThrow(/progression/);
+  afficher({ texte: "rust-analyzer est installé.", variante: "succes", cause: "installation:rust-analyzer", journal: false });
+  vi.advanceTimersByTime(6100);
+  expect(toasts()).toHaveLength(0);
+});

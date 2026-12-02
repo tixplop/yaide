@@ -1,5 +1,5 @@
 import { journaliser } from "../journal.js";
-import { message } from "./message.js";
+import { message, pourcentage } from "./message.js";
 
 const SEVERITE = { info: "information", succes: "information", alerte: "avertissement", erreur: "erreur" };
 
@@ -45,25 +45,27 @@ function enlever(t, forcerFocus) {
 
 // `journal: false` : la ligne est écrite par le serveur (toasts des agents déclenchés, REQ-173).
 // `permanent` : un toast info ou succes qui ne part pas au bout de 6 s ; son appelant le retire (`retirer`) ou sa croix.
-export function afficher({ texte, variante = "info", detail, fort = false, cause, permanent = false, journal = true } = {}) {
+// `progression` (0 à 100) : pourcentage après le texte, changé sur place ; un toast `installation:<programme>` ne part pas au bout de 6 s.
+export function afficher({ texte, variante = "info", detail, fort = false, cause, permanent = false, journal = true, progression } = {}) {
   if (!zone) throw new Error("toasts : zone absente, créez le cadre d'abord");
   if (journal) journaliser({ severite: SEVERITE[fort ? "alerte" : variante] ?? "information", message: texte, detail });
   const existant = liste.find((t) => t.texte === texte);
   if (existant) {
+    if (progression !== undefined) majProgression(existant.el, progression);
     armer(existant);
     return existant.el;
   }
-  const el = message({ texte, variante: fort ? "alerte" : variante, detail, fort, presentation: "toast", cause });
-  const t = { el, texte, variante: fort ? "alerte" : variante, fort, permanent, cause, timer: undefined, survol: false, focus: false };
+  const el = message({ texte, variante: fort ? "alerte" : variante, detail, fort, presentation: "toast", cause, progression });
+  const t = { el, texte, variante: fort ? "alerte" : variante, fort, permanent: permanent || (variante === "info" && cause?.startsWith("installation:") === true), cause, timer: undefined, survol: false, focus: false };
   if (liste.length >= MAX) {
     const ancien = liste.find((x) => !x.fort);
     if (ancien) enlever(ancien, false);
   }
   // Ajouté vide, texte posé à l'image suivante : lu même dans une zone qui vient d'apparaître.
   const zt = el.querySelector(".message-texte");
-  zt.textContent = "";
+  zt.firstChild.nodeValue = "";
   requestAnimationFrame(() => {
-    zt.textContent = t.texte;
+    zt.firstChild.nodeValue = t.texte;
   });
   el.addEventListener("pointerenter", () => ((t.survol = true), armer(t)));
   el.addEventListener("pointerleave", () => ((t.survol = false), armer(t)));
@@ -91,6 +93,11 @@ export function afficher({ texte, variante = "info", detail, fort = false, cause
   return el;
 }
 
+function majProgression(el, valeur) {
+  const p = el.querySelector(".message-progression");
+  if (p) p.replaceWith(pourcentage(valeur));
+}
+
 export function retirer(cause) {
   for (const t of liste.filter((x) => x.cause !== undefined && x.cause === cause)) enlever(t, false);
 }
@@ -99,5 +106,5 @@ export function changerTexte(cause, texte) {
   const t = liste.find((x) => x.cause !== undefined && x.cause === cause);
   if (!t) return;
   t.texte = texte;
-  t.el.querySelector(".message-texte").textContent = texte;
+  t.el.querySelector(".message-texte").firstChild.nodeValue = texte;
 }

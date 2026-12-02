@@ -1039,3 +1039,28 @@ test("REQ218_AC10_complexite_de_carte_contraste_4_5_sur_les_sept_fonds_dans_les_
     for (const fond of FONDS_CARTE) expect(ratio(theme, "--ink-muted", fond), `${fond} (${theme})`).toBeGreaterThanOrEqual(4.5);
   }
 });
+
+// design-system.md, C-008 (soulignés, liste de complétion) et C-006 (ligne de problème) : valeurs mesurées, sombre puis clair.
+test("REQ225_AC7_REQ229_AC5_contrastes_des_paires_du_code_intelligent_et_de_la_ligne_de_probleme", () => {
+  const paires = [
+    ["--danger", "--bg-200", [6.04, 6.69]],
+    ["--warning", "--bg-200", [9.54, 6.46]],
+    ["--danger", "--bg-100", [6.31, 6.3]],
+    ["--danger", "--list-focus", [4.39, 5.51]],
+    ["--danger", "--bg-400", [4.33, 5.38]],
+    ["--warning", "--bg-100", [9.96, 6.08]],
+    ["--warning", "--list-focus", [6.94, 5.32]],
+    ["--warning", "--bg-400", [6.84, 5.19]],
+    ["--ink-muted", "--list-focus", [4.58, 5.51]],
+    ["--accent-fg", "--list-focus", [4.83, 5.2]],
+    ["--ink", "--list-focus", [7.46, 13.58]],
+    ["--ink-muted", "--bg-400", [4.52, 5.38]],
+  ];
+  for (const [texte, fond, attendus] of paires) {
+    THEMES.forEach((theme, k) => {
+      const r = ratio(theme, texte, fond);
+      egalA(r, attendus[k], `${texte} sur ${fond} (${theme})`);
+      expect(r, `${texte} sur ${fond} (${theme})`).toBeGreaterThanOrEqual(4.3);
+    });
+  }
+});

@@ -921,3 +921,17 @@ test("REQ201_AC8_dragstart_d_un_shell_ne_porte_que_le_type_shell_jamais_text_pla
   expect(dt.effectAllowed).toBe("move");
   expect(dt.types).toEqual(["application/x-yaide-shell"]);
 });
+
+test("REQ229_AC5_le_compteur_du_rail_peut_etre_neutre_aria_hidden_et_absent_a_zero", () => {
+  const r = onglets({ presentation: "rail", actif: "g", onglets: [{ id: "g", icone: "branch", nomAccessible: "Git" }, { id: "p", icone: "triangle-alert", nomAccessible: "Problèmes", compteurNeutre: true }] });
+  r.definirCompteur("p", 3);
+  r.definirCompteur("g", 2);
+  const c = tab(r, 1).querySelector(".ya-badge");
+  expect(c.textContent).toBe("3");
+  expect(c.classList.contains("ya-badge-accent")).toBe(false);
+  expect(c.getAttribute("aria-hidden")).toBe("true");
+  expect(tab(r, 1).getAttribute("aria-label")).toBe("Problèmes");
+  expect(tab(r, 0).querySelector(".ya-badge").classList.contains("ya-badge-accent")).toBe(true);
+  r.definirCompteur("p", 0);
+  expect(tab(r, 1).querySelector(".ya-badge")).toBeNull();
+});

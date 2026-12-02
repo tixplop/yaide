@@ -436,7 +436,33 @@ function listeGrille({ lignes, groupes, selection, nom, surActiver }) {
   return racine;
 }
 
-export function liste({ variante = "plate", lignes, groupes, selection, multiple = false, courante: courantePrevue, ancre: ancrePrevue, surSelection, pilotage = "focus", champ, flottante = false, message, nom, focusSurListe = false, surActiver, surBasculer, surMenu, surDepot, surCase, surEcriture, surLien, nomElement, vide, apres, surSaisie, surRetrait }) {
+const SEVERITES = { erreur: { nom: "Erreur", icone: "circle-alert-plein" }, avertissement: { nom: "Avertissement", icone: "triangle-alert-plein" } };
+
+// Ligne de problème (REQ-229) : { id, severite, message, ligne, colonne } devient une ligne ordinaire, nommée « Erreur, ligne 11, colonne 29 : message ».
+function problemeEnLigne(p) {
+  const s = SEVERITES[p.severite];
+  if (!s) throw new Error(`liste : severite inconnue « ${p.severite} »`);
+  if (!p.message || !Number.isInteger(p.ligne) || !Number.isInteger(p.colonne)) throw new Error("liste : un problème demande message, ligne et colonne");
+  return { id: p.id, libelle: p.message.split("\n")[0], infoBulle: p.message, icone: s.icone, fin: `${p.ligne}:${p.colonne}`, probleme: { classe: `ya-pb ya-pb-${p.severite}`, nom: `${s.nom}, ligne ${p.ligne}, colonne ${p.colonne} : ${p.message}` } };
+}
+
+// Titre de résultats : le texte entre accents graves (le nom d'un identifiant) est dans un `code`.
+function titreDeListe(texte) {
+  const h = document.createElement("h3");
+  h.className = "ya-liste-titre";
+  h.title = texte.replaceAll("`", "");
+  texte.split("`").forEach((morceau, i) => {
+    if (i % 2 === 0) h.append(morceau);
+    else {
+      const c = document.createElement("code");
+      c.textContent = morceau;
+      h.append(c);
+    }
+  });
+  return h;
+}
+
+export function liste({ variante = "plate", lignes, titre, groupes, selection, multiple = false, courante: courantePrevue, ancre: ancrePrevue, surSelection, pilotage = "focus", champ, flottante = false, message, nom, focusSurListe = false, surActiver, surBasculer, surMenu, surDepot, surCase, surEcriture, surLien, nomElement, vide, apres, surSaisie, surRetrait }) {
   if (!VARIANTES.includes(variante)) throw new Error(`liste : variante inconnue « ${variante} »`);
   if (flottante && (variante !== "plate" || pilotage !== "champ")) throw new Error("liste : flottante demande la variante « plate » et le pilotage « champ »");
   if (flottante && !nom) throw new Error("liste : nom requis avec flottante");
@@ -447,6 +473,7 @@ export function liste({ variante = "plate", lignes, groupes, selection, multiple
   if (variante === "grille") return listeGrille({ lignes, groupes, selection, nom, surActiver });
   if (variante === "objets") return listeObjets({ lignes, nom, surCase, surEcriture });
   if (variante === "passages") return listePassages({ lignes, nom, surLien });
+  lignes = lignes.map((l) => (l.severite ? problemeEnLigne(l) : l));
   for (const l of lignes) {
     if (!l.libelle) throw new Error("liste : libelle requis");
     if (l.statut !== undefined && !(l.statut in STATUTS)) throw new Error(`liste : statut inconnu « ${l.statut} »`);
@@ -461,6 +488,14 @@ export function liste({ variante = "plate", lignes, groupes, selection, multiple
   racine.className = arbre ? "liste ya-tree" : "liste ya-row";
   racine.setAttribute("role", arbre ? "tree" : "listbox");
   if (nom) racine.setAttribute("aria-label", nom);
+  // Titre de résultats : un `h3` que la vue pose au-dessus du résumé ; il nomme la liste.
+  if (titre !== undefined) {
+    if (variante !== "plate") throw new Error("liste : titre demande la variante « plate »");
+    racine.titre = titreDeListe(titre);
+    racine.titre.id = `liste-${n}-titre`;
+    racine.removeAttribute("aria-label");
+    racine.setAttribute("aria-labelledby", racine.titre.id);
+  }
   // Le focus reste sur la liste elle-même : elle joue le rôle du champ relié.
   if (focusSurListe) {
     pilotage = "champ";
@@ -610,6 +645,10 @@ export function liste({ variante = "plate", lignes, groupes, selection, multiple
     if (l.indexe) etats.push("indexé");
     nomsDeBase.set(l.id, [l.libelle, ...etats]);
     nommer(e, l.id, l.base);
+    if (l.probleme) {
+      e.className += ` ${l.probleme.classe}`;
+      e.setAttribute("aria-label", l.probleme.nom);
+    }
     if (l.courant) e.setAttribute("aria-current", "true");
     if (l.numero !== undefined) e.classList.add("ya-hit");
     if (arbre) {

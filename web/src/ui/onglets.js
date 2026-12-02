@@ -46,10 +46,11 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
   let cleRecente = false;
   let minuteur;
   // Le nombre n'entre pas dans le nom accessible : il est masqué aux lecteurs d'écran.
+  const neutres = new Set(liste.filter((o) => o.compteurNeutre).map((o) => o.id));
   function definirCompteur(id, valeur) {
     const t = elements.get(id);
     t.querySelector(".ya-badge")?.remove();
-    const c = compteur({ valeur, variante: rail ? "accent" : "neutre" });
+    const c = compteur({ valeur, variante: rail && !neutres.has(id) ? "accent" : "neutre" });
     c.setAttribute("aria-hidden", "true");
     t.append(c);
   }

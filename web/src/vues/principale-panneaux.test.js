@@ -508,7 +508,7 @@ test("REQ070_AC1_git_desactive_sans_onglet_ni_statut_ni_requete_git", () =>
     const appels = simulerTout();
     const { vue } = monter({ reglages: { fonctions: { git: false } } });
     await vi.advanceTimersByTimeAsync(7000);
-    expect(nomsRail(vue)).toEqual(["Fichiers", "Recherche"]);
+    expect(nomsRail(vue)).toEqual(["Fichiers", "Recherche", "Problèmes"]);
     expect(sans(appels, "/api/git")).toEqual([]);
     expect(sans(appels, "/api/fichiers").length).toBeGreaterThan(1); // l'arbre est toujours relu
     expect(vue.querySelector("header").textContent).toBe("projet");
@@ -523,7 +523,7 @@ test("REQ070_AC1_git_desactive_sans_onglet_ni_statut_ni_requete_git", () =>
 test("REQ070_AC2_recherche_desactivee_sans_onglet_ni_touche", async () => {
   simulerTout();
   const { vue } = monter({ reglages: { fonctions: { recherche: false } } });
-  expect(nomsRail(vue)).toEqual(["Fichiers", "Git"]);
+  expect(nomsRail(vue)).toEqual(["Fichiers", "Git", "Problèmes"]);
   const tab = vue.querySelector("[role=tab]");
   tab.focus();
   clavier(tab, "r");
@@ -587,7 +587,7 @@ test("REQ070_AC8_tout_desactive_fichiers_seul", () =>
     const appels = simulerTout();
     const { vue } = monter({ reglages: { fonctions: { recherche: false, git: false, shells: false, agents: false, claude: false } } });
     await vi.advanceTimersByTimeAsync(7000);
-    expect(nomsRail(vue)).toEqual(["Fichiers"]);
+    expect(nomsRail(vue)).toEqual(["Fichiers", "Problèmes"]);
     expect(vue.querySelector(".cadre-rail-droit")).toBeNull();
     expect(vue.querySelector(".cadre-shells")).toBeNull();
     expect(agentCol(vue)).toBeNull();

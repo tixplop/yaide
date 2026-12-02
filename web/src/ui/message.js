@@ -7,7 +7,16 @@ let compteur = 0;
 
 const ICONES_BARRE = { info: "circle-arrow-up", erreur: "circle-x", succes: "circle-check" };
 
-export function message({ texte, variante = "info", detail, points, champs, actions = [], fermable = false, fort = false, presentation = "normale", cause }) {
+/** Pourcentage d'un toast d'installation : masqué aux lecteurs d'écran, espace fine insécable avant « % ». */
+export function pourcentage(valeur) {
+  const p = document.createElement("span");
+  p.className = "message-progression";
+  p.setAttribute("aria-hidden", "true");
+  p.textContent = ` ${valeur}\u202f%`;
+  return p;
+}
+
+export function message({ texte, variante = "info", detail, points, champs, actions = [], fermable = false, fort = false, presentation = "normale", cause, progression }) {
   if (!texte) throw new Error("message : texte requis");
   if (!VARIANTES.includes(variante)) throw new Error(`message : variante inconnue « ${variante} »`);
   if (!["normale", "barre", "toast"].includes(presentation)) throw new Error(`message : presentation inconnue « ${presentation} »`);
@@ -17,6 +26,9 @@ export function message({ texte, variante = "info", detail, points, champs, acti
   if (presentation === "toast" && (champs?.length || actions.length)) throw new Error("message : la présentation toast n'accepte ni champs ni actions");
   if (points?.length && (presentation !== "normale" || detail || fort)) throw new Error("message : points demande la présentation normale, sans detail ni fort");
   if (cause !== undefined && presentation !== "toast") throw new Error("message : cause réservée à la présentation toast");
+  if (progression !== undefined && (presentation !== "toast" || variante !== "info" || !Number.isInteger(progression) || progression < 0 || progression > 100)) {
+    throw new Error("message : progression demande un entier de 0 à 100 et la présentation toast, variante info");
+  }
   if (champs?.length && (variante !== "info" || fort)) throw new Error("message : champs réservés à la variante info");
   const m = document.createElement(champs?.length ? "form" : "div");
   m.className = `message message-${variante}${fort ? " message-fort" : ""}`;
@@ -50,6 +62,7 @@ export function message({ texte, variante = "info", detail, points, champs, acti
   const t = document.createElement("span");
   t.className = "message-texte";
   t.textContent = texte;
+  if (progression !== undefined) t.append(pourcentage(progression));
   m.append(t);
 
   if (detail) {

@@ -23,6 +23,7 @@ Icône Lucide (ISC) des kanbans (REQ-215) : square-kanban ; calendar (REQ-218).
 Icône Lucide (ISC) du guide (REQ-217) : circle-help.
 Icône Lucide (ISC) du bouton « Mode Édition » (REQ-212) : settings.
 Icônes Lucide (ISC) du panneau de recherche (REQ-206, REQ-207) : case-sensitive, regex, replace, replace-all.
+Icône Lucide (ISC) de l'onglet « Problèmes » du rail (REQ-229) : triangle-alert.
 Dessinées pour Yaide : info, triangle-alert-plein, circle-alert-plein (REQ-187), liste-puces, couleur-texte, opacite-100, opacite-75, opacite-50, opacite-25, opacite-0, taille-petit, taille-normal, taille-grand, taille-tres-grand, epaisseur-fin, epaisseur-moyen, epaisseur-epais, position-haut, position-milieu, position-bas ; les vingt-cinq contenus `symbole-<shape>` (REQ-149) sont de Lucide (database, user-round, users-round, lock, lock-open, circle-check, circle-x, network, wifi, ethernet-port, server, cloud, monitor, smartphone, file-text, mail, settings, triangle-alert, brick-wall, hard-drive, globe, smile, meh, frown), sauf `symbole-pipe`, dessiné pour Yaide ; `forme-point` et `forme-barre` (REQ-156) sont pleins, dessinés pour Yaide.
 
 ---
@@ -225,6 +226,7 @@ const CHEMINS = {
   "symbole-neutral": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M8 15h8\"/><circle cx=\"9\" cy=\"9.5\" r=\".6\" fill=\"currentColor\"/><circle cx=\"15\" cy=\"9.5\" r=\".6\" fill=\"currentColor\"/>",
   "symbole-sad": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M16 16.5s-1.5-2-4-2-4 2-4 2\"/><circle cx=\"9\" cy=\"9.5\" r=\".6\" fill=\"currentColor\"/><circle cx=\"15\" cy=\"9.5\" r=\".6\" fill=\"currentColor\"/>",
   "info": "<circle cx=\"12\" cy=\"12\" r=\"9.2\"/><path d=\"M12 16.5v-5\"/><path d=\"M12 7.8h.01\"/>",
+  "triangle-alert": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>",
   "triangle-alert-plein": "<path class=\"icone-plein\" d=\"M21.73 18l-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z\"/><path class=\"icone-marque\" d=\"M12 9.5v4\"/><path class=\"icone-marque\" d=\"M12 17.2h.01\"/>",
   "circle-alert-plein": "<circle class=\"icone-plein\" cx=\"12\" cy=\"12\" r=\"9.6\"/><path class=\"icone-marque\" d=\"M12 7.5v5.2\"/><path class=\"icone-marque\" d=\"M12 16.5h.01\"/>",
   "forme-point": "<circle cx=\"12\" cy=\"12\" r=\"5\" fill=\"currentColor\"/>",

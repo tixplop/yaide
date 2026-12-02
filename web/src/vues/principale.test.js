@@ -136,11 +136,12 @@ test("REQ028_AC4_rail_accessible", () => {
   const rail = vue.querySelector("[role=tablist]");
   expect(rail.getAttribute("aria-orientation")).toBe("vertical");
   const tabs = [...rail.querySelectorAll("[role=tab]")];
-  expect(tabs.map((t) => t.textContent)).toEqual(["", "", ""]);
+  expect(tabs.map((t) => t.textContent)).toEqual(["", "", "", ""]);
   expect(tabs.every((t) => t.querySelector("svg"))).toBe(true);
-  expect(tabs.map((t) => t.getAttribute("aria-keyshortcuts"))).toEqual(["F", "R", "G"]);
-  expect(tabs.map((t) => t.getAttribute("aria-label"))).toEqual(["Fichiers", "Recherche", "Git"]);
-  expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+  expect(tabs.map((t) => t.getAttribute("aria-keyshortcuts"))).toEqual(["F", "R", "G", "P"]);
+  expect(tabs.map((t) => t.getAttribute("aria-label"))).toEqual(["Fichiers", "Recherche", "Git", "Problèmes"]);
+  expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false"]);
+  expect(tabs[3].querySelector("svg").getAttribute("data-icone")).toBe("triangle-alert");
 });
 
 test("REQ028_AC5_touche_sur_le_rail_change_de_panneau_et_prend_le_focus", () => {
