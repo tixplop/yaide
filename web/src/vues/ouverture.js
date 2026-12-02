@@ -1,3 +1,4 @@
+import { nomDeSorte } from "../lsp.js";
 import { listerChemins, lireFichier } from "../api.js";
 import { estImage } from "../onglets-fichiers.js";
 import { champ } from "../ui/champ.js";
@@ -22,6 +23,7 @@ const COMMANDES_CODE = [
   { id: "type", nom: "Aller au type" },
   { id: "references", nom: "Trouver toutes les références" },
 ];
+const ATTENTE_SYMBOLES = 200;
 const nomDe = (chemin) => chemin.split("/").pop();
 
 const minuscules = (texte) => Array.from(texte, (c) => Array.from(c.toLowerCase())[0] ?? c);
@@ -60,13 +62,15 @@ export function filtrer(chemins, texte) {
  * `peutFormater()` : vrai si l'onglet actif se formate ; « Formater le document » s'ajoute alors (REQ-118), calculé à chaque frappe.
  * `peutExporter()` : vrai si l'onglet actif est un fichier texte ; « Exporter en PDF » s'ajoute alors en dernier (REQ-177), après « Formater le document ».
  * `peutAllerCode()` : vrai si l'onglet actif est un onglet de code relié à son serveur : les quatre commandes du code s'ajoutent alors en dernier (REQ-226).
+ * `symbolesFichier()` et `symbolesProjet(texte)` : `null` sans serveur, sinon une promesse de symboles `{ nom, parent?, chemin?, sorte, ligne, colonne }` ; un texte qui commence par `@` liste ceux du fichier,
+ * par `#` ceux du projet (REQ-228) ; Entrée → `surSymbole(symbole)`. Ctrl+Maj+O ouvre avec `@`, Ctrl+T avec `#`.
  * Un texte qui commence par `>` liste les commandes : `surCommande(id, avant)`, `avant` étant l'élément qui avait le focus avant l'ouverture.
  */
-export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}, surCommande = () => {}, commandes: toutes = COMMANDES, peutFormater = () => false, peutExporter = () => false, peutAllerCode = () => false }) {
+export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}, surCommande = () => {}, commandes: toutes = COMMANDES, peutFormater = () => false, peutExporter = () => false, peutAllerCode = () => false, symbolesFichier = () => null, symbolesProjet = () => null, surSymbole = () => {} }) {
   let detruit = false;
   let dlg = null;
 
-  function ouvrir() {
+  function ouvrir(initial = "") {
     if (detruit || dlg) return;
     const avant = document.activeElement;
     const saisie = champ({ libelle: "Chemin du fichier", libelleMasque: true });
@@ -74,16 +78,68 @@ export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}
     const zone = document.createElement("div");
     let etat = { type: "chargement" };
     let chemins = [];
+    let demande = 0;
+    let delai = null;
+    let duFichier = null; // les symboles du fichier, demandés une fois à l'ouverture
 
     function fermer(rendreFocus = true) {
+      clearTimeout(delai);
+      demande++;
       dlg.fermer({ rendreFocus });
       dlg = null;
+    }
+
+    // `@` et `#` (REQ-228) : la liste précédente reste jusqu'à la réponse, « Chargement… » après 200 ms.
+    function afficherSymboles() {
+      const mode = entree.value[0];
+      const reste = entree.value.slice(1).trim();
+      const n = ++demande;
+      clearTimeout(delai);
+      const source = mode === "@" ? (duFichier ??= symbolesFichier()) : symbolesProjet(reste);
+      if (!source) return zone.replaceChildren(indication({ texte: "Aucun serveur de langage pour ce fichier." }));
+      delai = setTimeout(() => demande === n && zone.replaceChildren(indication({ texte: "Chargement…", variante: "chargement" })), ATTENTE_SYMBOLES);
+      source.then(
+        (symboles) => {
+          if (demande !== n || !dlg) return;
+          clearTimeout(delai);
+          const cherche = minuscules(reste);
+          const lignes = [];
+          for (const s of symboles) {
+            const debut = cherche.length ? position(minuscules(s.nom), cherche) : -1;
+            if (mode === "@" && cherche.length && debut < 0) continue;
+            lignes.push({ id: String(lignes.length), symbole: s, libelle: s.nom, trouve: debut < 0 ? undefined : [debut, debut + cherche.length], dossier: mode === "@" ? s.parent : s.chemin, fin: nomDeSorte(s.sorte) });
+            if (lignes.length === MAX) break;
+          }
+          if (lignes.length === 0) return zone.replaceChildren(indication({ texte: "Aucun symbole trouvé." }));
+          const l = liste({
+            lignes,
+            pilotage: "champ",
+            champ: entree,
+            nom: mode === "@" ? "Symboles du fichier" : "Symboles du projet",
+            surActiver: (id) => {
+              fermer(false);
+              surSymbole(lignes[Number(id)].symbole);
+            },
+          });
+          l.classList.add("ouverture-liste", "ya-symboles");
+          zone.replaceChildren(l);
+        },
+        (e) => {
+          if (demande !== n || !dlg) return;
+          clearTimeout(delai);
+          if (mode === "@") duFichier = null;
+          zone.replaceChildren(message({ texte: e.coupure ? TEXTE_COUPURE : `Impossible de lire les symboles : ${(e.message ?? "erreur").replace(/\.$/, "")}.`, variante: "erreur" }));
+        },
+      );
     }
 
     function afficher() {
       if (!dlg) return;
       entree.removeAttribute("aria-activedescendant");
+      demande++;
+      clearTimeout(delai);
       if (entree.value.startsWith(">")) return afficherCommandes();
+      if (entree.value.startsWith("@") || entree.value.startsWith("#")) return afficherSymboles();
       if (etat.type === "chargement") return zone.replaceChildren(indication({ texte: "Chargement…", variante: "chargement" }));
       if (etat.type === "erreur") return zone.replaceChildren(message({ texte: `Impossible de lire les fichiers : ${etat.raison}.`, variante: "erreur" }));
       if (entree.value === "") return zone.replaceChildren(indication({ texte: "Tapez une partie du chemin." }));
@@ -148,6 +204,7 @@ export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}
       surLecture(false);
     }
 
+    if (typeof initial === "string") entree.value = initial;
     entree.addEventListener("input", afficher);
     dlg = dialogue({
       titre: "Ouvrir un fichier",
@@ -165,16 +222,18 @@ export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}
         chemins = r.chemins;
         etat = { type: "pret" };
       } else etat = { type: "erreur", raison: r.coupure ? "connexion perdue" : (r.message ?? "erreur").replace(/\.$/, "") };
-      afficher();
+      if (!/^[@#]/.test(entree.value)) afficher();
     });
   }
 
   const surTouche = (e) => {
-    const p = e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "p";
-    if (!p || e.target.closest?.(".terminal")) return;
+    const touche = e.key.toLowerCase();
+    const sans = !e.altKey && !e.metaKey && e.ctrlKey;
+    const initial = !sans ? null : touche === "p" && !e.shiftKey ? "" : touche === "o" && e.shiftKey ? "@" : touche === "t" && !e.shiftKey ? "#" : null;
+    if (initial === null || e.target.closest?.(".terminal")) return;
     e.preventDefault();
     if (document.querySelector("[role=dialog], dialog[open]")) return;
-    ouvrir();
+    ouvrir(initial);
   };
   document.addEventListener("keydown", surTouche);
 

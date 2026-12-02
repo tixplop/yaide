@@ -275,7 +275,7 @@ test("REQ054_AC1_AC2_AC7_trois_commandes_et_configuration", async () => {
 test("REQ054_AC8_REQ070_AC5_AC19_agents_desactives_configuration_puis_environnements", async () => {
   simuler(json({ chemins: ["src/main.rs"] }));
   const surCommande = vi.fn();
-  const { entree } = await ouvrir({ surCommande, commandes: [{ id: "configuration", nom: "Configuration" }, { id: "environnements", nom: "Environnements" }] });
+  const { entree, v } = await ouvrir({ surCommande, commandes: [{ id: "configuration", nom: "Configuration" }, { id: "environnements", nom: "Environnements" }] });
   taper(entree, ">");
   const lignes = [...document.querySelectorAll("dialog [role=option]")];
   expect(lignes.map((l) => l.querySelector(".liste-libelle").textContent)).toEqual(["Configuration", "Environnements"]);
@@ -292,6 +292,7 @@ test("REQ054_AC8_REQ070_AC5_AC19_agents_desactives_configuration_puis_environnem
   taper(entree, ">");
   touche(entree, "Enter");
   expect(surCommande).toHaveBeenCalledWith("configuration", expect.anything());
+  v.detruire();
 });
 
 test("REQ118_AC9_AC10_AC11_formater_en_dernier_seulement_si_l_onglet_peut_se_formater", async () => {
@@ -415,5 +416,101 @@ test("REQ226_AC5_AC7_onglet_de_code_relie_quatre_commandes_en_dernier_sinon_aucu
   expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide"]);
   taper(b.entree, ">déf");
   expect(document.querySelector("dialog").textContent).toContain("Aucune commande trouvée.");
+  b.v.detruire();
+});
+
+// ---- REQ-228 : symboles du fichier (@) et du projet (#) ----
+const touches = (init) => document.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+const SYMBOLES = [
+  { nom: "Options", sorte: 23, ligne: 0, colonne: 11 },
+  { nom: "fois", parent: "Options", sorte: 8, ligne: 5, colonne: 4 },
+  { nom: "aide", sorte: 12, ligne: 9, colonne: 3 },
+];
+const lignesSymboles = () => [...document.querySelectorAll("dialog [role=option]")].map((l) => ({ nom: l.querySelector(".liste-libelle").textContent, parent: l.querySelector(".liste-parent")?.textContent, fin: l.querySelector(".liste-fin")?.textContent }));
+
+test("REQ228_AC1_AC4_Ctrl_Maj_O_ouvre_avec_arobase_liste_les_symboles_avec_sorte_filtre_et_Entree_va_au_symbole", async () => {
+  simuler(json({ chemins: [] }));
+  const surSymbole = vi.fn();
+  const v = vueOuverture({ dire: vi.fn(), surSymbole, symbolesFichier: () => Promise.resolve(SYMBOLES) });
+  touches({ key: "O", ctrlKey: true, shiftKey: true });
+  await attendre();
+  const entree = document.querySelector("dialog input");
+  expect(entree.value).toBe("@");
+  expect(document.activeElement).toBe(entree);
+  expect(document.querySelector("dialog [role=listbox]").getAttribute("aria-label")).toBe("Symboles du fichier");
+  expect(lignesSymboles()).toEqual([
+    { nom: "Options", parent: undefined, fin: "structure" },
+    { nom: "fois", parent: "Options", fin: "champ" },
+    { nom: "aide", parent: undefined, fin: "fonction" },
+  ]);
+  taper(entree, "@AI");
+  await attendre();
+  expect(lignesSymboles()).toEqual([{ nom: "aide", parent: undefined, fin: "fonction" }]);
+  expect(document.querySelector("dialog [role=option] b.liste-trouve").textContent).toBe("ai");
+  touche(entree, "Enter");
+  expect(surSymbole).toHaveBeenCalledWith(SYMBOLES[2]);
+  expect(document.querySelector("dialog")).toBeNull();
+  v.detruire();
+});
+
+test("REQ228_AC2_AC4_Ctrl_T_ouvre_avec_diese_la_requete_part_au_serveur_les_lignes_montrent_le_fichier_et_Entree_ouvre_le_symbole", async () => {
+  simuler(json({ chemins: [] }));
+  const surSymbole = vi.fn();
+  const symbolesProjet = vi.fn(async () => [{ nom: "aide", chemin: "src/outils.rs", absolu: "/p/src/outils.rs", sorte: 12, ligne: 2, colonne: 7 }]);
+  const v = vueOuverture({ dire: vi.fn(), surSymbole, symbolesProjet });
+  touches({ key: "t", ctrlKey: true });
+  await attendre();
+  const entree = document.querySelector("dialog input");
+  expect(entree.value).toBe("#");
+  expect(symbolesProjet).toHaveBeenLastCalledWith("");
+  taper(entree, "#ai");
+  await attendre();
+  expect(symbolesProjet).toHaveBeenLastCalledWith("ai");
+  expect(document.querySelector("dialog [role=listbox]").getAttribute("aria-label")).toBe("Symboles du projet");
+  expect(lignesSymboles()).toEqual([{ nom: "aide", parent: "src/outils.rs", fin: "fonction" }]);
+  expect(document.querySelector("dialog [role=option] .liste-libelle b").textContent).toBe("ai");
+  touche(entree, "Enter");
+  expect(surSymbole).toHaveBeenCalledWith(expect.objectContaining({ absolu: "/p/src/outils.rs", ligne: 2, colonne: 7 }));
+  v.detruire();
+});
+
+test("REQ228_AC3_AC5_sans_serveur_sans_symbole_sans_correspondance_et_Echap_sans_rien_ouvrir", async () => {
+  simuler(json({ chemins: [] }));
+  const surSymbole = vi.fn();
+  const a = await ouvrir({ surSymbole });
+  taper(a.entree, "@");
+  expect(document.querySelector("dialog").textContent).toContain("Aucun serveur de langage pour ce fichier.");
+  document.querySelector("dialog").dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(surSymbole).not.toHaveBeenCalled();
+  a.v.detruire();
+
+  const b = await ouvrir({ surSymbole, symbolesFichier: () => Promise.resolve([]), symbolesProjet: async () => [] });
+  taper(b.entree, "@");
+  await attendre();
+  expect(document.querySelector("dialog").textContent).toContain("Aucun symbole trouvé.");
+  taper(b.entree, "#zz");
+  await attendre();
+  expect(document.querySelector("dialog").textContent).toContain("Aucun symbole trouvé.");
+  b.v.detruire();
+
+  const c = await ouvrir({ symbolesFichier: () => Promise.resolve(SYMBOLES) });
+  taper(c.entree, "@zzz");
+  await attendre();
+  expect(document.querySelector("dialog").textContent).toContain("Aucun symbole trouvé.");
+  c.v.detruire();
+});
+
+test("REQ228_refus_du_serveur_et_coupure_dits_dans_le_dialogue", async () => {
+  simuler(json({ chemins: [] }));
+  const a = await ouvrir({ symbolesFichier: () => Promise.reject(new Error("boum.")) });
+  taper(a.entree, "@");
+  await attendre();
+  expect(document.querySelector("dialog").textContent).toContain("Impossible de lire les symboles : boum.");
+  a.v.detruire();
+  const b = await ouvrir({ symbolesProjet: () => Promise.reject(Object.assign(new Error("x"), { coupure: true })) });
+  taper(b.entree, "#a");
+  await attendre();
+  expect(document.querySelector("dialog").textContent).toContain("Connexion perdue. Réessayez au retour.");
   b.v.detruire();
 });

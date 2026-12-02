@@ -4,6 +4,7 @@
 //   complétion « alpha », « beta » ; survol d'un mot (sauf `baz` et `qux`) : markdown avec `<script>` et `<img onerror>` ;
 //   définition, implémentation et type d'un mot : sa ligne `fn <mot>` du même fichier, sinon `outils` → `src/outils.rs`, ligne 3, colonne 8 (REQ-226) ;
 //   références d'un mot : toutes ses occurrences dans les fichiers ouverts, déclaration comprise (REQ-227) ;
+//   symboles d'un fichier ouvert : ses `struct X` (sorte 23) et `fn x` (sorte 12), de noms hiérarchiques à plat ; symboles du projet : les `fn x` des `src/*.rs` du disque dont le nom contient la requête (REQ-228) ;
 //   aide à la signature de `f(a: i32, b: i32)`, le paramètre en cours selon les virgules après la dernière parenthèse ouvrante.
 // FAUX_LSP_TEMOIN : fichier où chaque message reçu est noté, une ligne JSON.
 import fs from "node:fs";
@@ -54,6 +55,30 @@ function references({ textDocument, position }) {
   return trouvees;
 }
 
+const symbole = (texte, line, m) => ({ name: m[2], kind: m[1] === "struct" ? 23 : 12, range: { start: { line, character: 0 }, end: { line, character: texte.length } }, selectionRange: { start: { line, character: m.index + m[0].length - m[2].length }, end: { line, character: m.index + m[0].length } } });
+
+function symbolesFichier({ textDocument }) {
+  const sortie = [];
+  (docs.get(textDocument.uri) ?? "").split("\n").forEach((texte, line) => {
+    const m = /(?:pub )?(struct|fn) (\w+)/.exec(texte);
+    if (m) sortie.push(symbole(texte, line, m));
+  });
+  return sortie;
+}
+
+function symbolesProjet({ query }, racine) {
+  const dossier = new URL("src", `${racine.replace(/\/$/, "")}/`).pathname;
+  const sortie = [];
+  for (const nom of fs.readdirSync(dossier).filter((n) => n.endsWith(".rs")).sort()) {
+    const uri = `${racine.replace(/\/$/, "")}/src/${nom}`;
+    fs.readFileSync(`${dossier}/${nom}`, "utf8").split("\n").forEach((texte, line) => {
+      const m = /(?:pub )?(fn) (\w+)/.exec(texte);
+      if (m && m[2].toLowerCase().includes(query.toLowerCase())) sortie.push({ name: m[2], kind: 12, location: { uri, range: symbole(texte, line, m).selectionRange } });
+    });
+  }
+  return sortie;
+}
+
 function signature({ textDocument, position }) {
   const lignes = docs.get(textDocument.uri).split("\n").slice(0, position.line + 1);
   lignes[lignes.length - 1] = lignes.at(-1).slice(0, position.character);
@@ -64,12 +89,14 @@ function signature({ textDocument, position }) {
   return { signatures: [{ label: "f(a: i32, b: i32)", parameters: [{ label: "a: i32" }, { label: "b: i32" }] }], activeSignature: 0, activeParameter: actif };
 }
 
+let racine = "";
 function repondre(m) {
   switch (m.method) {
     case "initialize":
+      racine = m.params.rootUri ?? "";
       return {
         capabilities: riche
-          ? { textDocumentSync: 1, completionProvider: { triggerCharacters: ["."] }, hoverProvider: true, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, referencesProvider: true, signatureHelpProvider: { triggerCharacters: ["(", ","] } }
+          ? { textDocumentSync: 1, completionProvider: { triggerCharacters: ["."] }, hoverProvider: true, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, referencesProvider: true, documentSymbolProvider: true, workspaceSymbolProvider: true, signatureHelpProvider: { triggerCharacters: ["(", ","] } }
           : {},
       };
     case "shutdown":
@@ -88,6 +115,10 @@ function repondre(m) {
       return definition(m.params);
     case "textDocument/references":
       return references(m.params);
+    case "textDocument/documentSymbol":
+      return symbolesFichier(m.params);
+    case "workspace/symbol":
+      return symbolesProjet(m.params, racine);
     case "textDocument/signatureHelp":
       return signature(m.params);
     default:

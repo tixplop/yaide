@@ -1803,6 +1803,35 @@ test("REQ226_AC2_AC4_afficherFichier_un_worktree_s_ouvre_hors_du_projet_toast_de
   expect(actifNom()).toBe("outils.rs");
 });
 
+test("REQ228_AC2_AC5_symboles_du_projet_chemin_du_projet_ou_absolu_et_allerSymbole_ouvre_le_fichier_curseur_au_nom_focus_dans_l_editeur", async () => {
+  const appels = [];
+  const lsp = {
+    definirAffichage: () => {},
+    relie: () => false,
+    ouvrir: () => null,
+    fermer: () => {},
+    symbolesProjet: async (chemin, texte) => {
+      appels.push([chemin, texte]);
+      return [
+        { nom: "aide", chemin: `${PROJET}/src/outils.rs`, sorte: 12, ligne: 2, colonne: 7 },
+        { nom: "racine", chemin: PROJET, sorte: 12, ligne: 0, colonne: 0 },
+      ];
+    },
+  };
+  const e = vueEditeur({ dire: vi.fn(), chemin: PROJET, lsp });
+  editeurs.push(e);
+  document.body.append(e.fil, e.barre, e.code);
+  fauxFichiers({ "src/outils.rs": "// outils\n\npub fn aide_outils() {}\n" });
+  const symboles = await e.symbolesProjet("ai");
+  expect(appels).toEqual([[undefined, "ai"]]);
+  expect(symboles.map((x) => x.chemin)).toEqual(["src/outils.rs", PROJET]); // hors de la liste des chemins du projet : le chemin absolu, jamais vide
+  await e.allerSymbole(symboles[0]);
+  expect(actifNom()).toBe("outils.rs");
+  const vue = e.code.querySelector(".zone-code").vue;
+  expect(vue.state.selection.main.head).toBe("// outils\n\npub fn ".length);
+  expect(document.activeElement).toBe(vue.contentDOM);
+});
+
 test("REQ087_AC7_session_opencode_et_sous_agent_ouvrent_dans_leur_groupe_et_gardent_leur_fil", async () => {
   const { e } = monterAg({ chemin: PROJET });
   fauxFichiers({ "src/main.rs": "a\nb\n" });

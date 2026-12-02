@@ -3,7 +3,7 @@ import { zoneCode } from "./ui/zone-code.js";
 import { zoneToasts } from "./ui/toasts.js";
 import { lignes, reinitialiser } from "./journal.js";
 import { EditorView } from "@codemirror/view";
-import { aller, creerLsp, references, sanitizeHTML, serveurDe } from "./lsp.js";
+import { aller, creerLsp, nomDeSorte, references, sanitizeHTML, serveurDe } from "./lsp.js";
 
 // jsdom n'a pas de mise en page : CodeMirror mesure avec ces deux méthodes.
 Range.prototype.getClientRects ??= () => [];
@@ -23,7 +23,7 @@ class FauxSocket {
   send(m) {
     this.envoyes.push(m);
     const msg = JSON.parse(m);
-    if (msg.method === "initialize") this.repondre(msg.id, { capabilities: { textDocumentSync: 1, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, referencesProvider: true } });
+    if (msg.method === "initialize") this.repondre(msg.id, { capabilities: { textDocumentSync: 1, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, referencesProvider: true, documentSymbolProvider: true, workspaceSymbolProvider: true } });
     else if (msg.id !== undefined && msg.method in this.reponses) this.repondre(msg.id, this.reponses[msg.method]);
   }
   close() {
@@ -389,4 +389,49 @@ test("REQ227_AC1_Maj_F12_appelle_l_editeur_et_sans_serveur_references_rend_null"
   touche(z, { key: "F12", code: "F12", keyCode: 123, shiftKey: true });
   expect(demande).toHaveBeenCalledTimes(1);
   expect(references(z.vue)).toBeNull();
+});
+
+// ---- REQ-228 : symboles du fichier et du projet ----
+
+const plage = (l, c) => ({ start: { line: l, character: c }, end: { line: l, character: c + 3 } });
+
+test("REQ228_AC1_AC4_symboles_du_fichier_forme_hierarchique_parent_garde_et_forme_plate_dans_l_ordre_du_fichier_sorte_en_mots", async () => {
+  const { o } = onglet("src/main.rs", DOC);
+  const s = await pret();
+  expect(lsp.symbolesFichier({ ...o, cle: "inconnue" })).toBeNull();
+  s.reponses["textDocument/documentSymbol"] = [
+    { name: "Options", kind: 23, range: plage(0, 0), selectionRange: plage(0, 11), children: [{ name: "fois", kind: 8, range: plage(1, 0), selectionRange: plage(1, 4) }] },
+    { name: "aide", kind: 12, range: plage(5, 0), selectionRange: plage(5, 3) },
+  ];
+  expect(await lsp.symbolesFichier(o)).toEqual([
+    { nom: "Options", parent: undefined, sorte: 23, ligne: 0, colonne: 11 },
+    { nom: "fois", parent: "Options", sorte: 8, ligne: 1, colonne: 4 },
+    { nom: "aide", parent: undefined, sorte: 12, ligne: 5, colonne: 3 },
+  ]);
+  expect(requetes(s, "textDocument/documentSymbol")[0].params).toEqual({ textDocument: { uri: "file:///projet/src/main.rs" } });
+  s.reponses["textDocument/documentSymbol"] = [
+    { name: "main", kind: 12, location: { uri: "file:///projet/src/main.rs", range: plage(9, 3) } },
+    { name: "fois", kind: 8, containerName: "Options", location: { uri: "file:///projet/src/main.rs", range: plage(1, 4) } },
+  ];
+  expect((await lsp.symbolesFichier(o)).map((x) => [x.nom, x.parent, x.ligne])).toEqual([["fois", "Options", 1], ["main", undefined, 9]]);
+  expect([nomDeSorte(12), nomDeSorte(23), nomDeSorte(1), nomDeSorte(26)]).toEqual(["fonction", "structure", "fichier", "paramètre de type"]);
+});
+
+test("REQ228_AC2_symboles_du_projet_requete_aux_serveurs_prets_de_la_racine_hors_projet_exclu_et_null_sans_serveur", async () => {
+  expect(lsp.symbolesProjet(undefined, "ai")).toBeNull();
+  onglet("src/main.rs", DOC);
+  const s = await pret();
+  s.reponses["workspace/symbol"] = [
+    { name: "aide", kind: 12, location: { uri: "file:///projet/src/outils.rs", range: plage(2, 7) } },
+    { name: "ailleurs", kind: 12, location: { uri: "file:///hors/x.rs", range: plage(0, 0) } },
+    { name: "sansPlage", kind: 12, location: { uri: "file:///projet/src/lib.rs" } },
+  ];
+  const r = await lsp.symbolesProjet("src/main.rs", "ai", (c) => c.startsWith("/projet/"));
+  expect(r).toEqual([
+    { nom: "aide", chemin: "/projet/src/outils.rs", sorte: 12, ligne: 2, colonne: 7 },
+    { nom: "sansPlage", chemin: "/projet/src/lib.rs", sorte: 12, ligne: 0, colonne: 0 },
+  ]);
+  expect(requetes(s, "workspace/symbol")[0].params).toEqual({ query: "ai" });
+  expect(lsp.symbolesProjet("../essai/x.rs", "ai")).toBeNull(); // pas de serveur pour cette racine
+  expect(await lsp.symbolesProjet(undefined, "ai")).toHaveLength(3);
 });

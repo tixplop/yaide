@@ -249,3 +249,65 @@ test("REQ226_AC1_AC2_AC6_REQ227_AC1_AC2_AC4_AC5_parcours_P185_F12_et_Ctrl_clic_v
   await expect(page.getByRole("status").filter({ hasText: "Aucune référence." })).toBeVisible();
   await expect(code).toBeFocused();
 });
+
+// P-185 étapes 3 à 5 : symboles du fichier (Ctrl+Maj+O), du projet (Ctrl+P puis #) et commandes du code (REQ-226, REQ-228).
+test("REQ228_AC1_AC2_AC4_AC5_parcours_P185_Ctrl_Maj_O_ai_puis_Ctrl_P_diese_ai_puis_Ctrl_P_chevron_et_ses_commandes", async ({ page }) => {
+  const dossier = depotExemple();
+  fs.writeFileSync(path.join(dossier, "src", "main.rs"), `struct Options {\n}\n\nfn main() {\n    aide();\n}\n${"\n".repeat(200)}fn aide() {}\n${"\n".repeat(50)}`);
+  fs.writeFileSync(path.join(dossier, "src", "outils.rs"), "// outils\n\npub fn aide_outils() {}\n");
+  telechargement = await fauxTelechargement({ pause: 0 });
+  yaide = await lancerYaide({ dossier, lsp: false, env: telechargement.env });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await ligne(page, "src").click();
+  await ligne(page, "main.rs").click();
+  const code = editeur(page, "main.rs");
+  await expect(code).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "rust-analyzer est installé." })).toBeVisible({ timeout: 20000 });
+  const barre = page.locator("footer");
+  const dialogue = page.getByRole("dialog", { name: "Ouvrir un fichier" });
+  const champ = dialogue.getByRole("textbox", { name: "Chemin du fichier" });
+
+  // Ctrl+Maj+O : `@`, les symboles du fichier avec leur sorte ; `ai` ne garde que ceux dont le nom le contient ; Entrée sur `aide` (ligne 207) : le curseur au début du nom, le focus dans l'éditeur.
+  await page.keyboard.press("Control+Shift+O");
+  await expect(champ).toHaveValue("@");
+  const fichier = dialogue.getByRole("listbox", { name: "Symboles du fichier" });
+  await expect(fichier.getByRole("option")).toHaveText([/Options\s*structure/, /main\s*fonction/, /aide\s*fonction/]);
+  await champ.pressSequentially("ai");
+  await expect(fichier.getByRole("option")).toHaveText([/main\s*fonction/, /aide\s*fonction/]);
+  await expect(fichier.getByRole("option").first().locator("b")).toHaveText("ai");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(dialogue).toHaveCount(0);
+  await expect(code).toBeFocused();
+  await expect(barre).toContainText("Ln 207, Col 4");
+  const tiers = () =>
+    page.evaluate(() => {
+      const cible = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent === "fn aide() {}").getBoundingClientRect();
+      let zone = document.querySelector(".cm-content");
+      while (zone && !(/auto|scroll/.test(getComputedStyle(zone).overflowY) && zone.scrollHeight > zone.clientHeight)) zone = zone.parentElement;
+      const vue = zone.getBoundingClientRect();
+      return (cible.top + cible.height / 2 - vue.top) / vue.height;
+    });
+  await expect.poll(async () => (await tiers()) > 1 / 3 && (await tiers()) < 2 / 3).toBe(true);
+
+  // Ctrl+P puis `#ai` : la requête part au serveur, les lignes montrent le fichier ; Entrée sur `aide_outils` ouvre src/outils.rs sur lui.
+  await page.keyboard.press("Control+p");
+  await champ.fill("#ai");
+  const projet = dialogue.getByRole("listbox", { name: "Symboles du projet" });
+  await expect(projet.getByRole("option")).toHaveText([/main\s*src\/main\.rs\s*fonction/, /aide\s*src\/main\.rs\s*fonction/, /aide_outils\s*src\/outils\.rs\s*fonction/]);
+  await expect(projet.getByRole("option").nth(2).locator("b")).toHaveText("ai");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(editeur(page, "outils.rs")).toBeFocused();
+  await expect(page.getByRole("tab", { name: /outils\.rs/ })).toHaveAttribute("aria-selected", "true");
+  await expect(barre).toContainText("Ln 3, Col 8");
+
+  // Ctrl+P puis `>` : les quatre commandes du code, en dernier.
+  await page.keyboard.press("Control+p");
+  await champ.fill(">");
+  const commandes = await dialogue.getByRole("option").allTextContents();
+  expect(commandes.slice(-4).map((t) => t.trim())).toEqual(["Aller à la définition", "Aller à l'implémentation", "Aller au type", "Trouver toutes les références"]);
+  await page.keyboard.press("Escape");
+  await expect(dialogue).toHaveCount(0);
+});

@@ -37,6 +37,11 @@ export function serveurDe(chemin) {
   return s ? { serveur: s[0], languageId: s[1] } : null;
 }
 
+// Requête d'un symbole : une coupure devient une erreur portant `coupure: true`.
+const demander = (client, methode, params) =>
+  client.request(methode, params).catch((e) => {
+    throw e?.message === "Client not connected" ? Object.assign(new Error("Connexion perdue."), { coupure: true }) : e;
+  });
 const GENRES = {
   definition: { methode: "textDocument/definition", capacite: "definitionProvider", aucun: "Aucune définition trouvée." },
   implementation: { methode: "textDocument/implementation", capacite: "implementationProvider", aucun: "Aucune implémentation trouvée." },
@@ -84,11 +89,7 @@ export function references(vue, dansProjet = () => true) {
   const identifiant = mot ? vue.state.sliceDoc(mot.from, mot.to) : "";
   if (!identifiant) return { identifiant, attente: Promise.resolve([]) };
   plugin.client.sync();
-  const attente = plugin.client
-    .request("textDocument/references", { textDocument: { uri: plugin.uri }, position: plugin.toPosition(pos), context: { includeDeclaration: true } })
-    .catch((e) => {
-      throw e?.message === "Client not connected" ? Object.assign(new Error("Connexion perdue."), { coupure: true }) : e;
-    })
+  const attente = demander(plugin.client, "textDocument/references", { textDocument: { uri: plugin.uri }, position: plugin.toPosition(pos), context: { includeDeclaration: true } })
     .then((reponse) => {
       const vues = new Set();
       return (reponse ?? [])
@@ -102,6 +103,31 @@ export function references(vue, dansProjet = () => true) {
         });
     });
   return { identifiant, attente };
+}
+
+const SORTES = ["fichier", "module", "espace de noms", "paquet", "classe", "méthode", "propriété", "champ", "constructeur", "énumération", "interface", "fonction", "variable", "constante", "chaîne", "nombre", "booléen", "tableau", "objet", "clé", "null", "membre d'énumération", "structure", "évènement", "opérateur", "paramètre de type"];
+/** La sorte d'un symbole (1 à 26 du protocole) en mots. */
+export const nomDeSorte = (k) => SORTES[k - 1] ?? "symbole";
+
+const depart = (r) => r?.start ?? { line: 0, character: 0 };
+
+// `documentSymbol`, forme hiérarchique (`DocumentSymbol`, parent gardé) ou plate (`SymbolInformation`), en liste plate dans l'ordre du fichier.
+function aplatirSymboles(reponse) {
+  const sortie = [];
+  const visiter = (liste, parent) => {
+    for (const s of liste) {
+      if (s.location) {
+        const d = depart(s.location.range);
+        sortie.push({ nom: s.name, parent: s.containerName || undefined, sorte: s.kind, ligne: d.line, colonne: d.character });
+      } else {
+        const d = depart(s.selectionRange ?? s.range);
+        sortie.push({ nom: s.name, parent, sorte: s.kind, ligne: d.line, colonne: d.character });
+        visiter(s.children ?? [], s.name);
+      }
+    }
+  };
+  visiter(reponse ?? [], undefined);
+  return sortie.sort((a, b) => a.ligne - b.ligne || a.colonne - b.colonne);
 }
 
 const BALISES_ACTIVES = "script,style,iframe,object,embed,link,meta,base,form,input,button,textarea,select,svg,math,audio,video,source,template,frame,frameset";
@@ -334,6 +360,35 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
     /** Vrai si l'onglet `onglet` (rendu par `ouvrir`) a ses aides : son serveur est prêt (REQ-226). */
     relie(onglet) {
       return Boolean(onglet?.equipe && entrees.get(onglet.cle)?.etat === "pret");
+    },
+    /**
+     * Les symboles du fichier de l'onglet `onglet` (rendu par `ouvrir`), REQ-228 : `null` sans serveur relié, sinon une promesse de `[{ nom, parent, sorte, ligne, colonne }]`
+     * dans l'ordre du fichier (`sorte` du protocole, `ligne` et `colonne` depuis 0). Rejet : une erreur portant `coupure: true` si la connexion est perdue.
+     */
+    symbolesFichier(onglet) {
+      const e = entrees.get(onglet?.cle);
+      if (!onglet?.equipe || e?.etat !== "pret") return null;
+      if (e.client.hasCapability("documentSymbolProvider") === false) return Promise.resolve([]);
+      e.client.sync();
+      return demander(e.client, "textDocument/documentSymbol", { textDocument: { uri: uriDe(e, onglet.chemin) } }).then(aplatirSymboles);
+    },
+    /**
+     * Les symboles du projet pour `texte` (`workspace/symbol`), REQ-228 : demandés aux serveurs prêts de la racine de `chemin` (tous sans `chemin`) ; `null` si aucun.
+     * Rend une promesse de `[{ nom, chemin (absolu), sorte, ligne, colonne }]` dans l'ordre du serveur, sans les symboles dont `dansProjet(chemin)` est faux.
+     */
+    symbolesProjet(chemin, texte, dansProjet = () => true) {
+      const racine = chemin === undefined ? undefined : racineDe(chemin);
+      const cibles = [...entrees.values()].filter((e) => e.etat === "pret" && (racine === undefined || e.racine === racine) && e.client.hasCapability("workspaceSymbolProvider") !== false);
+      if (!cibles.length) return null;
+      return Promise.all(cibles.map((e) => demander(e.client, "workspace/symbol", { query: texte }))).then((reponses) =>
+        reponses
+          .flatMap((r) => r ?? [])
+          .map((s) => {
+            const d = depart(s.location.range);
+            return { nom: s.name, chemin: decodeURIComponent(new URL(s.location.uri).pathname), sorte: s.kind, ligne: d.line, colonne: d.character };
+          })
+          .filter((s) => dansProjet(s.chemin)),
+      );
     },
     retourConnexion() {
       for (const e of entrees.values()) if (e.etat === "ferme" && e.onglets.size) connecter(e);

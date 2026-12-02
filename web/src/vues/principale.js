@@ -362,6 +362,9 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     peutFormater: editeur.peutFormater,
     peutExporter: editeur.peutExporter,
     peutAllerCode: editeur.peutAllerCode,
+    symbolesFichier: editeur.symbolesFichier,
+    symbolesProjet: editeur.symbolesProjet,
+    surSymbole: editeur.allerSymbole,
     surCommande: (id, avant) => {
       if (id === "formater") return editeur.formater();
       if (id === "exporter") return exporterEnPdf(editeur.pourExport());

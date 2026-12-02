@@ -2341,6 +2341,24 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     peutAllerCode: () => ongletCode() !== null,
     /** `genre` : `definition`, `implementation` ou `type` : agit à la place du curseur de l'onglet actif, le focus dans son éditeur (REQ-226). */
     allerCode,
+    /** Symboles du fichier de l'onglet actif (REQ-228) : `null` sans serveur relié, sinon une promesse de `[{ nom, parent, sorte, ligne, colonne }]`. */
+    symbolesFichier: () => {
+      const o = ongletCode();
+      return o ? lsp.symbolesFichier(o.lsp) : null;
+    },
+    /** Symboles du projet pour `texte` (REQ-228) : `null` sans serveur, sinon une promesse de `[{ nom, chemin (du projet), absolu, sorte, ligne, colonne }]`, hors du projet exclus. */
+    symbolesProjet: (texte) => {
+      const r = lsp?.symbolesProjet(trouver(actif)?.chemin, texte, (c) => racinesDuProjet().some((base) => estSous(c, base)));
+      return r && r.then((l) => l.map((s) => ({ ...s, absolu: s.chemin, chemin: depuisProjet(s.chemin, cheminProjet) ?? s.chemin })));
+    },
+    /** Le curseur va au début du symbole `{ ligne, colonne, absolu? }` (dans l'onglet actif sans `absolu`, sinon dans son onglet, ouvert au besoin), le focus dans l'éditeur (REQ-228). */
+    async allerSymbole({ ligne, colonne, absolu }) {
+      if (absolu && !(await afficherFichier(absolu))) return;
+      const zone = trouver(actif)?.zone;
+      if (!zone?.vue) return;
+      zone.aller(ligne + 1, colonne + 1);
+      zone.vue.focus();
+    },
     /** Trouve toutes les références de l'identifiant sous le curseur de l'onglet actif (REQ-227), le focus dans son éditeur. */
     references() {
       ongletCode()?.zone.vue.focus();
