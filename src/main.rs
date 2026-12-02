@@ -13,6 +13,7 @@ mod environnements;
 mod fichiers;
 mod git;
 mod journal;
+mod lsp;
 mod opencode;
 mod recherche;
 mod serveur;
