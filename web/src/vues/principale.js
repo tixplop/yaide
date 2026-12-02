@@ -11,6 +11,7 @@ import { reprendreDernierChoix } from "../opencode.js";
 import { vueGuide } from "./guide.js";
 import { vueConnaissance } from "./connaissance.js";
 import { vueEnvironnements } from "./environnements.js";
+import { vueRaccourcis } from "./raccourcis.js";
 import { vueServeurMcpYaide } from "./serveur-mcp-yaide.js";
 import { vueServeursMcp } from "./serveurs-mcp.js";
 import { vueWorkflows } from "./workflows.js";
@@ -355,9 +356,11 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   const environnements = vueEnvironnements({ surFermeture: () => focusApresEnvironnements?.() });
   let focusApresServeurMcp = null;
   const serveurMcpYaide = vueServeurMcpYaide({ surFermeture: () => focusApresServeurMcp?.() });
+  let focusApresRaccourcis = null;
+  const raccourcis = vueRaccourcis({ surFermeture: () => focusApresRaccourcis?.() });
   const ouverture = vueOuverture({
     dire,
-    commandes: avec.agents ? undefined : [{ id: "configuration", nom: "Configuration" }, { id: "environnements", nom: "Environnements" }, { id: "serveur-mcp", nom: "Serveur MCP de Yaide" }],
+    commandes: avec.agents ? undefined : [{ id: "configuration", nom: "Configuration" }, { id: "environnements", nom: "Environnements" }, { id: "serveur-mcp", nom: "Serveur MCP de Yaide" }, { id: "raccourcis", nom: "Raccourcis clavier" }],
     surOuvrir: editeur.ouvrir,
     surLecture: editeur.lecture,
     peutFormater: editeur.peutFormater,
@@ -392,6 +395,10 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
       if (id === "serveur-mcp") {
         focusApresServeurMcp = () => avant?.focus?.({ preventScroll: true });
         return serveurMcpYaide.ouvrir();
+      }
+      if (id === "raccourcis") {
+        focusApresRaccourcis = () => avant?.focus?.({ preventScroll: true });
+        return raccourcis.ouvrir();
       }
       const ouvrirPanneau = { providers: ouvrirProviders, profils: ouvrirProfils }[id];
       if (!ouvrirPanneau) return;

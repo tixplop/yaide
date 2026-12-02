@@ -195,7 +195,7 @@ test("REQ054_AC1_chevron_liste_les_commandes_sans_fichier", async () => {
   const { entree, v } = await ouvrir();
   taper(entree, ">");
   const lignes = [...document.querySelectorAll("dialog [role=option]")];
-  expect(lignes.map((l) => l.querySelector(".liste-libelle").textContent)).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide"]);
+  expect(lignes.map((l) => l.querySelector(".liste-libelle").textContent)).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier"]);
   expect(document.querySelector("dialog").textContent).not.toContain("main.rs");
   v.detruire();
 });
@@ -245,8 +245,8 @@ test("REQ054_AC1_AC2_AC7_trois_commandes_et_configuration", async () => {
   const { entree, declencheur, v } = await ouvrir({ surCommande });
   taper(entree, ">");
   const toutes = [...document.querySelectorAll("dialog [role=option]")];
-  expect(toutes).toHaveLength(5);
-  expect(toutes.map((l) => l.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false", "false"]);
+  expect(toutes).toHaveLength(6);
+  expect(toutes.map((l) => l.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false", "false", "false"]);
   touche(entree, "ArrowDown");
   touche(entree, "ArrowDown");
   expect(entree.getAttribute("aria-activedescendant")).toBe(toutes[2].id);
@@ -301,13 +301,13 @@ test("REQ118_AC9_AC10_AC11_formater_en_dernier_seulement_si_l_onglet_peut_se_for
   let peut = false;
   const { entree, declencheur, v } = await ouvrir({ surCommande, peutFormater: () => peut });
   taper(entree, ">");
-  expect([...document.querySelectorAll("dialog [role=option] .liste-libelle")].map((l) => l.textContent)).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide"]);
+  expect([...document.querySelectorAll("dialog [role=option] .liste-libelle")].map((l) => l.textContent)).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier"]);
   taper(entree, ">form");
   expect(document.querySelector("dialog").textContent).toContain("Aucune commande trouvée.");
   peut = true;
   taper(entree, ">");
   const lignes = [...document.querySelectorAll("dialog [role=option]")];
-  expect(lignes.map((l) => l.querySelector(".liste-libelle").textContent)).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Formater le document"]);
+  expect(lignes.map((l) => l.querySelector(".liste-libelle").textContent)).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier", "Formater le document"]);
   taper(entree, ">form");
   const une = [...document.querySelectorAll("dialog [role=option]")];
   expect(une).toHaveLength(1);
@@ -338,10 +338,10 @@ test("REQ177_AC6_AC7_AC9_REQ118_AC9_AC10_AC11_exporter_en_dernier_apres_formater
   expect(document.querySelector("dialog").textContent).toContain("Aucune commande trouvée.");
   exporte = true;
   taper(entree, ">");
-  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Exporter en PDF"]);
+  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier", "Exporter en PDF"]);
   formate = true;
   taper(entree, ">");
-  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Formater le document", "Exporter en PDF"]);
+  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier", "Formater le document", "Exporter en PDF"]);
   taper(entree, ">pdf");
   const une = [...document.querySelectorAll("dialog [role=option]")];
   expect(une).toHaveLength(1);
@@ -382,17 +382,31 @@ test("REQ189_AC15_serveur_mcp_suit_environnements_et_precede_formater_et_exporte
   const a = await ouvrir({ surCommande, peutFormater: () => true, peutExporter: () => true });
   taper(a.entree, ">");
   const noms = () => [...document.querySelectorAll("dialog [role=option] .liste-libelle")].map((l) => l.textContent);
-  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Formater le document", "Exporter en PDF"]);
+  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier", "Formater le document", "Exporter en PDF"]);
   taper(a.entree, ">mcp");
   expect(noms()).toEqual(["Serveur MCP de Yaide"]);
   touche(a.entree, "Enter");
   expect(surCommande).toHaveBeenCalledWith("serveur-mcp", a.declencheur);
   a.v.detruire();
-  const sans = [{ id: "configuration", nom: "Configuration" }, { id: "environnements", nom: "Environnements" }, { id: "serveur-mcp", nom: "Serveur MCP de Yaide" }];
+  const sans = [{ id: "configuration", nom: "Configuration" }, { id: "environnements", nom: "Environnements" }, { id: "serveur-mcp", nom: "Serveur MCP de Yaide" }, { id: "raccourcis", nom: "Raccourcis clavier" }];
   const b = await ouvrir({ commandes: sans });
   taper(b.entree, ">");
-  expect(noms()).toEqual(["Configuration", "Environnements", "Serveur MCP de Yaide"]);
+  expect(noms()).toEqual(["Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier"]);
   b.v.detruire();
+});
+
+test("REQ234_AC1_racc_ouvre_Raccourcis_clavier_juste_apres_Serveur_MCP_de_Yaide_meme_sans_agents", async () => {
+  simuler(json({ chemins: [] }));
+  const surCommande = vi.fn();
+  const a = await ouvrir({ surCommande, peutFormater: () => true });
+  taper(a.entree, ">");
+  const noms = () => [...document.querySelectorAll("dialog [role=option] .liste-libelle")].map((l) => l.textContent);
+  expect(noms().slice(-3)).toEqual(["Serveur MCP de Yaide", "Raccourcis clavier", "Formater le document"]);
+  taper(a.entree, ">racc");
+  expect(noms()).toEqual(["Raccourcis clavier"]);
+  touche(a.entree, "Enter");
+  expect(surCommande).toHaveBeenCalledWith("raccourcis", a.declencheur);
+  a.v.detruire();
 });
 
 test("REQ226_AC5_AC7_onglet_de_code_relie_quatre_commandes_en_dernier_sinon_aucune_et_entree_agit", async () => {
@@ -402,7 +416,7 @@ test("REQ226_AC5_AC7_onglet_de_code_relie_quatre_commandes_en_dernier_sinon_aucu
   const { entree, declencheur, v } = await ouvrir({ surCommande, peutExporter: () => true, peutAllerCode: () => code });
   const noms = () => [...document.querySelectorAll("dialog [role=option] .liste-libelle")].map((l) => l.textContent);
   taper(entree, ">");
-  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Exporter en PDF", "Aller à la définition", "Aller à l'implémentation", "Aller au type", "Trouver toutes les références"]);
+  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier", "Exporter en PDF", "Aller à la définition", "Aller à l'implémentation", "Aller au type", "Trouver toutes les références"]);
   taper(entree, ">type");
   expect(noms()).toEqual(["Aller au type"]);
   touche(entree, "Enter");
@@ -413,7 +427,7 @@ test("REQ226_AC5_AC7_onglet_de_code_relie_quatre_commandes_en_dernier_sinon_aucu
   code = false;
   const b = await ouvrir({ peutAllerCode: () => code });
   taper(b.entree, ">");
-  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide"]);
+  expect(noms()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier"]);
   taper(b.entree, ">déf");
   expect(document.querySelector("dialog").textContent).toContain("Aucune commande trouvée.");
   b.v.detruire();

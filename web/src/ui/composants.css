@@ -689,6 +689,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 
 /* C-002 `raccourci` (V-021, REQ-234) : champ de capture, message dessous sur toute la largeur de la ligne. */
 .ya-raccourci { display: contents; }
+.ya-objet-actions > [hidden] { display: none; }
 .ya-raccourci-saisie { width: var(--largeur-raccourci); padding: 0 var(--space-2); font: 12px/16px var(--font-mono); color: var(--ink); border-color: var(--accent-fg); outline: var(--trait) solid var(--accent-fg); outline-offset: 0; }
 .ya-raccourci-saisie[aria-invalid="true"], .ya-raccourci-saisie[aria-invalid="true"]:focus-visible { border-color: var(--danger); outline-color: var(--danger); }
 .ya-raccourci-message { margin-top: var(--space-1); font: 12px/16px var(--font-sans); color: var(--ink-muted); }
@@ -753,7 +754,8 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-reglages-liste .dialogue-contenu > .ya-objets { flex: 1 1 auto; min-height: 0; }
 .ya-reglages-liste .dialogue-contenu > .indication-centre { flex: 1 1 auto; margin: var(--space-6) 0; }
 /* V-012 : l'aide du dialogue est à 12 px du titre et de la liste (le titre laisse 16 px). */
-.ya-reglages > .ya-aide-liste { margin: -4px 0 12px; }
+.ya-reglages > .ya-aide-liste { flex: none; margin: -4px 0 12px; }
+.ya-reglages-liste > .ya-aide-liste { margin: 0 0 var(--space-3); }
 
 /* C-001 « Guide utilisateur » (REQ-217) : tant que son dialogue est ouvert, fond et icône du survol. */
 .ya-icon-btn[data-ouvert] { background: var(--bg-400); color: var(--ink); }

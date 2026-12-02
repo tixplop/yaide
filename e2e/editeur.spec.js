@@ -1152,7 +1152,7 @@ test("REQ118_AC1_AC5_AC8_AC11_parcours_87", async ({ page, browserName }) => {
   // Étapes 1 et 2.
   await commande(">");
   const options = palette.getByRole("option");
-  await expect(options).toHaveText(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Formater le document", "Exporter en PDF"]);
+  await expect(options).toHaveText(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier", "Formater le document", "Exporter en PDF"]);
   await expect(options.first()).toHaveAttribute("aria-selected", "true");
   await page.keyboard.type("form");
   await expect(options).toHaveCount(1);
@@ -1214,7 +1214,7 @@ test("REQ118_AC1_AC5_AC8_AC11_parcours_87", async ({ page, browserName }) => {
   await expect(async () => {
     await page.keyboard.press("Escape");
     await commande(">");
-    await expect(options).toHaveText(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Exporter en PDF", "Aller à la définition", "Aller à l'implémentation", "Aller au type", "Trouver toutes les références"], { timeout: 1000 });
+    await expect(options).toHaveText(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier", "Exporter en PDF", "Aller à la définition", "Aller à l'implémentation", "Aller au type", "Trouver toutes les références"], { timeout: 1000 });
   }).toPass({ timeout: 15000 });
   await page.keyboard.press("Escape");
   await expect(editeur(page, "main.rs")).toBeFocused();

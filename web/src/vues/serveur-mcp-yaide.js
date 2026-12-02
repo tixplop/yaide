@@ -3,13 +3,12 @@ import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
 import { dialogue, ligneAdresse } from "../ui/dialogue.js";
 import { indication } from "../ui/indication.js";
-import { message } from "../ui/message.js";
+import { message, sansPoint } from "../ui/message.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const TEXTE_AIDE =
   "Claude Code, opencode et les autres harnais agissent sur ce projet par ce serveur, avec les outils des agents. Sans mot de passe : tout programme de cet ordinateur peut s'en servir.";
 const TEXTE_REFUS = "Copie impossible : le navigateur a refusé l'accès au presse-papiers. Sélectionnez le texte, puis Ctrl+C.";
-const sansPoint = (t) => String(t ?? "erreur").replace(/\.$/, "");
 
 /**
  * REQ-189, V-015. Panneau « Serveur MCP de Yaide » : `ouvrir()` lit l'adresse du serveur MCP de l'instance

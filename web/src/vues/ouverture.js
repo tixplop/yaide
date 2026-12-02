@@ -16,6 +16,7 @@ const COMMANDES = [
   { id: "configuration", nom: "Configuration" },
   { id: "environnements", nom: "Environnements" },
   { id: "serveur-mcp", nom: "Serveur MCP de Yaide" },
+  { id: "raccourcis", nom: "Raccourcis clavier" },
 ];
 // Onglet de code relié à son serveur de langage (REQ-226), après les autres commandes.
 const COMMANDES_CODE = [
