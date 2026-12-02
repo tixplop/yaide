@@ -1,3 +1,4 @@
+import { cheminDeUri } from "../lsp-modifications.js";
 import { nomDe } from "../onglets-fichiers.js";
 import { pluriel } from "../pluriel.js";
 import { depuisProjet } from "../references.js";
@@ -38,7 +39,7 @@ export function vueProblemes({ lsp, projet, surOuvrir = () => {}, surNombre = ()
     const autres = lister().map((w) => w.chemin).filter((c) => c && c !== "." && c !== racine);
     const fichiers = [];
     for (const [uri, diags] of lsp.diagnostics()) {
-      const absolu = decodeURIComponent(new URL(uri).pathname);
+      const absolu = cheminDeUri(uri);
       const chemin = depuisProjet(absolu, projet);
       if (!chemin || !dansDossier(chemin, racine) || (racine === "" && autres.some((a) => dansDossier(chemin, a)))) continue;
       const problemes = diags

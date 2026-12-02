@@ -660,3 +660,34 @@ fn REQ223_AC8_refus_sans_session_origine_etrangere_et_racine_hors_du_projet() {
     );
     assert!(s.lancements().is_empty());
 }
+
+#[test]
+fn REQ231_AC2_apply_edit_a_la_page_qui_a_lance_la_commande_sa_reponse_revient_au_processus() {
+    let s = lancer("ac231", &[]);
+    let mut a = s.ouvrir("src/main.rs", "");
+    a.initialiser();
+    a.ouvrir_document(&uri(&s, "src/main.rs"), "fn main() {}");
+    let mut b = s.ouvrir("src/main.rs", "");
+    b.initialiser();
+    b.ouvrir_document(&uri(&s, "src/main.rs"), "fn main() {}");
+    let edition = json!({"changes": {uri(&s, "src/main.rs"): [
+        {"range": {"start": {"line": 0, "character": 3}, "end": {"line": 0, "character": 7}}, "newText": "principal"}
+    ]}});
+    let id = b.requete(
+        "workspace/executeCommand",
+        json!({"command": "x", "arguments": [edition]}),
+    );
+    // Seule la seconde page, qui a lancé la commande, reçoit la requête du serveur.
+    let recu =
+        lire(&mut b.ws, 10, |m| m["method"] == "workspace/applyEdit").expect("applyEdit à b");
+    assert_eq!(recu["params"]["edit"], edition);
+    assert!(lire(&mut a.ws, 1, |m| m["method"] == "workspace/applyEdit").is_none());
+    b.envoyer(json!({"jsonrpc": "2.0", "id": recu["id"], "result": {"applied": true}}));
+    assert!(attendre(
+        || s.evenements()
+            .iter()
+            .any(|e| e["evt"] == "reponse" && e["result"] == json!({"applied": true})),
+        10
+    ));
+    b.reponse(id);
+}

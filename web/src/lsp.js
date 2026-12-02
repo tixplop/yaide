@@ -1,6 +1,7 @@
 import { LSPClient, LSPPlugin, Workspace, serverDiagnostics } from "@codemirror/lsp-client";
 import { EditorView } from "@codemirror/view";
 import { adresseLsp, lireEnvironnements } from "./api.js";
+import { appliquer, cheminDeUri, horsDuProjet, lireEdition } from "./lsp-modifications.js";
 import { estSous } from "./onglets-fichiers.js";
 import { afficher, retirer } from "./ui/toasts.js";
 import { lister } from "./worktree.js";
@@ -93,7 +94,7 @@ export function references(vue, dansProjet = () => true) {
     .then((reponse) => {
       const vues = new Set();
       return (reponse ?? [])
-        .map((l) => ({ chemin: decodeURIComponent(new URL(l.uri).pathname), debut: l.range.start, fin: l.range.end }))
+        .map((l) => ({ chemin: cheminDeUri(l.uri), debut: l.range.start, fin: l.range.end }))
         .filter((l) => dansProjet(l.chemin))
         .sort((a, b) => (a.chemin < b.chemin ? -1 : a.chemin > b.chemin ? 1 : a.debut.line - b.debut.line || a.debut.character - b.debut.character))
         .map((l) => ({ chemin: l.chemin, ligne: l.debut.line + 1, colonne: l.debut.character + 1, finColonne: l.fin.line === l.debut.line ? l.fin.character + 1 : undefined }))
@@ -247,14 +248,53 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
   const relatif = (e, chemin) => (e.racine ? chemin.slice(e.racine.length + 1) : chemin);
   const uriDe = (e, chemin) => `${e.racineUri.replace(/\/$/, "")}/${relatif(e, chemin).split("/").map(encodeURIComponent).join("/")}`;
 
+  const dansProjet = (chemin) => racines().some((r) => r && estSous(chemin, r));
+
+  /**
+   * Applique le `WorkspaceEdit` `edition` demandé par le serveur de `client` (`workspace/applyEdit`) ou rendu à une requête de la page (T-557, T-558) : rien n'est appliqué si un fichier
+   * est hors du projet et de ses worktrees, ou si l'édition fait autre chose que modifier du texte. Rend `{ applied }` ; sinon un toast dit pourquoi. `mapping` : celui de la requête ; sinon un neuf.
+   */
+  async function appliquerAuServeur(client, edition, mapping) {
+    const refus = (raison) => {
+      afficher({ texte: `Renommage impossible : ${raison}.`, variante: "erreur" });
+      return { applied: false, raison };
+    };
+    try {
+      const fichiers = lireEdition(edition);
+      const dehors = horsDuProjet(fichiers, dansProjet);
+      if (dehors) return refus(`${dehors} est hors du projet et de ses worktrees`);
+      const faits = mapping ? await appliquer(client, mapping, fichiers) : await client.withMapping((m) => appliquer(client, m, fichiers));
+      return { applied: true, fichiers: faits };
+    } catch (err) {
+      if (err?.coupure) {
+        afficher({ texte: "Connexion perdue. Réessayez au retour.", variante: "erreur" });
+        return { applied: false, raison: err.message };
+      }
+      return refus(String(err?.message ?? err).replace(/\.$/, ""));
+    }
+  }
+
   function nouveauClient(e) {
     return new LSPClient({
       rootUri: e.racineUri,
       timeout: 5000,
+      // Ce que Yaide sait faire (DEC-140) : des modifications de texte, jamais de création, renommage ou suppression de fichier.
+      extensions: [
+        serverDiagnostics(),
+        {
+          clientCapabilities: {
+            workspace: { applyEdit: true, workspaceEdit: { documentChanges: true } },
+            textDocument: {
+              codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: ["", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports"] } }, isPreferredSupport: true, disabledSupport: true, resolveSupport: { properties: ["edit"] }, dataSupport: true },
+              rangeFormatting: {},
+            },
+          },
+        },
+      ],
       sanitizeHTML,
       workspace: (c) =>
         // Chemin absolu de la cible : l'éditeur le rend relatif au projet, ou le refuse (hors du projet et de ses worktrees).
-        new EspaceYaide(c, async (uri) => affichage(decodeURIComponent(new URL(uri).pathname))),
+        new EspaceYaide(c, async (uri) => affichage(cheminDeUri(uri))),
       notificationHandlers: {
         // Garde les diagnostics de tous les fichiers (le panneau « Problèmes ») ; les informations et indications ne sont pas montrées dans l'éditeur. Rend `false` : `serverDiagnostics` fait le reste.
         "textDocument/publishDiagnostics": (_c, params) => {
@@ -265,7 +305,6 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
           return false;
         },
       },
-      extensions: [serverDiagnostics()],
     });
   }
 
@@ -324,6 +363,19 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
           // pas du JSON : transmis tel quel
         }
         if (m?.yaide) return m.yaide === "pret" ? pret(e, ws, m.racine) : message(m);
+      }
+      // `LSPClient` répondrait « méthode inconnue » : la page applique elle-même (DEC-140).
+      if (ev.data.includes('"workspace/applyEdit"') && e.client) {
+        let m = null;
+        try {
+          m = JSON.parse(ev.data);
+        } catch {
+          // pas du JSON : transmis tel quel
+        }
+        if (m?.method === "workspace/applyEdit" && m.id !== undefined) {
+          appliquerAuServeur(e.client, m.params?.edit).then(({ applied }) => ws.readyState === 1 && ws.send(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: { applied } })));
+          return;
+        }
       }
       e.recu?.(ev.data);
     };
@@ -396,11 +448,12 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
           .flatMap((r) => r ?? [])
           .map((s) => {
             const d = depart(s.location.range);
-            return { nom: s.name, chemin: decodeURIComponent(new URL(s.location.uri).pathname), sorte: s.kind, ligne: d.line, colonne: d.character };
+            return { nom: s.name, chemin: cheminDeUri(s.location.uri), sorte: s.kind, ligne: d.line, colonne: d.character };
           })
           .filter((s) => dansProjet(s.chemin)),
       );
     },
+    appliquerAuServeur,
     retourConnexion() {
       for (const e of entrees.values()) if (e.etat === "ferme" && e.onglets.size) connecter(e);
     },

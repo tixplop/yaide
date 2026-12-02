@@ -4,6 +4,9 @@
 // `initialize` rend des capacités vides. `didOpen` publie un diagnostic pour le document. `shutdown` rend null,
 // `exit` quitte avec 0. Toute autre requête rend { echo: <méthode>, params } ; la requête `yaide/quitter` fait
 // quitter le processus avec le code 1.
+// Réglages (REFACTORING, REQ-230, REQ-231) : FAUX_LSP_CAPACITES (JSON) : capacités rendues par `initialize` ;
+// FAUX_LSP_REPONSES (JSON) : méthode → résultat rendu à la place de l'écho. `workspace/executeCommand` dont le premier argument est un
+// `WorkspaceEdit` envoie `workspace/applyEdit` avec lui, note la réponse reçue ({ evt: "reponse", id, result }), puis répond à la commande.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -16,7 +19,17 @@ const envoyer = (m) => {
 
 noter({ evt: "lancement", programme: path.basename(process.argv[1]), args: process.argv.slice(2), cwd: process.cwd(), YA_ENV: process.env.YA_ENV ?? null });
 
+const CAPACITES = JSON.parse(process.env.FAUX_LSP_CAPACITES ?? "{}");
+const REPONSES = JSON.parse(process.env.FAUX_LSP_REPONSES ?? "{}");
+const commandes = new Map(); // id de l'applyEdit → id de la commande en attente
+
 function traiter(m) {
+  if (m.method === undefined && m.id !== undefined && commandes.has(m.id)) {
+    noter({ evt: "reponse", id: m.id, result: m.result });
+    envoyer({ id: commandes.get(m.id), result: null });
+    commandes.delete(m.id);
+    return;
+  }
   noter({
     evt: "recu",
     method: m.method,
@@ -41,7 +54,12 @@ function traiter(m) {
     });
   }
   if (m.id === undefined || m.method === undefined) return;
-  if (m.method === "initialize") envoyer({ id: m.id, result: { capabilities: {} } });
+  if (m.method === "initialize") envoyer({ id: m.id, result: { capabilities: CAPACITES } });
+  else if (m.method === "workspace/executeCommand" && m.params?.arguments?.[0]) {
+    const id = `edit-${m.id}`;
+    commandes.set(id, m.id);
+    envoyer({ id, method: "workspace/applyEdit", params: { edit: m.params.arguments[0] } });
+  } else if (m.method in REPONSES) envoyer({ id: m.id, result: REPONSES[m.method] });
   else if (m.method === "shutdown") envoyer({ id: m.id, result: null });
   else envoyer({ id: m.id, result: { echo: m.method, params: m.params } });
 }

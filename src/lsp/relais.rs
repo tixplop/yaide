@@ -65,6 +65,8 @@ pub struct Partage {
     en_cours: HashMap<u64, (Conn, Value)>,
     /// id d'une requête du processus → connexion à qui elle est allée.
     requetes_processus: Vec<(Value, Conn, Value)>,
+    /// ids envoyés au processus des `workspace/executeCommand` en cours, du plus ancien au plus récent.
+    commandes: Vec<u64>,
     initialize_id: Option<u64>,
     reponse_initialize: Option<Value>,
     /// Connexions qui attendent la réponse d'`initialize` : (connexion, id d'origine).
@@ -96,6 +98,8 @@ impl Partage {
         let mut sortie = Sortie::default();
         self.connexions.retain(|c| *c != conn);
         self.en_cours.retain(|_, (c, _)| *c != conn);
+        let en_cours = &self.en_cours;
+        self.commandes.retain(|n| en_cours.contains_key(n));
         self.attente_initialize.retain(|(c, _)| *c != conn);
         // Requêtes du processus en attente : à la nouvelle plus ancienne, sinon erreur.
         let (a_renvoyer, restantes): (Vec<_>, Vec<_>) =
@@ -157,6 +161,9 @@ impl Partage {
                 }
                 self.suivant_id += 1;
                 self.en_cours.insert(self.suivant_id, (conn, id));
+                if m == "workspace/executeCommand" {
+                    self.commandes.push(self.suivant_id);
+                }
                 msg["id"] = json!(self.suivant_id);
                 sortie.vers_processus.push(msg);
             }
@@ -240,8 +247,17 @@ impl Partage {
                     sortie.vers_connexions.push((*c, msg.clone()));
                 }
             }
-            (Some(_), Some(id)) => {
-                if let Some(c) = self.connexions.first().copied() {
+            (Some(m), Some(id)) => {
+                // `workspace/applyEdit` : la connexion de la commande en cours la plus récente (DEC-140).
+                let de_commande = (m == "workspace/applyEdit")
+                    .then(|| {
+                        self.commandes
+                            .iter()
+                            .rev()
+                            .find_map(|n| self.en_cours.get(n).map(|(c, _)| *c))
+                    })
+                    .flatten();
+                if let Some(c) = de_commande.or_else(|| self.connexions.first().copied()) {
                     self.requetes_processus.push((id, c, msg.clone()));
                     sortie.vers_connexions.push((c, msg));
                 }
@@ -254,6 +270,7 @@ impl Partage {
                         sortie.vers_connexions.push((c, Self::reponse(i, &msg)));
                     }
                 }
+                self.commandes.retain(|c| *c != n);
                 let Some((conn, origine)) = self.en_cours.remove(&n) else {
                     return sortie;
                 };
@@ -467,5 +484,36 @@ mod tests {
         // Id inconnu : rien transmis.
         let inconnu = json!({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":99}});
         assert_eq!(p.de_connexion(b, inconnu), Sortie::default());
+    }
+
+    #[test]
+    fn REQ231_AC2_apply_edit_a_la_connexion_de_la_commande_en_cours() {
+        let mut p = Partage::default();
+        let (a, b) = (p.ajouter(), p.ajouter());
+        let edit = req(30, "workspace/applyEdit");
+        // Sans commande en cours : première connexion.
+        assert_eq!(
+            p.du_processus(edit.clone()).vers_connexions,
+            vec![(a, edit.clone())]
+        );
+        let rep = json!({"jsonrpc":"2.0","id":30,"result":{"applied":true}});
+        p.de_connexion(a, rep);
+        // Commande de la seconde en cours : c'est elle qui reçoit.
+        let s = p.de_connexion(b, req(2, "workspace/executeCommand"));
+        let id = s.vers_processus[0]["id"].clone();
+        assert_eq!(
+            p.du_processus(edit.clone()).vers_connexions,
+            vec![(b, edit.clone())]
+        );
+        // Commande terminée : retour à la première.
+        p.du_processus(json!({"jsonrpc":"2.0","id":id,"result":null}));
+        p.de_connexion(
+            b,
+            json!({"jsonrpc":"2.0","id":30,"result":{"applied":true}}),
+        );
+        assert_eq!(
+            p.du_processus(edit.clone()).vers_connexions,
+            vec![(a, edit)]
+        );
     }
 }

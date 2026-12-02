@@ -7,9 +7,12 @@
 //   symboles d'un fichier ouvert : ses `struct X` (sorte 23) et `fn x` (sorte 12), de noms hiérarchiques à plat ; symboles du projet : les `fn x` des `src/*.rs` du disque dont le nom contient la requête (REQ-228) ;
 //   `src/outils.rs`, quand il n'est pas ouvert : un avertissement en 4:9, publié avec les diagnostics de tout autre fichier (REQ-229) ;
 //   aide à la signature de `f(a: i32, b: i32)`, le paramètre en cours selon les virgules après la dernière parenthèse ouvrante.
+// FAUX_LSP_CAPACITES (JSON) : capacités ajoutées à celles de `initialize` ; FAUX_LSP_REPONSES (JSON) : méthode → résultat rendu, ou { erreur: message } (REQ-230, REQ-231) ;
+//   `workspace/executeCommand` dont le premier argument est un `WorkspaceEdit` envoie `workspace/applyEdit` avec lui, note la réponse reçue ({ method: "reponse", params: { id, result } }), puis répond à la commande.
 // FAUX_LSP_TEMOIN : fichier où chaque message reçu est noté, une ligne JSON.
 import fs from "node:fs";
 
+const CAPACITES = JSON.parse(process.env.FAUX_LSP_CAPACITES ?? "{}");
 const riche = process.env.FAUX_LSP_RICHE === "1";
 const TEMOIN = process.env.FAUX_LSP_TEMOIN;
 const envoyer = (m) => {
@@ -95,15 +98,19 @@ function signature({ textDocument, position }) {
   return { signatures: [{ label: "f(a: i32, b: i32)", parameters: [{ label: "a: i32" }, { label: "b: i32" }] }], activeSignature: 0, activeParameter: actif };
 }
 
+const REPONSES = JSON.parse(process.env.FAUX_LSP_REPONSES ?? "{}");
+const commandes = new Map(); // id de l'applyEdit → id de la commande en attente
+
 let racine = "";
 function repondre(m) {
+  if (m.method in REPONSES) return REPONSES[m.method];
   switch (m.method) {
     case "initialize":
       racine = m.params.rootUri ?? "";
       return {
         capabilities: riche
-          ? { textDocumentSync: 1, completionProvider: { triggerCharacters: ["."] }, hoverProvider: true, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, referencesProvider: true, documentSymbolProvider: true, workspaceSymbolProvider: true, signatureHelpProvider: { triggerCharacters: ["(", ","] } }
-          : {},
+          ? { textDocumentSync: 1, completionProvider: { triggerCharacters: ["."] }, hoverProvider: true, definitionProvider: true, implementationProvider: true, typeDefinitionProvider: true, referencesProvider: true, documentSymbolProvider: true, workspaceSymbolProvider: true, signatureHelpProvider: { triggerCharacters: ["(", ","] }, ...CAPACITES }
+          : CAPACITES,
       };
     case "shutdown":
       return null;
@@ -133,13 +140,25 @@ function repondre(m) {
 }
 
 function traiter(m) {
+  if (m.method === undefined && m.id !== undefined && commandes.has(m.id)) {
+    if (TEMOIN) fs.appendFileSync(TEMOIN, JSON.stringify({ method: "reponse", params: { id: m.id, result: m.result } }) + "\n");
+    envoyer({ id: commandes.get(m.id), result: null });
+    commandes.delete(m.id);
+    return;
+  }
   if (TEMOIN) fs.appendFileSync(TEMOIN, JSON.stringify({ method: m.method, params: m.params }) + "\n");
   if (m.method === "exit") process.exit(0);
   if (m.method === "textDocument/didOpen") docs.set(m.params.textDocument.uri, m.params.textDocument.text);
   if (m.method === "textDocument/didChange") docs.set(m.params.textDocument.uri, m.params.contentChanges.at(-1).text);
   if (m.method === "textDocument/didClose") docs.delete(m.params.textDocument.uri);
   if (riche && (m.method === "textDocument/didOpen" || m.method === "textDocument/didChange")) publier(m.params.textDocument.uri);
-  if (m.id !== undefined && m.method !== undefined) envoyer({ id: m.id, result: repondre(m) });
+  if (m.id === undefined || m.method === undefined) return;
+  if (m.method === "workspace/executeCommand" && m.params?.arguments?.[0]) {
+    const id = `edit-${m.id}`;
+    commandes.set(id, m.id);
+    envoyer({ id, method: "workspace/applyEdit", params: { edit: m.params.arguments[0] } });
+  } else if (REPONSES[m.method]?.erreur) envoyer({ id: m.id, error: { code: -32803, message: REPONSES[m.method].erreur } });
+  else envoyer({ id: m.id, result: repondre(m) });
 }
 
 let tampon = Buffer.alloc(0);
