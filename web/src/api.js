@@ -773,3 +773,19 @@ export async function lireServeurMcp() {
 
 /** Adresse de la WebSocket du serveur de langage de `chemin` (REQ-223) ; `environnement` : nom de l'environnement par défaut, s'il y en a un. */
 export const adresseLsp = (chemin, environnement = "") => `${location.origin.replace(/^http/, "ws")}/api/lsp/ws?chemin=${encodeURIComponent(chemin)}&environnement=${encodeURIComponent(environnement)}`;
+
+/** `raccourcis.json` de l'utilisateur (REQ-235) : `{ raccourcis: { commande: raccourci | null } }` ou `{ coupure: true }`. */
+export async function lireRaccourcis() {
+  const r = await appeler("/api/raccourcis");
+  if (!r) return { coupure: true };
+  if (r.ok) return { raccourcis: await r.json() };
+  return { erreur: (await r.text()).trim() || `erreur ${r.status}` };
+}
+
+/** Remplace le fichier par `objet`. Rend `{ raccourcis }`, `{ erreur }` (texte du serveur) ou `{ coupure: true }`. */
+export async function ecrireRaccourcis(objet) {
+  const r = await appeler("/api/raccourcis", json("PUT", objet));
+  if (!r) return { coupure: true };
+  if (r.ok) return { raccourcis: await r.json() };
+  return { erreur: (await r.text()).trim() || `erreur ${r.status}` };
+}

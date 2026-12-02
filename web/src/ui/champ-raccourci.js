@@ -1,5 +1,5 @@
 // C-002 `raccourci` : module à part, `champ.js` ne lit aucune touche (le reste des champs a le clavier natif).
-const NOMS_TOUCHES = { " ": "Espace", ArrowUp: "Haut", ArrowDown: "Bas", ArrowLeft: "Gauche", ArrowRight: "Droite", Backspace: "Retour", Delete: "Suppr", Escape: "Échap", Enter: "Entrée" };
+const NOMS_TOUCHES = { " ": "Espace", ArrowUp: "Haut", ArrowDown: "Bas", ArrowLeft: "Gauche", ArrowRight: "Droite", Backspace: "Retour", Delete: "Suppr", Home: "Début", End: "Fin", Escape: "Échap", Enter: "Entrée" };
 const MODIFICATEURS = ["Control", "Shift", "Alt", "Meta", "AltGraph"];
 const ETATS_RACCOURCI = ["neutre", "conflit", "refus"];
 

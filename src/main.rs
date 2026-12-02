@@ -15,6 +15,7 @@ mod git;
 mod journal;
 mod lsp;
 mod opencode;
+mod raccourcis;
 mod recherche;
 mod serveur;
 mod shells;

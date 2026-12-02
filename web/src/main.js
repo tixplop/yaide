@@ -5,6 +5,7 @@ import { charger as chargerCouleurs } from "./couleurs-markdown.js";
 import { vuePrincipale } from "./vues/principale.js";
 import { copierEnTexteSimple } from "./ui/copie.js";
 import { suivreErreursPage } from "./journal.js";
+import { charger as chargerRaccourcis } from "./raccourcis.js";
 
 export function titre() {
   return "yaide";
@@ -24,9 +25,10 @@ async function demarrer(app) {
     montrer(vueConnexion({ chemin: projet.chemin, expiree, fin, surSucces: principale }));
   };
   const principale = async () => {
-    const [reglages, couleurs] = await Promise.all([charger(), chargerCouleurs()]);
+    const [reglages, couleurs] = await Promise.all([charger(), chargerCouleurs(), chargerRaccourcis()]);
     montrer(vuePrincipale({ chemin: projet.chemin, reglages, couleursIllisibles: couleurs.illisible, surDeconnexion: (fin) => connexion(false, fin), surExpiree: () => connexion(true) }));
   };
+  window.addEventListener("focus", () => void chargerRaccourcis());
   if (await sessionValide()) principale();
   else connexion(false);
 }

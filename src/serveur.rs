@@ -8,7 +8,7 @@ use crate::environnements;
 use crate::journal::{self, Journal, Severite};
 use crate::{
     auth, commande_mise_a_jour, config, connaissance, depot, fichiers, git, lsp, opencode,
-    recherche, shells, version, windows,
+    raccourcis, recherche, shells, version, windows,
 };
 use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
@@ -1767,6 +1767,32 @@ fn reponse_mcp(fichier: &Path, r: Result<Vec<mcp::Serveur>, mcp::ErreurMcp>) -> 
     }
 }
 
+/// `raccourcis.json` de l'utilisateur, relu à chaque demande (REQ-235).
+async fn raccourcis_lire(State(etat): State<Partage>) -> Response {
+    let objet = raccourcis::lire(&etat.config, &etat.journal);
+    json_rep(StatusCode::OK, serde_json::Value::Object(objet))
+}
+
+/// Remplace `raccourcis.json` par l'objet reçu (commande → raccourci ou `null`).
+async fn raccourcis_ecrire(State(etat): State<Partage>, corps: Bytes) -> Response {
+    let Some(objet) = corps_json(&corps).map(raccourcis::valider) else {
+        return corps_invalide();
+    };
+    let objet = match objet {
+        Ok(o) => o,
+        Err(m) => return texte(StatusCode::BAD_REQUEST, m),
+    };
+    let dossier = etat.config.clone();
+    let r =
+        tokio::task::spawn_blocking(move || raccourcis::ecrire(&dossier, &objet).map(|()| objet))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+    match r {
+        Ok(o) => json_rep(StatusCode::OK, serde_json::Value::Object(o)),
+        Err(m) => texte(StatusCode::INTERNAL_SERVER_ERROR, m),
+    }
+}
+
 /// Relit le `mcp.json` de l'utilisateur ; ne crée rien.
 async fn mcp_liste(State(etat): State<Partage>) -> Response {
     let fichier = etat.config.join("mcp.json");
@@ -2827,6 +2853,10 @@ pub async fn servir(
             get(journal_lire)
                 .post(journal_ecrire)
                 .delete(journal_purger),
+        )
+        .route(
+            "/api/raccourcis",
+            get(raccourcis_lire).put(raccourcis_ecrire),
         )
         .route("/api/serveur-mcp", get(serveur_mcp_adresse))
         .route("/api/cron", get(cron_prochaines))
