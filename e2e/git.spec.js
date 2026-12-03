@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { depotExemple, lancerYaide, ouvrirYaide, nomLigne } from "./aides.js";
+import { depotExemple, lancerYaide, ouvrirYaide, nomLigne, ouvrirPourEcrire } from "./aides.js";
 
 let yaide;
 test.afterEach(async () => {
@@ -45,7 +45,7 @@ test("REQ022_AC1_modifier_et_sauvegarder_main_rs_le_fait_apparaitre_dans_les_cha
   await expect(page.getByText("Aucun changement.")).toBeVisible();
   await page.getByRole("tab", { name: "Fichiers" }).click();
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
-  await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+  await ouvrirPourEcrire(page, "main.rs");
   const editeur = page.getByLabel("Éditeur main.rs");
   await editeur.click();
   await page.keyboard.type("// ajout\n");
@@ -88,7 +88,7 @@ test("REQ024_AC1_AC3_changer_de_branche_et_les_fichiers_ouverts_suivent_le_disqu
   g(dossier, "commit", "-q", "-am", "travail");
   g(dossier, "switch", "-q", "main");
   await ouvrir(page, dossier);
-  await page.getByRole("treeitem", { name: nomLigne("README.md") }).click();
+  await ouvrirPourEcrire(page, "README.md");
   await expect(page.getByLabel("Éditeur README.md")).toContainText("# Titre");
   await panneauGit(page);
   const choix = page.getByLabel("Branche", { exact: true });
@@ -141,7 +141,7 @@ test("REQ028_AC1_REQ022_AC6_AC10_F_R_G_sans_toucher_aux_onglets_puis_dossier_par
   fs.writeFileSync(path.join(dossier, long, "fichier.txt"), "x\n");
   await ouvrir(page, dossier, true);
   await test.step("REQ028_AC1_F_R_G_changent_de_panneau_sans_toucher_aux_onglets", async () => {
-    await page.getByRole("treeitem", { name: nomLigne("README.md") }).click();
+    await ouvrirPourEcrire(page, "README.md");
     await expect(page.getByRole("tab", { name: "README.md" })).toBeVisible();
     await page.getByRole("tab", { name: "Fichiers" }).focus();
     await page.keyboard.press("g");
@@ -200,7 +200,7 @@ test("REQ022_AC1_AC2_AC6_AC7_REQ031_AC1_V005_REQ034_AC8_statuts_un_seul_onglet_d
   });
   await test.step("REQ022_AC7_fermer_le_dernier_fichier_laisse_l_onglet_de_diff", async () => {
     await page.getByRole("tab", { name: "Fichiers", exact: true }).click();
-    await page.getByRole("treeitem", { name: nomLigne("README.md") }).click();
+    await ouvrirPourEcrire(page, "README.md");
     await panneauGit(page);
     await ligne(page, "src/main.rs").click();
     await expect(ongletDiff(page, "main.rs")).toHaveAttribute("aria-selected", "true");

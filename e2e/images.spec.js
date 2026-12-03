@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { randomFillSync } from "node:crypto";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, ouvrirPourEcrire } from "./aides.js";
 
 // Images d'exemple écrites par le test, dans le dépôt d'exemple sous `.test-data/` (zlib de Node, sans dépendance).
 const morceau = (type, donnees) => {
@@ -107,12 +107,12 @@ test("REQ120_AC1_AC4_AC6_AC9_AC11_AC12_parcours_P088_images_du_projet", async ({
     const requetes = espionner(page);
     await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
     await ligne(page, "src").click();
-    await ligne(page, "main.rs").click();
+    await ouvrirPourEcrire(page, "main.rs");
     await ligne(page, "img").click();
 
     // AC-120-1 : les neuf formats s'affichent, sans éditeur ni message.
     for (const f of ["logo.png", "photo.jpg", "photo.jpeg", "anim.gif", "image.webp", "image.avif", "image.bmp", "favicon.ico", "PHOTO.JPG"]) {
-      await ligne(page, f).click();
+      await ouvrirPourEcrire(page, f);
       await expect(onglet(page, f)).toHaveAttribute("aria-selected", "true");
       await expect.poll(() => largeurNaturelle(dessin(page, f)), { message: f }).toBeGreaterThan(0);
       await expect(page.getByRole("textbox", { name: `Éditeur ${f}` })).toHaveCount(0);
@@ -120,7 +120,7 @@ test("REQ120_AC1_AC4_AC6_AC9_AC11_AC12_parcours_P088_images_du_projet", async ({
     await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
 
     // AC-120-12 : logo 512 × 512 centré, fond blanc de l'image, fond de l'éditeur autour, dans les deux thèmes.
-    await ligne(page, "logo.png").click();
+    await ouvrirPourEcrire(page, "logo.png");
     const zone = page.getByRole("region", { name: "logo.png", exact: true });
     const logo = dessin(page, "logo.png");
     await expect.poll(() => largeurNaturelle(logo)).toBe(512);
@@ -138,11 +138,11 @@ test("REQ120_AC1_AC4_AC6_AC9_AC11_AC12_parcours_P088_images_du_projet", async ({
     await page.getByRole("button", { name: "Thème clair" }).click();
 
     // AC-120-4 : 16 × 16 à sa taille ; 4000 × 3000 entière, proportions gardées, sans défilement.
-    await ligne(page, "petite.png").click();
+    await ouvrirPourEcrire(page, "petite.png");
     const petite = await boite(dessin(page, "petite.png"));
     proche(petite.w, 16);
     proche(petite.h, 16);
-    await ligne(page, "capture.png").click();
+    await ouvrirPourEcrire(page, "capture.png");
     const grande = dessin(page, "capture.png");
     await expect.poll(() => largeurNaturelle(grande)).toBe(4000);
     const g = await boite(grande);
@@ -172,14 +172,14 @@ test("REQ120_AC1_AC4_AC6_AC9_AC11_AC12_parcours_P088_images_du_projet", async ({
     expect(await contour()).not.toContain("solid");
 
     // AC-120-6 : image remplacée sur le disque → la nouvelle en moins de 5 s.
-    await ligne(page, "logo.png").click();
+    await ouvrirPourEcrire(page, "logo.png");
     // Le sondage du disque (toutes les 1,5 s) a vu le logo avant qu'on le remplace.
     await (await page.waitForRequest((r) => r.url().includes("/api/fichiers/versions"))).response();
     ecrire(dossier, "img/logo.png", disque(256, [200, 0, 0]));
     await expect.poll(() => largeurNaturelle(dessin(page, "logo.png")), { timeout: 5000 }).toBe(256);
 
     // Fichier illisible : message à la place de l'image, sans bandeau.
-    await ligne(page, "casse.png").click();
+    await ouvrirPourEcrire(page, "casse.png");
     await expect(page.getByRole("status").filter({ hasText: "casse.png ne peut pas être affiché." })).toBeVisible();
 
     // AC-120-6 (seconde phrase : image supprimée hors de Yaide, onglet gardé, zone vide, « Fichier supprimé du disque. ») :
@@ -242,7 +242,7 @@ test("REQ121_AC2_AC4_AC6_AC8_AC9_parcours_P089_apercu_svg", async ({ page }) => 
       );
 
     // AC-121-8 et AC-121-9 : seul bouton « Aperçu », même largeur que l'éditeur, 120 × 120 centré sur fond blanc.
-    await ligne(page, "logo.svg").click();
+    await ouvrirPourEcrire(page, "logo.svg");
     await expect(page.getByRole("textbox", { name: "Éditeur logo.svg" })).toBeFocused();
     await expect(page.getByRole("button", { name: "Aperçu", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Mode hybride" })).toHaveCount(0);
@@ -278,7 +278,7 @@ test("REQ121_AC2_AC4_AC6_AC8_AC9_parcours_P089_apercu_svg", async ({ page }) => 
     await expect(page.getByRole("tab", { name: /^logo\.svg(, nouveau)?, non sauvegardé/ })).toBeVisible();
 
     // AC-121-4 : rien ne s'exécute, aucune requête externe, un clic sur le dessin n'ouvre rien.
-    await ligne(page, "actif.svg").click();
+    await ouvrirPourEcrire(page, "actif.svg");
     await expect(onglet(page, "actif.svg")).toHaveAttribute("aria-selected", "true");
     await expect(trace).toBeVisible();
     await expect.poll(() => largeurNaturelle(trace)).toBe(120);
@@ -291,7 +291,7 @@ test("REQ121_AC2_AC4_AC6_AC8_AC9_parcours_P089_apercu_svg", async ({ page }) => 
     expect(await page.evaluate(() => [window.__script, window.__onload])).toEqual([undefined, undefined]);
 
     // AC-121-6 : 2000 × 1000 entier, proportions gardées.
-    await ligne(page, "grand.svg").click();
+    await ouvrirPourEcrire(page, "grand.svg");
     await expect(onglet(page, "grand.svg")).toHaveAttribute("aria-selected", "true");
     await expect(trace).toBeVisible();
     await expect.poll(() => largeurNaturelle(trace)).toBe(2000);
@@ -333,7 +333,7 @@ test("REQ175_AC1_AC7_AC8_AC13_AC14_REQ170_AC18_parcours_P135_P136_image_dans_le_
     const requetes = espionner(page);
     await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
     await ligne(page, "docs").click();
-    await ligne(page, "guide.md").click();
+    await ouvrirPourEcrire(page, "guide.md");
     const barre = page.getByRole("toolbar", { name: "Mise en forme" });
     const contenu = page.locator(".cm-content:visible");
     const etat = page.getByText(/Ln \d+, Col \d+/);
@@ -464,7 +464,7 @@ test("REQ175_AC1_AC7_AC8_AC13_AC14_REQ170_AC18_parcours_P135_P136_image_dans_le_
     await page.getByRole("button", { name: "Mode hybride" }).click();
 
     // AC-175-8 et AC-175-14 : 4000 × 3000 seule sur la ligne 5, dans l'éditeur et dans l'aperçu.
-    await ligne(page, "grande.md").click();
+    await ouvrirPourEcrire(page, "grande.md");
     await expect(barre).toBeVisible();
     await expect(apercu).toHaveCount(0);
     await page.getByRole("button", { name: "Aperçu", exact: true }).click();
@@ -487,7 +487,7 @@ test("REQ175_AC1_AC7_AC8_AC13_AC14_REQ170_AC18_parcours_P135_P136_image_dans_le_
     expect(await apercu.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
 
     // AC-175-1 : chaque forme de chemin et chaque format s'affiche dans l'aperçu.
-    await ligne(page, "formats.md").click();
+    await ouvrirPourEcrire(page, "formats.md");
     await expect(apercu).toHaveCount(0);
     await page.getByRole("button", { name: "Aperçu", exact: true }).click();
     await expect(apercu).toBeVisible();

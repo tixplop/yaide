@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { lancerRelais } from "./relais.js";
-import { depotExemple, lancerYaide, gardeContient, nomLigne, ouvrirYaide, avancer, fauxGithub } from "./aides.js";
+import { depotExemple, lancerYaide, gardeContient, nomLigne, ouvrirYaide, avancer, fauxGithub, ouvrirPourEcrire } from "./aides.js";
 
 let yaide;
 test.afterEach(() => yaide?.arreter());
@@ -208,7 +208,7 @@ test("REQ070_AC4_AC9_AC18_parcours_32_alleger_avec_faute_de_frappe", async ({ pa
 
   // 6. Ouvrir, modifier et enregistrer un fichier marche toujours (AC-070-8).
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
-  await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+  await ouvrirPourEcrire(page, "main.rs");
   await expect(page.getByRole("textbox", { name: "Éditeur main.rs" })).toBeFocused();
   await page.keyboard.press("Control+Home");
   await page.keyboard.type("// note\n");
@@ -346,7 +346,7 @@ test("REQ071_parcours_34_regler_sans_json", async ({ page }) => {
   await page.getByLabel("Mot de passe").fill("mdp");
   await page.keyboard.press("Enter");
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
-  await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+  await ouvrirPourEcrire(page, "main.rs");
   await expect(page.getByRole("textbox", { name: "Éditeur main.rs" })).toBeFocused();
   await expect(page.locator(".cadre-rail-droit")).toHaveCount(0);
 

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { depotExemple, fauxGithub, avancer, lancerYaide, nomLigne, ouvrirYaide } from "./aides.js";
+import { depotExemple, fauxGithub, avancer, lancerYaide, nomLigne, ouvrirYaide, ouvrirPourEcrire } from "./aides.js";
 import { lancerRelais } from "./relais.js";
 
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium seul (DEC-037)");
@@ -104,7 +104,7 @@ test("REQ186_AC1_REQ188_AC6_REQ187_AC5_REQ188_AC10_parcours_P147_P148_console_de
   await page.getByRole("button", { name: "Nouveau shell" }).waitFor();
   await page.setViewportSize({ width: 800, height: 480 });
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
-  await page.getByRole("treeitem", { name: nomLigne("args.rs") }).click();
+  await ouvrirPourEcrire(page, "args.rs");
   await expect(page.getByRole("textbox", { name: "Éditeur args.rs" })).toBeFocused();
   await page.keyboard.press("Control+Home");
   for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowDown");

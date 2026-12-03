@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, ouvrirPourEcrire } from "./aides.js";
 
 // P-140 (whiteboard dans l'aperçu d'un markdown) puis P-141 (réduction à la largeur, export en PDF) : REQ-179.
 const ligne = (page, nom) => page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne(nom) });
@@ -88,7 +88,7 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_parcours_P141_whiteboa
 
     // P-140 : l'aperçu de guide.md montre le dessin à la place des deux balises.
     await ligne(page, "docs").click();
-    await ligne(page, "guide.md").click();
+    await ouvrirPourEcrire(page, "guide.md");
     await page.getByRole("button", { name: "Aperçu", exact: true }).click();
     const apercu = page.locator(".zone-code-apercu:visible");
     const plan = apercu.locator('img[alt="plan.jdiag"]');
@@ -133,14 +133,14 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_parcours_P141_whiteboa
     expect(dessinClair.normal).not.toBe(dessinClair.rouge);
     // Whiteboards en thème clair, puis en thème sombre : le même dessin.
     await page.evaluate(() => localStorage.setItem("yaide-theme-whiteboard", "light"));
-    await ligne(page, "clair.md").click();
+    await ouvrirPourEcrire(page, "clair.md");
     await page.getByRole("button", { name: "Aperçu", exact: true }).click();
     const planClair = page.locator(".zone-code-apercu:visible").locator('img[alt="plan.jdiag"]');
     await expect.poll(() => planClair.evaluate((i) => i.naturalWidth)).toBe(732);
     expect(await svgDe(planClair)).toBe(svg);
     // Positions comparées à l'onglet du whiteboard à 100 % (1 px près).
     await ligne(page, "schemas").click();
-    await ligne(page, "plan.jdiag").click();
+    await ouvrirPourEcrire(page, "plan.jdiag");
     const surface = page.getByRole("application", { name: "plan.jdiag" });
     await expect(surface).toBeFocused();
     const mesures = (cadre) =>
@@ -201,7 +201,7 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_parcours_P141_whiteboa
     expect(autres).toEqual([]);
 
     // P-141 : 4000 × 3000 px réduit à la largeur de la zone de texte, deux petites boîtes jamais agrandies.
-    await ligne(page, "grand.md").click();
+    await ouvrirPourEcrire(page, "grand.md");
     await page.getByRole("button", { name: "Aperçu", exact: true }).click();
     const apercuGrand = page.locator(".zone-code-apercu:visible");
     const grand = apercuGrand.locator('img[alt="grand.jdiag"]');
@@ -244,12 +244,12 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_parcours_P141_whiteboa
     // AC-179-7 : export en PDF, images dans l'ordre du document, whiteboard de 400 × 200 px à 300 × 150 pt.
     await page.setViewportSize({ width: 1280, height: 800 });
     // Une boîte non enregistrée dans pdf.jdiag n'entre pas dans le PDF.
-    await ligne(page, "pdf.jdiag").click();
+    await ouvrirPourEcrire(page, "pdf.jdiag");
     await page.getByRole("button", { name: "Ajouter une boîte" }).click();
     await page.keyboard.type("Brouillon");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("tab", { name: /^pdf\.jdiag/ })).toHaveAttribute("data-modifie", "true");
-    await ligne(page, "notes.md").click();
+    await ouvrirPourEcrire(page, "notes.md");
     await expect(page.getByRole("textbox", { name: "Éditeur notes.md" })).toBeFocused();
     await page.keyboard.press("Control+p");
     await page.keyboard.type(">pdf");

@@ -3,7 +3,8 @@ export const noms = ["ecran-entier", "rail-et-panneau", "ouverture-rapide"];
 
 export async function jouer({ page, ecrire, ouvrir }) {
   await ouvrir({ shell: true });
-  await page.getByRole("treeitem", { name: "README.md" }).dblclick();
+  await page.getByRole("treeitem", { name: "README.md" }).click();
+  await page.getByRole("treeitem", { name: "README.md" }).press("Enter");
   await page.getByRole("tab", { name: "README.md" }).waitFor();
   await ecrire("ecran-entier", null);
   const rail = await page.locator(".cadre-rail").boundingBox();

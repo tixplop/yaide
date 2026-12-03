@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, tailleStable, temoin, attendre, avancer, saisir, lacher } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, tailleStable, temoin, attendre, avancer, saisir, lacher, ouvrirPourEcrire } from "./aides.js";
 import { lancerFauxProvider, reponse, reponseFlux } from "./faux-provider.js";
 
 let yaide;
@@ -78,7 +78,7 @@ test("REQ056_parcours_19_regler_l_agent_et_corriger_un_fichier", async ({ page }
 
   // args.rs est ouvert, sans modification.
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
-  await page.getByRole("treeitem", { name: nomLigne("args.rs") }).click();
+  await ouvrirPourEcrire(page, "args.rs");
   const editeur = page.getByRole("textbox", { name: "Éditeur args.rs" });
   await expect(editeur).toContainText("i += 2");
 
@@ -266,7 +266,7 @@ test("REQ059_parcours_23_garder_l_agent_a_cote_de_son_code", async ({ page, brow
   await page.reload();
   await page.getByRole("tab", { name: /^shell \d+$/ }).first().waitFor();
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
-  await page.getByRole("treeitem", { name: nomLigne("args.rs") }).click();
+  await ouvrirPourEcrire(page, "args.rs");
   await expect(page.getByRole("textbox", { name: "Éditeur args.rs" })).toBeFocused();
 
   const colonne = page.locator("aside.cadre-agent");
@@ -746,7 +746,7 @@ test("REQ078_AC19_le_fil_garde_sa_position_apres_un_autre_onglet", async ({ page
   const avant = await haut();
   expect(avant).toBeGreaterThan(100);
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
-  await page.getByRole("treeitem", { name: nomLigne("args.rs") }).click();
+  await ouvrirPourEcrire(page, "args.rs");
   await expect(ongletAgent(page, 1)).toHaveAttribute("aria-selected", "false");
   await ongletAgent(page, 1).click();
   expect(Math.abs((await haut()) - avant)).toBeLessThanOrEqual(1);
@@ -757,7 +757,7 @@ test("REQ078_AC19_le_fil_garde_sa_position_apres_un_autre_onglet", async ({ page
   await champMessage(page).fill("Suite");
   await page.keyboard.press("Enter");
   await expect.poll(bas).toBeLessThanOrEqual(1);
-  await page.getByRole("treeitem", { name: nomLigne("args.rs") }).click();
+  await ouvrirPourEcrire(page, "args.rs");
   await expect(ongletAgent(page, 1)).toHaveAttribute("aria-selected", "false");
   liberer();
   await ongletAgent(page, 1).click();
@@ -1765,7 +1765,7 @@ test("REQ221_AC1_AC8_AC10_parcours_181_un_agent_a_droite_puis_agent_2_dans_son_g
   test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
   await agentPret(page, [reponse({ texte: "Bonjour.", tokens: 100 })]);
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne("README.md") }).click();
+  await ouvrirPourEcrire(page, "README.md");
   await expect(page.getByRole("tab", { name: /^README\.md/ })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("banner").getByRole("button", { name: "Replier le panneau" }).click();
   await rail(page, "Agent").click();
@@ -1837,8 +1837,8 @@ test("REQ221_AC9_parcours_182_trois_groupes_hauteurs_egales_a_gauche", async ({ 
   test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
   await agentPret(page);
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne("AGENTS.md") }).click();
-  await page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne("README.md") }).click();
+  await ouvrirPourEcrire(page, "AGENTS.md");
+  await ouvrirPourEcrire(page, "README.md");
   await expect(page.getByRole("tab", { name: /^README\.md/ })).toHaveAttribute("aria-selected", "true");
   const groupes = page.locator(".cadre-groupe");
   // README.md sur le côté bas du groupe : deux groupes l'un sur l'autre.

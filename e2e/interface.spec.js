@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { depotExemple, lancerYaide, ouvrirYaide, nomLigne } from "./aides.js";
+import { depotExemple, lancerYaide, ouvrirYaide, nomLigne, ouvrirPourEcrire } from "./aides.js";
 
 let yaide;
 test.beforeEach(async () => {
@@ -15,7 +15,7 @@ const main = () => path.join(yaide.dossier, "src", "main.rs");
 async function ouvrirMain(page, avecShell = true) {
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: avecShell });
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
-  await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+  await ouvrirPourEcrire(page, "main.rs");
   await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
 }
 
@@ -178,7 +178,7 @@ test("REQ035_AC11_info_bulles_a_droite_et_bouton_desactive_sans_arret_de_Tab", a
 
 test("REQ033_AC1_AC8_AC11_AC12_fonds_des_zones_icones_des_commandes_et_arbre_relus_au_style_calcule_dans_les_deux_themes", async ({ page }) => {
   await relancerSur(page, depotStatuts(), true);
-  await page.getByRole("treeitem", { name: nomLigne("README.md") }).click();
+  await ouvrirPourEcrire(page, "README.md");
   await expect(page.getByRole("button", { name: "Aperçu", exact: true })).toBeVisible();
   const pied = (nom) => page.locator(`.fichiers-entete [aria-label="${nom}"]`);
   const ailleurs = (nom) => page.locator(`[aria-label="${nom}"]`).first();
@@ -362,7 +362,7 @@ test("REQ033_AC3_AC10_messages_info_succes_alerte_erreur_relus_au_style_calcule"
   await expect(info).toBeVisible({ timeout: 15000 });
   await relire(info, "--msg-info");
   // alerte : fichier binaire.
-  await page.getByRole("treeitem", { name: nomLigne("notes.bin") }).click();
+  await ouvrirPourEcrire(page, "notes.bin");
   const alerte = page.locator(".message-alerte").filter({ hasText: "notes.bin est un fichier binaire." });
   await expect(alerte).toBeVisible();
   await relire(alerte, "--msg-alerte", "--warning");
@@ -566,7 +566,7 @@ test("REQ031_AC9_REQ037_AC3_REQ036_AC13_REQ031_AC10_REQ028_AC10_Renommer_info_bu
   });
   await test.step("REQ028_AC10_dialogue_ouvert_les_raccourcis_sont_sans_effet_et_le_focus_revient", async () => {
     // Le dossier src est resté ouvert à l'étape précédente.
-    await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+    await ouvrirPourEcrire(page, "main.rs");
     await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
     const avant = fs.readFileSync(main(), "utf8");
     await page.keyboard.type("// brouillon\n");
@@ -595,10 +595,10 @@ test("REQ031_AC1_AC2_AC6_AC8_REQ032_AC13_REQ040_AC13_AC15_AC28_8_AC28_9_AC31_1_c
   fs.writeFileSync(path.join(yaide.dossier, "notes.bin"), Buffer.from([0, 1, 2, 0]));
   await ouvrirYaide(page, yaide.origine);
   await test.step("REQ031_AC1_AC2_AC6_AC8_commandes_sans_texte_24_px_icones_distinctes_et_sans_title", async () => {
-    await page.getByRole("treeitem", { name: nomLigne("README.md") }).click();
+    await ouvrirPourEcrire(page, "README.md");
     await expect(page.getByRole("button", { name: "Aperçu", exact: true })).toBeVisible();
     // Un message fermable : le bandeau d'un fichier binaire.
-    await page.getByRole("treeitem", { name: nomLigne("notes.bin") }).click();
+    await ouvrirPourEcrire(page, "notes.bin");
     await expect(page.getByRole("alert").getByRole("button", { name: "Fermer", exact: true })).toBeVisible();
     const toutes = [];
     for (const panneau of ["Fichiers", "Git"]) {

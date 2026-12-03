@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { depotExemple, lancerYaide, nomLigne, ouvrirYaide } from "./aides.js";
+import { depotExemple, lancerYaide, nomLigne, ouvrirYaide, ouvrirPourEcrire } from "./aides.js";
 
 // P-187 puis P-188 (étapes 1 et 2), puis P-191 (étapes 1, 3, 4 et le placement au clavier : REQ-240) : renommer `aide` dans trois fichiers avec un aperçu, puis une action de code par commande dont le serveur demande une modification (REQ-230, REQ-231).
 let yaide;
@@ -77,7 +77,7 @@ test("REQ240_AC1_AC2_AC3_AC7_AC9_REQ230_AC1_AC2_REQ231_AC2_parcours_P187_F2_aide
   yaide = await lancerYaide({ dossier, env: { FAUX_LSP_RICHE: "1", FAUX_LSP_CAPACITES: JSON.stringify({ renameProvider: true, codeActionProvider: true, documentFormattingProvider: true, documentRangeFormattingProvider: true }), FAUX_LSP_REPONSES: JSON.stringify(reponses) } });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await ligne(page, "src").click();
-  await ligne(page, "main.rs").click();
+  await ouvrirPourEcrire(page, "main.rs");
   const code = page.getByRole("textbox", { name: "Éditeur main.rs" });
   await expect(code).toBeFocused();
   await expect(page.locator(".cm-lintRange-error")).toHaveText("foo"); // le serveur est relié

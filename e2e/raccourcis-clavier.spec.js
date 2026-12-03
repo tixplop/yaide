@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { depotExemple, lancerYaide, nomLigne, ouvrirYaide } from "./aides.js";
+import { depotExemple, lancerYaide, nomLigne, ouvrirYaide, ouvrirPourEcrire } from "./aides.js";
 
 // P-189 : « Renommer le symbole » passé à Ctrl+Maj+R depuis « Raccourcis clavier », enregistré dans les réglages communs et appliqué sans recharger (REQ-234, REQ-235).
 let yaide;
@@ -21,7 +21,7 @@ test("REQ234_AC3_REQ235_AC1_AC2_parcours_P189_renommer_passe_a_Ctrl_Maj_R_et_s_a
   yaide = await lancerYaide({ dossier, env: { FAUX_LSP_RICHE: "1", FAUX_LSP_CAPACITES: JSON.stringify({ renameProvider: true }) } });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await ligne(page, "src").click();
-  await ligne(page, "main.rs").click();
+  await ouvrirPourEcrire(page, "main.rs");
   const code = page.getByRole("textbox", { name: "Éditeur main.rs" });
   await expect(code).toBeFocused();
   await expect(async () => {
@@ -73,7 +73,7 @@ test("REQ234_AC3_REQ235_AC1_AC2_parcours_P189_renommer_passe_a_Ctrl_Maj_R_et_s_a
   await page.keyboard.press("Escape");
 
   // De même dans lib.rs, ouvert ensuite.
-  await ligne(page, "lib.rs").click();
+  await ouvrirPourEcrire(page, "lib.rs");
   const lib = page.getByRole("textbox", { name: "Éditeur lib.rs" });
   await expect(lib).toBeFocused();
   await expect(async () => {

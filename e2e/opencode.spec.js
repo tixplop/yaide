@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { depotExemple, gardeContient, lancerYaide, nomLigne, ouvrirYaide, avancer } from "./aides.js";
+import { depotExemple, gardeContient, lancerYaide, nomLigne, ouvrirYaide, avancer, ouvrirPourEcrire } from "./aides.js";
 import { lancerRelais } from "./relais.js";
 
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium seul (DEC-037)");
@@ -121,8 +121,8 @@ test("REQ072_parcours_36_tache_et_sous_agent", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await ligne(page, "src").click();
-  await ligne(page, "args.rs").click();
-  await ligne(page, "NOTES.md").click();
+  await ouvrirPourEcrire(page, "args.rs");
+  await ouvrirPourEcrire(page, "NOTES.md");
   await expect(page.getByRole("textbox", { name: "Éditeur NOTES.md" })).toBeFocused();
   await onglet(page, "args.rs").click();
 

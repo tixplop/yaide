@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, ouvrirPourEcrire } from "./aides.js";
 
 // DEC-115 : `pdfmake` tourne sous la CSP de Yaide (`script-src 'self'`, sans `unsafe-eval`),
 // et fontkit embarque JetBrains Mono (ttf) et Noto Sans SC.
@@ -91,7 +91,7 @@ test("REQ177_AC1_AC3_AC4_AC5_parcours_P137_export_du_markdown_avec_diagramme_ima
     await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne("docs") }).click();
-    await page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne("notes.md") }).click();
+    await ouvrirPourEcrire(page, "notes.md");
     const editeur = page.getByRole("textbox", { name: "Éditeur notes.md" });
     await expect(editeur).toBeFocused();
     await page.keyboard.press("Control+End");

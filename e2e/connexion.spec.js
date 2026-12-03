@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { lancerYaide, nomLigne } from "./aides.js";
+import { lancerYaide, ouvrirPourEcrire } from "./aides.js";
 
 let yaide;
 test.beforeEach(async () => {
@@ -214,7 +214,7 @@ test("REQ162_AC4_AC7_AC13_arreter_yaide_dialogue_processus_arrete_puis_relance_a
   await page.getByRole("button", { name: "Nouveau shell" }).click();
   await expect(page.getByRole("tab", { name: /^shell \d+$/ })).toHaveCount(2);
   await page.getByRole("treeitem", { name: /^src/ }).click();
-  await page.getByRole("treeitem", { name: /^main\.rs/ }).click();
+  await ouvrirPourEcrire(page, "main.rs");
   await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
   await page.keyboard.type("// garde\n");
   await expect(page.getByRole("tab", { name: "main.rs, non sauvegardé" })).toBeVisible();
@@ -273,7 +273,7 @@ test("REQ005_AC10_deconnexion_et_arret_sur_un_port_laissent_la_session_de_l_autr
       await expect(pageB.getByRole("button", { name: "Déconnexion" })).toBeVisible();
       await expect(pageB.getByLabel("Mot de passe")).toHaveCount(0);
       await expect(pageB.getByRole("dialog")).toHaveCount(0);
-      await pageB.getByRole("treeitem", { name: nomLigne("README.md") }).click();
+      await ouvrirPourEcrire(pageB, "README.md");
       await expect(pageB.getByRole("tab", { name: /README\.md/ })).toBeVisible();
       await pageB.reload();
       await expect(pageB.getByRole("button", { name: "Déconnexion" })).toBeVisible();

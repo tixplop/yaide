@@ -1,11 +1,10 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, ouvrirPourEcrire } from "./aides.js";
 
 // P-120 et P-121 : tableur d'un fichier CSV dans le navigateur (REQ-157, REQ-158). Un seul lancement de Yaide ;
 // le reste est prouvé par les tests de composant.
-const ligne = (page, nom) => page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne(nom) });
 const pres = (a, b, t = 1) => expect(Math.abs(a - b)).toBeLessThanOrEqual(t);
 
 // REQ-160 : fond calculé et contraste d'une partie surlignée (fond `--occurrence` posé sur `--bg-200`, texte `--ink`).
@@ -36,7 +35,7 @@ test("REQ157_AC1_AC3_AC11_AC9_AC16_REQ158_AC1_REQ157_AC7_AC13_AC15_REQ158_AC5_AC
     await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
 
     // P-120, AC-157-1 : grille à l'ouverture, « nom » active avec le focus.
-    await ligne(page, "clients.csv").click();
+    await ouvrirPourEcrire(page, "clients.csv");
     const hybride = page.getByRole("button", { name: "Mode hybride" });
     const theme = page.getByRole("button", { name: "Thème clair du tableur" });
     const grille = page.getByRole("grid", { name: "Tableur clients.csv" });
@@ -220,7 +219,7 @@ test("REQ157_AC1_AC3_AC11_AC9_AC16_REQ158_AC1_REQ157_AC7_AC13_AC15_REQ158_AC5_AC
     await expect(grille).toBeVisible();
 
     // AC-157-13, AC-157-15 : grande grille, défilement et styles calculés.
-    await ligne(page, "large.csv").click();
+    await ouvrirPourEcrire(page, "large.csv");
     const grande = page.getByRole("grid", { name: "Tableur large.csv" });
     await expect(grande).toBeVisible();
     // Éditeur de 600 px : la fenêtre est réduite de l'écart mesuré.

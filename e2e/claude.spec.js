@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { depotExemple, gardeContient, lancerYaide, nomLigne, ouvrirYaide, tailleStable, avancer, temoin, saisir } from "./aides.js";
+import { depotExemple, gardeContient, lancerYaide, nomLigne, ouvrirYaide, tailleStable, avancer, temoin, saisir, ouvrirPourEcrire } from "./aides.js";
 
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium seul (DEC-037)");
 
@@ -35,7 +35,7 @@ test("REQ068_parcours_30_session_a_cote_du_code", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await ligne(page, "src").click();
-  await ligne(page, "args.rs").click();
+  await ouvrirPourEcrire(page, "args.rs");
   await expect(page.getByRole("textbox", { name: "Éditeur args.rs" })).toBeFocused();
 
   // 1. Le bouton et son info-bulle.
@@ -104,7 +104,7 @@ test("REQ068_parcours_31_erreur_puis_deux_sessions", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 480 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await ligne(page, "src").click();
-  await ligne(page, "main.rs").click();
+  await ouvrirPourEcrire(page, "main.rs");
 
   // 1. Le premier lancement échoue : le message, le dernier affichage, l'onglet reste.
   await boutonClaude(page).click();
@@ -164,7 +164,7 @@ while read l; do echo "recu $l" >> "${note}"; done`,
   yaide = await lancerYaide({ dossier, claude });
   await page.setViewportSize({ width: 1700, height: 1000 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
-  await ligne(page, "README.md").click();
+  await ouvrirPourEcrire(page, "README.md");
   await boutonClaude(page).click();
   await expect(onglet(page, "Claude 1")).toHaveAttribute("aria-selected", "true");
   // « Claude 1 » dans le second groupe, nommé « revue ».

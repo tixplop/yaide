@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { lancerYaide, ouvrirYaide, nomLigne, deuxImages, depotExemple } from "./aides.js";
+import { lancerYaide, ouvrirYaide, nomLigne, deuxImages, depotExemple, ouvrirPourEcrire } from "./aides.js";
 
 const ecran = (page) => page.locator(".terminal:visible .xterm-rows");
 
@@ -111,7 +111,7 @@ test("REQ154_AC18_ctrl_maj_v_sur_la_surface_recree_le_dessin_et_garde_le_modele"
   try {
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
     await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
-    await page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne("plan.jdiag") }).click();
+    await ouvrirPourEcrire(page, "plan.jdiag");
     const surface = page.getByRole("application", { name: "plan.jdiag" });
     await expect(surface).toBeFocused();
     await page.evaluate(() => navigator.clipboard.writeText("graph TD\nA --> B"));

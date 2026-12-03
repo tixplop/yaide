@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { depotExemple, lancerYaide, ouvrirYaide, nomLigne } from "./aides.js";
+import { depotExemple, lancerYaide, ouvrirYaide, ouvrirPourEcrire } from "./aides.js";
 
 let yaide;
 test.afterEach(async () => {
@@ -133,7 +133,7 @@ test("REQ026_AC2_AC8_REQ008_AC7_clic_puis_clavier_ouvrent_le_fichier_a_la_ligne_
   await test.step("REQ026_AC2_fichier_deja_ouvert_va_a_la_ligne", async () => {
     await page.getByRole("tab", { name: "Fichiers" }).click();
     await page.getByRole("tree").getByText("src").first().click();
-    await page.getByRole("treeitem", { name: /lib\.rs/ }).click();
+    await ouvrirPourEcrire(page, "lib.rs");
     await expect(page.getByLabel("Éditeur lib.rs")).toBeFocused();
     await page.keyboard.press("Control+Home"); // le curseur quitte la ligne 30 avant la recherche
     await rail(page).click();
@@ -146,7 +146,7 @@ test("REQ026_AC2_AC8_REQ008_AC7_clic_puis_clavier_ouvrent_le_fichier_a_la_ligne_
     await page.getByRole("button", { name: "Fermer lib.rs" }).click();
     await expect(page.getByRole("tab", { name: "lib.rs" })).toHaveCount(0);
     await page.getByRole("tab", { name: "Fichiers" }).click();
-    await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+    await ouvrirPourEcrire(page, "main.rs");
     await expect(page.getByRole("tab", { name: "main.rs" })).toHaveAttribute("aria-selected", "true");
     let liberer;
     const porte = new Promise((r) => (liberer = r));

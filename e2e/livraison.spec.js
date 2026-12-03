@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import tls from "node:tls";
-import { depotExemple, lancerYaide, ouvrirYaide, nomLigne } from "./aides.js";
+import { depotExemple, lancerYaide, ouvrirYaide, nomLigne, ouvrirPourEcrire } from "./aides.js";
 
 const MUSL = path.resolve("target/x86_64-unknown-linux-musl/release/yaide");
 
@@ -40,7 +40,7 @@ test("REQ029_AC1_binaire_seul_sert_toute_l_interface_et_poignee_de_main_tls", as
   for (const nom of ["Fichiers", "Recherche", "Git"]) await expect(page.getByRole("tab", { name: nom, exact: true })).toBeVisible();
   await expect(page.getByRole("tree", { name: "Fichiers" })).toBeVisible();
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
-  await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+  await ouvrirPourEcrire(page, "main.rs");
   await expect(page.getByLabel("Éditeur main.rs").locator(".cm-line").first()).toContainText("fn main");
   await page.locator(".terminal:visible .xterm-helper-textarea").focus();
   await page.keyboard.type("echo livre_$((6*7))");
@@ -59,7 +59,7 @@ test("REQ029_AC2_AC3_deux_shells_memoire_sous_50_Mo_et_aucune_requete_hors_origi
   await expect(page.getByRole("tab", { name: "shell 2" })).toBeVisible();
   await expect(page.locator(".terminal:visible .terminal-attente")).toBeHidden();
   // Usage de l'interface : fichiers, aperçu markdown avec image distante, recherche, git.
-  await page.getByRole("treeitem", { name: nomLigne("README.md") }).click();
+  await ouvrirPourEcrire(page, "README.md");
   await page.getByRole("button", { name: "Aperçu", exact: true }).click();
   const apercu = page.getByRole("region", { name: "Aperçu" });
   await expect(apercu.getByRole("heading", { name: "Titre" })).toBeVisible();
@@ -120,7 +120,7 @@ test("REQ036_AC11_la_police_est_servie_par_le_binaire_avec_sa_licence_et_sans_au
   page.on("request", (r) => requetes.push(r.url()));
   await ouvrirYaide(page, yaide.origine);
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
-  await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+  await ouvrirPourEcrire(page, "main.rs");
   await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
   await page.evaluate(() => Promise.all(["13.5px", "italic 13.5px", "600 13.5px"].map((f) => document.fonts.load(`${f} "JetBrains Mono"`))));
   expect(await page.evaluate(() => document.fonts.check('13.5px "JetBrains Mono"'))).toBe(true);
