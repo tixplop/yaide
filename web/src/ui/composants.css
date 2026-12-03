@@ -1167,9 +1167,10 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-choix .dialogue-actions { margin-top: var(--space-4); }
 
 
-/* Barre d'outils d'un onglet de whiteboard (C-005 `actionsDroite`, REQ-131) : 2 px entre les commandes, 8 px après « Ajouter une boîte » et avant « Thème clair du whiteboard ». */
+/* Barre d'outils d'un onglet de whiteboard (C-005 `actionsDroite`, REQ-131) : 2 px entre les commandes, 8 px après « Ajouter une boîte », avant « Router les liens » (REQ-242) et avant « Thème clair du whiteboard ». */
 .onglets-droite:has(.ya-tableau-ajout) { gap: 2px; }
 .onglets-droite .ya-tableau-ajout { margin-right: 6px; }
+.onglets-droite .ya-tableau-routage { margin-left: 6px; }
 .onglets-droite .ya-tableau-theme { margin-left: 6px; }
 .onglets-droite:has(.ya-tableur-theme) { gap: 2px; }
 .onglets-droite .ya-tableur-theme { margin-left: 6px; }

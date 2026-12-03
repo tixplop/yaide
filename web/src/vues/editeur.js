@@ -404,6 +404,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   function rendreGroupe(g) {
     const estCourant = g.id === courant;
     const avaitLeFocus = g.barre.contains(document.activeElement);
+    const commandeFocus = avaitLeFocus && document.activeElement.closest(".onglets-droite") ? document.activeElement.getAttribute("aria-label") : null; // « Router les liens » : le focus reste sur lui quand la barre est refaite (REQ-242)
     const o = item(estCourant ? actif : g.actif) ?? null;
     g.ongl = null;
     if (!o && lectures > 0) {
@@ -489,7 +490,9 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     g.ongl = ongl;
     g.barre.replaceChildren(ongl);
     ongl.choisir(idActif);
-    if (avaitLeFocus) ongl.querySelector("[role=tab][aria-selected=true]")?.focus();
+    const gardee = ["Router les liens", "Réorganiser les boîtes"].includes(commandeFocus) ? ongl.querySelector(`.onglets-droite button[aria-label="${commandeFocus}"]`) : null;
+    if (gardee) gardee.focus();
+    else if (avaitLeFocus) ongl.querySelector("[role=tab][aria-selected=true]")?.focus();
     const enfants = [o.alerteCsv, o.avis, o.erreurWf].filter(Boolean);
     const presents = [...g.questionOnglet.childNodes];
     if (enfants.length !== presents.length || enfants.some((e, i) => e !== presents[i])) g.questionOnglet.replaceChildren(...enfants);
@@ -683,10 +686,15 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       surChangement(doc) {
         courantTexte = ecrireJdiag(doc);
         surTexte(courantTexte);
+        majRoutage(o);
       },
       surVue(v) {
         o.zoom = v.zoom;
         majBarreWhiteboard(o);
+      },
+      surAttente(oui) {
+        o.calcul = oui;
+        majRoutage(o);
       },
     });
     const z = t.element;
@@ -726,7 +734,9 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       if (doc === null) vueFaite = false;
       t.definirDocument(doc);
       initialiserVue();
+      majRoutage(o);
     };
+    z.disposer = t.disposer;
     z.definirNom = t.definirNom;
     z.ajouterBoite = t.ajouterBoite;
     z.zoomAvant = t.zoomAvant;
@@ -901,13 +911,22 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
 
   const TEXTE_ZOOM = (zoom) => `${Math.round(zoom * 100)}\u00a0%`;
 
+  const borne = (b, oui) => (oui ? b.setAttribute("aria-disabled", "true") : b.removeAttribute("aria-disabled"));
+
   /** Le zoom affiché et les bornes des boutons de zoom de l'onglet de whiteboard `o`. */
   function majBarreWhiteboard(o) {
     if (!o.barreWb) return;
     o.barreWb.statut.textContent = TEXTE_ZOOM(o.zoom);
-    const borne = (b, oui) => (oui ? b.setAttribute("aria-disabled", "true") : b.removeAttribute("aria-disabled"));
     borne(o.barreWb.avant, o.zoom >= (o.workflow ? ZOOM_MAX : 4) - 1e-9);
     borne(o.barreWb.arriere, o.zoom <= (o.workflow ? ZOOM_MIN : 0.25) + 1e-9);
+  }
+
+  /** « Router les liens » et « Réorganiser les boîtes » : inactifs sans lien et pendant le calcul. */
+  function majRoutage(o) {
+    if (!o.barreWb?.routage) return;
+    const inactif = o.calcul === true || !(lireJdiag(o.zone.contenu())?.links.length > 0);
+    borne(o.barreWb.routage, inactif);
+    borne(o.barreWb.rangement, inactif);
   }
 
   /** La barre d'outils de l'onglet de whiteboard `o` (C-005 `actionsDroite`) : une par groupe, refaite avec la barre des onglets. */
@@ -924,15 +943,19 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const arriere = commande("zoom-out", "Zoom arrière", () => o.zone.zoomArriere());
     const avant = commande("zoom-in", "Zoom avant", () => o.zone.zoomAvant());
     const tout = commande("scan", "Tout afficher", () => o.zone.toutAfficher());
+    const routage = commande("route", "Router les liens", () => o.zone.disposer("liens"));
+    routage.enveloppe.classList.add("ya-tableau-routage");
+    const rangement = commande("network", "Réorganiser les boîtes", () => o.zone.disposer("boites"));
     const theme = bouton({ icone: "sun", variante: "discret", nomAccessible: "Thème clair du whiteboard", presse: themeClairWhiteboard() });
     theme.enveloppe.classList.add("ya-tableau-theme");
     theme.addEventListener("click", () => changerThemeWhiteboard(themeClairWhiteboard() ? "dark" : "light"));
     const statut = document.createElement("span");
     statut.className = "ya-tableau-zoom";
     statut.setAttribute("role", "status");
-    o.barreWb = { statut, avant, arriere, theme };
+    o.barreWb = { statut, avant, arriere, theme, routage, rangement };
     majBarreWhiteboard(o);
-    return [ajout.enveloppe, arriere.enveloppe, statut, avant.enveloppe, tout.enveloppe, theme.enveloppe];
+    majRoutage(o);
+    return [ajout.enveloppe, arriere.enveloppe, statut, avant.enveloppe, tout.enveloppe, routage.enveloppe, rangement.enveloppe, theme.enveloppe];
   }
 
   // ---- Onglet d'un workflow (REQ-191, REQ-192) ----

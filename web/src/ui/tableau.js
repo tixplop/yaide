@@ -1,4 +1,5 @@
-import { ecrireJdiag, FORMES_PLEINES, idLibre, positionTexte, SYMBOLES, TAILLES } from "../jdiag.js";
+import { disposerWhiteboard } from "../api.js";
+import { ecrireJdiag, FORMES_PLEINES, idLibre, lireJdiag, positionTexte, SYMBOLES, TAILLES } from "../jdiag.js";
 import { estMac } from "../references.js";
 import { indication } from "./indication.js";
 import { menu } from "./menu.js";
@@ -66,7 +67,7 @@ function nomBoite(boite) {
   return texte || "Boîte vide";
 }
 
-export function tableau({ nom, document: documentInitial, vue, outils, theme, surChangement, surVue }) {
+export function tableau({ nom, document: documentInitial, vue, outils, theme, surChangement, surVue, surAttente }) {
   if (!nom) throw new Error("tableau : nom requis");
   if (typeof surChangement !== "function") throw new Error("tableau : surChangement requis");
   const prefixe = `tableau${++compteur}`;
@@ -1386,6 +1387,39 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
   observateur?.observe(element);
   monter();
 
+  // « Router les liens » (`liens`) et « Réorganiser les boîtes » (`boites`) : le serveur calcule, la page applique le texte rendu en un pas (REQ-242, REQ-243).
+  let enCalcul = false;
+  async function disposer(mode) {
+    if (doc === null || enCalcul || doc.links.length === 0) return;
+    const boites = mode === "boites";
+    finirSaisie();
+    retirer(cause);
+    const envoye = ecrireJdiag(doc);
+    const zone = surface;
+    enCalcul = true;
+    zone.classList.add("ya-attente");
+    surAttente?.(true);
+    const r = await disposerWhiteboard(envoye, mode);
+    enCalcul = false;
+    zone.classList.remove("ya-attente");
+    surAttente?.(false);
+    if (detruit || doc === null || zone !== surface) return;
+    const refus = (cause2, variante, texte) => afficher({ texte: `${boites ? "Boîtes non réorganisées" : "Liens non routés"} : ${texte}`, variante, cause: cause2 });
+    if (r.texte === undefined) return refus(cause, "erreur", "le serveur de Yaide ne répond pas. Réessayez.");
+    if (ecrireJdiag(doc) !== envoye) return refus(undefined, "info", "le whiteboard a changé pendant le calcul. Relancez la commande.");
+    const nouveau = lireJdiag(r.texte);
+    if (nouveau === null) return refus(cause, "erreur", "le serveur de Yaide ne répond pas. Réessayez.");
+    if (r.texte === envoye || ecrireJdiag(nouveau) === envoye) {
+      afficher({ texte: boites ? "Rien à changer : les boîtes sont déjà rangées." : "Rien à changer : les liens sont déjà au mieux.", variante: "info" });
+      return;
+    }
+    appliquer(nouveau);
+    if (boites) afficherTout();
+    else dessiner();
+    const liens = pluriel(r.liens, "lien routé", "liens routés");
+    annoncer(boites ? `${pluriel(r.boites, "boîte réorganisée", "boîtes réorganisées")}, ${liens}.` : `${liens}.`);
+  }
+
   function afficherTout() {
     changerVue(calculerToutAfficher([...doc.boxes, ...(doc.arrows ?? []).map(rectangleFleche)], taille()));
     dessiner();
@@ -1435,6 +1469,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     recherche: { ouvrir, fermer, etat: () => ({ texte: rech.texte, ouvert: rech.ouvert, casse: rech.casse, regex: rech.regex, remplacement: panneau?.remplacement() ?? null }) },
     zoomAvant: () => changerZoom(1),
     zoomArriere: () => changerZoom(-1),
+    disposer,
     toutAfficher() {
       if (doc === null) return;
       afficherTout();

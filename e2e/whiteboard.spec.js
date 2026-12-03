@@ -1137,3 +1137,66 @@ test("REQ161_AC9_AC10_parcours_P125_recherche_whiteboard", async ({ page }) => {
     await yaide.arreter();
   }
 });
+
+test("REQ242_AC6_REQ243_AC5_parcours_P198_P199_router_les_liens_puis_reorganiser_les_boites", async ({ page }) => {
+  const dossier = depotExemple();
+  const box = (id, text, x, y) => ({ id, x, y, width: 160, height: 80, text });
+  const plan = path.join(dossier, "plan.jdiag");
+  const archi = path.join(dossier, "archi.jdiag");
+  const lien = (id, from, to, extra) => ({ id, from, to, ...extra });
+  const planDoc = {
+    version: 1,
+    boxes: [box("b1", "Demande", 200, 0), box("b2", "Refus", 0, 200), box("b3", "Accord", 400, 200)],
+    links: [lien("l1", "b1", "b2", { color: "red", text: "non", route: "orthogonal", fromSide: "bottom", toSide: "top" }), lien("l2", "b1", "b3", { text: "oui", route: "orthogonal", fromSide: "bottom", toSide: "top" })],
+  };
+  fs.writeFileSync(plan, JSON.stringify(planDoc));
+  fs.writeFileSync(archi, JSON.stringify({ version: 1, boxes: [box("b1", "Commande", 0, 0), box("b2", "Paiement", 300, 0), box("b3", "Reçu", 0, 400), box("b4", "Livraison", 300, 400)], links: [lien("l1", "b1", "b4"), lien("l2", "b2", "b3")] }));
+  const yaide = await lancerYaide({ dossier });
+  const lu = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+    // P-198 : étapes 1 à 3.
+    await ouvrirPourEcrire(page, "plan.jdiag");
+    const surface = page.getByRole("application", { name: "plan.jdiag" });
+    await expect(surface).toBeFocused();
+    const routage = page.getByRole("button", { name: "Router les liens" });
+    const rangement = page.getByRole("button", { name: "Réorganiser les boîtes" });
+    await expect(routage).not.toHaveAttribute("aria-disabled", "true");
+    await routage.click();
+    await expect(page.locator(".ya-tableau-zone").locator("visible=true").first().getByRole("status").last()).toHaveText("2 liens routés.");
+    await expect(routage).toBeFocused();
+    await expect(page.getByRole("tab", { name: /plan\.jdiag/ })).toHaveAttribute("data-modifie", "true");
+    await surface.focus();
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => lu(plan).links.map((l) => l.fromSide).join()).not.toBe("bottom,bottom");
+    const route = lu(plan);
+    expect(route.boxes).toEqual(planDoc.boxes);
+    expect(route.links[0]).toMatchObject({ color: "red", text: "non" });
+    expect(route.links[1]).toMatchObject({ text: "oui" });
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => lu(plan).links.map((l) => l.fromSide).join()).toBe("bottom,bottom");
+    await page.keyboard.press("Control+y");
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => lu(plan)).toEqual(route);
+    // P-199 : étapes 2 et 3 sur un second fichier.
+    await ouvrirPourEcrire(page, "archi.jdiag");
+    const surface2 = page.getByRole("application", { name: "archi.jdiag" });
+    await expect(surface2).toBeFocused();
+    await rangement.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".ya-tableau-zone").locator("visible=true").first().getByRole("status").last()).toHaveText("4 boîtes réorganisées, 2 liens routés.");
+    await expect(rangement).toBeFocused();
+    await expect(page.getByRole("tab", { name: /archi\.jdiag/ })).toHaveAttribute("data-modifie", "true");
+    await surface2.focus();
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => lu(archi).boxes.map((b) => `${b.text}:${b.x},${b.y}`).join(" ")).toBe("Commande:0,0 Paiement:200,0 Reçu:200,160 Livraison:0,160");
+    await page.keyboard.press("Control+z");
+    await expect(page.getByRole("tab", { name: /archi\.jdiag/ })).toHaveAttribute("data-modifie", "true");
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => lu(archi).boxes.map((b) => `${b.x},${b.y}`).join(" ")).toBe("0,0 300,0 0,400 300,400");
+  } finally {
+    await yaide.arreter();
+  }
+});
