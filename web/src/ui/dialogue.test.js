@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, expect, test, vi } from "vitest";
 import { bouton } from "./bouton.js";
-import { amenerDansLaVue, dialogue, dialogueChoix, groupe, ligneAdresse, zoneVersions } from "./dialogue.js";
+import { amenerDansLaVue, dialogue, dialogueChoix, groupe, ligneAdresse, listeElements, zoneVersions } from "./dialogue.js";
 import { champ } from "./champ.js";
+import { message } from "./message.js";
 import { indication } from "./indication.js";
 import { liste } from "./liste.js";
 import { rapports } from "./aide-contraste.js";
@@ -752,4 +753,86 @@ test("REQ241_AC10_lecture_refuse_une_autre_position_ou_plusieurs_actions", () =>
   const base = { titre: "t", contenu: [zone], actions: [bouton({ libelle: "Fermer" })], focusInitial: titreInstalle, surAnnuler: () => {}, lecture: true };
   expect(() => dialogue({ ...base, position: "centre" })).toThrow(/lecture/);
   expect(() => dialogue({ ...base, position: "reglages", actions: [] })).toThrow(/lecture/);
+});
+
+// ---- C-007 « Sur plusieurs objets » (REQ-010) ----
+const noms = (n) => Array.from({ length: n }, (_, i) => ({ nom: `capture-${String(i + 1).padStart(2, "0")}.png`, chemin: `images/capture-${String(i + 1).padStart(2, "0")}.png` }));
+function monterConfirmation(elements) {
+  const annuler = bouton({ libelle: "Annuler" });
+  const ok = bouton({ libelle: "Supprimer", variante: "danger" });
+  const phrase = document.createElement("p");
+  phrase.textContent = "Cette action est définitive.";
+  const surAnnuler = vi.fn();
+  const d = dialogue({ titre: `Supprimer ${elements.length} éléments ?`, contenu: [listeElements(elements), phrase], actions: [annuler, ok], focusInitial: annuler, surAnnuler });
+  return { d, annuler, ok, phrase, surAnnuler };
+}
+
+test("REQ010_AC11_liste_des_noms_dans_l_ordre_titre_phrase_boutons_et_focus_sur_annuler", () => {
+  const { d, annuler, surAnnuler } = monterConfirmation([{ nom: "a.txt", chemin: "x/a.txt" }, { nom: "b.txt", chemin: "b.txt" }, { nom: "doc/", chemin: "doc" }]);
+  d.ouvrir();
+  expect(d.element.querySelector("h2").textContent).toBe("Supprimer 3 éléments ?");
+  const ul = d.element.querySelector("ul");
+  expect([...ul.children].map((li) => li.textContent)).toEqual(["a.txt", "b.txt", "doc/"]);
+  expect(ul.children[0].title).toBe("x/a.txt");
+  expect([...d.element.querySelectorAll(".dialogue-actions button")].map((b) => b.textContent)).toEqual(["Annuler", "Supprimer"]);
+  expect(document.activeElement).toBe(annuler);
+  d.element.dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(surAnnuler).toHaveBeenCalledTimes(1);
+  d.fermer();
+});
+
+test("REQ010_AC11_style_de_la_liste_par_les_tokens_et_contraste_ink_sur_bg_200", () => {
+  const r = regle(".ya-a-supprimer");
+  for (const t of ["list-style: none", "overflow-y: auto", "background: var(--bg-200)", "border: 1px solid var(--line)", "border-radius: var(--radius-sm)", "color: var(--ink)", "scrollbar-color: var(--line-strong)", "font: 13px/20px"]) expect(r).toContain(t);
+  expect(r).toContain("max-height: calc(10.5 * 20px + 2 * var(--space-1) + 2px)");
+  expect(regle(".ya-a-supprimer li")).toContain("text-overflow: ellipsis");
+  // marge haute de 18vh + hauteur + marge basse de --space-4 tiennent dans la fenêtre.
+  expect(regle(".dialogue:has(> .dialogue-contenu > .ya-a-supprimer)[open]")).toContain("max-height: calc(82vh - var(--space-4))");
+  expect(regle(".dialogue:has(> .dialogue-contenu > .ya-a-supprimer) > .dialogue-actions")).toContain("flex: none");
+  const [c] = rapports([["ink", "bg-200"]]);
+  expect(c.sombre).toBeGreaterThanOrEqual(10);
+  expect(c.clair).toBeGreaterThanOrEqual(16);
+});
+
+test("REQ010_AC12_ul_nomme_sans_tabindex_jusqu_a_10_noms_et_tabindex_0_au_dela", () => {
+  for (const n of [1, 10]) {
+    const ul = listeElements(noms(n));
+    expect(ul.getAttribute("aria-label")).toBe("Éléments à supprimer");
+    expect(ul.hasAttribute("tabindex")).toBe(false);
+  }
+  const long = listeElements(noms(14));
+  expect(long.getAttribute("tabindex")).toBe("0");
+  expect(long.children).toHaveLength(14);
+  expect(regle(".ya-a-supprimer:focus-visible")).toContain("outline: 2px solid var(--accent-fg)");
+});
+
+test("REQ010_AC12_le_focus_va_de_annuler_a_la_liste_par_maj_tab_et_les_boutons_restent_en_pied", () => {
+  const { d, annuler } = monterConfirmation(noms(14));
+  d.ouvrir();
+  const ul = d.element.querySelector("ul");
+  expect(document.activeElement).toBe(annuler);
+  // L'ordre du DOM place la liste avant les boutons : Maj+Tab depuis « Annuler » y arrive, et le clavier natif (Haut, Bas, Page, Fin) la fait défiler.
+  const focalisables = [...d.element.querySelectorAll("[tabindex='0'], button")];
+  expect(focalisables.indexOf(ul)).toBe(focalisables.indexOf(annuler) - 1);
+  expect(d.element.lastElementChild.className).toBe("dialogue-actions");
+  d.fermer();
+});
+
+test("REQ010_AC12_refaire_remplace_titre_liste_phrase_et_le_message_erreur_va_entre_phrase_et_boutons", () => {
+  const { d, ok, phrase } = monterConfirmation(noms(3));
+  d.ouvrir();
+  const p2 = document.createElement("p");
+  p2.textContent = "Cette action est définitive.";
+  d.refaire({ titre: "Supprimer 2 éléments ?", contenu: [listeElements(noms(2)), p2] });
+  expect(d.element.querySelector("h2").textContent).toBe("Supprimer 2 éléments ?");
+  expect(d.element.querySelectorAll("li")).toHaveLength(2);
+  expect(d.element.contains(phrase)).toBe(false);
+  d.definirResultat(message({ texte: "ro/b.txt : droits insuffisants.", variante: "erreur" }));
+  expect(d.element.querySelector(".dialogue-resultat [role=alert]").textContent).toContain("ro/b.txt : droits insuffisants.");
+  const enfants = [...d.element.children].map((c) => c.className);
+  expect(enfants.indexOf("dialogue-resultat")).toBe(enfants.indexOf("dialogue-contenu") + 1);
+  expect(enfants.indexOf("dialogue-resultat") + 1).toBe(enfants.indexOf("dialogue-actions"));
+  ok.focus();
+  expect(document.activeElement).toBe(ok);
+  d.fermer();
 });

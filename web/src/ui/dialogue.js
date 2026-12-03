@@ -141,6 +141,11 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
       else if (rendreFocus && lecture && origine?.poserFocus) origine.poserFocus();
       else if (rendreFocus) origine?.focus?.({ preventScroll: true });
     },
+    // Refait le titre et le contenu (confirmation sur plusieurs objets, REQ-010) ; le résultat et les actions restent.
+    refaire({ titre: nouveau, contenu: noeuds }) {
+      if (nouveau !== undefined) el.querySelector(":scope > .dialogue-titre").textContent = nouveau;
+      if (noeuds) corps.replaceChildren(...noeuds);
+    },
     // Pose l'aide sous le titre, après coup (texte connu après le chargement), reliée par aria-describedby.
     definirAide(a) {
       el.querySelector(":scope > .ya-aide-dialogue")?.remove();
@@ -221,6 +226,22 @@ export function zoneVersions(versions) {
     zone.append(section);
   });
   return { zone, titreInstalle };
+}
+
+// C-007 « Confirmation sur plusieurs objets » (REQ-010) : `ul` des noms, sans puces, chemin entier en `title`.
+// `elements` : [{ nom, chemin }] ; au-delà de 10 noms, la liste défile et prend `tabindex="0"`.
+export function listeElements(elements) {
+  const ul = document.createElement("ul");
+  ul.className = "ya-a-supprimer";
+  ul.setAttribute("aria-label", "Éléments à supprimer");
+  for (const { nom, chemin } of elements) {
+    const li = document.createElement("li");
+    li.textContent = nom;
+    li.title = chemin;
+    ul.append(li);
+  }
+  if (elements.length > 10) ul.tabIndex = 0;
+  return ul;
 }
 
 // Groupe de champs d'un C-007 sans liste : <fieldset> et <legend>, aide reliée par aria-describedby.

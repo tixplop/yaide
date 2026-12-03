@@ -384,6 +384,15 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-dialog-title { font-size: 14px; line-height: 20px; font-weight: var(--graisse-forte); }
 .dialogue-contenu { display: flex; flex-direction: column; gap: var(--space-2); }
 .dialogue-actions { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-3); }
+/* C-007 « Sur plusieurs objets » (REQ-010) : le dialogue tient dans la fenêtre, la liste rétrécit avant les boutons. */
+.dialogue:has(> .dialogue-contenu > .ya-a-supprimer)[open] { display: flex; flex-direction: column; max-height: calc(82vh - var(--space-4)); }
+.dialogue:has(> .dialogue-contenu > .ya-a-supprimer) > .dialogue-contenu { flex: 1 1 auto; min-height: 0; gap: var(--space-3); }
+.dialogue:has(> .dialogue-contenu > .ya-a-supprimer) > .dialogue-titre, .dialogue:has(> .dialogue-contenu > .ya-a-supprimer) > .dialogue-actions, .dialogue:has(> .dialogue-contenu > .ya-a-supprimer) > .dialogue-resultat { flex: none; }
+.dialogue:has(> .dialogue-contenu > .ya-a-supprimer) > .dialogue-resultat { margin-top: var(--space-3); }
+.dialogue:has(> .dialogue-contenu > .ya-a-supprimer) .dialogue-contenu > p { margin: 0; }
+.ya-a-supprimer { box-sizing: border-box; flex: 0 1 auto; min-height: 0; max-height: calc(10.5 * 20px + 2 * var(--space-1) + 2px); margin: 0; padding: var(--space-1) var(--space-2); list-style: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; background: var(--bg-200); border: 1px solid var(--line); border-radius: var(--radius-sm); font: 13px/20px var(--font-sans); color: var(--ink); }
+.ya-a-supprimer li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ya-a-supprimer:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
 /* C-007 : action destructive d'un formulaire, première des actions, calée à gauche. */
 .dialogue-actions > .ya-btn-danger:first-child { margin-right: auto; }
 
