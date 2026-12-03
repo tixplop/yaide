@@ -444,9 +444,10 @@ test("REQ036_AC3_REQ028_AC9_REQ037_AC4_AC10_AC11_AC12_REQ032_AC6_REQ038_AC2_AC4_
       await expect(fil).toHaveText("srcmain.rs");
       for (const z of [etat, fil]) {
         expect(await z.evaluate((e) => getComputedStyle(e).cursor)).toBe("default");
-        // Seul le bouton « Logs » de la barre d'état est un arrêt de Tab (AC-187-4).
-        await expect(z.locator("button:not(.ya-logs), a, [tabindex]")).toHaveCount(0);
+        // Seuls « Logs » (AC-187-4) et la version (AC-241-8) de la barre d'état sont des arrêts de Tab.
+        await expect(z.locator("button:not(.ya-logs):not(.ya-version), a, [tabindex]")).toHaveCount(0);
       }
+      await expect(etat.locator(".ya-version")).toHaveCount(1);
       // Chemin trop long : les premiers segments sont coupés, le nom reste entier.
       await fil.evaluate((e) => {
         e.querySelector(".ya-crumbs-segment").textContent = "un-dossier-au-nom-vraiment-tres-long-".repeat(30);
