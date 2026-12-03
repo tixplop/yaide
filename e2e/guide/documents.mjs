@@ -1,4 +1,4 @@
-// Captures des chapitres 7 à 9 : « Les fichiers CSV en tableur », « Les whiteboards », « Les kanbans » (REQ-217, DEC-135).
+// Captures des chapitres 8 à 10 : « Les fichiers CSV en tableur », « Les whiteboards », « Les kanbans » (REQ-217, DEC-135).
 import { clipHaut, ecrireFichier, reunir } from "./commun.mjs";
 
 const CLIENTS = "nom,ville,montant\nAlice,Paris,12\nBob,Lyon,30\nChloé,Nantes,18\n";

@@ -4,6 +4,8 @@ import { NOMS } from "../../e2e/guide/captures.mjs";
 import { fichiers } from "./chapitres.js";
 
 const lire = (f) => readFileSync(`web/guide/${f}`, "utf8");
+/** Le fichier du chapitre qui a ce titre. */
+const chapitre = (titre) => fichiers.find((f) => lire(f).startsWith(`# ${titre}\n`));
 const images = (texte) => [...texte.matchAll(/!\[([^\]]*)\]\(([^)]+)\)/g)].map((m) => ({ alt: m[1], chemin: m[2] }));
 
 test("REQ217_AC3_chaque_chapitre_a_un_titre_du_texte_et_une_image_avec_alt_et_fichier_et_aucune_image_orpheline", () => {
@@ -51,6 +53,7 @@ const TITRES = [
   "L'éditeur et ses onglets",
   "Écrire en markdown",
   "Rechercher et remplacer",
+  "L'intelligence de code",
   "Les fichiers CSV en tableur",
   "Les whiteboards",
   "Les kanbans",
@@ -66,18 +69,30 @@ const TITRES = [
   "Les logs",
 ];
 
-test("REQ217_AC2_les_19_chapitres_ont_pour_titre_h1_ceux_de_REQ_217_dans_l_ordre", () => {
-  expect(fichiers).toHaveLength(19);
+test("REQ217_AC2_les_20_chapitres_ont_pour_titre_h1_ceux_de_REQ_217_dans_l_ordre", () => {
+  expect(fichiers).toHaveLength(20);
   expect(fichiers.map((f) => lire(f).match(/^# (.+)$/m)[1])).toEqual(TITRES);
-  expect(fichiers.map((f) => f.slice(0, 2))).toEqual(Array.from({ length: 19 }, (_, k) => String(k + 1).padStart(2, "0")));
+  expect(fichiers.map((f) => f.slice(0, 2))).toEqual(Array.from({ length: 20 }, (_, k) => String(k + 1).padStart(2, "0")));
 });
 
 test("REQ212_AC9_le_chapitre_des_kanbans_parle_du_Mode_Edition_de_la_Complexite_et_de_l_Echeance", () => {
-  const texte = lire(fichiers.find((f) => f.startsWith("09")));
+  const texte = lire(chapitre("Les kanbans"));
   expect(texte).toContain("« Mode Édition »");
   expect(texte).toContain("« Complexité »");
   expect(texte).toContain("« Échéance »");
   expect(texte).toContain("« Vider l'échéance »");
   expect(texte).not.toMatch(/«\s*Édition\s*»\s*et\s*«\s*Utilisation\s*»/);
   expect(texte).not.toMatch(/Deux boutons/);
+});
+
+test("REQ217_AC11_le_chapitre_de_l_intelligence_de_code_cite_les_serveurs_les_commandes_les_raccourcis_et_ses_six_images", () => {
+  const f = chapitre("L'intelligence de code");
+  expect(f).toBe("07-code.md");
+  const texte = lire(f);
+  for (const mot of ["rust-analyzer", "typescript-language-server", "clangd", "jdtls", "pyright", "gopls"]) expect(texte, mot).toContain(mot);
+  for (const mot of ["Problèmes", "Renommer le symbole", "Actions de code", "Organiser les imports", "Formater la sélection", "Raccourcis clavier", "Installation de rust-analyzer…"]) expect(texte, mot).toContain(mot);
+  for (const touche of ["F12", "Ctrl+F12", "Maj+F12", "Ctrl+Maj+O", "Ctrl+T", "F2", "Ctrl+.", "Maj+Alt+O", "Maj+Alt+F"]) expect(texte, touche).toContain(touche);
+  expect(texte).not.toMatch(/Shift|Cmd/);
+  expect(images(texte).map((i) => i.chemin)).toEqual(["code-survol", "code-problemes", "code-completion", "code-renommer", "code-menu", "raccourcis-clavier"].map((n) => `images/${n}.png`));
+  expect(texte.trimEnd().split("\n").at(-1)).toBe("Les agents se servent aussi des serveurs de langage : voir le chapitre « L'agent de Yaide ».");
 });

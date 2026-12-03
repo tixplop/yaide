@@ -55,21 +55,21 @@ test("REQ217_AC2_AC5_AC8_parcours_176_ouvrir_le_guide_choisir_les_kanbans_fermer
   const avantOuverture = requetes.length;
   expect(requetes.filter((u) => u.endsWith("/guide.js"))).toHaveLength(0);
 
-  // Étape 1 : un clic ouvre le guide, sur le premier chapitre ; la liste porte les 19 chapitres.
+  // Étape 1 : un clic ouvre le guide, sur le premier chapitre ; la liste porte les 20 chapitres.
   const bouton = page.getByRole("button", { name: "Guide utilisateur", exact: true });
   await bouton.click();
   const dialogue = page.getByRole("dialog", { name: "Guide utilisateur" });
   await expect(dialogue).toBeVisible();
   const liste = dialogue.getByRole("listbox", { name: "Chapitres" });
-  await expect(liste.getByRole("option")).toHaveCount(19);
+  await expect(liste.getByRole("option")).toHaveCount(20);
   await expect(liste).toBeFocused();
   await expect(liste.getByRole("option").first()).toHaveAttribute("aria-current", "true");
   const texte = dialogue.getByRole("article");
   await expect(texte.getByRole("heading", { level: 1 })).toHaveText("Démarrer et se connecter");
 
-  // Étapes 2 et 3 : Bas × 8 puis Entrée ; « Les kanbans » remplace le texte, affiché depuis son début.
+  // Étapes 2 et 3 : Bas × 9 puis Entrée ; « Les kanbans » remplace le texte, affiché depuis son début.
   await texte.evaluate((e) => (e.scrollTop = e.scrollHeight));
-  for (let k = 0; k < 8; k++) await page.keyboard.press("ArrowDown");
+  for (let k = 0; k < 9; k++) await page.keyboard.press("ArrowDown");
   await expect(liste.getByRole("option", { name: "Les kanbans" })).toHaveAttribute("aria-selected", "true");
   await expect(texte.getByRole("heading", { level: 1 })).toHaveText("Démarrer et se connecter");
   await page.keyboard.press("Enter");
@@ -99,7 +99,7 @@ test("REQ217_AC2_AC5_AC8_parcours_176_ouvrir_le_guide_choisir_les_kanbans_fermer
   await texteJusquAuBas(dialogue);
   const petit = await dialogue.boundingBox();
   expect([petit.width, petit.height]).toEqual([768, 448]);
-  await expect(liste.getByRole("option")).toHaveCount(19);
+  await expect(liste.getByRole("option")).toHaveCount(20);
   for (const o of await liste.getByRole("option").all()) await expect(o).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Escape");
   await expect(dialogue).toBeHidden();

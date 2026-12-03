@@ -12,6 +12,7 @@ import * as editeur from "./editeur.mjs";
 import * as fichiers from "./fichiers.mjs";
 import * as markdown from "./markdown.mjs";
 import * as recherche from "./recherche.mjs";
+import * as code from "./code.mjs";
 import * as shells from "./shells.mjs";
 import * as git from "./git.mjs";
 import { configuration, logs } from "./outils.mjs";
@@ -19,7 +20,7 @@ import { agent, agentsPerso, mcp } from "./agents.mjs";
 import { kanbans, tableur, whiteboards } from "./documents.mjs";
 import { claudeOpencode, connaissance, workflows } from "./sessions.mjs";
 
-export const CHAPITRES = { demarrer, ecran, fichiers, editeur, markdown, recherche, tableur, whiteboards, kanbans, shells, git, agent, agentsPerso, claudeOpencode, connaissance, mcp, workflows, configuration, logs };
+export const CHAPITRES = { demarrer, ecran, fichiers, editeur, markdown, recherche, code, tableur, whiteboards, kanbans, shells, git, agent, agentsPerso, claudeOpencode, connaissance, mcp, workflows, configuration, logs };
 export const NOMS = Object.values(CHAPITRES).flatMap((c) => c.noms);
 
 const IMAGES = path.resolve("web/guide/images");
