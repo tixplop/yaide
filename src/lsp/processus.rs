@@ -386,7 +386,12 @@ impl Gestionnaire {
             None => (None, Vec::new()),
         };
         let path = chemin_de_recherche(&variables);
-        if self.trouver(serveur, path.clone()).await.is_none() {
+        // jdtls déjà installé par Yaide : `installer` n'installe alors que Java, s'il manque.
+        let trouve = self.trouver(serveur, path.clone()).await;
+        let jdtls_installe = serveur.nom == "jdtls"
+            && trouve.is_some()
+            && self.installateur.installe("jdtls") == trouve;
+        if trouve.is_none() || jdtls_installe {
             if let Some(Err(e)) = self.installateur.installer(serveur.nom, suivi, path).await {
                 return Err(Echec {
                     raison: e.raison,
@@ -499,6 +504,8 @@ impl Gestionnaire {
             "java.base/java.util=ALL-UNNAMED",
             "--add-opens",
             "java.base/java.lang=ALL-UNNAMED",
+            "-Djdk.xml.maxGeneralEntitySizeLimit=0",
+            "-Djdk.xml.totalEntitySizeLimit=0",
             "-jar",
         ]
         .into_iter()

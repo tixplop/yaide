@@ -247,10 +247,11 @@ fn archive_tar_gz() -> Archive {
 
 const FAUX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/faux-lsp.mjs");
 
-/// Faux `java` : `-version` dit la version `majeure`, sinon c'est le faux serveur de langage.
+/// Faux `java` : `-version` dit la version `majeure`, sinon c'est le faux serveur de langage ;
+/// sous Java 25 (jdtls l'exige), il quitte avec le code 13 comme jdtls.
 fn faux_java(majeure: u32) -> Vec<u8> {
     format!(
-        "#!{}\nif (process.argv[2] === '-version') {{ process.stderr.write('openjdk version \"{majeure}\" 2026-01-01\\n'); process.exit(0); }}\nimport('{FAUX}');\n",
+        "#!{}\nif (process.argv[2] === '-version') {{ process.stderr.write('openjdk version \"{majeure}\" 2026-01-01\\n'); process.exit(0); }}\nif ({majeure} < 25) process.exit(13);\nimport('{FAUX}');\n",
         node().display()
     )
     .into_bytes()
@@ -310,9 +311,9 @@ fn archive_node() -> Archive {
 fn archive_java() -> Archive {
     Archive {
         nom: "Java",
-        fichier: "jre-21-linux.tar.gz",
-        octets: tar_gz(&[("jdk-21/bin/java", &faux_java(21))]),
-        executable: "jdk-21/bin/java",
+        fichier: "jre-25-linux.tar.gz",
+        octets: tar_gz(&[("jdk-25/bin/java", &faux_java(25))]),
+        executable: "jdk-25/bin/java",
         requis: None,
     }
 }
@@ -1011,8 +1012,8 @@ fn scenario_java(nom: &str, majeure: u32) -> (usize, bool, Value) {
 }
 
 #[test]
-fn REQ224_AC6_java_20_du_path_compte_comme_absent_java_21_non_et_jdtls_lance_par_java_jar() {
-    let (requetes, installe, lancement) = scenario_java("ac6j20", 20);
+fn REQ224_AC6_java_24_du_path_compte_comme_absent_java_25_non_et_jdtls_lance_par_java_jar() {
+    let (requetes, installe, lancement) = scenario_java("ac6j24", 24);
     assert_eq!(requetes, 2, "jdtls et le JRE");
     assert!(installe);
     assert_eq!(lancement["programme"], "java");
@@ -1026,11 +1027,65 @@ fn REQ224_AC6_java_20_du_path_compte_comme_absent_java_21_non_et_jdtls_lance_par
         "{args}"
     );
 
-    let (requetes, installe, lancement) = scenario_java("ac6j21", 21);
-    assert_eq!(requetes, 1, "jdtls seul : Java 21 est dans le PATH");
+    let (requetes, installe, lancement) = scenario_java("ac6j25", 25);
+    assert_eq!(requetes, 1, "jdtls seul : Java 25 est dans le PATH");
     assert!(!installe);
     assert_eq!(lancement["programme"], "java");
     assert!(lancement["args"].to_string().contains("-jar"));
+}
+
+#[test]
+fn REQ224_AC15_jdtls_installe_java_21_du_path_installe_java_seul_puis_lance_avec_options_xml() {
+    let (jd, ja) = (archive_tar_gz(), archive_java());
+    let port = port_libre();
+    let faux = servir(port, &[&jd, &ja], Duration::ZERO);
+    let mut s = lancer("ac15", port, &[&jd, &ja], false);
+    // Première ouverture avec Java 25 dans le PATH : seul jdtls est installé.
+    ecrire_exe(&s.dir.join("bin/java"), &faux_java(25));
+    s.relancer();
+    let mut ws = s.ouvrir("A.java");
+    assert_eq!(dernier(&jusqu_au_bout(&mut ws))["yaide"], "pret");
+    assert_eq!(faux.requetes(), 1);
+    assert!(!s.lsp().join("Java").exists());
+    // Le `java` du PATH devient un Java 21 : jdtls est déjà là, Java manque.
+    ecrire_exe(&s.dir.join("bin/java"), &faux_java(21));
+    s.relancer();
+    let avant = s.lancements().len();
+    let mut ws = s.ouvrir("A.java");
+    let recus = jusqu_au_bout(&mut ws);
+    assert_eq!(dernier(&recus)["yaide"], "pret", "{recus:?}");
+    assert_eq!(
+        etapes(&recus),
+        ["installation Java", "installe Java"],
+        "{recus:?}"
+    );
+    assert_eq!(faux.requetes(), 2, "Java seul, pas jdtls");
+    assert!(est_executable(&s.lsp().join("Java/jdk-25/bin/java")));
+    assert!(attendre(|| s.lancements().len() > avant, 10));
+    let lancement = s.lancements().pop().unwrap();
+    assert_eq!(lancement["programme"], "java", "{lancement}");
+    let args: Vec<String> = lancement["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap().to_string())
+        .collect();
+    let pos = |o: &str| args.iter().position(|a| a == o).unwrap_or(usize::MAX);
+    let jar = pos("-jar");
+    assert!(jar != usize::MAX, "{args:?}");
+    assert!(
+        pos("-Djdk.xml.maxGeneralEntitySizeLimit=0") < jar,
+        "{args:?}"
+    );
+    assert!(pos("-Djdk.xml.totalEntitySizeLimit=0") < jar, "{args:?}");
+    let journal = s.journal();
+    for ligne in ["Installation de Java…", "Java est installé."] {
+        assert_eq!(
+            journal.iter().filter(|(_, t)| t == ligne).count(),
+            1,
+            "{journal:?}"
+        );
+    }
 }
 
 /// Un faux `rust-analyzer` en script shell dans le `PATH` de Yaide : chaque appel avec `--version`

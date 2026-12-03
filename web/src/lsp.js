@@ -33,6 +33,22 @@ const PAR_EXTENSION = {
   go: ["gopls", "go"],
 };
 
+/**
+ * `LSPClient` dont les rejets d'`initialize` sont rattrapés (REQ-223, AC-223-11) : serveur arrêté avant d'avoir répondu, `initializing` est rejeté et chaque `didOpen` ou `didChange`
+ * en attente (`notification` enchaîne `initializing.then` sans `catch`) donnerait une « Erreur JavaScript » ; ici les messages sont abandonnés en silence.
+ */
+class ClientYaide extends LSPClient {
+  connect(transport) {
+    super.connect(transport);
+    this.initializing.catch(() => {});
+    return this;
+  }
+  notification(method, params) {
+    if (!this.transport) return;
+    this.initializing.then(() => this.transport.send(JSON.stringify({ jsonrpc: "2.0", method, params }))).catch(() => {});
+  }
+}
+
 /** `{ serveur, languageId }` du fichier `chemin`, ou `null` : pas de serveur. */
 export function serveurDe(chemin) {
   const ext = /\.([^./]+)$/.exec(chemin)?.[1];
@@ -376,7 +392,7 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
   }
 
   function nouveauClient(e) {
-    return new LSPClient({
+    return new ClientYaide({
       rootUri: e.racineUri,
       timeout: 5000,
       // Ce que Yaide sait faire (DEC-140) : des modifications de texte, jamais de création, renommage ou suppression de fichier.

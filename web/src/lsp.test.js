@@ -197,6 +197,32 @@ test("REQ225_AC6_connexion_coupee_l_editeur_reste_utilisable_au_retour_reconnexi
   expect(erreurs).toEqual([]);
 });
 
+test("REQ223_AC11_serveur_qui_ne_repond_pas_a_initialize_puis_ferme_aucun_rejet_ni_erreur_javascript", async () => {
+  const erreurs = [];
+  const surErreur = (e) => erreurs.push(e);
+  window.addEventListener("error", surErreur);
+  window.addEventListener("unhandledrejection", surErreur);
+  const { z } = onglet("src/main.rs", "fn main() {}\n");
+  await attendre(() => expect(sockets).toHaveLength(1));
+  const s = sockets[0];
+  s.send = (m) => s.envoyes.push(m); // le serveur ne répond jamais à `initialize`
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  s.ouvrir();
+  s.recevoir({ yaide: "pret", racine: URI_RACINE, serveur: "rust-analyzer" });
+  taper(z, "// fin\n");
+  vi.advanceTimersByTime(700); // synchronisation différée : didChange en attente d'`initialize`
+  vi.advanceTimersByTime(6000); // le délai des requêtes (5 s) passe : `initialize` échoue
+  vi.useRealTimers();
+  s.close(true);
+  await pause(50);
+  expect(s.methodes().map((m) => m.method)).toContain("initialize");
+  expect(z.contenu()).toBe("fn main() {}\n// fin\n");
+  window.removeEventListener("error", surErreur);
+  window.removeEventListener("unhandledrejection", surErreur);
+  expect(erreurs).toEqual([]);
+  expect(lignes().filter((l) => l.message.includes("Erreur JavaScript"))).toEqual([]);
+});
+
 test("un serveur absent, installation en échec : pas d'aides, l'onglet se modifie, retenté à la prochaine ouverture", async () => {
   const { z } = onglet("src/main.rs");
   await attendre(() => expect(sockets).toHaveLength(1));

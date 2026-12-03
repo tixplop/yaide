@@ -118,9 +118,9 @@ fn table_fixee() -> Vec<Entree> {
         ),
         archive(
             "Java",
-            "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_linux_hotspot_21.0.13.1_2.tar.gz",
-            "18f44fab9065217f3ba61d0eef8a7b5f3c3713aa7293001b0d4ac10ede3850f0",
-            "jdk-21.0.13.1+2-jre/bin/java",
+            "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz",
+            "2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf",
+            "jdk-25.0.5.1+2-jre/bin/java",
         ),
         archive(
             "Go",
@@ -204,13 +204,13 @@ impl Installateur {
         )
     }
 
-    /// Un programme requis est-il là : `node` et `npm`, `java` de version 21 ou plus, ou `go` ?
+    /// Un programme requis est-il là : `node` et `npm`, `java` de version 25 ou plus, ou `go` ?
     async fn present(&self, requis: &str, path: Option<&OsString>) -> bool {
         let cherche = |n: &str| executable_dans(path.iter().flat_map(std::env::split_paths), n);
         match requis {
             "Node.js" => cherche("node").is_some() && cherche("npm").is_some(),
             "Java" => match cherche("java") {
-                Some(java) => version_java(&java).await.is_some_and(|v| v >= 21),
+                Some(java) => version_java(&java).await.is_some_and(|v| v >= 25),
                 None => false,
             },
             "Go" => cherche("go").is_some(),
@@ -632,6 +632,18 @@ mod tests {
             .iter()
             .filter(|e| !e.url.is_empty())
             .all(|e| e.somme.len() == 64 && e.somme.chars().all(|c| c.is_ascii_hexdigit())));
+    }
+
+    #[test]
+    fn REQ224_AC14_entree_java_fixee_temurin_25() {
+        let t = table_depuis(None);
+        let java = t.iter().find(|e| e.nom == "Java").unwrap();
+        assert_eq!(java.url, "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz");
+        assert_eq!(
+            java.somme,
+            "2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf"
+        );
+        assert_eq!(java.executable, "jdk-25.0.5.1+2-jre/bin/java");
     }
 
     #[test]
