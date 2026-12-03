@@ -18,7 +18,8 @@ function ecouterDocument() {
 }
 
 // Position (coin haut gauche) d'une bulle autour d'une ancre, retournée puis bornée pour rester dans la fenêtre.
-export function placer(a, b, position, fenetre) {
+// `calee` « droite » (version de la barre d'état, REQ-241) : le bord droit de la bulle sur celui de l'ancre, pour « dessus » et « dessous ».
+export function placer(a, b, position, fenetre, calee) {
   let left;
   let top;
   const centreX = a.left + a.width / 2 - b.largeur / 2;
@@ -28,7 +29,7 @@ export function placer(a, b, position, fenetre) {
     if (position === "gauche" && left < 0) left = a.right;
     top = a.top + a.height / 2 - b.hauteur / 2;
   } else {
-    left = centreX;
+    left = calee === "droite" ? a.right - b.largeur : centreX;
     top = position === "dessus" ? a.top - b.hauteur : a.bottom;
     if (position === "dessous" && top + b.hauteur > fenetre.hauteur) top = a.top - b.hauteur;
     if (position === "dessus" && top < 0) top = a.bottom;
@@ -61,7 +62,7 @@ function focusVisible(el) {
   return el.matches(":focus-visible");
 }
 
-export function infoBulle({ texte, ancre, position = "dessous", enveloppe }) {
+export function infoBulle({ texte, ancre, position = "dessous", enveloppe, calee }) {
   if (!texte) throw new Error("infoBulle : texte requis");
   if (!ancre) throw new Error("infoBulle : ancre requise");
   if (!POSITIONS.includes(position)) throw new Error(`infoBulle : position inconnue « ${position} »`);
@@ -93,7 +94,7 @@ export function infoBulle({ texte, ancre, position = "dessous", enveloppe }) {
     ancreOuverte = ancre;
     if (bulle.showPopover) bulle.showPopover();
     const r = bulle.getBoundingClientRect();
-    const p = placer(ecoute.getBoundingClientRect(), { largeur: r.width, hauteur: r.height }, position, { largeur: window.innerWidth, hauteur: window.innerHeight });
+    const p = placer(ecoute.getBoundingClientRect(), { largeur: r.width, hauteur: r.height }, position, { largeur: window.innerWidth, hauteur: window.innerHeight }, calee);
     bulle.style.left = `${p.left}px`;
     bulle.style.top = `${p.top}px`;
   }

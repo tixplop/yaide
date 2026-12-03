@@ -1353,6 +1353,28 @@ h3.ya-kanban-tete { display: block; padding: 3px 0; text-align: center; }
 .ya-kanban-carte[data-couleur="red"] { --carte-fond: var(--boite-rouge-fond); --carte-trait: var(--boite-rouge-trait); }
 .ya-kanban-carte[data-couleur="purple"] { --carte-fond: var(--boite-violet-fond); --carte-trait: var(--boite-violet-trait); }
 @media (forced-colors: active) { .ya-kanban-fond { display: none; } .ya-kanban-trait { background: GrayText; } .ya-kanban-echeance { border-color: CanvasText; } .ya-kanban-case-visee { outline-color: Highlight; } .ya-kanban-insertion { forced-color-adjust: none; background-image: linear-gradient(Highlight, Highlight), linear-gradient(Highlight, Highlight), linear-gradient(Highlight, Highlight); } .ya-kanban-carte[data-couleur] { box-shadow: none; border-left: 4px solid CanvasText; } }
+/* C-001 : version de la barre d'état (REQ-241). */
+.ya-version { flex: none; box-sizing: border-box; height: 20px; padding: 0 var(--space-1); margin-inline: calc(-1 * var(--space-1)); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-muted); font: 400 11.5px/16px var(--font-sans); white-space: nowrap; cursor: pointer; }
+.ya-version:hover, .ya-version:active, .ya-version[data-ouvert] { background: var(--bg-400); color: var(--ink); }
+.ya-version:active { box-shadow: inset 0 0 0 1px var(--ink); }
+.ya-version:focus-visible, .ya-version.ya-focus-garde { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
+
+/* C-007 `reglages`, « Lecture » (REQ-241). */
+.ya-lecture { height: auto; max-height: min(var(--hauteur-dialogue-sections), calc(100vh - 2 * var(--space-4))); padding: 0; }
+.ya-lecture .dialogue-titre { margin: var(--space-4) var(--space-4) var(--space-1); }
+.ya-lecture-versions { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--space-2) var(--space-4) var(--space-1); }
+.ya-lecture-versions section + section { margin-top: var(--space-4); }
+.ya-lecture-versions h3 { margin: 0; font: 600 13px/20px var(--font-sans); color: var(--ink); }
+/* `:focus` et non `:focus-visible` : le contour s'affiche dès l'ouverture, même après un clic à la souris. */
+.ya-lecture-versions h3:focus { outline: 2px solid var(--accent-fg); border-radius: var(--radius-sm); }
+.ya-lecture-installee { margin-inline-start: var(--space-2); font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ya-lecture-versions ul { margin: var(--space-1) 0 0; padding-inline-start: 20px; font: 400 13px/20px var(--font-sans); color: var(--ink); }
+.ya-lecture-versions li { margin: 2px 0; }
+.ya-lecture-versions li::marker { color: var(--ink-muted); }
+.ya-lecture-versions p { margin: var(--space-1) 0 0; font: 400 13px/20px var(--font-sans); color: var(--ink-muted); }
+.ya-lecture-versions:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
+.ya-lecture .dialogue-actions { flex: none; padding: var(--space-2) var(--space-4) var(--space-4); }
+
 .zone-code {
   display: flex;
   height: 100%;

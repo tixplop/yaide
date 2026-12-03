@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, expect, test, vi } from "vitest";
 import { bouton } from "./bouton.js";
-import { amenerDansLaVue, dialogue, dialogueChoix, groupe, ligneAdresse } from "./dialogue.js";
+import { amenerDansLaVue, dialogue, dialogueChoix, groupe, ligneAdresse, zoneVersions } from "./dialogue.js";
 import { champ } from "./champ.js";
 import { indication } from "./indication.js";
 import { liste } from "./liste.js";
+import { rapports } from "./aide-contraste.js";
 
 const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
 const regle = (sel) => {
@@ -633,4 +634,122 @@ test("REQ230_AC9_deux_dialogues_centre_a_la_suite_au_meme_endroit_et_libelle_en_
   expect(a.ok.textContent).toBe("Renommer");
   expect(a.ok.hasAttribute("aria-busy")).toBe(false);
   expect(a.ok.disabled).toBe(false);
+});
+
+// REQ-241 : C-007 `reglages`, « Lecture ».
+const VERSIONS = [
+  { version: "v0.9.2", phrases: [] },
+  { version: "v0.9.1", phrases: ["Un clic sur la version montre les évolutions.", "Le clic droit ouvre un menu."] },
+];
+function monterLecture(versions = VERSIONS) {
+  const declencheur = bouton({ libelle: "v0.9.1", variante: "version" });
+  document.body.append(declencheur);
+  declencheur.focus();
+  const fermer = bouton({ libelle: "Fermer" });
+  const { zone, titreInstalle } = zoneVersions(versions);
+  const surAnnuler = vi.fn();
+  const d = dialogue({ titre: "Évolutions de Yaide", position: "reglages", lecture: true, contenu: [zone], actions: [fermer], focusInitial: titreInstalle, surAnnuler });
+  return { d, declencheur, fermer, zone, titreInstalle, surAnnuler };
+}
+
+test("REQ241_AC10_dialogue_modal_nomme_sections_h3_liste_et_seule_action_fermer", () => {
+  const { d, fermer, zone, titreInstalle } = monterLecture();
+  d.ouvrir();
+  const el = d.element;
+  expect(el.getAttribute("aria-modal")).toBe("true");
+  expect(el.getAttribute("aria-labelledby")).toBe(el.querySelector("h2").id);
+  expect(el.querySelector("h2").textContent).toBe("Évolutions de Yaide");
+  const sections = [...zone.querySelectorAll("section")];
+  expect(sections.length).toBe(2);
+  for (const s of sections) expect(s.getAttribute("aria-labelledby")).toBe(s.querySelector("h3").id);
+  const h = sections.map((s) => s.querySelector("h3"));
+  expect(h[0].textContent).toBe("v0.9.2 Version installée");
+  expect(h[0].getAttribute("tabindex")).toBe("-1");
+  expect(h[0]).toBe(titreInstalle);
+  expect(h[1].textContent).toBe("v0.9.1");
+  expect(h[1].hasAttribute("tabindex")).toBe(false);
+  expect([...sections[1].querySelectorAll("ul > li")].map((l) => l.textContent)).toEqual(VERSIONS[1].phrases);
+  expect([...el.querySelectorAll("button")]).toEqual([fermer]);
+});
+
+test("REQ241_AC4_AC10_version_installee_sans_phrase_dit_aucune_evolution_visible", () => {
+  const { zone } = monterLecture();
+  const [installee, precedente] = zone.querySelectorAll("section");
+  expect(installee.querySelector("ul")).toBeNull();
+  expect(installee.textContent).toContain("Aucune évolution visible dans cette version.");
+  expect(precedente.textContent).not.toContain("Aucune évolution");
+});
+
+test("REQ241_AC9_focus_sur_le_titre_installe_echap_et_fermer_rendent_le_focus_a_la_version", () => {
+  const { d, declencheur, titreInstalle, surAnnuler } = monterLecture();
+  d.ouvrir();
+  expect(document.activeElement).toBe(titreInstalle);
+  d.element.dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(surAnnuler).toHaveBeenCalledTimes(1);
+  d.fermer();
+  expect(document.activeElement).toBe(declencheur);
+  expect(declencheur.classList.contains("ya-focus-garde")).toBe(true);
+  expect(d.element.isConnected).toBe(false);
+});
+
+test("REQ241_AC9_dialogue_tient_dans_la_fenetre_et_la_zone_defile_seule", () => {
+  expect(regle(".ya-reglages")).toContain("max-height: calc(100vh - 2 * var(--space-4))");
+  expect(regle(".ya-lecture")).toContain("max-height: min(var(--hauteur-dialogue-sections), calc(100vh - 2 * var(--space-4)))");
+  expect(regle(".ya-reglages")).toContain("flex-direction: column");
+  expect(regle(".ya-lecture-versions")).toContain("overflow-y: auto");
+  expect(regle(".ya-lecture-versions")).toContain("min-height: 0");
+  expect(regle(".ya-lecture .dialogue-actions")).toContain("flex: none");
+  expect(regle(".ya-lecture")).not.toContain("overflow");
+});
+
+test("REQ241_AC11_tab_va_de_la_zone_a_fermer_puis_revient_a_la_zone", () => {
+  const { d, fermer, zone } = monterLecture();
+  d.ouvrir();
+  // Le focus d'ouverture est le titre installé, dans la zone.
+  expect(zone.getAttribute("role")).toBe("region");
+  expect(zone.getAttribute("aria-label")).toBe("Versions");
+  expect(zone.tabIndex).toBe(0);
+  expect(document.activeElement).not.toBe(zone);
+  const tab = (shift = false) => d.element.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: shift, bubbles: true, cancelable: true }));
+  tab();
+  expect(document.activeElement).toBe(fermer);
+  tab();
+  expect(document.activeElement).toBe(zone);
+  tab();
+  expect(document.activeElement).toBe(fermer);
+  tab(true);
+  expect(document.activeElement).toBe(zone);
+});
+
+test("REQ241_AC11_clic_sur_le_voile_ferme_et_rouvert_la_liste_est_en_haut_focus_sur_l_installee", () => {
+  const { d, surAnnuler, zone } = monterLecture();
+  d.ouvrir();
+  d.element.dispatchEvent(new MouseEvent("click", { clientX: -5, clientY: -5, bubbles: true }));
+  expect(surAnnuler).toHaveBeenCalledTimes(1);
+  zone.scrollTop = 120;
+  d.fermer();
+  const suite = monterLecture();
+  suite.d.ouvrir();
+  expect(suite.zone.scrollTop).toBe(0);
+  expect(document.activeElement).toBe(suite.titreInstalle);
+});
+
+test("REQ241_AC12_contour_du_titre_installe_des_l_ouverture_et_paires_de_contraste_du_dialogue", () => {
+  const t = regle(".ya-lecture-versions h3:focus");
+  expect(t).toContain("outline: 2px solid var(--accent-fg)");
+  expect(t).toContain("border-radius: var(--radius-sm)");
+  expect(regle(".ya-lecture-versions h3")).toContain("font: 600 13px/20px");
+  expect(regle(".ya-lecture-installee")).toContain("color: var(--ink-muted)");
+  expect(regle(".ya-lecture-versions p")).toContain("color: var(--ink-muted)");
+  expect(regle(".ya-lecture-versions li::marker")).toContain("color: var(--ink-muted)");
+  expect(regle(".ya-lecture-versions:focus-visible")).toContain("outline: 2px solid var(--accent-fg)");
+  for (const r of rapports([["ink", "bg-300"], ["ink-muted", "bg-300"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(4.5);
+  for (const r of rapports([["accent-fg", "bg-300"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(3);
+});
+
+test("REQ241_AC10_lecture_refuse_une_autre_position_ou_plusieurs_actions", () => {
+  const { zone, titreInstalle } = zoneVersions(VERSIONS);
+  const base = { titre: "t", contenu: [zone], actions: [bouton({ libelle: "Fermer" })], focusInitial: titreInstalle, surAnnuler: () => {}, lecture: true };
+  expect(() => dialogue({ ...base, position: "centre" })).toThrow(/lecture/);
+  expect(() => dialogue({ ...base, position: "reglages", actions: [] })).toThrow(/lecture/);
 });

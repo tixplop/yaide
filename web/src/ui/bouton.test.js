@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { bouton } from "./bouton.js";
 import { icone } from "./icones.js";
+import { placer } from "./info-bulle.js";
+import { rapports } from "./aide-contraste.js";
 
 test("REQ028_AC3_bouton_secondaire_par_defaut_et_variantes", () => {
   const b = bouton({ libelle: "Annuler" });
@@ -820,4 +822,73 @@ test("REQ212_AC7_mode_edition_kanban_pressé_en_couleurs_forcees_et_collant_a_dr
   expect(forcees).toContain("color: Highlight");
   expect(forcees).toContain("box-shadow: inset 0 0 0 1px Highlight");
   expect(regle(".onglets-droite:has(> .ya-mode-kanban)")).toContain("position: sticky");
+});
+
+// REQ-241 : version de la barre d'état (C-001).
+test("REQ241_AC8_version_bouton_texte_nom_yaide_aria_haspopup_dialog_et_info_bulle", () => {
+  const b = bouton({ libelle: "v0.9.1", variante: "version" });
+  document.body.append(b);
+  expect(b.tagName).toBe("BUTTON");
+  expect(b.classList.contains("ya-version")).toBe(true);
+  expect(b.textContent).toBe("Yaide v0.9.1");
+  expect(b.querySelector(".ya-sr").textContent).toBe("Yaide ");
+  expect(b.hasAttribute("aria-label")).toBe(false);
+  expect(b.getAttribute("aria-haspopup")).toBe("dialog");
+  expect(b.hasAttribute("aria-expanded")).toBe(false);
+  expect(b.hasAttribute("aria-pressed")).toBe(false);
+  expect(b.disabled).toBe(false);
+  expect(b.tabIndex).toBe(0);
+  expect(() => bouton({ icone: "x", nomAccessible: "x", variante: "version" })).toThrow(/version/);
+});
+
+test("REQ241_AC8_info_bulle_evolutions_de_yaide_au_dessus_calee_a_droite", () => {
+  vi.useFakeTimers();
+  const b = bouton({ libelle: "v0.9.1", variante: "version" });
+  document.body.append(b);
+  b.dispatchEvent(new Event("pointerenter"));
+  vi.advanceTimersByTime(400);
+  expect(document.querySelector('[role="tooltip"]').textContent).toBe("Évolutions de Yaide");
+  b.dispatchEvent(new Event("pointerleave"));
+  vi.useRealTimers();
+  // Au-dessus, le bord droit de la bulle sur celui du bouton ; le centrage reste celui des autres info-bulles.
+  const ancre = { left: 1180, right: 1232, top: 460, bottom: 480, width: 52, height: 20 };
+  const fenetre = { largeur: 1280, hauteur: 500 };
+  expect(placer(ancre, { largeur: 140, hauteur: 24 }, "dessus", fenetre, "droite")).toEqual({ left: 1092, top: 436 });
+  expect(placer(ancre, { largeur: 140, hauteur: 24 }, "dessus", fenetre).left).toBe(1136);
+});
+
+test("REQ241_AC12_version_ouverte_suit_definirOuvert_sans_aria_expanded_et_focus_pose_garde_son_contour", () => {
+  const b = bouton({ libelle: "v0.9.1", variante: "version" });
+  document.body.append(b);
+  b.definirOuvert(true);
+  expect(b.hasAttribute("data-ouvert")).toBe(true);
+  expect(b.hasAttribute("aria-expanded")).toBe(false);
+  b.definirOuvert(false);
+  expect(b.hasAttribute("data-ouvert")).toBe(false);
+  b.poserFocus();
+  expect(document.activeElement).toBe(b);
+  expect(b.classList.contains("ya-focus-garde")).toBe(true);
+});
+
+test("REQ241_AC8_AC12_style_de_la_version_par_tokens_etats_et_contrastes_dans_les_deux_themes", () => {
+  const repos = regle(".ya-version");
+  expect(repos).toContain("color: var(--ink-muted)");
+  expect(repos).toContain("background: transparent");
+  expect(repos).toContain("border: 0");
+  expect(repos).toContain("height: 20px");
+  expect(repos).toContain("margin-inline: calc(-1 * var(--space-1))");
+  expect(repos).toContain("border-radius: var(--radius-sm)");
+  expect(repos).toContain("flex: none");
+  expect(repos).toContain("font: 400 11.5px/16px");
+  const survol = regle(".ya-version:hover");
+  expect(survol).toContain("background: var(--bg-400)");
+  expect(survol).toContain("color: var(--ink)");
+  expect(regle(".ya-version[data-ouvert]")).toContain("background: var(--bg-400)");
+  expect(css).toMatch(/\.ya-version:active \{ box-shadow: inset 0 0 0 1px var\(--ink\); \}/);
+  const focus = regle(".ya-version:focus-visible");
+  expect(focus).toContain("outline: 2px solid var(--accent-fg)");
+  expect(focus).toContain("outline-offset: -2px");
+  expect(regle(".ya-version.ya-focus-garde")).toContain("outline: 2px solid var(--accent-fg)");
+  for (const r of rapports([["ink-muted", "bg-000"], ["ink", "bg-400"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(4.5);
+  for (const r of rapports([["accent-fg", "bg-000"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(3);
 });

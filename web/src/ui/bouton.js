@@ -2,7 +2,7 @@ import { icone as dessiner } from "./icones.js";
 import { compteur as creerCompteur } from "./compteur.js";
 import { infoBulle as creerInfoBulle } from "./info-bulle.js";
 
-const VARIANTES = ["principal", "secondaire", "discret", "danger"];
+const VARIANTES = ["principal", "secondaire", "discret", "danger", "version"];
 const TAILLES = ["normale", "ligne", "onglet", "barre", "disque"];
 
 // Bouton « Logs » de la barre d'état (REQ-187) : une icône, un nom et une info-bulle par état.
@@ -75,6 +75,7 @@ export function bouton({
   if (!TAILLES.includes(taille)) throw new Error(`bouton : taille inconnue « ${taille} »`);
   if (!libelle && !nomAccessible) throw new Error("bouton : nomAccessible requis sans libelle");
   if (libelle && !/[\p{L}\p{N}]/u.test(libelle) && !nomAccessible) throw new Error("bouton : nomAccessible requis pour un libellé qui n'est qu'un signe");
+  if (variante === "version" && (!libelle || icone || taille !== "normale")) throw new Error("bouton : la variante version demande un libellé, sans icône ni taille");
   if (taille === "disque" && (!icone || libelle || variante !== "secondaire" || desactive)) throw new Error("bouton : la taille disque demande une icône secondaire, sans libellé, jamais désactivée");
   if (taille === "disque" && positionInfoBulle !== undefined && !["dessus", "droite"].includes(positionInfoBulle)) throw new Error("bouton : la taille disque place son info-bulle dessus ou à droite");
   if (taille === "barre" && (!libelle || icone || variante !== "secondaire")) throw new Error("bouton : la taille barre demande un libellé secondaire, sans icône");
@@ -84,7 +85,8 @@ export function bouton({
   // `bouton` et `bouton-*` sont des repères ; le style vient des classes `ya-`.
   b.className = `bouton bouton-${variante}`;
   const aIcone = icone && !libelle && variante !== "principal";
-  if (aIcone) b.classList.add("ya-icon-btn");
+  if (variante === "version") b.classList.add("ya-version");
+  else if (aIcone) b.classList.add("ya-icon-btn");
   else b.classList.add("ya-btn");
   if (variante === "principal") b.classList.add("ya-btn-primary");
   if (variante === "danger") b.classList.add("ya-btn-danger");
@@ -121,7 +123,7 @@ export function bouton({
     });
   }
   // Commande qui ouvre un dialogue : `definirOuvert` suit son état (fond `--bg-400`, icône `--ink`).
-  if (ouvreDialogue) b.setAttribute("aria-haspopup", "dialog");
+  if (ouvreDialogue || variante === "version") b.setAttribute("aria-haspopup", "dialog");
   // Commande du rail droit : `data-actif` porte le filet ; ni aria-pressed ni aria-expanded.
   b.definirActif = (oui) => b.toggleAttribute("data-actif", Boolean(oui));
   if (actif !== undefined) b.definirActif(actif);
@@ -135,7 +137,8 @@ export function bouton({
       else b.removeAttribute("aria-disabled");
     }
   };
-  b.definirOuvert = (oui) => b.setAttribute("aria-expanded", String(Boolean(oui)));
+  // La version de la barre d'état n'a ni `aria-expanded` ni `aria-pressed` : `data-ouvert` porte son fond.
+  b.definirOuvert = (oui) => (variante === "version" ? b.toggleAttribute("data-ouvert", Boolean(oui)) : b.setAttribute("aria-expanded", String(Boolean(oui))));
   let badge = null;
   b.definirCompteur = (n) => {
     if (!badge) {
@@ -198,6 +201,12 @@ export function bouton({
       }
     };
     b.definirEnCours(Boolean(libelleEnCours));
+  } else if (variante === "version") {
+    // « Yaide » n'est lu que par les lecteurs d'écran : le nom accessible est « Yaide v0.9.1 », le texte reste « v0.9.1 ».
+    const sr = document.createElement("span");
+    sr.className = "ya-sr";
+    sr.textContent = "Yaide ";
+    b.append(sr, libelle);
   } else if (libelle && !libelleEnCours) b.append(libelle);
   if (libelleEnCours && taille !== "barre") {
     const t = document.createElement("span");
@@ -222,6 +231,7 @@ export function bouton({
     b.enveloppe = enveloppe;
   }
   // Change le texte de l'info-bulle d'un bouton à icône, sans toucher à son nom accessible.
+  if (variante === "version") bulle = creerInfoBulle({ texte: infoBulle ?? "Évolutions de Yaide", ancre: b, position: "dessus", calee: "droite" });
   b.definirInfoBulle = (texte) => bulle?.definirTexte(texte);
   // Change la commande d'un bouton à icône : nom accessible, dessin et texte de la bulle. Jamais d'`aria-pressed`.
   b.definirCommande = ({ nomAccessible: nom, icone: dessin }) => {

@@ -4,13 +4,14 @@ import { liste } from "./liste.js";
 const POSITIONS = ["centre", "milieu", "palette", "reglages", "guide"];
 let compteur = 0;
 
-export function dialogue({ titre, contenu = [], actions = [], focusInitial, position = "centre", sansChamp = false, aide, sections, listeFiltree = false, focusFermeture, surAnnuler }) {
+export function dialogue({ titre, contenu = [], actions = [], focusInitial, position = "centre", sansChamp = false, aide, sections, listeFiltree = false, lecture = false, focusFermeture, surAnnuler }) {
   if (!titre) throw new Error("dialogue : titre requis");
   if (sansChamp && position !== "palette") throw new Error("dialogue : sansChamp demande la position « palette »");
   if (!focusInitial && !sansChamp) throw new Error("dialogue : focusInitial requis");
   if (!surAnnuler) throw new Error("dialogue : surAnnuler requis");
   if (sections && position !== "reglages") throw new Error("dialogue : sections demande la position « reglages »");
   if (listeFiltree && position !== "reglages") throw new Error("dialogue : listeFiltree demande la position « reglages »");
+  if (lecture && (position !== "reglages" || contenu.length !== 1 || actions.length !== 1)) throw new Error("dialogue : lecture demande la position « reglages », la zone des versions et « Fermer » seul");
   if (focusFermeture && position !== "milieu") throw new Error("dialogue : focusFermeture demande la position « milieu »");
   if (!POSITIONS.includes(position)) throw new Error(`dialogue : position inconnue « ${position} »`);
   if (position === "guide" && (contenu.length !== 2 || actions.length !== 1)) throw new Error("dialogue : guide demande la liste, le texte et « Fermer » seul");
@@ -18,6 +19,17 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
   el.className = { centre: "dialogue", milieu: "dialogue ya-milieu", palette: "dialogue ya-palette", reglages: "dialogue ya-reglages", guide: "dialogue ya-guide" }[position];
   // « Liste filtrée » (REQ-234) : hauteur fixe, la liste défile seule.
   if (listeFiltree) el.classList.add("ya-reglages-liste");
+  // « Lecture » (REQ-241) : la zone des versions, seule à défiler, puis « Fermer ». Tab va de la zone à « Fermer » et revient à la zone.
+  if (lecture) {
+    el.classList.add("ya-lecture");
+    el.setAttribute("aria-modal", "true");
+    el.addEventListener("keydown", (e) => {
+      if (e.key !== "Tab") return;
+      e.preventDefault();
+      // Le focus d'ouverture est le titre installé, dans la zone : tout ce qui est dans la zone compte pour la zone.
+      (contenu[0].contains(document.activeElement) ? actions[0] : contenu[0]).focus();
+    });
+  }
   if (sansChamp) {
     el.classList.add("ya-palette-sans-champ");
     el.tabIndex = -1;
@@ -71,7 +83,8 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
   if (aide) poserAide(aide);
   const corps = document.createElement("div");
   corps.className = "dialogue-contenu";
-  if (position !== "guide") {
+  if (lecture) el.append(contenu[0]);
+  else if (position !== "guide") {
     corps.append(...contenu);
     el.append(corps);
   }
@@ -88,7 +101,7 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
     surAnnuler();
   });
   // Palette sans champ, guide : un clic sur le fond (hors du dialogue) vaut Échap.
-  if (sansChamp || position === "guide") {
+  if (sansChamp || position === "guide" || lecture) {
     el.addEventListener("click", (e) => {
       if (e.target !== el) return;
       const r = el.getBoundingClientRect();
@@ -125,6 +138,7 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
       // Le guide est caché, pas détruit : il rouvre au même chapitre et au même défilement.
       if (position !== "guide") el.remove();
       if (focusFermeture) focusFermeture.focus();
+      else if (rendreFocus && lecture && origine?.poserFocus) origine.poserFocus();
       else if (rendreFocus) origine?.focus?.({ preventScroll: true });
     },
     // Pose l'aide sous le titre, après coup (texte connu après le chargement), reliée par aria-describedby.
@@ -166,6 +180,47 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
       }
     },
   };
+}
+
+// C-007 `reglages` « Lecture » (REQ-241) : la zone « Versions » (`region`, `tabindex="0"`) et le titre de la version installée (`focusInitial`).
+// `versions` : [{ version: "v0.9.1", phrases: [...] }], la version installée en tête ; sans phrase, elle dit « Aucune évolution visible dans cette version. ».
+export function zoneVersions(versions) {
+  const zone = document.createElement("div");
+  zone.className = "ya-lecture-versions";
+  zone.setAttribute("role", "region");
+  zone.setAttribute("aria-label", "Versions");
+  zone.tabIndex = 0;
+  let titreInstalle = null;
+  versions.forEach(({ version, phrases }, i) => {
+    const section = document.createElement("section");
+    const h = document.createElement("h3");
+    h.append(version);
+    if (i === 0) {
+      const marque = document.createElement("span");
+      marque.className = "ya-lecture-installee";
+      marque.textContent = "Version installée";
+      h.append(" ", marque);
+      h.tabIndex = -1;
+      titreInstalle = h;
+    }
+    section.setAttribute("aria-labelledby", (h.id = `version-${++compteur}-titre`));
+    section.append(h);
+    if (phrases.length) {
+      const ul = document.createElement("ul");
+      for (const t of phrases) {
+        const li = document.createElement("li");
+        li.textContent = t;
+        ul.append(li);
+      }
+      section.append(ul);
+    } else if (i === 0) {
+      const p = document.createElement("p");
+      p.textContent = "Aucune évolution visible dans cette version.";
+      section.append(p);
+    }
+    zone.append(section);
+  });
+  return { zone, titreInstalle };
 }
 
 // Groupe de champs d'un C-007 sans liste : <fieldset> et <legend>, aide reliée par aria-describedby.
