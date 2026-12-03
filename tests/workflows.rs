@@ -10,6 +10,8 @@ const EXE: &str = env!("CARGO_BIN_EXE_yaide");
 
 struct Serveur {
     child: Child,
+    /// Passes de surveillance finies (lignes `Passe de surveillance finie` du serveur).
+    passes: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     port: u16,
     cookie: String,
     projet: PathBuf,
@@ -156,6 +158,7 @@ fn demarrer_avec_env(racine: &Path, projet: &str, env: &[(&str, &str)]) -> Serve
             .env("HOME", racine)
             .env("GIT_CEILING_DIRECTORIES", racine)
             .env("YAIDE_INTERVALLE_BASE_MS", "100")
+            .env("YAIDE_TRACE_PASSES", "1")
             .envs(env.iter().copied())
             .stdout(Stdio::piped())
             .spawn()
@@ -164,10 +167,15 @@ fn demarrer_avec_env(racine: &Path, projet: &str, env: &[(&str, &str)]) -> Serve
         // continue d'être lue ensuite pour que le tube ne se remplisse pas.
         let (tx, rx) = std::sync::mpsc::channel();
         let sortie = std::io::BufReader::new(child.stdout.take().unwrap());
+        let passes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let compte = passes.clone();
         std::thread::spawn(move || {
             use std::io::BufRead;
             let mut envoye = false;
             for ligne in sortie.lines().map_while(Result::ok) {
+                if ligne == "Passe de surveillance finie" {
+                    compte.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
                 if !envoye {
                     if let Some(reste) = ligne.strip_prefix("Yaide écoute sur le port ") {
                         let pris: u16 = reste.split(',').next().unwrap().parse().unwrap_or(0);
@@ -179,6 +187,7 @@ fn demarrer_avec_env(racine: &Path, projet: &str, env: &[(&str, &str)]) -> Serve
         });
         let mut s = Serveur {
             child,
+            passes,
             port,
             cookie: String::new(),
             projet: projet.clone(),
@@ -687,14 +696,38 @@ fn attendre(mut ok: impl FnMut() -> bool) -> bool {
     false
 }
 
-/// Le temps de laisser passer quelques vérifications (100 ms chacune) sans rien voir arriver.
-fn laisser_passer() {
-    std::thread::sleep(Duration::from_millis(1500));
+/// Trois passes de surveillance finies sans rien voir arriver : aucune exécution n'est lancée.
+/// L'exécution est réservée pendant la passe, sa commande tourne après et `enCours` reste vide
+/// tant qu'elle n'a pas commencé : la troisième passe laisse à une exécution réservée dans la
+/// deuxième le temps de montrer son nœud ou de finir, puis on vérifie qu'aucun workflow n'est
+/// en cours.
+fn laisser_passer(s: &Serveur) {
+    attendre_passes(s, 3);
+    assert!(
+        attendre_court(|| {
+            let l = s.appel("GET", "/api/workflows", &Value::Null).json();
+            l["workflows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|w| w["enCours"].is_null())
+        }),
+        "une exécution est en cours"
+    );
 }
 
-/// Le temps du premier regard sur l'état du moment, après le lancement ou la publication.
-fn premier_regard() {
-    std::thread::sleep(Duration::from_millis(600));
+/// Attend que la surveillance ait fini `n` passes de plus : après deux passes, une passe entière
+/// a commencé après l'appel (10 s au plus).
+fn attendre_passes(s: &Serveur, n: usize) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let but = s.passes.load(SeqCst) + n;
+    for _ in 0..1000 {
+        if s.passes.load(SeqCst) >= but {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("la surveillance n'a pas fini {n} passes en 10 s");
 }
 
 fn journal(s: &Serveur) -> Vec<Value> {
@@ -777,7 +810,7 @@ fn REQ192_AC1_REQ193_AC1_publie_lance_a_l_evenement_ecoute_depublie_ne_lance_rie
     publier(&s, &f);
     let fichier: Value = serde_json::from_slice(&lire_fichier(&s, &f)).unwrap();
     assert_eq!(fichier["publie"], true);
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "notes/a.md", "1");
     assert!(attendre(|| nb_lignes(&s, "marque.txt") == 1));
     assert_eq!(
@@ -786,12 +819,12 @@ fn REQ192_AC1_REQ193_AC1_publie_lance_a_l_evenement_ecoute_depublie_ne_lance_rie
     );
     // « Modifié » n'est pas coché : rien.
     ecrire_projet(&s, "notes/a.md", "2");
-    laisser_passer();
+    laisser_passer(&s);
     assert_eq!(nb_lignes(&s, "marque.txt"), 1);
     // Dépublié : un fichier créé ne lance rien.
     depublier(&s, &f);
     ecrire_projet(&s, "notes/b.md", "1");
-    laisser_passer();
+    laisser_passer(&s);
     assert_eq!(nb_lignes(&s, "marque.txt"), 1);
     // Les trois cases : modifié, puis supprimé.
     let r = s.appel(
@@ -805,14 +838,14 @@ fn REQ192_AC1_REQ193_AC1_publie_lance_a_l_evenement_ecoute_depublie_ne_lance_rie
     );
     assert_eq!(r.code, 200, "{}", r.corps);
     publier(&s, &f);
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "notes/a.md", "3");
     assert!(attendre(|| nb_lignes(&s, "marque.txt") == 2));
     assert_eq!(
         lire_projet(&s, "entree.txt"),
         "Évènement : changements dans le dossier `notes/` :\nCréés : aucun\nModifiés :\n- `notes/a.md`\nSupprimés : aucun"
     );
-    premier_regard();
+    attendre_passes(&s, 2);
     std::fs::remove_file(s.projet.join("notes/a.md")).unwrap();
     assert!(attendre(|| nb_lignes(&s, "marque.txt") == 3));
     assert_eq!(
@@ -836,7 +869,7 @@ fn REQ192_AC5_REQ194_AC4_depublier_pendant_l_execution_elle_va_a_son_terme_et_le
         json!([{ "de": "t", "vers": "a" }]),
     );
     publier(&s, &f);
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "notes/a.md", "1");
     assert!(attendre(|| lignes_du_journal(
         &s,
@@ -903,7 +936,7 @@ fn REQ192_AC6_publie_ecoute_apres_redemarrage_brouillon_reste_brouillon() {
     };
     assert_eq!(etat(&publie), true);
     assert_eq!(etat(&brouillon), false);
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "notes/a.md", "1");
     assert!(attendre(|| nb_lignes(&s, "publie.txt") == 1));
     attendre_termine(&s, "Publié", 1);
@@ -926,7 +959,7 @@ fn REQ193_AC4_evenement_pendant_l_execution_ignore_et_rien_apres_un_arret() {
         json!([{ "de": "t", "vers": "a" }]),
     );
     publier(&s, &f);
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "notes/a.md", "1");
     assert!(attendre(|| lignes_du_journal(
         &s,
@@ -934,13 +967,13 @@ fn REQ193_AC4_evenement_pendant_l_execution_ignore_et_rien_apres_un_arret() {
     ) == 1));
     ecrire_projet(&s, "notes/b.md", "1");
     // Le temps que plusieurs vérifications voient b.md pendant l'exécution, puis elle finit.
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "go", "1");
     assert!(attendre(|| lignes_du_journal(
         &s,
         "Workflow « Revue des notes » terminé."
     ) == 1));
-    laisser_passer();
+    laisser_passer(&s);
     assert_eq!(
         lignes_du_journal(&s, "Workflow « Revue des notes » lancé."),
         1
@@ -958,7 +991,7 @@ fn REQ193_AC4_evenement_pendant_l_execution_ignore_et_rien_apres_un_arret() {
     drop(s);
     ecrire_projet_hors(&racine, "p/notes/d.md");
     let s = demarrer(&racine, "p");
-    laisser_passer();
+    laisser_passer(&s);
     assert_eq!(nb_nouveau_lancement(&s), 0);
 }
 
@@ -1000,7 +1033,7 @@ fn REQ194_AC2_suivants_par_position_en_profondeur() {
     let f2 = creer(&s, "Second", noeuds("n2", "ordre2.txt", 50.0), liens);
     publier(&s, &f1);
     publier(&s, &f2);
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "n1/x.md", "1");
     ecrire_projet(&s, "n2/x.md", "1");
     assert!(attendre(
@@ -1025,7 +1058,7 @@ fn REQ194_AC3_echec_arrete_l_execution_et_le_journal_dit_pourquoi() {
         json!([{ "de": "t", "vers": "a" }, { "de": "a", "vers": "b" }]),
     );
     publier(&s, &f);
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "notes/a.md", "1");
     let message =
         "Workflow « Revue des notes » : échec de « Commande shell 1 » : code de sortie 3.";
@@ -1034,7 +1067,7 @@ fn REQ194_AC3_echec_arrete_l_execution_et_le_journal_dit_pourquoi() {
     let ligne = l.iter().find(|x| x["message"] == message).unwrap();
     assert_eq!(ligne["severite"], "Erreur");
     assert_eq!(ligne["detail"], "oups");
-    laisser_passer();
+    laisser_passer(&s);
     assert_eq!(nb_lignes(&s, "marque.txt"), 0);
     assert_eq!(
         lignes_du_journal(&s, "Workflow « Revue des notes » terminé."),
@@ -1061,7 +1094,7 @@ fn REQ194_AC5_commande_trop_longue_arretee_a_la_limite() {
         json!([{ "de": "t", "vers": "a" }]),
     );
     publier(&s, &f);
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "notes/a.md", "1");
     let debut = std::time::Instant::now();
     let message =
@@ -1107,7 +1140,7 @@ fn REQ194_AC6_deux_workflows_sur_le_meme_dossier_tournent_en_meme_temps() {
         );
         publier(&s, &f);
     }
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "notes/a.md", "1");
     assert!(attendre(|| {
         lignes_du_journal(&s, "Workflow « Premier » lancé.") == 1
@@ -1139,7 +1172,7 @@ fn REQ195_AC3_commande_shell_dans_la_racine_sans_ouvrir_de_shell() {
         json!([{ "de": "t", "vers": "a" }]),
     );
     publier(&s, &f);
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "notes/a.md", "1");
     assert!(attendre(|| lignes_du_journal(
         &s,
@@ -1172,7 +1205,7 @@ fn publier_sur_notes(s: &Serveur, nom: &str, noeuds: Vec<Value>, liens: Value) {
     tous.extend(noeuds);
     let f = creer(s, nom, json!(tous), liens);
     publier(s, &f);
-    premier_regard();
+    attendre_passes(s, 2);
 }
 
 #[test]
@@ -1201,7 +1234,7 @@ fn REQ194_AC1_l_entree_est_dans_l_environnement_et_remplace_dans_les_champs() {
         json!([{ "de": "t", "vers": "a" }, { "de": "a", "vers": "b" }]),
     );
     publier(&s, &f);
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "notes/a.md", "1");
     attendre_termine(&s, "Revue des notes", 1);
     assert_eq!(lire_projet(&s, "res.txt"), "lignes : 5\n");
@@ -1266,7 +1299,7 @@ fn REQ193_AC5_une_action_fichier_dans_le_dossier_surveille_ne_relance_rien() {
     );
     ecrire_projet(&s, "notes/a.md", "1");
     attendre_termine(&s, "Revue des notes", 1);
-    laisser_passer();
+    laisser_passer(&s);
     assert_eq!(lire_projet(&s, "notes/sortie.md"), "x");
     assert_eq!(nb_nouveau_lancement(&s), 1);
 }
@@ -1363,7 +1396,7 @@ fn REQ195_AC5_operations_sur_les_fichiers_et_chemins_refuses() {
         json!([{ "de": "t", "vers": "s" }, { "de": "s", "vers": "a" }]),
     );
     publier(&s, &f);
-    premier_regard();
+    attendre_passes(&s, 2);
     ecrire_projet(&s, "autre/a.md", "1");
     ecrire_projet(&s, "hors/a.md", "1");
     let m1 = "Workflow « Absent » : échec de « Fichier 1 » : le fichier out/z.txt n'existe pas.";
@@ -1675,7 +1708,7 @@ fn REQ197_AC1_noeud_en_cours_dans_la_liste_et_la_route_puis_aucun() {
         json!([{ "de": "t", "vers": "a" }]),
     );
     publier(&s, &f);
-    premier_regard();
+    attendre_passes(&s, 2);
     assert_eq!(en_cours_liste(&s, &f), Value::Null);
     ecrire_projet(&s, "notes/a.md", "1");
     assert!(attendre(|| en_cours_liste(&s, &f) == json!("a")));
@@ -1720,7 +1753,7 @@ fn REQ198_AC1_AC2_AC4_arret_tue_la_commande_les_suivantes_ne_tournent_pas_et_le_
     );
     // Sans exécution : refus, rien au journal.
     publier(&s, &f);
-    premier_regard();
+    attendre_passes(&s, 2);
     let avant = journal(&s).len();
     let r = arreter(&s, &f);
     assert_eq!(r.code, 409);
@@ -1733,7 +1766,7 @@ fn REQ198_AC1_AC2_AC4_arret_tue_la_commande_les_suivantes_ne_tournent_pas_et_le_
     let pid = lire_projet(&s, "pid.txt").trim().to_string();
     // Un fichier créé pendant l'exécution, avant l'arrêt, ne lance rien ensuite.
     ecrire_projet(&s, "notes/b.md", "1");
-    laisser_passer();
+    attendre_passes(&s, 2);
     let debut = std::time::Instant::now();
     assert_eq!(arreter(&s, &f).code, 200);
     assert!(attendre_court(|| en_cours_liste(&s, &f) == Value::Null));
@@ -1893,9 +1926,9 @@ fn REQ215_AC5_workflow_kanban_entree_exacte_et_publication_refusee() {
         json!([{ "de": "t", "vers": "a" }]),
     );
     publier(&s, &f);
-    premier_regard();
-    // Rien ne part du premier regard : pas de témoin possible dans ce workflow, la pause reste.
-    laisser_passer();
+    attendre_passes(&s, 2);
+    // Rien ne part du premier regard.
+    laisser_passer(&s);
     assert_eq!(lire_projet(&s, "r.txt"), "");
     ecrire_projet(
         &s,
@@ -1913,7 +1946,7 @@ fn REQ215_AC5_workflow_kanban_entree_exacte_et_publication_refusee() {
     );
     // Illisible, puis lisible sans changement : rien de plus.
     ecrire_projet(&s, "suivi.jkbn", "pas du json");
-    // Rien ne part : la pause reste (aucun témoin n'est lisible dans le journal à sa place).
-    laisser_passer();
+    // Rien ne part.
+    laisser_passer(&s);
     assert_eq!(lignes_du_journal(&s, "Workflow « Suivi » terminé."), 1);
 }

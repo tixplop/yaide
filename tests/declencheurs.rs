@@ -10,6 +10,8 @@ const EXE: &str = env!("CARGO_BIN_EXE_yaide");
 
 struct Serveur {
     child: Child,
+    /// Passes de surveillance finies (lignes `Passe de surveillance finie` du serveur).
+    passes: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     port: u16,
     cookie: String,
     projet: PathBuf,
@@ -157,6 +159,7 @@ fn demarrer_avec_env(racine: &Path, projet: &str, env: &[(&str, &str)]) -> Serve
             .env("HOME", racine)
             .env("GIT_CEILING_DIRECTORIES", racine)
             .env("YAIDE_INTERVALLE_BASE_MS", "100")
+            .env("YAIDE_TRACE_PASSES", "1")
             .envs(env.iter().copied())
             .stdout(Stdio::piped())
             .spawn()
@@ -165,10 +168,15 @@ fn demarrer_avec_env(racine: &Path, projet: &str, env: &[(&str, &str)]) -> Serve
         // continue d'être lue ensuite pour que le tube ne se remplisse pas.
         let (tx, rx) = std::sync::mpsc::channel();
         let sortie = std::io::BufReader::new(child.stdout.take().unwrap());
+        let passes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let compte = passes.clone();
         std::thread::spawn(move || {
             use std::io::BufRead;
             let mut envoye = false;
             for ligne in sortie.lines().map_while(Result::ok) {
+                if ligne == "Passe de surveillance finie" {
+                    compte.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
                 if !envoye {
                     if let Some(reste) = ligne.strip_prefix("Yaide écoute sur le port ") {
                         let pris: u16 = reste.split(',').next().unwrap().parse().unwrap_or(0);
@@ -180,6 +188,7 @@ fn demarrer_avec_env(racine: &Path, projet: &str, env: &[(&str, &str)]) -> Serve
         });
         let mut s = Serveur {
             child,
+            passes,
             port,
             cookie: String::new(),
             projet: projet.clone(),
@@ -348,9 +357,18 @@ fn attendre_fin(s: &Serveur, id: &str) {
     panic!("le tour ne finit pas");
 }
 
-/// Le temps de six vérifications (100 ms chacune) avant une modification.
-fn laisser_voir() {
-    std::thread::sleep(Duration::from_millis(600));
+/// Attend que la surveillance ait fini `n` passes de plus : après deux passes, une passe entière
+/// a commencé après l'appel (10 s au plus).
+fn attendre_passes(s: &Serveur, n: usize) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let but = s.passes.load(SeqCst) + n;
+    for _ in 0..1000 {
+        if s.passes.load(SeqCst) >= but {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("la surveillance n'a pas fini {n} passes en 10 s");
 }
 
 /// Une conversation de la sonde (agent sur `sonde.txt`).
@@ -569,7 +587,7 @@ fn REQ164_AC1_AC2_AC5_REQ165_AC1_une_conversation_par_agent_a_l_ecoute() {
     assert_eq!(agent(&s, "Sans", json!([])).code, 200);
     assert_eq!(agent(&s, "Sonde", json!([fichier("sonde.txt")])).code, 200);
     std::fs::write(s.yaide().join("agents/relecteur/AGENTS.md"), "Tu relis.").unwrap();
-    laisser_voir();
+    attendre_passes(&s, 2);
     assert!(conversations(&s).is_empty());
     // Calage : la sonde se déclenche, donc la surveillance a déjà pris l'état de départ.
     declencher_sonde(&s);
@@ -685,7 +703,7 @@ fn REQ164_AC4_aucune_conversation_pendant_un_tour_de_l_agent() {
         }
         l
     };
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
     let id = attendre_conversations(&s, 1)[0]["id"]
         .as_str()
@@ -739,7 +757,7 @@ fn REQ164_AC6_sans_cle_puis_sans_profil_la_conversation_garde_le_refus() {
         agent(&s, "Relecteur", json!([fichier("docs/a.md")])).code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
     let l = attendre_conversations(&s, 1);
     let v = lire_conv(&s, l[0]["id"].as_str().unwrap());
@@ -786,16 +804,16 @@ fn REQ164_AC7_fonction_agents_inactive_puis_reactivee() {
         r#"{"fonctions":{"agents":false}}"#,
     )
     .unwrap();
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
-    std::thread::sleep(Duration::from_millis(1500));
+    attendre_passes(&s, 2);
     assert!(conversations(&s).is_empty());
     std::fs::write(
         s.yaide().join("interface.json"),
         r#"{"fonctions":{"agents":true}}"#,
     )
     .unwrap();
-    laisser_voir();
+    attendre_passes(&s, 2);
     assert!(conversations(&s).is_empty());
     ecrire(&s, "docs/a.md", "2");
     attendre_conversations(&s, 1);
@@ -811,7 +829,7 @@ fn REQ164_AC8_ce_qui_change_pendant_l_arret_ne_se_soumet_pas() {
         agent(&s, "Relecteur", json!([fichier("docs/a.md")])).code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     let racine = s.racine.clone();
     drop(s);
     ecrire_hors(&racine, "docs/a.md", "arrêt");
@@ -834,7 +852,7 @@ fn REQ164_AC9_declencheur_ajoute_puis_retire() {
     configurer(&s, &adresse, true);
     assert_eq!(agent(&s, "Sonde", json!([fichier("sonde.txt")])).code, 200);
     assert_eq!(agent(&s, "Relecteur", json!([])).code, 200);
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "0");
     assert!(passer_sonde(&s, 1).is_empty());
     let fiche = |d: Value| {
@@ -846,7 +864,7 @@ fn REQ164_AC9_declencheur_ajoute_puis_retire() {
         )
     };
     assert_eq!(fiche(json!([fichier("docs/a.md")])).code, 200);
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
     let id = attendre_hors_sonde(&s, 1)[0]["id"]
         .as_str()
@@ -854,7 +872,7 @@ fn REQ164_AC9_declencheur_ajoute_puis_retire() {
         .to_string();
     attendre_fin(&s, &id);
     assert_eq!(fiche(json!([])).code, 200);
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "2");
     assert_eq!(passer_sonde(&s, 2).len(), 1);
 }
@@ -918,7 +936,7 @@ fn REQ166_AC1_le_commit_a_son_evenement_complet() {
         agent(&s, "Relecteur", json!([{ "type": "commit" }])).code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "a.md", "a");
     ecrire(&s, "b.md", "b2");
     git(&s.projet, &racine, &["add", "a.md", "b.md"]);
@@ -943,7 +961,7 @@ fn REQ166_AC2_vue_git_puis_worktree_puis_amend() {
         agent(&s, "Relecteur", json!([{ "type": "commit" }])).code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "v.md", "v");
     let r = requete(
         s.port,
@@ -1020,7 +1038,7 @@ fn REQ166_AC3_pull_en_avance_rapide_et_rebase_ne_sont_pas_des_commits() {
         agent(&s, "Relecteur", json!([{ "type": "commit" }])).code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     git(
         &p,
         &racine,
@@ -1044,7 +1062,7 @@ fn REQ166_AC4_sans_depot_aucune_erreur_et_les_autres_declencheurs_marchent() {
         .code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
     let l = attendre_hors_sonde(&s, 1);
     assert_eq!(
@@ -1199,7 +1217,7 @@ fn REQ165_AC3_dossier_racine_sans_ignores_ni_yaide_ni_git() {
     let s = demarrer(&racine, "projet");
     let d = json!([{ "type": "dossier", "chemin": "." }]);
     assert_eq!(agent(&s, "Relecteur", d).code, 200);
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "ignore.txt", "caché");
     std::fs::write(s.yaide().join("note.txt"), "x").unwrap();
     git(
@@ -1223,7 +1241,7 @@ fn REQ165_AC4_un_renommage_est_une_suppression_et_une_creation() {
     ecrire(&s, "docs/b.md", "contenu");
     let d = json!([{ "type": "dossier", "chemin": "docs" }]);
     assert_eq!(agent(&s, "Relecteur", d).code, 200);
-    laisser_voir();
+    attendre_passes(&s, 2);
     std::fs::rename(s.projet.join("docs/b.md"), s.projet.join("docs/c.md")).unwrap();
     let l = attendre_conversations(&s, 1);
     assert_eq!(
@@ -1253,9 +1271,9 @@ fn REQ168_AC1_un_profil_cree_donne_la_configuration_sans_cle() {
         &json!({ "adresse": adresse, "cle": "sk-tres-secrete-42" }),
     );
     assert_eq!(r.code, 200, "{}", r.corps);
-    laisser_voir();
+    attendre_passes(&s, 2);
     assert_eq!(agent(&s, "Relecteur", configuration()).code, 200);
-    laisser_voir();
+    attendre_passes(&s, 2);
     assert!(conversations(&s).is_empty());
     let p = json!({ "nom": "p", "provider": "openai", "modele": "m" });
     assert_eq!(s.appel("PUT", "/api/agent/profils", &p).code, 200);
@@ -1319,9 +1337,9 @@ fn REQ168_AC3_cle_agent_ou_fichier_reecrit_a_l_identique_ne_declenchent_rien() {
         &json!({ "adresse": adresse }),
     );
     assert_eq!(r.code, 200, "{}", r.corps);
-    laisser_voir();
+    attendre_passes(&s, 2);
     assert_eq!(agent(&s, "Relecteur", configuration()).code, 200);
-    laisser_voir();
+    attendre_passes(&s, 2);
     let r = s.appel(
         "PUT",
         "/api/agent/providers/openai",
@@ -1355,9 +1373,9 @@ fn REQ168_AC4_mcp_json_illisible_est_nomme_avec_sa_cause() {
     let mcp = s.racine.join("cfg/yaide/mcp.json");
     std::fs::create_dir_all(mcp.parent().unwrap()).unwrap();
     std::fs::write(&mcp, r#"{"mcpServers":{"echo":{"command":"node"}}}"#).unwrap();
-    laisser_voir();
+    attendre_passes(&s, 2);
     assert_eq!(agent(&s, "Relecteur", configuration()).code, 200);
-    laisser_voir();
+    attendre_passes(&s, 2);
     std::fs::write(&mcp, "{pas du json").unwrap();
     let l = attendre_conversations(&s, 1);
     let t = texte_conv(&s, &l[0]);
@@ -1412,7 +1430,7 @@ fn REQ173_AC1_debut_puis_fin_avec_le_texte_de_l_evenement() {
         agent(&s, "Relecteur", json!([fichier("docs/a.md")])).code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     let avant = journal(&s, None)["numero"].as_u64().unwrap();
     ecrire(&s, "docs/a.md", "1");
     // Le début est écrit pendant le tour ; la porte s'ouvre ensuite.
@@ -1445,13 +1463,13 @@ fn REQ173_AC2_erreur_du_provider_puis_arreter_finissent_en_erreur() {
         agent(&s, "Relecteur", json!([fichier("docs/a.md")])).code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
     let l = attendre_journal(&s, 2);
     assert_eq!(sortes(&l, "Relecteur"), ["debut", "erreur"]);
     assert_eq!(l[1]["evenement"], "fichier `docs/a.md` créé");
     // Tour arrêté par « Arrêter ».
-    std::thread::sleep(Duration::from_millis(400));
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "2");
     let l = attendre_journal(&s, 3);
     assert_eq!(l[2]["sorte"], "debut");
@@ -1466,7 +1484,7 @@ fn REQ173_AC2_erreur_du_provider_puis_arreter_finissent_en_erreur() {
     let l = attendre_journal(&s, 4);
     assert_eq!(l[3]["sorte"], "erreur");
     assert_eq!(l[3]["evenement"], "fichier `docs/a.md` modifié");
-    std::thread::sleep(Duration::from_millis(500));
+    attendre_passes(&s, 2);
     assert_eq!(attendre_journal(&s, 4).len(), 4);
 }
 
@@ -1479,10 +1497,10 @@ fn REQ173_AC3_un_refus_est_une_seule_entree_avec_sa_phrase() {
         agent(&s, "Relecteur", json!([fichier("docs/a.md")])).code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
     let l = attendre_journal(&s, 1);
-    std::thread::sleep(Duration::from_millis(800));
+    attendre_passes(&s, 2);
     let l2 = attendre_journal(&s, 1);
     assert_eq!(l.len(), 1);
     assert_eq!(l2.len(), 1, "{l2:?}");
@@ -1503,7 +1521,7 @@ fn REQ173_AC4_deux_agents_et_evenement_dossier() {
     let d = json!([{ "type": "dossier", "chemin": "docs" }]);
     assert_eq!(agent(&s, "Relecteur", d.clone()).code, 200);
     assert_eq!(agent(&s, "Testeur", d).code, 200);
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
     let l = attendre_journal(&s, 4);
     for nom in ["Relecteur", "Testeur"] {
@@ -1521,7 +1539,7 @@ fn REQ173_AC4_evenement_long_coupe_a_80_caracteres() {
     configurer(&s, &adresse, true);
     let nom = format!("docs/{}.md", "é".repeat(100));
     assert_eq!(agent(&s, "Relecteur", json!([fichier(&nom)])).code, 200);
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, &nom, "1");
     let l = attendre_journal(&s, 1);
     let e = l[0]["evenement"].as_str().unwrap();
@@ -1543,7 +1561,7 @@ fn REQ173_AC5_reponse_de_l_utilisateur_et_conversation_ouverte_sans_entree() {
     let j = journal(&s, None);
     assert_eq!(j["numero"], 0);
     assert_eq!(j["entrees"].as_array().unwrap().len(), 0);
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
     attendre_journal(&s, 2);
     let id = conversations(&s)[0]["id"].as_str().unwrap().to_string();
@@ -1566,7 +1584,7 @@ fn REQ173_AC5_reponse_de_l_utilisateur_et_conversation_ouverte_sans_entree() {
     );
     let id2 = r.json()["conversation"].as_str().unwrap().to_string();
     attendre_fin(&s, &id2);
-    std::thread::sleep(Duration::from_millis(500));
+    attendre_passes(&s, 2);
     assert_eq!(attendre_journal(&s, 2).len(), 2);
 }
 
@@ -1610,12 +1628,12 @@ fn REQ186_AC3_un_tour_declenche_ecrit_une_ligne_de_debut_et_une_de_fin_une_seule
         agent(&s, "Relecteur", json!([fichier("docs/a.md")])).code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
     attendre_ligne(&s, "Relecteur démarre : fichier `docs/a.md` créé.");
     porte.store(true, std::sync::atomic::Ordering::SeqCst);
     let l = attendre_ligne(&s, "Relecteur a terminé : fichier `docs/a.md` créé.");
-    std::thread::sleep(Duration::from_millis(600));
+    attendre_passes(&s, 2);
     let l2 = lignes_des_logs(&s);
     assert_eq!(l, l2, "aucune ligne en double");
     let info = |t: &str| {
@@ -1636,7 +1654,7 @@ fn REQ186_AC3_AC5_fin_sur_une_erreur_du_provider_ecrit_deux_lignes_erreur_sans_l
         agent(&s, "Relecteur", json!([fichier("docs/a.md")])).code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
     let l = attendre_ligne(
         &s,
@@ -1667,7 +1685,7 @@ fn REQ186_AC3_un_refus_ecrit_une_ligne_erreur_au_texte_du_toast() {
         agent(&s, "Relecteur", json!([fichier("docs/a.md")])).code,
         200
     );
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "docs/a.md", "1");
     let t = "Relecteur n'a pas pu démarrer : Aucune clé pour OpenAI. Ajoutez-la avec Ctrl+P, puis > Providers LLM.";
     let l = attendre_ligne(&s, t);
@@ -1852,8 +1870,8 @@ fn REQ215_AC4_son_propre_ecrit_pendant_le_tour_ne_declenche_pas_d_autre_conversa
         200
     );
     assert_eq!(agent(&s, "Sonde", json!([fichier("sonde.txt")])).code, 200);
-    // Premier regard : aucun signal côté serveur, la pause reste.
-    laisser_voir();
+    // Premier regard : deux passes finies.
+    attendre_passes(&s, 2);
     ecrire(&s, "suivi.jkbn", &kb(&[("card1", "col2", "Écrire la doc")]));
     let id = attendre_hors_sonde(&s, 1)[0]["id"]
         .as_str()
@@ -1861,12 +1879,12 @@ fn REQ215_AC4_son_propre_ecrit_pendant_le_tour_ne_declenche_pas_d_autre_conversa
         .to_string();
     assert_eq!(lire_conv(&s, &id)["enCours"], true);
     // Le tour écrit lui-même le kanban, deux fois.
-    // Les pauses laissent chaque écrit être vu pendant le tour retenu : un témoin ne peut pas
-    // passer avant la fin de ce tour (une sonde pendant un tour est ignorée), elles restent.
+    // Deux passes laissent chaque écrit être vu pendant le tour retenu : un témoin ne peut pas
+    // passer avant la fin de ce tour (une sonde pendant un tour est ignorée).
     ecrire(&s, "suivi.jkbn", &kb(&DEPART));
-    laisser_voir();
+    attendre_passes(&s, 2);
     ecrire(&s, "suivi.jkbn", &kb(&[("card9", "col1", "Pendant")]));
-    laisser_voir();
+    attendre_passes(&s, 2);
     porte.store(true, std::sync::atomic::Ordering::SeqCst);
     attendre_fin(&s, &id);
     // La sonde passe après les vérifications des écrits du tour : rien d'autre n'est parti.

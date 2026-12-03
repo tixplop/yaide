@@ -2789,6 +2789,9 @@ pub async fn servir(
                 &surveillance.agents,
                 &surveillance.agent,
             );
+            if trace_passes_depuis(std::env::var("YAIDE_TRACE_PASSES").ok().as_deref()) {
+                println!("Passe de surveillance finie");
+            }
             tokio::time::sleep(intervalle_verification()).await;
         }
     });
@@ -3024,9 +3027,14 @@ fn intervalle_depuis(valeur: Option<&str>) -> std::time::Duration {
     }
 }
 
+/// `YAIDE_TRACE_PASSES=1` (variable de test) : la surveillance écrit une ligne à la fin de chaque passe.
+fn trace_passes_depuis(valeur: Option<&str>) -> bool {
+    valeur == Some("1")
+}
+
 #[cfg(test)]
 mod tests_intervalle {
-    use super::intervalle_depuis;
+    use super::{intervalle_depuis, trace_passes_depuis};
     use std::time::Duration;
 
     #[test]
@@ -3035,5 +3043,13 @@ mod tests_intervalle {
         assert_eq!(intervalle_depuis(Some("abc")), Duration::from_secs(3));
         assert_eq!(intervalle_depuis(Some("")), Duration::from_secs(3));
         assert_eq!(intervalle_depuis(Some("200")), Duration::from_millis(200));
+    }
+
+    #[test]
+    fn trace_des_passes_seulement_si_la_variable_vaut_1() {
+        assert!(trace_passes_depuis(Some("1")));
+        assert!(!trace_passes_depuis(None));
+        assert!(!trace_passes_depuis(Some("")));
+        assert!(!trace_passes_depuis(Some("oui")));
     }
 }
