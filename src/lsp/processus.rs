@@ -536,6 +536,7 @@ impl Gestionnaire {
         } else {
             (chemin, serveur.args.iter().map(OsString::from).collect())
         };
+        let lance = programme.clone();
         let mut commande = Command::new(programme);
         commande
             .args(args)
@@ -552,7 +553,9 @@ impl Gestionnaire {
             .process_group(0)
             .kill_on_drop(true)
             .spawn()
-            .map_err(|e| ErreurLancement::Systeme(format!("{} : {e}", serveur.programme)))?;
+            .map_err(|e| {
+                ErreurLancement::Systeme(raison_de_lancement(serveur.programme, &lance, &e))
+            })?;
         let pgid = enfant.id().unwrap_or(0) as i32;
         let mut stdin = enfant.stdin.take().expect("entrée du processus");
         let mut stdout = enfant.stdout.take().expect("sortie du processus");
@@ -661,10 +664,47 @@ impl Gestionnaire {
     }
 }
 
+/// La raison d'un échec de lancement : un programme présent dont `spawn` dit « introuvable » manque
+/// de son interpréteur ou d'une bibliothèque.
+fn raison_de_lancement(programme: &str, chemin: &Path, e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound && chemin.is_file() {
+        format!(
+            "{programme} : le programme existe mais son interpréteur ou une bibliothèque est introuvable ({})",
+            chemin.display()
+        )
+    } else {
+        format!("{programme} : {e}")
+    }
+}
+
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn REQ223_AC10_interpreteur_introuvable_est_dit() {
+        use std::os::unix::fs::PermissionsExt;
+        let dossier = std::env::temp_dir().join(format!("interp-{}", std::process::id()));
+        std::fs::create_dir_all(&dossier).unwrap();
+        let script = dossier.join("serveur");
+        std::fs::write(&script, "#!/inexistant/interprete\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let e = std::process::Command::new(&script).spawn().unwrap_err();
+        assert_eq!(
+            raison_de_lancement("rust-analyzer", &script, &e),
+            format!(
+                "rust-analyzer : le programme existe mais son interpréteur ou une bibliothèque est introuvable ({})",
+                script.display()
+            )
+        );
+        let refus = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            raison_de_lancement("rust-analyzer", &script, &refus),
+            format!("rust-analyzer : {refus}")
+        );
+        let _ = std::fs::remove_dir_all(&dossier);
+    }
 
     #[test]
     fn serveur_par_extension() {

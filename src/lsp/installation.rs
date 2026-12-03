@@ -38,6 +38,17 @@ pub struct Entree {
     pub go: Option<String>,
 }
 
+/// La source d'une entrée, écrite dans `.source` : son adresse, sinon ses paquets npm, sinon son paquet go.
+fn source(entree: &Entree) -> String {
+    if !entree.url.is_empty() {
+        entree.url.clone()
+    } else if !entree.npm.is_empty() {
+        entree.npm.join(" ")
+    } else {
+        entree.go.clone().unwrap_or_default()
+    }
+}
+
 /// Pourquoi une installation a échoué : le programme (peut être un programme requis) et la raison.
 pub struct EchecInstallation {
     pub programme: String,
@@ -63,8 +74,8 @@ fn table_fixee() -> Vec<Entree> {
     vec![
         archive(
             "rust-analyzer",
-            "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-30/rust-analyzer-x86_64-unknown-linux-musl.gz",
-            "d251baae7b884360a6c0b40c9c1b15292936686c06183624a26b1742c9bd7f2a",
+            "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-30/rust-analyzer-x86_64-unknown-linux-gnu.gz",
+            "15adb90cfe2abc96b96806de31f644e3230cc47e632c3da9af1912d0f53f1ba7",
             "rust-analyzer",
         ),
         archive(
@@ -181,11 +192,12 @@ impl Installateur {
 
     /// L'exécutable de `nom` déjà installé dans `lsp/` du dossier de configuration.
     pub fn installe(&self, nom: &str) -> Option<PathBuf> {
-        let chemin = self
-            .config
-            .join("lsp")
-            .join(nom)
-            .join(&self.entree(nom)?.executable);
+        let entree = self.entree(nom)?;
+        let dossier = self.config.join("lsp").join(nom);
+        if std::fs::read_to_string(dossier.join(".source")).ok()? != source(entree) {
+            return None;
+        }
+        let chemin = dossier.join(&entree.executable);
         crate::shells::executable_dans(
             [chemin.parent()?.to_path_buf()],
             chemin.file_name()?.to_str()?,
@@ -364,6 +376,7 @@ impl Installateur {
                 .await
                 .map_err(|e| e.to_string())??;
         }
+        std::fs::write(contenu.join(".source"), source(entree)).map_err(|e| e.to_string())?;
         let destination = lsp.join(&entree.nom);
         let _ = std::fs::remove_dir_all(&destination);
         std::fs::rename(&contenu, &destination).map_err(|e| e.to_string())
@@ -534,6 +547,7 @@ fn ouvrir(archive: &Path, url: &str, dossier: &Path, executable: &str) -> Result
 }
 
 #[cfg(test)]
+#[allow(non_snake_case)]
 mod tests {
     use super::*;
 
@@ -547,8 +561,53 @@ mod tests {
         assert_eq!(adresse(&e, None), e.url);
         assert_eq!(
             adresse(&e, Some("http://127.0.0.1:9/x/")),
-            "http://127.0.0.1:9/x/rust-analyzer-x86_64-unknown-linux-musl.gz"
+            "http://127.0.0.1:9/x/rust-analyzer-x86_64-unknown-linux-gnu.gz"
         );
+    }
+
+    #[test]
+    fn REQ224_AC12_rust_analyzer_vise_le_build_gnu() {
+        let e = entree();
+        assert_eq!(e.nom, "rust-analyzer");
+        assert_eq!(
+            e.url,
+            "https://github.com/rust-lang/rust-analyzer/releases/download/2026-11-30/rust-analyzer-x86_64-unknown-linux-gnu.gz"
+        );
+        assert_eq!(
+            e.somme,
+            "15adb90cfe2abc96b96806de31f644e3230cc47e632c3da9af1912d0f53f1ba7"
+        );
+        assert_eq!(e.executable, "rust-analyzer");
+    }
+
+    #[test]
+    fn REQ224_AC13_installe_exige_la_marque_source() {
+        use std::os::unix::fs::PermissionsExt;
+        let config = std::env::temp_dir().join(format!("source-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&config);
+        let dossier = config.join("lsp/rust-analyzer");
+        std::fs::create_dir_all(&dossier).unwrap();
+        let exe = dossier.join("rust-analyzer");
+        std::fs::write(&exe, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let inst = Installateur::new(Arc::new(Journal::default()), config.clone());
+        assert_eq!(inst.installe("rust-analyzer"), None);
+        std::fs::write(dossier.join(".source"), "autre").unwrap();
+        assert_eq!(inst.installe("rust-analyzer"), None);
+        std::fs::write(dossier.join(".source"), source(&entree())).unwrap();
+        assert_eq!(inst.installe("rust-analyzer"), Some(exe));
+        let _ = std::fs::remove_dir_all(&config);
+        let npm = Entree {
+            npm: vec!["a@1".into(), "b@2".into()],
+            ..Default::default()
+        };
+        assert_eq!(source(&npm), "a@1 b@2");
+        let go = Entree {
+            go: Some("x.y/z@v1".into()),
+            ..Default::default()
+        };
+        assert_eq!(source(&go), "x.y/z@v1");
     }
 
     #[test]
