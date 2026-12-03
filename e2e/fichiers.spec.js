@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { depotExemple, lancerYaide, ouvrirYaide, nomLigne, saisir, survoler, lacher, retarder } from "./aides.js";
+import { depotExemple, lancerYaide, ouvrirYaide, nomLigne, ouvrirPourEcrire, saisir, survoler, lacher, retarder } from "./aides.js";
 
 let yaide;
 test.afterEach(async () => {
@@ -294,7 +294,7 @@ test("REQ009_AC4_AC6_AC7_REQ010_AC1_AC2_AC4_AC5_groupe_noms_pris_F2_erreurs_et_s
     await page.keyboard.press("Escape");
   });
   await test.step("REQ009_AC6_F2_champ_rempli_Echap_rend_le_focus_a_la_ligne", async () => {
-    await ligne(page, "notes.txt").click();
+    await ouvrirPourEcrire(page, "notes.txt");
     // Le clic ouvre le fichier : l'éditeur prend le focus à la fin de la lecture. Le rendre à la ligne avant, il le reprendrait.
     await expect(page.getByRole("textbox", { name: "Éditeur notes.txt" })).toBeFocused();
     await ligne(page, "notes.txt").focus();
@@ -365,7 +365,7 @@ test("REQ034_AC2_AC3_AC16_AC19_REQ049_AC2_AC9_AC12_menu_du_projet_nouveau_depuis
   await ouvrir(page);
   await test.step("REQ034_AC2_AC19_partie_vide_menu_du_projet_sans_changer_la_selection_ni_remplir_le_chemin", async () => {
     await ligne(page, "src").click();
-    await ligne(page, "main.rs").click();
+    await ouvrirPourEcrire(page, "main.rs");
     await expect(page.locator(".cm-content")).toBeFocused(); // la lecture du fichier est finie : elle ne prendra plus le focus au menu
     await clicVide(page);
     const m = menu(page, "Actions sur le projet");
@@ -555,7 +555,7 @@ test("REQ034_AC12_REQ050_AC12_REQ009_AC9_AC10_groupe_avec_shell_menu_depot_et_en
     }
   });
   await test.step("REQ050_AC12_depot_sur_editeur_et_shell_n_insere_rien", async () => {
-    await ligne(page, "a.txt").click();
+    await ouvrirPourEcrire(page, "a.txt");
     const editeur = page.getByRole("textbox", { name: "Éditeur a.txt" });
     await expect(editeur).toBeFocused();
     await saisir(page, ligne(page, "b.txt"));

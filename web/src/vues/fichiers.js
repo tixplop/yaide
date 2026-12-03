@@ -360,23 +360,23 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
   function activer(id) {
     if (id.startsWith(FACTICE)) return;
     choisir(id);
-    if (!types.get(id)) return ouvrirFichier(id);
+    if (!types.get(id)) return ouvrirFichier(id, false, clicEnCours);
     if (!ouverts.has(id) || dossiers.get(id)?.etat === "erreur") deplier(id);
     else replier(id);
   }
 
   /** `nouveau` : le fichier vient d'être créé par « Nouveau kanban » (le focus va sur « Ajouter une colonne »). */
-  async function ouvrirFichier(chemin, nouveau = false) {
+  async function ouvrirFichier(chemin, nouveau = false, sansFocus = false) {
     const nom = nomDe(chemin);
     const geste = surLecture(true);
     if (estImage(chemin)) {
-      await surOuvrir({ chemin, geste });
+      await surOuvrir({ chemin, geste, sansFocus });
       return surLecture(false);
     }
     const r = await lireFichier(chemin);
     if (detruit) return;
     if (r.contenu !== undefined) {
-      surOuvrir({ chemin, contenu: r.contenu, version: r.version, geste, nouveau });
+      surOuvrir({ chemin, contenu: r.contenu, version: r.version, geste, nouveau, sansFocus });
       return surLecture(false);
     }
     let texte;
@@ -399,6 +399,10 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
     },
     true,
   );
+  // Un clic sur une ligne ouvre le fichier sans lui donner le focus (REQ-008, AC-008-10) ; Entrée, elle, le met dans l'éditeur.
+  let clicEnCours = false;
+  zoneArbre.addEventListener("click", () => (clicEnCours = true), true);
+  zoneArbre.addEventListener("click", () => (clicEnCours = false));
   zoneArbre.addEventListener("focusin", (e) => {
     if (sansSelection || pointeur || enGlisse || selection.length > 0) return;
     const chemin = e.target.closest?.("[data-chemin]")?.dataset.chemin;

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
+import { vueEditeur } from "./editeur.js";
 import { vueFichiers } from "./fichiers.js";
 
 const tokens = readFileSync("web/src/ui/tokens.css", "utf8");
@@ -17,6 +18,8 @@ afterEach(async () => {
   vi.restoreAllMocks();
   document.body.replaceChildren();
 });
+
+Range.prototype.getClientRects ??= () => [];
 
 // jsdom n'a pas `Blob.arrayBuffer` : les navigateurs l'ont
 Blob.prototype.arrayBuffer ??= function () {
@@ -86,6 +89,9 @@ async function monter(disque, options = {}) {
       const r = await disque.windows?.(chemins);
       if (r?.status) return { ok: false, status: r.status, json: async () => r.corps };
       return { ok: true, status: 200, json: async () => ({ wsl: r?.wsl ?? true }) };
+    }
+    if (disque.contenus && url.startsWith("/api/fichier?")) {
+      return { ok: true, status: 200, headers: new Headers({ "x-version": "1" }), text: async () => disque.contenus[chemin] ?? "" };
     }
     const v = disque[chemin];
     if (disque.coupure) throw new TypeError("réseau");
@@ -1349,7 +1355,7 @@ test("REQ008_AC1_REQ120_AC1_une_image_s_ouvre_sans_lecture_du_fichier", async ()
   const avant = appels.length;
   ligne(vue, "PHOTO.JPG").click();
   await attendre();
-  expect(surOuvrir).toHaveBeenCalledWith({ chemin: "PHOTO.JPG", geste: 5 });
+  expect(surOuvrir).toHaveBeenCalledWith({ chemin: "PHOTO.JPG", geste: 5, sansFocus: true });
   expect(appels.slice(avant).some((u) => String(u).includes("/api/fichier?"))).toBe(false);
   expect(surLecture).toHaveBeenLastCalledWith(false);
   expect(vue.corps.ownerDocument.querySelector("[role=alert]")).toBeNull();
@@ -2409,4 +2415,93 @@ test("REQ203_AC11_Espace_puis_Entree_changent_l_etat_sans_toucher_l_arbre_ni_mes
   expect(choisies(vue)).toEqual(["README.md"]);
   expect(ligne(vue, "src").getAttribute("aria-expanded")).toBe("false");
   expect(dire).not.toHaveBeenCalled();
+});
+
+// ---- REQ-008 AC-6, AC-8, AC-10 : un clic sur une ligne garde le focus sur la ligne ----
+
+/** Panneau Fichiers branché sur un vrai éditeur ; `contenus` : texte des fichiers lus. */
+async function monterAvecEditeur(disque) {
+  const e = vueEditeur({ dire: vi.fn(), surActif: vi.fn() });
+  const m = await monter(disque, { surOuvrir: e.ouvrir, surLecture: e.lecture });
+  e.lecture(false);
+  document.body.append(e.fil, e.barre, e.code);
+  return { ...m, e };
+}
+const texteEditeur = (e) => e.code.querySelector(".zone-code").vue.state.doc.toString();
+const ongletActif = () => document.querySelector("[role=tab][aria-selected=true]")?.getAttribute("aria-label");
+const dansEditeur = (e) => e.code.contains(document.activeElement);
+
+test("REQ008_AC10_AC6_clic_sur_une_ligne_garde_le_focus_sur_la_ligne_suppr_ouvre_le_dialogue_entree_va_dans_l_editeur", async () => {
+  const disque = { "": [f("main.rs"), f("README.md"), f("logo.png")], contenus: { "main.rs": "fn main() {}", "README.md": "# r" } };
+  const { vue, e } = await monterAvecEditeur(disque);
+  e.ouvrir({ chemin: "main.rs", contenu: "fn main() {}", version: "1" });
+  expect(dansEditeur(e)).toBe(true);
+  ligne(vue, "README.md").click();
+  await attendre();
+  await attendre();
+  expect(ongletActif()).toMatch(/^README\.md/);
+  expect(document.activeElement).toBe(ligne(vue, "README.md"));
+  touche(vue, "README.md", "Delete");
+  expect(document.querySelector("dialog[open]").textContent).toContain("Supprimer README.md ?");
+  document.querySelector("dialog[open]").close?.();
+  e.activer?.("main.rs");
+  expect(texteEditeur(e)).toBe("fn main() {}");
+  // Un fichier déjà ouvert : même focus.
+  ligne(vue, "main.rs").click();
+  await attendre();
+  await attendre();
+  expect(ongletActif()).toMatch(/^main\.rs/);
+  expect(document.activeElement).toBe(ligne(vue, "main.rs"));
+  // Une image.
+  ligne(vue, "logo.png").click();
+  await attendre();
+  await attendre();
+  expect(ongletActif()).toMatch(/^logo\.png/);
+  expect(document.activeElement).toBe(ligne(vue, "logo.png"));
+  // Entrée met le focus dans l'éditeur.
+  touche(vue, "README.md", "Enter");
+  await attendre();
+  await attendre();
+  expect(ongletActif()).toMatch(/^README\.md/);
+  expect(dansEditeur(e)).toBe(true);
+});
+
+test("REQ008_AC8_la_lecture_tardive_du_premier_clic_laisse_le_focus_sur_la_derniere_ligne", async () => {
+  let rendre;
+  const disque = {
+    "": [f("README.md"), f("a.txt")],
+    contenus: { "README.md": "# r", "a.txt": "a" },
+    attente: (url) => (String(url).includes("README.md") ? new Promise((r) => (rendre = r)) : undefined),
+  };
+  const { vue, e } = await monterAvecEditeur(disque);
+  ligne(vue, "README.md").click();
+  await attendre();
+  ligne(vue, "a.txt").click();
+  await attendre();
+  await attendre();
+  rendre();
+  await attendre();
+  await attendre();
+  expect([...document.querySelectorAll("[role=tab]")].map((t) => t.getAttribute("aria-label")).length).toBe(2);
+  expect(ongletActif()).toMatch(/^a\.txt/);
+  expect(document.activeElement).toBe(ligne(vue, "a.txt"));
+  expect(dansEditeur(e)).toBe(false);
+});
+
+test("REQ008_AC10_lecture_tardive_apres_un_ctrl_clic_le_focus_reste_sur_la_ligne_du_ctrl_clic", async () => {
+  let rendre;
+  const disque = {
+    "": [f("a.txt"), f("b.txt")],
+    contenus: { "a.txt": "a" },
+    attente: (url) => (String(url).includes("a.txt") ? new Promise((r) => (rendre = r)) : undefined),
+  };
+  const { vue } = await monterAvecEditeur(disque);
+  ligne(vue, "a.txt").click();
+  await attendre();
+  ctrl(vue, "b.txt");
+  ligne(vue, "b.txt").focus();
+  rendre();
+  await attendre();
+  await attendre();
+  expect(document.activeElement).toBe(ligne(vue, "b.txt"));
 });

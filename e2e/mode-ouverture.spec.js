@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { depotExemple, lancerYaide, ouvrirYaide, nomLigne } from "./aides.js";
+import { depotExemple, lancerYaide, ouvrirYaide, nomLigne, ouvrirPourEcrire } from "./aides.js";
 
 let yaide;
 test.afterEach(async () => {
@@ -52,7 +52,7 @@ async function ouvrirDossier(page, nom) {
 }
 async function ouvrirParRacine(page) {
   await ouvrirDossier(page, "src");
-  await ligne(page, "main.rs").click();
+  await ouvrirPourEcrire(page, "main.rs");
   await expect(editeur(page, "main.rs")).toBeFocused();
 }
 async function ouvrirIndexRapide(page) {
@@ -77,7 +77,7 @@ test("REQ083_AC1_AC7_AC9_P053_ouvrir_une_note_et_une_page", async ({ page, brows
   await ouvrirParRacine(page);
 
   // Étape 1 : README.md s'ouvre en mode hybride (AC-083-1, AC-083-6).
-  await ligne(page, "README.md").click();
+  await ouvrirPourEcrire(page, "README.md");
   await expect(editeur(page, "README.md")).toBeFocused();
   await expect(hybride(page)).toHaveAttribute("aria-pressed", "true");
   await expect(apercu(page)).toHaveAttribute("aria-pressed", "false");
@@ -255,7 +255,7 @@ test("REQ083_AC6_AC8_premier_affichage_sans_bascule", async ({ page, browserName
       }
     }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label", "class"] });
   });
-  await ligne(page, "README.md").click();
+  await ouvrirPourEcrire(page, "README.md");
   await expect(editeur(page, "README.md")).toBeFocused();
   await ouvrirDossier(page, "site");
   await ligne(page, "index.html").click();

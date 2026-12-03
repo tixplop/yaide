@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, avancer } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, ouvrirPourEcrire, avancer } from "./aides.js";
 import { lancerRelais } from "./relais.js";
 
 // P-096 : parcours d'un whiteboard dans le navigateur.
@@ -589,7 +589,7 @@ test("REQ154_parcours_P114_P119_AC154_14_AC154_19_AC154_20_AC154_21_AC154_22_AC1
     await page.setViewportSize({ width: 1280, height: 800 });
     await ouvrirYaide(page, relais.origine, "mdp", { shell: false });
     await ligne(page, "docs").click();
-    await ligne(page, "plan.jdiag").click();
+    await ouvrirPourEcrire(page, "plan.jdiag");
     const surface = page.getByRole("application", { name: "plan.jdiag" });
     await expect(surface).toBeFocused();
     const alerte = page.locator('.ya-toast[data-cause^="whiteboard:"]');
@@ -692,7 +692,7 @@ test("REQ154_parcours_P114_P119_AC154_14_AC154_19_AC154_20_AC154_21_AC154_22_AC1
     await expect(point).toHaveCount(0);
 
     // P-119 : l'organigramme copié dans guide.md, collé en dessin seul pendant une coupure.
-    await ligne(page, "guide.md").click();
+    await ouvrirPourEcrire(page, "guide.md");
     const editeur = page.getByRole("textbox", { name: "Éditeur guide.md" });
     await expect(editeur).toBeFocused();
     const dessin = page.locator(".cm-content:visible").getByRole("img", { name: "Diagramme" });
@@ -703,7 +703,7 @@ test("REQ154_parcours_P114_P119_AC154_14_AC154_19_AC154_20_AC154_21_AC154_22_AC1
     await page.keyboard.press("Home");
     for (let i = 0; i < 6; i++) await page.keyboard.press("Shift+ArrowDown");
     await page.keyboard.press("Control+c");
-    await ligne(page, "flux.jdiag").click();
+    await ouvrirPourEcrire(page, "flux.jdiag");
     const surface2 = page.getByRole("application", { name: "flux.jdiag" });
     await expect(surface2).toBeFocused();
     await relais.couper();
@@ -775,7 +775,7 @@ test("REQ156_AC8_parcours_P117", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
     await ligne(page, "docs").click();
-    await ligne(page, "plan.jdiag").click();
+    await ouvrirPourEcrire(page, "plan.jdiag");
     const surface = page.getByRole("application", { name: "plan.jdiag" });
     await expect(surface).toBeFocused();
     // Étapes 1 et 2 : le dialogue au clavier (Fin, Gauche, Entrée) choisit « Point ».
@@ -866,7 +866,7 @@ test("REQ155_parcours_P115_P116_AC155_1_AC155_2_AC155_3_AC155_5_AC155_7_AC155_8"
     await page.setViewportSize({ width: 1280, height: 800 });
     await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
     await ligne(page, "docs").click();
-    await ligne(page, "plan.jdiag").click();
+    await ouvrirPourEcrire(page, "plan.jdiag");
     const surface = page.getByRole("application", { name: "plan.jdiag" });
     await expect(surface).toBeFocused();
     // AC-155-7 : whiteboards en clair, Yaide en sombre.
@@ -1057,7 +1057,7 @@ test("REQ161_AC9_AC10_parcours_P125_recherche_whiteboard", async ({ page }) => {
   try {
     await page.setViewportSize({ width: 1280, height: 800 });
     await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
-    await ligne(page, "plan.jdiag").click();
+    await ouvrirPourEcrire(page, "plan.jdiag");
     const surface = page.getByRole("application", { name: "plan.jdiag" });
     await expect(surface).toBeFocused();
     const zone = page.locator(".ya-tableau-zone").locator("visible=true").first();

@@ -1469,7 +1469,7 @@ test("REQ115_AC10_markdown_illisible_donne_un_bandeau_alerte_ferme_sans_focus_de
   expect(autres).toEqual([]);
   expect(bandeau.closest(".ya-toasts")).not.toBeNull();
   expect(bandeau.querySelector(".message-texte").textContent).toBe(TEXTE_MD);
-  ligne(vue, "main.rs").click();
+  ligne(vue, "main.rs").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(vue.querySelector(".cm-content")).not.toBeNull());
   expect(bandeau.contains(document.activeElement)).toBe(false);
   expect(document.activeElement.closest(".cm-content")).not.toBeNull();
@@ -1662,7 +1662,7 @@ async function ctrlSSurNotes(options) {
   }));
   const { vue } = monter(options);
   await vi.waitFor(() => expect(ligne(vue, "notes.md")).toBeTruthy());
-  ligne(vue, "notes.md").click();
+  ligne(vue, "notes.md").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); // Entrée : le focus va dans l'éditeur (AC-008-6)
   await vi.waitFor(() => expect(vue.querySelector(".zone-code")?.vue?.state.doc.toString()).toBe("abc"));
   vue.querySelector(".zone-code").vue.dispatch({ changes: { from: 0, insert: "X" } });
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true }));

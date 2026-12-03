@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, ouvrirPourEcrire } from "./aides.js";
 
 // P-090 et P-091 : parcours dans le navigateur.
 const ecrire = (dossier, f, contenu) => {
@@ -109,7 +109,7 @@ test("REQ122_AC1_AC2_AC3_AC4_AC6_AC8_AC9_REQ152_AC1_AC3_AC5_AC6_AC8_AC9_AC10_AC1
     const bouton = page.getByRole("button", { name: "Aperçu", exact: true });
     const editeur = (nom) => page.getByRole("textbox", { name: `Éditeur ${nom}` });
     const ouvrir = async (nom) => {
-      await ligne(page, nom).click();
+      await ouvrirPourEcrire(page, nom);
       await expect(editeur(nom)).toBeFocused();
       if ((await bouton.getAttribute("aria-pressed")) !== "true") await bouton.click();
     };
@@ -120,7 +120,7 @@ test("REQ122_AC1_AC2_AC3_AC4_AC6_AC8_AC9_REQ152_AC1_AC3_AC5_AC6_AC8_AC9_AC10_AC1
     const numeros = async () => (await page.locator(".cm-lineNumbers:visible .cm-gutterElement").allTextContents()).slice(1).map((t) => t.trim()).filter((t) => /^\d+$/.test(t));
     const numero = (n) => page.locator(".cm-lineNumbers:visible .cm-gutterElement").filter({ hasText: new RegExp(`^${n}$`) });
     const onglet = page.locator("[role=tab][data-modifie]");
-    await ligne(page, "architecture.md").click();
+    await ouvrirPourEcrire(page, "architecture.md");
     await expect(editeur("architecture.md")).toBeFocused();
     await expect(page.getByRole("button", { name: "Mode hybride", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(bouton).toHaveAttribute("aria-pressed", "false");
@@ -331,7 +331,7 @@ test("REQ123_AC1_AC2_AC4_AC7_AC8_parcours_P091_fichier_mmd", async ({ page }) =>
     const img = apercu.locator("img");
 
     // AC-123-1 et AC-123-7 : ouverture, aperçu affiché, même largeur que l'éditeur, focus et barre d'état.
-    await ligne(page, "deploiement.mmd").click();
+    await ouvrirPourEcrire(page, "deploiement.mmd");
     const editeur = page.getByRole("textbox", { name: "Éditeur deploiement.mmd" });
     await expect(editeur).toBeFocused();
     await expect(page.getByRole("button", { name: "Aperçu", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -368,7 +368,7 @@ test("REQ123_AC1_AC2_AC4_AC7_AC8_parcours_P091_fichier_mmd", async ({ page }) =>
     };
     await verifier();
 
-    await ligne(page, "grand.mmd").click();
+    await ouvrirPourEcrire(page, "grand.mmd");
     await expect(page.getByRole("textbox", { name: "Éditeur grand.mmd" })).toBeFocused();
     await expect(img).toHaveAttribute("alt", "grand.mmd");
     await expect.poll(() => largeurNaturelle(img)).toBeGreaterThan(0);
@@ -379,7 +379,7 @@ test("REQ123_AC1_AC2_AC4_AC7_AC8_parcours_P091_fichier_mmd", async ({ page }) =>
     await verifier();
 
     // AC-123-4 : rien ne s'exécute, aucune requête externe, un clic n'ouvre rien.
-    await ligne(page, "actif.mmd").click();
+    await ouvrirPourEcrire(page, "actif.mmd");
     await expect(page.getByRole("textbox", { name: "Éditeur actif.mmd" })).toBeFocused();
     await expect(img).toHaveAttribute("alt", "actif.mmd");
     await expect.poll(() => largeurNaturelle(img)).toBeGreaterThan(0);

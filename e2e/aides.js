@@ -231,6 +231,13 @@ export function nomLigne(nom) {
   return new RegExp(`^${nom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(, [^,]+)*$`);
 }
 
+/** Ouvre un fichier pour y écrire (REQ-008) : un clic sur sa ligne garde le focus sur la ligne, Entrée le met dans l'éditeur. */
+export async function ouvrirPourEcrire(page, nom) {
+  const ligne = page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne(nom) }).last();
+  await ligne.click();
+  await ligne.press("Enter");
+}
+
 /** Attend deux images affichées : un événement envoyé en plus par le navigateur serait déjà arrivé. */
 export const deuxImages = (page) =>
   page.evaluate(() => new Promise((fin) => requestAnimationFrame(() => requestAnimationFrame(fin))));

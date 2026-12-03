@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { lancerRelais } from "./relais.js";
-import { depotExemple, lancerYaide, ouvrirYaide, nomLigne, avancer, retarder } from "./aides.js";
+import { depotExemple, lancerYaide, ouvrirYaide, nomLigne, ouvrirPourEcrire, avancer, retarder } from "./aides.js";
 
 let yaide;
 test.afterEach(async () => {
@@ -27,7 +27,7 @@ const onglet = (page, nom) => page.getByRole("tab", { name: nom });
 const editeur = (page, nom) => page.getByRole("textbox", { name: `Éditeur ${nom}` });
 const ouvrirMain = async (page) => {
   if ((await ligne(page, "src").getAttribute("aria-expanded")) !== "true") await ligne(page, "src").click();
-  await ligne(page, "main.rs").click();
+  await ouvrirPourEcrire(page, "main.rs");
   await expect(editeur(page, "main.rs")).toBeFocused();
 };
 /** Ferme les onglets de fichiers ouverts (les modifiés sont abandonnés, le disque ne change pas), pour qu'une étape reparte sans onglet. */
@@ -70,7 +70,7 @@ test("REQ008_AC1_AC2_AC6_REQ014_AC5_AC7_REQ013_AC6_groupe_avec_shell_ouverture_f
     await expect(page.locator(".cm-content")).toContainText('println!("salut")');
     await ligne(page, "a.txt").click();
     await expect(onglet(page, "a.txt")).toHaveAttribute("aria-selected", "true");
-    await ligne(page, "main.rs").click();
+    await ouvrirPourEcrire(page, "main.rs");
     await expect(onglet(page, "main.rs")).toHaveAttribute("aria-selected", "true");
     await expect(editeur(page, "main.rs")).toBeFocused();
     await expect(page.getByRole("tab")).toHaveCount(2 + 4 + 1); // fichiers + rail gauche (Fichiers, Recherche, Git, Problèmes ; l'agent est dans le rail droit) + shell 1
@@ -154,7 +154,7 @@ test("REQ011_AC1_AC3_AC7_AC8_REQ012_AC1_AC3_AC4_groupe_apercu_coloration_homonym
     expect(await couleur("fn")).not.toBe(base);
     const erreurs = [];
     page.on("pageerror", (e) => erreurs.push(e));
-    await ligne(page, "x.zzz").click();
+    await ouvrirPourEcrire(page, "x.zzz");
     await expect(editeur(page, "x.zzz")).toBeFocused();
     await expect(page.locator(".cm-content:visible")).toContainText("inconnu");
     expect(erreurs).toEqual([]);
@@ -177,7 +177,7 @@ test("REQ011_AC1_AC3_AC7_AC8_REQ012_AC1_AC3_AC4_groupe_apercu_coloration_homonym
   });
   await test.step("REQ011_AC7_tab_indente_dans_l_editeur", async () => {
     await fermerTout(page);
-    await ligne(page, "x.zzz").click();
+    await ouvrirPourEcrire(page, "x.zzz");
     await expect(editeur(page, "x.zzz")).toBeFocused();
     await page.keyboard.press("Control+Home");
     await page.keyboard.press("Tab");
@@ -381,7 +381,7 @@ test("REQ058_AC1_AC2_AC5_AC6_AC8_AC9_AC11_AC12_AC13_AC14_AC15_AC16_AC18_AC19_AC2
     await expect(vue().locator("#script")).toHaveText("Script de la page");
     expect(await vue().locator("#logo").evaluate((i) => i.naturalWidth)).toBeGreaterThan(0);
     await expect(cadre()).toHaveCSS("background-color", "rgb(255, 255, 255)");
-    await expect(onglet(page, /^index\.html/)).toBeFocused();
+    await expect(ligne(page, "index.html")).toBeFocused(); // AC-008-10 : le clic laisse le focus sur la ligne
     expect(await cadre().evaluate((f) => f.ownerDocument.activeElement === f)).toBe(false);
     await expect(page.locator("footer")).toContainText("Ln 1, Col 1");
     expect(dialogues).toEqual([]);
@@ -554,7 +554,7 @@ test("REQ014_REQ014_AC1_AC2_AC3_AC4_AC6_REQ009_AC2_AC8_REQ010_AC3_groupe_dialogu
       if (route.request().method() === "PUT" && retenues++ === 0) await retenu;
       await route.continue();
     });
-    await ligne(page, "a.txt").click();
+    await ouvrirPourEcrire(page, "a.txt");
     await expect(editeur(page, "a.txt")).toBeFocused();
     await taper(page, "a.txt", "b");
     await page.keyboard.press("Control+s"); // écriture de « ab », retenue
@@ -693,11 +693,11 @@ test("REQ008_AC7_AC8_REQ031_AC1_groupe_lectures_tardives_et_icone_de_fermeture",
     await ligne(page, "README.md").click();
     await ligne(page, "a.txt").click();
     await expect(onglet(page, "a.txt")).toHaveAttribute("aria-selected", "true");
-    await expect(editeur(page, "a.txt")).toBeFocused();
+    await expect(ligne(page, "a.txt")).toBeFocused(); // AC-008-8 : le focus reste sur la ligne du dernier clic
     liberer();
     await expect(onglet(page, "README.md")).toBeVisible();
     await expect(onglet(page, "a.txt")).toHaveAttribute("aria-selected", "true");
-    await expect(editeur(page, "a.txt")).toBeFocused();
+    await expect(ligne(page, "a.txt")).toBeFocused();
   });
   await test.step("REQ031_AC1_fermer_un_onglet_de_texte_par_une_icone_sans_title", async () => {
     await fermerTout(page);
@@ -719,7 +719,7 @@ test("REQ008_AC7_lecture_tardive_sans_onglet_actif_ouvre_quand_meme_le_fichier",
   liberer();
   await expect(onglet(page, "a.txt")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("Aucun fichier ouvert.")).toHaveCount(0);
-  await expect(editeur(page, "a.txt")).toBeFocused();
+  await expect(ligne(page, "notes.bin")).toBeFocused();
 });
 
 test("V002_chargement_pendant_la_lecture_et_pendant_la_restauration_jamais_aucun_fichier_ouvert", async ({ page }) => {
@@ -1144,7 +1144,7 @@ test("REQ118_AC1_AC5_AC8_AC11_parcours_87", async ({ page, browserName }) => {
   };
   await ligne(page, "donnees").click();
   await ligne(page, "plan.xml").click();
-  await ligne(page, "reglages.json").click();
+  await ouvrirPourEcrire(page, "reglages.json");
   await ouvrirMain(page);
   await onglet(page, "reglages.json").click();
   await expect(editeur(page, "reglages.json")).toBeFocused();

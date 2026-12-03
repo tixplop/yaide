@@ -1212,21 +1212,22 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     return o;
   }
 
-  async function ouvrirImage(chemin, geste) {
+  async function ouvrirImage(chemin, geste, sansFocus) {
     const jeton = await jetonApercu();
     if (detruit) return;
     if (!trouver(chemin)) creerImage(chemin, jeton);
-    suiteOuverture({ chemin, geste });
+    suiteOuverture({ chemin, geste, sansFocus });
   }
 
   /** `geste` : valeur rendue par `lecture(true)`. Sans valeur, l'ouverture est elle-même un geste. Une image ne se lit pas : `contenu` est absent, la suite est asynchrone. */
-  function ouvrir({ chemin, contenu, version, ligne, colonne, geste = ++dernierGeste, nouveau = false }) {
-    if (estImage(chemin) && !trouver(chemin)) return ouvrirImage(chemin, geste);
+  function ouvrir({ chemin, contenu, version, ligne, colonne, geste = ++dernierGeste, nouveau = false, sansFocus = false }) {
+    if (estImage(chemin) && !trouver(chemin)) return ouvrirImage(chemin, geste, sansFocus);
     if (!trouver(chemin)) creer({ chemin, contenu, version, hybride: avecHybride(chemin) && !estHtml(chemin), apercu: /\.(html?|svg|mmd)$/i.test(chemin) });
-    suiteOuverture({ chemin, ligne, colonne, geste, nouveau });
+    suiteOuverture({ chemin, ligne, colonne, geste, nouveau, sansFocus });
   }
 
-  function suiteOuverture({ chemin, ligne, colonne, geste, nouveau }) {
+  /** `sansFocus` : l'ouverture vient d'un clic sur une ligne de l'arbre, le focus reste sur la ligne (AC-008-10). */
+  function suiteOuverture({ chemin, ligne, colonne, geste, nouveau, sansFocus = false }) {
     if (geste !== dernierGeste && (actif === DIFF || trouver(actif))) {
       // Un geste plus récent a choisi un autre onglet : le fichier s'ouvre en arrière-plan.
       afficher();
@@ -1238,7 +1239,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (Number.isInteger(ligne) && !trouver(chemin).image && !trouver(chemin).whiteboard && !trouver(chemin).kanban) trouver(chemin).zone.aller(ligne, colonne);
     // Un menu ouvert hors de l'éditeur (arborescence) garde le focus : la lecture tardive ne le reprend pas.
     const menu = document.activeElement?.closest?.("[role=menu]");
-    if (!menu || code.contains(menu)) {
+    if (!sansFocus && (!menu || code.contains(menu))) {
       const o = trouver(chemin);
       // « Nouveau kanban » (REQ-209) : le focus va sur « Ajouter une colonne ».
       const ajout = nouveau && o.kanban ? o.zone.querySelector('[data-cle="ajouter-colonne"]') : null;

@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { lancerYaide, ouvrirYaide, nomLigne, gardeContient, avancer } from "./aides.js";
+import { lancerYaide, ouvrirYaide, nomLigne, ouvrirPourEcrire, gardeContient, avancer } from "./aides.js";
 import { lancerRelais } from "./relais.js";
 
 let yaide;
@@ -36,7 +36,7 @@ async function ouvrirMain(page, dejaConnecte = false, avecShell = false) {
   if (dejaConnecte) await page.goto(relais.origine + "/");
   else await ouvrirYaide(page, relais.origine, "mdp", { shell: avecShell });
   await ligne(page, "src").click();
-  await ligne(page, "main.rs").click();
+  await ouvrirPourEcrire(page, "main.rs");
   await expect(editeur(page)).toBeFocused();
 }
 const CONTENU = "fn main() {\n    println!(\"salut\");\n}\n";
@@ -44,6 +44,7 @@ const CONTENU = "fn main() {\n    println!(\"salut\");\n}\n";
 async function ouvrirFichier(page, f, contenu = CONTENU) {
   fs.writeFileSync(fichier(f), contenu);
   await avancer(page, () => ligne(page, f).click({ timeout: 300 }));
+  await ligne(page, f).press("Enter");
   await expect(editeur(page, f)).toBeFocused();
 }
 /** Ferme l'onglet de `f` (enregistré, sans question) : l'étape suivante part d'un état propre. */
@@ -94,7 +95,7 @@ test("REQ017_AC1_AC7_AC5_sans_modification_nouveau_contenu_curseur_et_deux_ongle
     await ouvrirFichier(page, f);
     const page2 = await context.newPage();
     await page2.goto(relais.origine + "/");
-    await ligne(page2, f).click();
+    await ouvrirPourEcrire(page2, f);
     await expect(editeur(page2, f)).toBeFocused();
     await taper(page, "// ecrit\n", f);
     await page.keyboard.press("Control+s");
@@ -206,7 +207,7 @@ test("REQ017_AC6_AC8_AC9_AC12_AC13_suppression_deux_onglets_coupure_et_fermeture
     await ouvrirFichier(page, f);
     const page2 = await context.newPage();
     await page2.goto(relais.origine + "/");
-    await ligne(page2, f).click();
+    await ouvrirPourEcrire(page2, f);
     await expect(editeur(page2, f)).toBeFocused();
     await taper(page2, "// autre\n", f);
     await taper(page, "// ecrit\n", f);

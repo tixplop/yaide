@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { depotExemple, fauxTelechargement, lancerYaide, nomLigne, ouvrirYaide } from "./aides.js";
+import { depotExemple, fauxTelechargement, lancerYaide, nomLigne, ouvrirPourEcrire, ouvrirYaide } from "./aides.js";
 
 // P-184 : un faux rust-analyzer, installé depuis un faux serveur de téléchargement, souligne, complète, documente et signale (REQ-224, REQ-225).
 let yaide;
@@ -44,7 +44,7 @@ test("REQ224_AC3_REQ229_AC1_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcour
 
   // Installation (AC-224-3) : toast d'attente avec un pourcentage qui augmente, puis « rust-analyzer est installé. ».
   await ligne(page, "src").click();
-  await ligne(page, "main.rs").click();
+  await ouvrirPourEcrire(page, "main.rs");
   await expect(editeur(page, "main.rs")).toBeFocused();
   const attente = page.getByRole("status").filter({ hasText: /^Installation de rust-analyzer…/ });
   await expect(attente).toBeVisible();
@@ -172,7 +172,7 @@ test("REQ224_AC3_REQ229_AC1_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcour
   await expect(page.locator(".cm-lintRange")).toHaveCount(0);
 
   // Un markdown n'a aucune aide (AC-225-11) : ni soulignement, ni liste, et Ctrl+clic pose un second curseur.
-  await ligne(page, "notes.md").click();
+  await ouvrirPourEcrire(page, "notes.md");
   const notes = editeur(page, "notes.md");
   await expect(notes).toBeFocused();
   await expect(page.locator(".cm-lintRange")).toHaveCount(0);
@@ -199,7 +199,7 @@ test("REQ226_AC1_AC2_AC6_REQ227_AC1_AC2_AC4_AC5_parcours_P185_F12_et_Ctrl_clic_v
   yaide = await lancerYaide({ dossier, lsp: false, env: telechargement.env });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await ligne(page, "src").click();
-  await ligne(page, "main.rs").click();
+  await ouvrirPourEcrire(page, "main.rs");
   const code = editeur(page, "main.rs");
   await expect(code).toBeFocused();
   await expect(page.getByRole("status").filter({ hasText: "rust-analyzer est installé." })).toBeVisible({ timeout: 20000 });
@@ -280,7 +280,7 @@ test("REQ228_AC1_AC2_AC4_AC5_parcours_P185_Ctrl_Maj_O_ai_puis_Ctrl_P_diese_ai_pu
   yaide = await lancerYaide({ dossier, lsp: false, env: telechargement.env });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await ligne(page, "src").click();
-  await ligne(page, "main.rs").click();
+  await ouvrirPourEcrire(page, "main.rs");
   const code = editeur(page, "main.rs");
   await expect(code).toBeFocused();
   await expect(page.getByRole("status").filter({ hasText: "rust-analyzer est installé." })).toBeVisible({ timeout: 20000 });

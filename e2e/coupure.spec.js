@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { lancerYaide, ouvrirYaide, nomLigne, avancer, depotExemple, fauxGithub } from "./aides.js";
+import { lancerYaide, ouvrirYaide, nomLigne, ouvrirPourEcrire, avancer, depotExemple, fauxGithub } from "./aides.js";
 import { lancerRelais } from "./relais.js";
 
 let yaide;
@@ -32,7 +32,7 @@ const ORIGINE = 'fn main() {\n    println!("salut");\n}\n';
 async function ouvrirMain(page) {
   await ouvrirYaide(page, relais.origine, "mdp", { shell: false });
   await ligne(page, "src").click();
-  await ligne(page, "main.rs").click();
+  await ouvrirPourEcrire(page, "main.rs");
   await expect(editeur(page)).toBeFocused();
 }
 async function taper(page, texte) {
@@ -103,7 +103,7 @@ test("REQ015_AC3_AC5_AC7_AC8_ctrl_s_pendant_la_coupure_deux_fichiers_en_attente_
     await expect(onglet(page, "main.rs, non sauvegardé")).toHaveCount(0);
   });
   await test.step("REQ015_AC7_deux_fichiers_en_attente", async () => {
-    await ligne(page, "a.txt").click();
+    await ouvrirPourEcrire(page, "a.txt");
     await expect(page.getByRole("textbox", { name: "Éditeur a.txt" })).toBeFocused();
     await couper(page);
     await page.keyboard.type("1");
@@ -227,7 +227,7 @@ test("REQ094_AC1_AC2_AC3_AC4_parcours_65_badge_de_connexion_a_800_x_480", async 
     await ouvrirYaide(page, relais.origine, "mdp", { shell: false });
     await page.evaluate(() => (window.__sans_rechargement = true));
     await ligne(page, "src").click();
-    await ligne(page, "args.rs").click();
+    await ouvrirPourEcrire(page, "args.rs");
     const ed = page.getByRole("textbox", { name: "Éditeur args.rs" });
     await expect(ed).toBeFocused();
     await page.keyboard.press("Control+Home");

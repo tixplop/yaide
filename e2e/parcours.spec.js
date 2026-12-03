@@ -46,6 +46,7 @@ test("REQ030_AC1_parcours_1_corriger_un_fichier_et_faire_un_commit", async ({ pa
   const arbreMain = page.getByRole("treeitem", { name: nomLigne("main.rs") });
   await expect(arbreMain.locator(".liste-statut")).toHaveCount(0);
   await arbreMain.click();
+  await arbreMain.press("Enter");
   await expect(page.getByRole("tab", { name: "main.rs", exact: true })).toBeVisible();
   await expect(page.locator(".ya-crumbs")).toHaveText("srcmain.rs");
   await expect(page.locator("footer")).toContainText("Ln 1, Col 1");
@@ -107,6 +108,7 @@ test("REQ030_AC1_parcours_2_shell_retrouve_et_coupure", async ({ page, context }
   const main = path.join(yaide.dossier, "src", "main.rs");
   await retour.getByRole("treeitem", { name: nomLigne("src") }).click();
   await retour.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+  await retour.getByRole("treeitem", { name: nomLigne("main.rs") }).press("Enter");
   const editeur = retour.getByRole("textbox", { name: "Éditeur main.rs" });
   await expect(editeur).toBeFocused();
   await retour.keyboard.press("Control+End");
@@ -172,6 +174,7 @@ test("REQ038_AC1_AC2_AC3_parcours_10_passer_en_theme_clair", async ({ page }) =>
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
   await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+  await page.getByRole("treeitem", { name: nomLigne("main.rs") }).press("Enter");
   await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
   await page.keyboard.type("// point\n");
   await expect(page.getByRole("tab", { name: "main.rs, non sauvegardé" })).toBeVisible();
@@ -290,6 +293,7 @@ test("REQ046_parcours_14_replier_pour_lire_le_code", async ({ page }) => {
   await ouvrirYaide(page, yaide.origine);
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
   await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+  await page.getByRole("treeitem", { name: nomLigne("main.rs") }).press("Enter");
   await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
   await page.getByRole("button", { name: "Nouveau shell" }).click();
   await expect(page.getByRole("tablist", { name: "Shells" }).getByRole("tab")).toHaveCount(2);
@@ -352,6 +356,7 @@ test("REQ019_REQ046_REQ047_parcours_15_arriver_sans_shell", async ({ page }) => 
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
   await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+  await page.getByRole("treeitem", { name: nomLigne("main.rs") }).press("Enter");
   await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
   await gardeContient(page, "src/main.rs");
   await page.reload();
@@ -401,6 +406,7 @@ test("REQ048_parcours_16_replier_depuis_l_en_tete", async ({ page }) => {
   // Situation : main.rs ouvert, recherche sans résultat gardée, panneau à 280 px.
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
   await page.getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+  await page.getByRole("treeitem", { name: nomLigne("main.rs") }).press("Enter");
   await expect(page.getByLabel("Éditeur main.rs")).toBeFocused();
   await panneauRetourne("Recherche");
   await page.getByRole("textbox").first().fill("fn mian");
@@ -494,9 +500,11 @@ test("REQ050_parcours_17_deplacer_plusieurs_fichiers", async ({ page }) => {
   await ouvrirYaide(page, yaide.origine);
   await rangee(page, "src").click();
   await rangee(page, "b.txt").click();
+  await rangee(page, "b.txt").press("Enter");
   await expect(page.getByLabel("Éditeur b.txt")).toBeFocused();
   await page.keyboard.type("modif");
   await rangee(page, "a.txt").click();
+  await rangee(page, "a.txt").press("Enter");
   await expect(page.getByLabel("Éditeur a.txt")).toBeFocused();
   await rangee(page, "notes.md").click({ modifiers: ["Shift"] });
   await expect(page.locator("[role=tree] [aria-selected=true]")).toHaveCount(4);
