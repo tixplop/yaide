@@ -17,7 +17,7 @@ function nombres(version) {
   return version.replace(/^v/, "").split(".").map(Number);
 }
 
-function comparer(a, b) {
+export function comparer(a, b) {
   const x = nombres(a);
   const y = nombres(b);
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];

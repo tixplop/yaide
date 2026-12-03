@@ -103,6 +103,11 @@ cp "$f" "$out"
     await page.keyboard.press("Tab");
     await expect(bouton).toBeFocused();
     expect(await bouton.evaluate((e) => getComputedStyle(e).outlineStyle !== "none" && getComputedStyle(e).outlineWidth !== "0px")).toBe(true);
+    // Après « Mettre à jour », le dernier arrêt de Tab est la version (AC-241-8) ; Maj+Tab revient sur « Mettre à jour ».
+    await page.keyboard.press("Tab");
+    await expect(etat.getByRole("button", { name: `Yaide v${VERSION}` })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(bouton).toBeFocused();
 
     // Étape 2 : premier essai, empreinte fausse (AC-093-3) ; le focus reste sur le bouton (AC-093-6).
     const shellsAvant = await page.evaluate(() => fetch("/api/shells").then((r) => r.json()));

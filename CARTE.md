@@ -46,7 +46,7 @@ Une ligne par fichier ou dossier : chemin — rôle — points d'entrée (3 au p
 - web/src/references.js — liens de documents, fichiers cités, titres — lienDeDocument, depuisProjet, estMac ; `web/src/raccourcis.js` : source unique des raccourcis (21 commandes, défauts, `raccourcis.json` via `api.js`, `keymap` CodeMirror reconfiguré dans tous les éditeurs, conflits ; rechargé au focus par `main.js` ; branché sur `zone-code.js`, `recherche-fichier.js`, `mise-en-forme.js`, `barre-md.js`, `vues/editeur.js`, `vues/ouverture.js`, REQ-234, REQ-235) — toucheDe, regler, verifier
 - web/src/statuts.js — mots du statut git — statutsDe
 - web/src/worktree.js — worktree choisi, partagé entre vues — choisir, abonner
-- web/src/version.js — version et mise à jour dans l'interface — suivreVersion
+- web/src/version.js — version et mise à jour dans l'interface — suivreVersion ; `web/src/vues/evolutions.js` : V-022, dialogue « Évolutions de Yaide » ouvert par la version de la barre d'état (liste de `evolutions:liste` passée par `main.js`, sans requête, REQ-241 ; `web/src/evolutions-liste-test.js` : remplaçant du module dans vitest) — vueEvolutions
 - web/src/opencode.js — état des sessions opencode (modèle, attentes, contexte ; environnement de chaque session, un flux d'événements et un catalogue de modèles par serveur, REQ-184) — abonner, modeleSession
 - web/src/opencode-captures/ — captures JSON d'opencode pour les tests
 - web/src/reglages-interface.js — `.yaide/interface.json` — analyser, charger, serialiser ; `web/src/lecture-reglages.js` : relecture commune des fichiers de réglages — lireReglages

@@ -3,6 +3,7 @@ import { vueConnexion } from "./vues/connexion.js";
 import { charger } from "./reglages-interface.js";
 import { charger as chargerCouleurs } from "./couleurs-markdown.js";
 import { vuePrincipale } from "./vues/principale.js";
+import { evolutions, version as versionLancee } from "evolutions:liste";
 import { copierEnTexteSimple } from "./ui/copie.js";
 import { suivreErreursPage } from "./journal.js";
 import { charger as chargerRaccourcis } from "./raccourcis.js";
@@ -26,7 +27,7 @@ async function demarrer(app) {
   };
   const principale = async () => {
     const [reglages, couleurs] = await Promise.all([charger(), chargerCouleurs(), chargerRaccourcis()]);
-    montrer(vuePrincipale({ chemin: projet.chemin, reglages, couleursIllisibles: couleurs.illisible, surDeconnexion: (fin) => connexion(false, fin), surExpiree: () => connexion(true) }));
+    montrer(vuePrincipale({ chemin: projet.chemin, reglages, couleursIllisibles: couleurs.illisible, evolutions: { liste: evolutions, installee: versionLancee }, surDeconnexion: (fin) => connexion(false, fin), surExpiree: () => connexion(true) }));
   };
   window.addEventListener("focus", () => void chargerRaccourcis());
   if (await sessionValide()) principale();

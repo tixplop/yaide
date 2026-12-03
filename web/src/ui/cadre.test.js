@@ -1037,9 +1037,20 @@ test("REQ092_AC1_version_tout_a_droite_precedee_de_Yaide_pour_les_lecteurs_d_ecr
   expect(v.hidden).toBe(false);
   const sans = cadre({ barreTitre: { projet: "p" }, rail: { onglets: p("r") }, barreEtat: { branche: "main" } });
   expect(etat(sans).querySelector(".ya-status-version").hidden).toBe(true);
-  expect(f.querySelector("button:not(.ya-logs), a, [tabindex]")).toBeNull();
+  expect(f.querySelector("button:not(.ya-logs):not(.ya-version), a, [tabindex]")).toBeNull();
   const r = regle(".ya-status-version");
   expect(r).toContain("flex: none");
+});
+
+test("REQ241_AC8_version_bouton_dernier_de_la_barre_apres_mettre_a_jour_et_clic_appelle_surVersion", () => {
+  const surVersion = vi.fn();
+  const f = etat(montrerMaj({ etat: "disponible", derniere: "v0.9.2" }, { surVersion }));
+  const boutons = [...f.querySelectorAll("button")];
+  expect(boutons.map((b) => b.textContent)).toEqual(expect.arrayContaining(["Mettre à jour", "Yaide v0.9.1"]));
+  expect(boutons.at(-1).textContent).toBe("Yaide v0.9.1");
+  expect(boutons.at(-1).getAttribute("aria-haspopup")).toBe("dialog");
+  boutons.at(-1).click();
+  expect(surVersion).toHaveBeenCalledWith(boutons.at(-1));
 });
 
 test("REQ092_AC6_zones_status_et_alert_des_le_chargement_notification_sans_focus", () => {

@@ -31,6 +31,7 @@ import { vueProblemes } from "./problemes.js";
 import { vueRecherche } from "./recherche.js";
 import { statutsDe } from "../statuts.js";
 import { suivreVersion } from "../version.js";
+import { vueEvolutions } from "./evolutions.js";
 import { abonner as abonnerWorktree, dansWorktree } from "../worktree.js";
 import { mettreAJourApresSauvegarde } from "./ajout-connaissance.js";
 import { commandesEnvironnements, environnementParDefaut, vueShells } from "./shells.js";
@@ -51,7 +52,7 @@ function nomDuDossier(chemin) {
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 
 /** V-002. `surDeconnexion` est appelé une fois la session fermée, `surExpiree` si elle expire. */
-export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnexion, reglages = {}, couleursIllisibles = false }) {
+export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnexion, reglages = {}, couleursIllisibles = false, evolutions = { liste: [], installee: undefined } }) {
   const imposes = reglages.replis ?? {};
   // Une fonction désactivée n'est pas créée : ni vue, ni minuteur, ni requête.
   const avec = { recherche: true, git: true, shells: true, agents: true, claude: true, ...reglages.fonctions };
@@ -266,6 +267,8 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   const majEtat = () => racine?.definirEtat(barre);
   // Version lancée et mise à jour (REQ-092, REQ-093) : si le focus était sur « Mettre à jour » et qu'il disparaît, il passe sur le message.
   barre.surMaj = () => suiviVersion?.installer();
+  // Version de la barre d'état : un bouton qui ouvre « Évolutions de Yaide » (REQ-241), sans requête.
+  barre.surVersion = (declencheur) => vueEvolutions({ liste: evolutions.liste, installee: evolutions.installee ?? barre.version }).ouvrir(declencheur);
   // Bouton « Logs » (REQ-187) : l'icône suit la ligne la plus grave, sans annonce ; une ligne de la page change l'icône aussitôt.
   barre.logs = gravite();
   const arreterJournal = suivreJournal(() => {
