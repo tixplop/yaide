@@ -1,3 +1,123 @@
 # Évolutions de Yaide
 
 Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase courte, en mots courants, qui dit ce que l'utilisateur peut faire de nouveau ou ce qui change pour lui.
+
+- v0.1.0 : Vous ouvrez un projet dans le navigateur, avec des shells, vos fichiers, un éditeur à onglets, Git, la recherche et l'ouverture rapide.
+- v0.2.0 : Un rail à icônes remplace les panneaux fixes, et vous fermez ou réduisez un shell par sa croix ou la touche Suppr.
+- v0.3.0 : Vous sélectionnez plusieurs fichiers, vous les déplacez par glisser-déposer et vous repliez les panneaux.
+- v0.3.0 : L'aperçu markdown colore les blocs de code, et l'arborescence se met à jour toute seule.
+- v0.4.0 : Vous discutez avec un agent qui lit et modifie votre projet, avec le fournisseur de modèles de votre choix.
+- v0.4.0 : Vous voyez l'aperçu d'une page HTML dans l'éditeur, et l'agent s'affiche à droite de la fenêtre.
+- v0.5.0 : La commande « yaide update » met Yaide à jour.
+- v0.6.0 : Vous créez vos propres agents, vous les faites discuter ensemble et vous lancez une session Claude Code dans un onglet.
+- v0.6.0 : Un menu sur les onglets ferme les autres onglets, et le mode hybride affiche les tableaux markdown rendus.
+- v0.7.0 : Vous désactivez les fonctions inutiles de Yaide dans un fichier de réglages, et un bandeau signale ses erreurs.
+- v0.8.0 : Vous réglez l'interface de Yaide dans le dialogue « Préférences d'interface ».
+- v0.9.0 : Vous travaillez avec opencode dans un onglet, avec ses demandes en attente et ses sous-agents.
+- v0.10.0 : Vous choisissez le modèle et l'effort d'une session opencode dans la barre de saisie.
+- v0.11.0 : Yaide retient votre dernier choix dans opencode, reprend la session à l'ouverture et affiche l'occupation du contexte.
+- v0.12.0 : Les réponses de l'agent affichent mieux les notes, les cases à cocher, les adresses et les liens.
+- v0.13.0 : Chaque conversation avec un agent s'ouvre dans son propre onglet de l'éditeur.
+- v0.13.1 : La conversation de l'agent s'étale sur 1200 pixels au plus pour rester lisible.
+- v0.14.0 : Vous découpez l'éditeur en groupes et vous déplacez un onglet d'un groupe à l'autre en le glissant.
+- v0.15.0 : Vous réglez la taille des groupes avec leurs poignées, et Yaide garde ce partage.
+- v0.16.0 : Vos fournisseurs, clés et profils de modèle sont à vous et valent pour tous vos projets.
+- v0.17.0 : Chaque commande de Yaide a son aide avec « --help », et les fichiers markdown et HTML s'ouvrent directement dans leur mode.
+- v0.18.0 : Vous suivez le raisonnement de l'agent, et vous choisissez un worktree pour les fichiers, Git et la barre d'état.
+- v0.19.0 : Un clic sur un fichier cité dans une réponse l'ouvre dans l'éditeur.
+- v0.20.0 : Vous complétez vos messages avec « / », « @ » et « $ », et vous rouvrez une ancienne session opencode.
+- v0.21.0 : La barre d'état affiche la version de Yaide et vous propose « Mettre à jour » quand une nouvelle version existe.
+- v0.22.0 : La barre d'état indique si Yaide est connecté au serveur.
+- v0.23.0 : Les agents utilisent les outils de serveurs MCP, et leurs appels s'affichent dans la conversation.
+- v0.24.0 : Vous ajoutez et modifiez vos serveurs MCP dans un dialogue dédié.
+- v0.25.0 : Vos serveurs MCP sont à vous et valent pour tous vos projets.
+- v0.26.0 : Les agents créent et modifient eux-mêmes les agents, les fournisseurs, les profils, les serveurs MCP et l'interface.
+- v0.27.0 : L'aperçu HTML se recharge à chaque sauvegarde.
+- v0.28.0 : Vous supprimez une branche ou un worktree depuis la vue Git.
+- v0.29.0 : L'agent confie des tâches à des sous-agents temporaires.
+- v0.30.0 : Vous suivez le déroulement d'un sous-agent, et Ctrl+clic suit les liens du mode hybride et de l'aperçu markdown.
+- v0.30.0 : Dans le terminal, Ctrl+C copie la sélection et Ctrl+V colle, et la copie depuis l'aperçu donne du texte simple.
+- v0.31.0 : Vous ajoutez des fichiers à une base de connaissance que les agents interrogent par leur sens.
+- v0.32.0 : Vous gérez plusieurs collections, et la base se met à jour toute seule quand vos fichiers changent.
+- v0.33.0 : La coloration du code couvre plus de langages.
+- v0.34.0 : Vous choisissez comment les fichiers d'une collection sont découpés.
+- v0.35.0 : Vous réglez la recherche de chaque collection de la base de connaissance.
+- v0.36.0 : Vous réglez les couleurs de l'aperçu markdown dans un fichier du projet.
+- v0.37.0 : Le dialogue « Configuration » règle les couleurs markdown dans une grille, avec des palettes toutes prêtes.
+- v0.38.0 : La commande « Formater le document » met en forme vos fichiers JSON et XML.
+- v0.39.0 : Les images et les fichiers SVG s'ouvrent dans un onglet.
+- v0.40.0 : Vos diagrammes Mermaid s'affichent dans l'aperçu markdown et dans les fichiers « .mmd ».
+- v0.41.0 : Ctrl+S remet à jour le fichier dans la base de connaissance.
+- v0.42.0 : Vous copiez et collez des fichiers dans la vue Fichiers, par le menu ou par Ctrl+C et Ctrl+V.
+- v0.43.0 : Vous donnez des fichiers à un agent depuis le menu de l'arborescence.
+- v0.44.0 : Vous dessinez dans des whiteboards, créés depuis le menu de l'arborescence.
+- v0.45.0 : Le whiteboard offre des formes, des couleurs, des liens et des flèches libres, dans une boîte à outils.
+- v0.46.0 : Vous choisissez plusieurs objets du whiteboard, vous les copiez, et vous réglez leur style, leur opacité et leur plan.
+- v0.46.0 : Vous déplacez les extrémités d'un lien, et un bouton change le thème du whiteboard.
+- v0.47.0 : Les agents lisent et écrivent vos whiteboards.
+- v0.48.0 : Un lien du whiteboard peut partir du centre d'une boîte.
+- v0.49.0 : Ctrl+Z et Ctrl+Y défont et refont vos gestes sur un whiteboard.
+- v0.49.0 : Vous mettez en gras, en italique ou en souligné une partie du texte d'une boîte, et vous écrivez sur les liens.
+- v0.50.0 : Les liens dessinés par les agents sont mieux placés, et ils signalent les problèmes de mise en page.
+- v0.51.0 : Les réponses de l'agent arrivent au fil de l'eau, avec son raisonnement en direct.
+- v0.51.1 : Le raisonnement de l'agent se replie à son arrivée, et vous le dépliez quand vous voulez.
+- v0.52.0 : Vous posez des symboles sur le whiteboard avec le bouton « Symboles ».
+- v0.53.0 : Vous alignez le texte d'une boîte, horizontalement et verticalement.
+- v0.54.0 : Les agents retrouvent le modèle d'un whiteboard quand ils le lisent.
+- v0.55.0 : Le mode hybride affiche vos diagrammes Mermaid.
+- v0.56.0 : Vous modifiez une cellule d'un tableau rendu sur place, et vous insérez ou supprimez des lignes et des colonnes au survol.
+- v0.57.0 : Vous collez un organigramme Mermaid dans un whiteboard, et vous copiez une sélection au format Klaxoon.
+- v0.58.0 : Le whiteboard ajoute le point, la barre et cinq nouveaux symboles.
+- v0.59.0 : Vous collez dans un whiteboard tous les types de diagrammes Mermaid, avec Ctrl+V ou Ctrl+Maj+V.
+- v0.60.0 : Les fichiers CSV s'ouvrent dans un tableur en mode hybride.
+- v0.61.0 : Ctrl+F cherche dans un fichier markdown ouvert.
+- v0.62.0 : Ctrl+F cherche aussi dans le tableur et dans les boîtes et les liens d'un whiteboard.
+- v0.63.0 : Le bouton « Arrêter Yaide » ferme votre session et arrête le serveur.
+- v0.64.0 : Un fichier HTML s'ouvre en page seule ou en mode hybride, avec un bouton « Aperçu ».
+- v0.64.1 : Chaque instance de Yaide a sa propre session : se déconnecter n'arrête plus les autres.
+- v0.65.0 : Vos agents se déclenchent d'eux-mêmes sur un fichier, une commande shell, un commit, un dossier ou un changement de configuration.
+- v0.66.0 : Une barre « Mise en forme » apparaît en mode hybride markdown, avec des raccourcis pour le gras, les listes et les liens.
+- v0.67.0 : Les messages de Yaide s'affichent dans des toasts, et les agents déclenchés vous préviennent de la même façon.
+- v0.67.0 : Vous planifiez vos agents avec une expression cron, et vous cochez les cases d'un fichier markdown dans l'aperçu.
+- v0.68.0 : Vous insérez une image avec la syntaxe à doubles crochets, dans l'aperçu et en mode hybride, et un bouton « Image » vous aide.
+- v0.69.0 : Les nouveaux fichiers d'un dossier suivi entrent tout seuls dans la collection de la base de connaissance.
+- v0.70.0 : La commande « Exporter en PDF » de Ctrl+P produit un PDF de votre document markdown.
+- v0.71.0 : Les listes imbriquées ont un retrait et une puce par niveau.
+- v0.72.0 : Vos whiteboards s'affichent dans l'aperçu markdown, en mode hybride et dans l'export PDF.
+- v0.73.0 : Vous collez des fichiers depuis l'explorateur de votre ordinateur dans la vue Fichiers.
+- v0.74.0 : Un « Copier » met aussi vos fichiers dans le presse-papiers de Windows.
+- v0.74.0 : Vous lancez shells, sessions Claude et sessions opencode dans l'environnement de votre choix.
+- v0.74.1 : Dans une session Claude, Ctrl+C copie la sélection.
+- v0.75.0 : Une jauge de la barre d'état montre l'avancement du collage depuis l'explorateur.
+- v0.76.0 : Le bouton « Logs » de la barre d'état ouvre une console qui garde le journal de Yaide.
+- v0.77.0 : Un serveur MCP de Yaide donne vos outils aux autres programmes d'agents, avec un panneau pour le régler.
+- v0.77.1 : La console des logs ne reste plus affichée à la place du shell.
+- v0.78.0 : Vous construisez des workflows, vous les publiez, et vos agents les lancent.
+- v0.79.0 : Vous suivez l'exécution d'un workflow, nœud par nœud, et vous pouvez l'arrêter.
+- v0.80.0 : Vous changez l'ordre des onglets de l'éditeur et des shells en les glissant.
+- v0.80.1 : La liste de l'ouverture rapide défile au lieu d'entasser ses lignes.
+- v0.81.0 : Vous cochez un environnement par défaut, utilisé d'un simple clic.
+- v0.82.0 : Un bouton de l'arborescence suit le fichier actif.
+- v0.82.1 : Hors d'un dépôt Git, le panneau Git ne signale plus d'erreur.
+- v0.83.0 : Vous cochez l'environnement par défaut directement dans la liste des environnements.
+- v0.84.0 : Une aide au champ cron montre les prochaines exécutions, et chaque agent personnalisé garde une mémoire.
+- v0.85.0 : La recherche distingue les majuscules, accepte les expressions régulières et remplace le texte avec Ctrl+H, dans tous vos fichiers.
+- v0.85.1 : Ctrl+F revient toujours à la recherche seule, et Ctrl+H au remplacement.
+- v0.86.0 : Vous renommez les onglets de l'éditeur et des shells, et les onglets Agent portent le nom de leur agent.
+- v0.87.0 : Vous organisez vos tâches dans des kanbans, avec des colonnes, des swimlanes et des cartes que vous glissez.
+- v0.87.0 : Vos agents lisent et écrivent les kanbans, et peuvent se déclencher quand une carte change.
+- v0.88.0 : Les sessions Claude reprennent après un redémarrage de Yaide.
+- v0.88.1 : Le README explique le risque du serveur MCP sans mot de passe, et l'import de gros fichiers consomme moins de mémoire.
+- v0.89.0 : Le bouton « Guide » de la barre de titre ouvre le guide d'utilisation de Yaide, en vingt chapitres.
+- v0.89.1 : Le texte d'un chapitre du guide occupe toute la hauteur du dialogue.
+- v0.90.0 : Les cartes d'un kanban ont une échéance et une complexité, et le tableau les met en valeur.
+- v0.91.0 : Un seul bouton « Mode Édition » règle le kanban, et le guide décrit les kanbans à jour.
+- v0.91.1 : Le README explique ce que peuvent faire les scripts de l'aperçu HTML.
+- v0.92.0 : Les noms des colonnes d'un kanban sont plus grands et centrés.
+- v0.93.0 : Le numéro 1 ne s'affiche plus sur un onglet Agent, et un nouvel onglet Agent se range à droite de l'éditeur.
+- v0.94.0 : Vous numérotez les cartes d'un kanban depuis le mode Édition.
+- v0.95.0 : Yaide installe des serveurs de langage : définition, références, renommage, actions de code et panneau « Problèmes ».
+- v0.95.0 : Vous réglez vos raccourcis clavier, et les agents utilisent les outils de l'intelligence de code.
+- v0.96.0 : Un serveur de langage qui ne répond pas est installé par Yaide, et un clic droit dans le code ouvre les actions sur le symbole.
+- v0.96.1 : Rust-analyzer fonctionne mieux, et un échec de lancement d'un serveur de langage s'explique clairement.
+- v0.97.0 : Le guide a un chapitre sur l'intelligence de code, et le chapitre sur les kanbans est à jour.
