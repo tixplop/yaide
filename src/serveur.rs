@@ -2104,26 +2104,35 @@ async fn connaissance_config(State(etat): State<Partage>, corps: Bytes) -> Respo
     }
 }
 
-/// `{ texte, mode }` (`"liens"`) → `{ texte, liens, boites }` : le whiteboard routé, écrit comme Yaide l'écrit
-/// (REQ-242). Le mode `"boites"` n'existe pas encore.
+/// `{ texte, mode }` (`"liens"` ou `"boites"`) → `{ texte, liens, boites }` : le whiteboard routé (REQ-242), ou
+/// ses boîtes réorganisées puis ses liens routés (REQ-243), écrit comme Yaide l'écrit.
 async fn whiteboard_disposition(corps: Bytes) -> Response {
     let Some(v) = corps_json(&corps) else {
         return corps_invalide();
     };
-    let (Some(texte), Some("liens")) = (v["texte"].as_str(), v["mode"].as_str()) else {
+    let (Some(texte), Some(mode @ ("liens" | "boites"))) =
+        (v["texte"].as_str(), v["mode"].as_str())
+    else {
         return json_rep(
             StatusCode::BAD_REQUEST,
-            serde_json::json!({ "erreur": "Donnez le texte du whiteboard et le mode « liens »." }),
+            serde_json::json!({ "erreur": "Donnez le texte du whiteboard et le mode « liens » ou « boites »." }),
         );
     };
     let texte = texte.to_string();
-    let r = tokio::task::spawn_blocking(move || crate::agent::jdiag_routage::router_texte(&texte))
-        .await
-        .unwrap_or_else(|e| Err(e.to_string()));
+    let boites = mode == "boites";
+    let r = tokio::task::spawn_blocking(move || {
+        if boites {
+            crate::agent::jdiag_couches::reorganiser_texte(&texte)
+        } else {
+            crate::agent::jdiag_routage::router_texte(&texte).map(|(t, l)| (t, 0, l))
+        }
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
     match r {
-        Ok((texte, liens)) => json_rep(
+        Ok((texte, boites, liens)) => json_rep(
             StatusCode::OK,
-            serde_json::json!({ "texte": texte, "liens": liens, "boites": 0 }),
+            serde_json::json!({ "texte": texte, "liens": liens, "boites": boites }),
         ),
         Err(erreur) => json_rep(
             StatusCode::BAD_REQUEST,

@@ -674,7 +674,7 @@ fn REQ242_AC7_route_et_outil_rendent_le_meme_texte_et_tools_list_l_offre() {
     let (code, _) = s.appel(
         "POST",
         "/api/whiteboard/disposition",
-        &json!({"texte": texte, "mode": "boites"}),
+        &json!({"texte": texte, "mode": "autre"}),
     );
     assert_eq!(code, 400);
     let origine = format!("https://127.0.0.1:{}", s.port);
@@ -686,6 +686,43 @@ fn REQ242_AC7_route_et_outil_rendent_le_meme_texte_et_tools_list_l_offre() {
         &json!({"texte": texte, "mode": "liens"}),
     );
     assert_eq!(code, 401);
+}
+
+#[test]
+fn REQ243_AC6_route_et_outil_rendent_le_meme_texte_pour_arrange_boxes() {
+    let s = nouvelle("ac243");
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let boite = |id: &str, x: i64, y: i64| json!({"id": id, "x": x, "y": y, "width": 160, "height": 80, "text": id});
+    let texte = serde_json::to_string(&json!({
+        "version": 1,
+        "boxes": [boite("A", 0, 0), boite("B", 300, 0), boite("C", 0, 400), boite("D", 300, 400)],
+        "links": [{"id": "l1", "from": "A", "to": "D"}, {"id": "l2", "from": "B", "to": "C"}],
+    }))
+    .unwrap();
+    std::fs::create_dir_all(s.projet.join("docs")).unwrap();
+    std::fs::write(s.projet.join("docs/plan.jdiag"), &texte).unwrap();
+    let (erreur, rep) = c.appeler(
+        "whiteboard_layout",
+        json!({"path": "docs/plan.jdiag", "mode": "arrange_boxes"}),
+    );
+    assert!(!erreur, "{rep}");
+    assert_eq!(
+        rep,
+        "Arranged 4 boxes and routed 2 links in docs/plan.jdiag."
+    );
+    let fichier = std::fs::read_to_string(s.projet.join("docs/plan.jdiag")).unwrap();
+    let (code, v) = s.appel(
+        "POST",
+        "/api/whiteboard/disposition",
+        &json!({"texte": texte, "mode": "boites"}),
+    );
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["texte"], fichier);
+    assert_eq!(
+        (v["boites"].clone(), v["liens"].clone()),
+        (json!(4), json!(2))
+    );
+    assert_ne!(fichier, texte);
 }
 
 #[test]

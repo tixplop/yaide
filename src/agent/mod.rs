@@ -3,6 +3,7 @@ pub mod conversation;
 pub mod declencheurs;
 pub mod jdiag;
 pub mod jdiag_controle;
+pub mod jdiag_couches;
 pub mod jdiag_routage;
 pub mod jdiag_trace;
 pub mod jkbn;

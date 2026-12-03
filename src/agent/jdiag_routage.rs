@@ -207,24 +207,27 @@ pub fn router(whiteboard: &Value) -> (Value, usize) {
     (resultat, n)
 }
 
+/// Texte d'un fichier `.jdiag` → le whiteboard valide, tel que `jdiag.rs` le lit.
+pub fn lire_whiteboard(texte: &str) -> Result<Value, String> {
+    let relu = jdiag::relire(texte)?;
+    serde_json::from_str(&relu).map_err(|_| "The file is not valid JSON.".to_string())
+}
+
 /// Texte d'un fichier `.jdiag` → le texte routé, tel que Yaide l'écrit, et le nombre de liens routés.
 /// Le refus est celui de la lecture du whiteboard.
 pub fn router_texte(texte: &str) -> Result<(String, usize), String> {
-    let relu = jdiag::relire(texte)?;
-    let whiteboard: Value =
-        serde_json::from_str(&relu).map_err(|_| "The file is not valid JSON.".to_string())?;
-    let (route, n) = router(&whiteboard);
+    let (route, n) = router(&lire_whiteboard(texte)?);
     jdiag::en_texte(&route).map(|(t, _)| (t, n))
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #![allow(non_snake_case)]
     use super::*;
     use crate::agent::jdiag_controle::avertissements;
     use std::time::Instant;
 
-    fn b(id: &str, x: i64, y: i64, w: i64, h: i64) -> Value {
+    pub(crate) fn b(id: &str, x: i64, y: i64, w: i64, h: i64) -> Value {
         json!({"id": id, "x": x, "y": y, "width": w, "height": h, "text": ""})
     }
 
@@ -237,7 +240,7 @@ mod tests {
     }
 
     /// Le whiteboard tel que `jdiag.rs` le lit (valeurs par défaut absentes).
-    fn wb(boites: Vec<Value>, liens: Vec<Value>, extra: Value) -> Value {
+    pub(crate) fn wb(boites: Vec<Value>, liens: Vec<Value>, extra: Value) -> Value {
         let mut v = json!({"version": 1, "boxes": boites, "links": liens});
         for (k, x) in extra.as_object().unwrap() {
             v[k] = x.clone();
@@ -379,9 +382,9 @@ mod tests {
         );
     }
 
-    struct Alea(u64);
+    pub(crate) struct Alea(pub(crate) u64);
     impl Alea {
-        fn suivant(&mut self, n: u64) -> u64 {
+        pub(crate) fn suivant(&mut self, n: u64) -> u64 {
             self.0 ^= self.0 << 13;
             self.0 ^= self.0 >> 7;
             self.0 ^= self.0 << 17;

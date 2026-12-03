@@ -4,6 +4,7 @@
 use super::agents::{Agents, COULEURS};
 use super::jdiag;
 use super::jdiag_controle;
+use super::jdiag_couches;
 use super::jdiag_routage;
 use super::jkbn;
 use super::outils_config;
@@ -638,19 +639,27 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
         }
         "whiteboard_layout" => {
             let chemin = chemin_jdiag(a)?;
-            if a["mode"].as_str() != Some("route_links") {
+            let mode = a["mode"].as_str().map(str::to_string);
+            if !matches!(mode.as_deref(), Some("route_links" | "arrange_boxes")) {
                 return Err("mode must be route_links or arrange_boxes.".into());
             }
             let (texte, _) = fichiers::lire(projet, chemin).map_err(phrase)?;
-            let (routé, n) =
-                tokio::task::spawn_blocking(move || jdiag_routage::router_texte(&texte))
-                    .await
-                    .map_err(|e| e.to_string())??;
-            fichiers::ecrire(projet, chemin, None, routé.as_bytes()).map_err(phrase)?;
-            let avertissements = serde_json::from_str::<Value>(&routé)
+            let (ecrit, bilan) = tokio::task::spawn_blocking(move || {
+                if mode.as_deref() == Some("arrange_boxes") {
+                    jdiag_couches::reorganiser_texte(&texte)
+                        .map(|(t, b, l)| (t, format!("Arranged {b} boxes and routed {l} links")))
+                } else {
+                    jdiag_routage::router_texte(&texte)
+                        .map(|(t, l)| (t, format!("Routed {l} links")))
+                }
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            fichiers::ecrire(projet, chemin, None, ecrit.as_bytes()).map_err(phrase)?;
+            let avertissements = serde_json::from_str::<Value>(&ecrit)
                 .map(|w| jdiag_controle::bloc(&w))
                 .unwrap_or_default();
-            Ok(ok(format!("Routed {n} links in {chemin}.{avertissements}")))
+            Ok(ok(format!("{bilan} in {chemin}.{avertissements}")))
         }
         "kanban_read" => {
             let chemin = chemin_jkbn(a)?;
@@ -3203,6 +3212,29 @@ mod tests {
         assert!(description_whiteboard_write().contains("whiteboard_layout"));
     }
 
+    const CROISEES: &str = "{\"version\": 1, \"boxes\": [{\"id\": \"A\", \"x\": 0, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"A\"}, {\"id\": \"B\", \"x\": 300, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"B\"}, {\"id\": \"C\", \"x\": 0, \"y\": 400, \"width\": 160, \"height\": 80, \"text\": \"C\"}, {\"id\": \"D\", \"x\": 300, \"y\": 400, \"width\": 160, \"height\": 80, \"text\": \"D\"}], \"links\": [{\"id\": \"l1\", \"from\": \"A\", \"to\": \"D\"}, {\"id\": \"l2\", \"from\": \"B\", \"to\": \"C\"}]}";
+
+    #[tokio::test]
+    async fn REQ243_AC6_arrange_boxes_ecrit_le_texte_de_la_reorganisation() {
+        let d = dossier("wb243");
+        let c = ctx(&d);
+        fs::create_dir_all(d.join("docs")).unwrap();
+        fs::write(d.join("docs/plan.jdiag"), CROISEES).unwrap();
+        let r = lancer_outil(
+            &c,
+            "whiteboard_layout",
+            json!({"path": "docs/plan.jdiag", "mode": "arrange_boxes"}),
+        )
+        .await;
+        assert_eq!(
+            r,
+            ok("Arranged 4 boxes and routed 2 links in docs/plan.jdiag.".into())
+        );
+        let ecrit = fs::read_to_string(d.join("docs/plan.jdiag")).unwrap();
+        assert_eq!(ecrit, jdiag_couches::reorganiser_texte(CROISEES).unwrap().0);
+        assert!(ecrit.contains("\"x\": 200"));
+    }
+
     #[tokio::test]
     async fn REQ242_AC8_refus_et_avertissements_restants() {
         let d = dossier("wb242b");
@@ -3232,11 +3264,7 @@ mod tests {
                 .await
                 .echec
         );
-        for m in [
-            json!({}),
-            json!({"mode": "tidy"}),
-            json!({"mode": "arrange_boxes"}),
-        ] {
+        for m in [json!({}), json!({"mode": "tidy"})] {
             let mut a = json!({"path": "a.jdiag"});
             a.as_object_mut()
                 .unwrap()
