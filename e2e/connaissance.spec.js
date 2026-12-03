@@ -97,7 +97,7 @@ test("REQ103_parcours_75_76_base_de_connaissance", async ({ page }) => {
     await expect(ligne(page, "README.md")).toHaveAttribute("aria-selected", "true");
     const actions = menu(page, "Actions sur CHANGELOG.md");
     await expect(actions.getByRole("menuitem", { name: /^Renommer/ })).toBeDisabled();
-    await expect(actions.getByRole("menuitem", { name: /^Supprimer/ })).toBeDisabled();
+    await expect(actions.getByRole("menuitem", { name: /^Supprimer/ })).not.toHaveAttribute("aria-disabled", "true");
 
     // Étape 2 : nouvelle collection, nom refusé puis corrigé, ajout des deux éléments.
     await actions.getByRole("menuitem", { name: "Ajouter à la base de connaissance…" }).click();

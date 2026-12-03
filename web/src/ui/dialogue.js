@@ -172,7 +172,7 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
     // `libelleEnCours` : pendant l'attente, le bouton principal l'affiche à la place de son libellé (« Recherche… »), puis le reprend.
     enCours(oui, libelleEnCours) {
       for (const b of actions) b.disabled = oui;
-      const principal = actions.find((b) => b.classList.contains("ya-btn-primary"));
+      const principal = actions.find((b) => b.classList.contains("ya-btn-primary")) ?? actions.find((b) => b.classList.contains("ya-btn-danger"));
       if (!libelleEnCours || !principal) return;
       if (oui) {
         principal.dataset.libelle = principal.textContent;

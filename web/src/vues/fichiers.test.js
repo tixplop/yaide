@@ -93,6 +93,15 @@ async function monter(disque, options = {}) {
     if (disque.contenus && url.startsWith("/api/fichier?")) {
       return { ok: true, status: 200, headers: new Headers({ "x-version": "1" }), text: async () => disque.contenus[chemin] ?? "" };
     }
+    if (init?.method === "DELETE") {
+      if (disque.coupure) throw new TypeError("réseau");
+      disque.suppressions = [...(disque.suppressions ?? []), chemin];
+      const r = disque.supprimer?.(chemin);
+      if (r?.status) return { ok: false, status: r.status, json: async () => r.corps };
+      const parent = chemin.split("/").slice(0, -1).join("/");
+      if (Array.isArray(disque[parent])) disque[parent] = disque[parent].filter((e) => e.nom !== chemin.split("/").pop());
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
     const v = disque[chemin];
     if (disque.coupure) throw new TypeError("réseau");
     if (v?.status) return { ok: false, status: v.status, json: async () => v.corps };
@@ -353,10 +362,11 @@ test("REQ009_AC5_REQ049_AC4_boutons_et_touches_inactifs_a_plusieurs", async () =
   ctrl(vue, "b.txt");
   expect(choisies(vue)).toEqual(["a.txt", "b.txt"]);
   expect(bouton(vue, "Renommer").disabled).toBe(true);
-  expect(bouton(vue, "Supprimer").disabled).toBe(true);
+  expect(bouton(vue, "Supprimer").disabled).toBe(false);
   touche(vue, "b.txt", "F2");
-  touche(vue, "b.txt", "Delete");
   expect(document.querySelector("dialog[open]")).toBeNull();
+  touche(vue, "b.txt", "Delete");
+  expect(document.querySelector("dialog[open] h2").textContent).toBe("Supprimer 2 éléments ?");
   expect(surOuvrir).not.toHaveBeenCalled();
 });
 
@@ -448,8 +458,8 @@ test("REQ049_AC3_AC4_AC13_AC14_selection_gardee_commandes_desactivees_et_touche_
   const m = menuSur(vue, "CHANGELOG.md");
   expect(m.getAttribute("aria-label")).toBe("Actions sur CHANGELOG.md");
   expect(choisies(vue)).toEqual(["CHANGELOG.md", "README.md"]);
-  for (const nom of ["Renommer", "Supprimer", "Indexer"]) expect(commande(m, nom).getAttribute("aria-disabled")).toBe("true");
-  for (const nom of ["Nouveau…", "Commit", "Ajouter"]) expect(commande(m, nom).hasAttribute("aria-disabled")).toBe(false);
+  for (const nom of ["Renommer", "Indexer"]) expect(commande(m, nom).getAttribute("aria-disabled")).toBe("true");
+  for (const nom of ["Nouveau…", "Supprimer", "Commit", "Ajouter"]) expect(commande(m, nom).hasAttribute("aria-disabled")).toBe(false);
   commande(m, "Renommer").click();
   expect(document.querySelector("[role=menu]")).toBe(m); // le clic sur une commande désactivée ne ferme rien
   expect(document.querySelector("dialog")).toBeNull();
@@ -1463,6 +1473,18 @@ test("REQ125_AC2_AC16_macos_simule_Cmd_copie_et_Ctrl_ne_fait_rien", async () => 
   await vi.waitFor(() => expect(appelsCopier(appels)).toEqual(["a.txt>src"]));
   const m = menuSur(vue, "a.txt");
   expect(commande(m, "Copier").textContent).toBe("CopierCmd+C");
+});
+
+test("REQ049_AC15_Ctrl_C_copie_la_selection_pas_la_ligne_qui_a_le_focus", async () => {
+  const disque = { "": [d("doc"), f("a.txt"), f("b.txt")], doc: [] };
+  const { vue, appels } = await monter(disque);
+  ctrl(vue, "a.txt");
+  ctrl(vue, "b.txt");
+  ctrl(vue, "b.txt"); // b.txt sort de la sélection et garde le focus
+  frappe(vue, "b.txt", "c");
+  ligne(vue, "doc").click();
+  frappe(vue, "doc", "v");
+  await vi.waitFor(() => expect(appelsCopier(appels)).toEqual(["a.txt>doc"]));
 });
 
 test("REQ125_AC5_AC18_plusieurs_lignes_enfant_d_un_dossier_ecarte_focus_sur_la_premiere", async () => {
@@ -2504,4 +2526,225 @@ test("REQ008_AC10_lecture_tardive_apres_un_ctrl_clic_le_focus_reste_sur_la_ligne
   await attendre();
   await attendre();
   expect(document.activeElement).toBe(ligne(vue, "b.txt"));
+});
+
+// ---- REQ-010 : supprimer plusieurs lignes (T-583) ----
+
+const ouvert = () => document.querySelector("dialog[open]");
+const boutonDlg = (nom) => [...ouvert().querySelectorAll("button")].find((b) => b.textContent === nom);
+const nomsDlg = () => [...ouvert().querySelectorAll("ul[aria-label='Éléments à supprimer'] li")].map((li) => li.textContent);
+const echap = () => ouvert().dispatchEvent(new Event("cancel", { cancelable: true }));
+const finir = async () => {
+  for (let i = 0; i < 6; i++) await attendre();
+};
+
+test("REQ010_AC6_AC11_AC13_REQ034_AC4_trois_lignes_supprimees_dans_l_ordre_de_l_arbre_onglets_fermes_et_focus", async () => {
+  const disque = { "": [d("doc"), f("CHANGELOG.md"), f("notes.txt"), f("README.md"), f("z.txt")], doc: [f("x.txt")] };
+  const { vue, surSupprime } = await monter(disque, { surSupprime: vi.fn() });
+  ctrl(vue, "doc");
+  ctrl(vue, "CHANGELOG.md");
+  ctrl(vue, "notes.txt");
+  bouton(vue, "Supprimer").click();
+  expect(ouvert().querySelector("h2").textContent).toBe("Supprimer 3 éléments ?");
+  expect(nomsDlg()).toEqual(["doc/", "CHANGELOG.md", "notes.txt"]);
+  expect([...ouvert().querySelectorAll("p")].map((p) => p.textContent)).toEqual(["Les dossiers et tout leur contenu seront effacés. Cette action est définitive."]);
+  expect([...ouvert().querySelectorAll(".dialogue-actions button")].map((b) => b.textContent)).toEqual(["Annuler", "Supprimer"]);
+  expect(document.activeElement).toBe(boutonDlg("Annuler"));
+  // Pendant la suppression : « Suppression… » et boutons désactivés.
+  let rendre;
+  disque.attente = (url) => (decodeURIComponent(String(url)).includes("fichier?chemin=notes.txt") ? new Promise((r) => (rendre = r)) : undefined);
+  boutonDlg("Supprimer").click();
+  await attendre();
+  await attendre();
+  const [annuler, ok] = [...ouvert().querySelectorAll(".dialogue-actions button")];
+  expect(ok.textContent).toBe("Suppression…");
+  expect([annuler.disabled, ok.disabled]).toEqual([true, true]);
+  rendre();
+  await finir();
+  expect(disque.suppressions).toEqual(["doc", "CHANGELOG.md", "notes.txt"]);
+  expect(surSupprime.mock.calls.map((c) => c[0])).toEqual([
+    { chemin: "doc", dossier: true },
+    { chemin: "CHANGELOG.md", dossier: false },
+    { chemin: "notes.txt", dossier: false },
+  ]);
+  expect(ouvert()).toBeNull();
+  expect(document.querySelector("[role=alert]")).toBeNull();
+  expect(noms(vue)).toEqual(["README.md", "z.txt"]);
+  expect(choisies(vue)).toEqual(["README.md"]);
+  expect(document.activeElement).toBe(ligne(vue, "README.md"));
+  touche(vue, "README.md", "Delete");
+  expect(ouvert().querySelector("h2").textContent).toBe("Supprimer README.md ?");
+});
+
+test("REQ010_AC13_sans_ligne_suivante_le_focus_va_a_la_precedente_puis_a_Nouveau_fichier", async () => {
+  const disque = { "": [f("a.txt"), f("b.txt"), f("c.txt")] };
+  const { vue } = await monter(disque);
+  ctrl(vue, "b.txt");
+  ctrl(vue, "c.txt");
+  bouton(vue, "Supprimer").click();
+  boutonDlg("Supprimer").click();
+  await finir();
+  expect(choisies(vue)).toEqual(["a.txt"]);
+  expect(document.activeElement).toBe(ligne(vue, "a.txt"));
+  bouton(vue, "Supprimer").click();
+  boutonDlg("Supprimer").click();
+  await finir();
+  expect(vue.corps.textContent).toContain("Dossier vide.");
+  expect(document.activeElement).toBe(bouton(vue, "Nouveau fichier"));
+});
+
+test("REQ010_AC7_AC15_annuler_ou_Echap_ne_change_rien_la_selection_reste_le_focus_revient", async () => {
+  const disque = { "": [f("a.txt"), f("b.txt")] };
+  const { vue } = await monter(disque);
+  ctrl(vue, "a.txt");
+  ctrl(vue, "b.txt");
+  // Par le bouton de l'en-tête.
+  bouton(vue, "Supprimer").focus();
+  bouton(vue, "Supprimer").click();
+  boutonDlg("Annuler").click();
+  expect(ouvert()).toBeNull();
+  expect(document.activeElement).toBe(bouton(vue, "Supprimer"));
+  // Par Suppr sur une ligne, puis Échap.
+  ligne(vue, "b.txt").focus();
+  touche(vue, "b.txt", "Delete");
+  echap();
+  expect(ouvert()).toBeNull();
+  expect(document.activeElement).toBe(ligne(vue, "b.txt"));
+  // Par le menu d'une ligne.
+  const m = menuSur(vue, "a.txt");
+  commande(m, "Supprimer").click();
+  boutonDlg("Annuler").click();
+  expect(document.activeElement).toBe(ligne(vue, "a.txt"));
+  expect(disque.suppressions).toBeUndefined();
+  expect(choisies(vue)).toEqual(["a.txt", "b.txt"]);
+});
+
+test("REQ010_AC8_REQ034_AC4_REQ049_AC13_Suppr_et_menu_ouvrent_le_dialogue_de_toute_la_selection", async () => {
+  const { vue } = await monter({ "": [f("a.txt"), f("b.txt"), f("c.txt")] });
+  ctrl(vue, "a.txt");
+  ctrl(vue, "c.txt");
+  const m = menuSur(vue, "c.txt");
+  expect(commande(m, "Supprimer").hasAttribute("aria-disabled")).toBe(false);
+  expect(commande(m, "Renommer").getAttribute("aria-disabled")).toBe("true");
+  commande(m, "Supprimer").click();
+  expect(ouvert().querySelector("h2").textContent).toBe("Supprimer 2 éléments ?");
+  expect(nomsDlg()).toEqual(["a.txt", "c.txt"]);
+  echap();
+  ligne(vue, "a.txt").focus();
+  touche(vue, "a.txt", "Delete");
+  expect(nomsDlg()).toEqual(["a.txt", "c.txt"]);
+  expect(ouvert().querySelector("ul").getAttribute("aria-label")).toBe("Éléments à supprimer");
+  expect(ouvert().querySelector("ul").hasAttribute("tabindex")).toBe(false);
+});
+
+test("REQ049_AC4_AC16_Suppr_supprime_la_selection_pas_la_ligne_qui_a_le_focus", async () => {
+  const { vue } = await monter({ "": [f("a.txt"), f("b.txt")] });
+  ctrl(vue, "a.txt");
+  ctrl(vue, "b.txt");
+  ctrl(vue, "b.txt"); // b.txt sort de la sélection, garde le focus
+  ligne(vue, "b.txt").focus();
+  expect(choisies(vue)).toEqual(["a.txt"]);
+  touche(vue, "b.txt", "Delete");
+  expect(ouvert().querySelector("h2").textContent).toBe("Supprimer a.txt ?");
+});
+
+test("REQ010_AC9_un_dossier_et_une_ligne_de_son_contenu_ne_comptent_que_pour_le_dossier", async () => {
+  const disque = { "": [d("doc"), f("a.txt")], doc: [f("x.txt")] };
+  const { vue, surSupprime } = await monter(disque, { surSupprime: vi.fn() });
+  ligne(vue, "doc").click();
+  await attendre();
+  await attendre();
+  ctrl(vue, "doc/x.txt");
+  expect(choisies(vue)).toEqual(["doc", "doc/x.txt"]);
+  bouton(vue, "Supprimer").click();
+  expect(ouvert().querySelector("h2").textContent).toBe("Supprimer le dossier doc/ ?");
+  expect(ouvert().textContent).toContain("Le dossier et tout son contenu seront effacés. Cette action est définitive.");
+  boutonDlg("Supprimer").click();
+  await finir();
+  expect(disque.suppressions).toEqual(["doc"]);
+  expect(surSupprime).toHaveBeenCalledTimes(1);
+  expect(ouvert()).toBeNull();
+  expect(document.querySelector("[role=alert]")).toBeNull();
+  expect(noms(vue)).toEqual(["a.txt"]);
+});
+
+test("REQ010_AC10_AC14_premier_refus_arret_dialogue_refait_avec_ce_qui_reste_puis_reprise", async () => {
+  const disque = { "": [d("doc"), d("ro"), f("a.txt")], doc: [f("x.txt")], ro: [f("b.txt")], supprimer: (c) => (c === "ro/b.txt" ? { status: 403, corps: { cause: "droits", message: "droits insuffisants" } } : undefined) };
+  const { vue, surSupprime } = await monter(disque, { surSupprime: vi.fn() });
+  ligne(vue, "ro").click();
+  await attendre();
+  await attendre();
+  ctrl(vue, "doc");
+  ctrl(vue, "ro/b.txt");
+  ctrl(vue, "a.txt");
+  ctrl(vue, "ro"); // ro sort de la sélection
+  expect(choisies(vue)).toEqual(["doc", "ro/b.txt", "a.txt"]);
+  bouton(vue, "Supprimer").click();
+  expect(nomsDlg()).toEqual(["doc/", "b.txt", "a.txt"]);
+  boutonDlg("Supprimer").click();
+  await finir();
+  expect(disque.suppressions).toEqual(["doc", "ro/b.txt"]);
+  expect(surSupprime.mock.calls.map((c) => c[0].chemin)).toEqual(["doc"]);
+  expect(noms(vue)).toEqual(["ro", "ro/b.txt", "a.txt"]);
+  expect(ouvert().querySelector("h2").textContent).toBe("Supprimer 2 éléments ?");
+  expect(nomsDlg()).toEqual(["b.txt", "a.txt"]);
+  expect([...ouvert().querySelectorAll(".dialogue-contenu p")].map((p) => p.textContent)).toEqual(["Cette action est définitive."]);
+  expect(ouvert().querySelector("[role=alert]").textContent).toBe("ro/b.txt : droits insuffisants.");
+  expect(choisies(vue)).toEqual(["ro/b.txt", "a.txt"]);
+  expect(document.activeElement).toBe(boutonDlg("Supprimer"));
+  expect(boutonDlg("Supprimer").disabled).toBe(false);
+  // « Supprimer » reprend avec ce qui reste, et le message part.
+  disque.supprimer = undefined;
+  boutonDlg("Supprimer").click();
+  expect(ouvert().querySelector("[role=alert]")).toBeNull();
+  await finir();
+  expect(disque.suppressions).toEqual(["doc", "ro/b.txt", "ro/b.txt", "a.txt"]);
+  expect(ouvert()).toBeNull();
+});
+
+test("REQ010_AC14_annuler_apres_un_refus_ferme_sans_rien_supprimer_de_plus_et_une_ligne_restante_dit_Action_impossible", async () => {
+  const disque = { "": [f("a.txt"), f("b.txt")], supprimer: (c) => (c === "a.txt" ? { status: 403, corps: { cause: "droits", message: "droits insuffisants" } } : undefined) };
+  const { vue } = await monter(disque);
+  ctrl(vue, "a.txt");
+  ctrl(vue, "b.txt");
+  bouton(vue, "Supprimer").click();
+  boutonDlg("Supprimer").click();
+  await finir();
+  expect(ouvert().querySelector("[role=alert]").textContent).toBe("a.txt : droits insuffisants.");
+  boutonDlg("Annuler").click();
+  expect(ouvert()).toBeNull();
+  expect(disque.suppressions).toEqual(["a.txt"]);
+  // Une seule ligne au départ : le message garde sa forme d'avant.
+  ligne(vue, "a.txt").click();
+  bouton(vue, "Supprimer").click();
+  boutonDlg("Supprimer").click();
+  await finir();
+  expect(ouvert().querySelector("h2").textContent).toBe("Supprimer a.txt ?");
+  expect(ouvert().querySelector("[role=alert]").textContent).toBe("Action impossible : droits insuffisants.");
+});
+
+test("REQ010_AC10_une_coupure_arrete_la_suite_et_dit_de_reessayer", async () => {
+  const disque = { "": [f("a.txt"), f("b.txt")] };
+  const { vue } = await monter(disque);
+  ctrl(vue, "a.txt");
+  ctrl(vue, "b.txt");
+  bouton(vue, "Supprimer").click();
+  disque.coupure = true;
+  boutonDlg("Supprimer").click();
+  await finir();
+  expect(ouvert().querySelector("[role=alert]").textContent).toBe("Connexion perdue. Réessayez au retour.");
+  expect(ouvert().querySelector("h2").textContent).toBe("Supprimer 2 éléments ?");
+  expect(document.activeElement).toBe(boutonDlg("Supprimer"));
+});
+
+test("REQ010_AC11_AC12_au_dela_de_10_noms_la_liste_prend_tabindex_et_defile", async () => {
+  const noms14 = Array.from({ length: 14 }, (_, i) => `capture-${String(i + 1).padStart(2, "0")}.png`);
+  const { vue } = await monter({ "": noms14.map(f) });
+  for (const n of noms14) ctrl(vue, n);
+  bouton(vue, "Supprimer").click();
+  const ul = ouvert().querySelector("ul");
+  expect(ul.getAttribute("tabindex")).toBe("0");
+  expect(ul.getAttribute("aria-label")).toBe("Éléments à supprimer");
+  expect(nomsDlg()).toEqual(noms14);
+  expect([...ul.querySelectorAll("li")].every((li) => li.title === li.textContent)).toBe(true);
 });

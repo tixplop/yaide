@@ -123,3 +123,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - v0.97.0 : Le guide a un chapitre sur l'intelligence de code, et le chapitre sur les kanbans est à jour.
 - T-578 : Un clic sur la version, en bas à droite, montre en une phrase ce que chaque version a apporté.
 - T-579 : jdtls démarre sur un projet Java, et Yaide installe Java 25 s'il manque.
+- T-583 : Vous supprimez plusieurs fichiers d'un coup après une seule confirmation, et Suppr agit sur l'arbre après un clic.

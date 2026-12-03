@@ -1,7 +1,7 @@
 import { copierChemin, copierVersWindows, creerChemin, ecrireFichier, gitIndexer, importerChemin, lireConnaissance, lireFichier, listerDossier, renommerChemin, supprimerChemin } from "../api.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
-import { dialogue } from "../ui/dialogue.js";
+import { dialogue, listeElements } from "../ui/dialogue.js";
 import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
 import { menu } from "../ui/menu.js";
@@ -132,7 +132,8 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
   });
 
   function majBoutons() {
-    bRenommer.disabled = bSupprimer.disabled = seule() === null;
+    bRenommer.disabled = seule() === null;
+    bSupprimer.disabled = selection.length === 0;
     bCopier.disabled = selection.length === 0;
     bColler.disabled = copies.length === 0;
   }
@@ -544,10 +545,13 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
 
   // ---- Copier, coller (REQ-125) ----
 
+  /** Les lignes de la sélection sans celles d'un dossier aussi sélectionné : elles suivent leur dossier. */
+  const sansSousLignes = () => selection.filter((c) => !selection.some((p) => p !== c && types.get(p) && c.startsWith(`${p}/`)));
+
   /** Retient les lignes sélectionnées : les enfants d'un dossier aussi copié sont écartés. */
   function copier() {
     if (selection.length === 0) return;
-    copies = selection.filter((c) => !selection.some((p) => p !== c && types.get(p) && c.startsWith(`${p}/`)));
+    copies = sansSousLignes();
     majBoutons();
     versWindows();
   }
@@ -742,7 +746,7 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
           ? []
           : [
               { libelle: "Renommer", touche: "F2", desactive: plusieurs, surChoix: ouvrirRenommage },
-              { libelle: "Supprimer", touche: "Suppr", desactive: plusieurs, surChoix: ouvrirSuppression },
+              { libelle: "Supprimer", touche: "Suppr", surChoix: ouvrirSuppression },
             ],
         depot ? (vide ? [commit] : [{ libelle: "Indexer", desactive: plusieurs, surChoix: () => indexer(id, dossier) }, commit]) : [],
         agents && !vide
@@ -975,41 +979,86 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
     });
   }
 
+  /** REQ-010 : supprime la sélection (sans les lignes d'un dossier aussi sélectionné), une ligne après l'autre, dans l'ordre de l'arbre. */
   function ouvrirSuppression() {
-    const chemin = seule();
-    if (chemin === null) return;
-    const dossier = Boolean(types.get(chemin));
-    const zone = document.createElement("div");
-    const phrase = document.createElement("p");
-    phrase.textContent = dossier
-      ? "Le dossier et tout son contenu seront effacés. Cette action est définitive."
-      : "Cette action est définitive.";
-    zone.append(phrase);
+    if (selection.length === 0) return;
+    let restantes = sansSousLignes();
+    const plusieursAuDepart = restantes.length > 1;
+    const origine = document.activeElement;
+    const ligneOrigine = origine?.closest?.("[data-chemin]")?.dataset.chemin;
+    const dossierQuand = (c) => Boolean(types.get(c));
+    const texteDe = () => {
+      if (restantes.length === 1) {
+        const [c] = restantes;
+        const dossier = dossierQuand(c);
+        const phrase = document.createElement("p");
+        phrase.textContent = dossier ? "Le dossier et tout son contenu seront effacés. Cette action est définitive." : "Cette action est définitive.";
+        return { titre: dossier ? `Supprimer le dossier ${nomDe(c)}/ ?` : `Supprimer ${nomDe(c)} ?`, contenu: [phrase] };
+      }
+      const phrase = document.createElement("p");
+      phrase.textContent = restantes.some(dossierQuand) ? "Les dossiers et tout leur contenu seront effacés. Cette action est définitive." : "Cette action est définitive.";
+      const elements = restantes.map((c) => ({ nom: `${nomDe(c)}${dossierQuand(c) ? "/" : ""}`, chemin: worktree.dansWorktree(c) }));
+      return { titre: `Supprimer ${restantes.length} éléments ?`, contenu: [listeElements(elements), phrase] };
+    };
     const annuler = bouton({ libelle: "Annuler" });
     const ok = bouton({ libelle: "Supprimer", variante: "danger" });
-    const dlg = dialogue({
-      titre: dossier ? `Supprimer le dossier ${nomDe(chemin)}/ ?` : `Supprimer ${nomDe(chemin)} ?`,
-      contenu: [zone],
-      actions: [annuler, ok],
-      focusInitial: annuler,
-      surAnnuler: () => dlg.fermer(),
-    });
-    annuler.addEventListener("click", () => dlg.fermer());
+    const depart = texteDe();
+    const dlg = dialogue({ titre: depart.titre, contenu: depart.contenu, actions: [annuler, ok], focusInitial: annuler, surAnnuler: abandonner });
+    function abandonner() {
+      dlg.fermer({ rendreFocus: false });
+      // La ligne d'origine a pu être redessinée ou supprimée pendant le dialogue.
+      const cible = (ligneOrigine !== undefined && ligneDe(ligneOrigine)) || (origine?.isConnected && origine) || zoneArbre.querySelector("[role=treeitem][tabindex='0']") || bFichier;
+      cible.focus({ preventScroll: true });
+    }
+    annuler.addEventListener("click", abandonner);
     ok.addEventListener("click", async () => {
-      dlg.enCours(true);
-      const r = await supprimerChemin(chemin);
-      if (detruit) return;
-      dlg.enCours(false);
-      if (r.coupure || r.cause) {
-        zone.replaceChildren(phrase, message({ texte: texteErreur(r), variante: "erreur" }));
+      dlg.definirResultat();
+      dlg.enCours(true, "Suppression…");
+      const avant = [...zoneArbre.querySelectorAll("[data-chemin]")].map((e) => e.dataset.chemin);
+      const faits = [];
+      let refus = null;
+      for (const chemin of [...restantes]) {
+        const dossier = dossierQuand(chemin);
+        const r = await supprimerChemin(chemin);
+        if (detruit) return;
+        if (r.coupure || r.cause) {
+          refus = { chemin, r };
+          break;
+        }
+        faits.push(chemin);
+        restantes = restantes.filter((c) => c !== chemin);
+        for (const o of [...ouverts]) if (o === chemin || o.startsWith(`${chemin}/`)) ouverts.delete(o);
+        surSupprime({ chemin, dossier });
+      }
+      const parti = (id) => faits.some((p) => id === p || id.startsWith(`${p}/`));
+      if (faits.length > 0) {
+        selection = selection.filter((c) => !parti(c));
+        if (derniere !== null && parti(derniere)) derniere = null;
+        if (ancre !== null && parti(ancre)) ancre = null;
+        majBoutons();
+        await rafraichir();
+        if (detruit) return;
+      }
+      dlg.enCours(false, "Suppression…");
+      if (refus) {
+        const { titre, contenu } = texteDe();
+        dlg.refaire({ titre, contenu });
+        const texte = refus.r.coupure || !plusieursAuDepart ? texteErreur(refus.r) : `${worktree.dansWorktree(refus.chemin)} : ${raisonDe(refus.r)}.`;
+        dlg.definirResultat(message({ texte, variante: "erreur" }));
+        ok.focus();
         return;
       }
-      for (const o of [...ouverts]) if (o === chemin || o.startsWith(`${chemin}/`)) ouverts.delete(o);
-      choisir(null);
-      dlg.fermer();
-      await rafraichir();
-      (zoneArbre.querySelector("[role=treeitem][tabindex='0']") ?? entete.querySelector("button")).focus();
-      surSupprime({ chemin, dossier });
+      dlg.fermer({ rendreFocus: false });
+      // La ligne qui suivait la dernière supprimée, sinon celle qui précédait la première, sinon « Nouveau fichier ».
+      const rang = avant.map((id, i) => (parti(id) ? i : -1)).filter((i) => i >= 0);
+      const reste = (i) => !parti(avant[i]) && ligneDe(avant[i]);
+      let cible = null;
+      if (rang.length === 0) return bFichier.focus();
+      for (let i = Math.max(...rang) + 1; i < avant.length && cible === null; i++) if (reste(i)) cible = avant[i];
+      for (let i = Math.min(...rang) - 1; i >= 0 && cible === null; i--) if (reste(i)) cible = avant[i];
+      if (cible === null) return bFichier.focus();
+      choisir(cible);
+      afficher(true);
     });
     dlg.ouvrir();
   }

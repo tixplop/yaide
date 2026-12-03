@@ -385,6 +385,7 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .dialogue-contenu { display: flex; flex-direction: column; gap: var(--space-2); }
 .dialogue-actions { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-3); }
 /* C-007 « Sur plusieurs objets » (REQ-010) : le dialogue tient dans la fenêtre, la liste rétrécit avant les boutons. */
+.dialogue > .dialogue-resultat { margin-top: var(--space-2); }
 .dialogue:has(> .dialogue-contenu > .ya-a-supprimer)[open] { display: flex; flex-direction: column; max-height: calc(82vh - var(--space-4)); }
 .dialogue:has(> .dialogue-contenu > .ya-a-supprimer) > .dialogue-contenu { flex: 1 1 auto; min-height: 0; gap: var(--space-3); }
 .dialogue:has(> .dialogue-contenu > .ya-a-supprimer) > .dialogue-titre, .dialogue:has(> .dialogue-contenu > .ya-a-supprimer) > .dialogue-actions, .dialogue:has(> .dialogue-contenu > .ya-a-supprimer) > .dialogue-resultat { flex: none; }

@@ -789,7 +789,7 @@ test("REQ125_AC1_parcours_de_copie_menu_en_tete_ctrl_c_ctrl_v_refuse_et_coller_s
   await expect(page.getByRole("button", { name: "Copier" })).toBeEnabled();
   await expect(coller).toBeDisabled();
   await expect(page.getByRole("button", { name: "Renommer" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Supprimer" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Supprimer" })).toBeEnabled();
   await ligne(page, "b.txt").click({ button: "right" });
   const m = menu(page, "Actions sur b.txt");
   await expect(arbre(page).getByRole("treeitem", { selected: true })).toHaveCount(2);
@@ -954,7 +954,7 @@ test("REQ203_AC2_AC7_AC9_AC10_AC12_P159_suivre_le_fichier_actif_deux_groupes_rec
     await expect(arbre(page)).toBeVisible();
     await expect(suivre).toHaveAttribute("aria-pressed", "false");
   });
-  await test.step("REQ203_AC12_a_240_px_les_sept_boutons_gardent_24_px_sur_une_ligne", async () => {
+  await test.step("REQ009_AC11_REQ203_AC12_a_240_px_les_sept_boutons_gardent_24_px_sur_une_ligne", async () => {
     const poignee = page.getByRole("separator", { name: "Largeur du panneau" });
     await poignee.focus();
     for (let i = 0; i < 40; i++) await page.keyboard.press("ArrowLeft");
@@ -971,4 +971,108 @@ test("REQ203_AC2_AC7_AC9_AC10_AC12_P159_suivre_le_fichier_actif_deux_groupes_rec
     const apres = await page.locator(".fichiers-entete button").evaluateAll((l) => l.map((e) => e.getBoundingClientRect().toJSON()));
     expect(new Set(apres.map((b) => Math.round(b.top))).size).toBe(1);
   });
+});
+
+test("REQ008_AC10_REQ010_AC6_AC10_AC12_REQ034_AC4_REQ049_AC4_suppression_de_plusieurs_lignes_P195_P196_P197", async ({ page }) => {
+  const dossier = depotExemple();
+  const ecrire = (chemin, texte = "x") => {
+    fs.mkdirSync(path.dirname(path.join(dossier, chemin)), { recursive: true });
+    fs.writeFileSync(path.join(dossier, chemin), texte);
+  };
+  for (const c of ["doc/x.txt", "docs/y.txt", "ro/b.txt", "CHANGELOG.md", "notes.txt", "a.txt"]) ecrire(c);
+  for (let i = 1; i <= 14; i++) ecrire(`captures/capture-${String(i).padStart(2, "0")}.png`);
+  fs.chmodSync(path.join(dossier, "ro"), 0o555); // `ro/b.txt` ne peut pas être supprimé (P-196)
+  try {
+    yaide = await lancerYaide({ shell: "/bin/sh", dossier });
+    await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+    await expect(arbre(page)).toBeVisible();
+    const dlg = (nom) => page.getByRole("dialog", { name: nom });
+    const items = (d) => d.getByRole("list", { name: "Éléments à supprimer" }).getByRole("listitem");
+
+    await test.step("P-195_AC-008-10_un_clic_garde_le_focus_sur_la_ligne_et_Suppr_ouvre_le_dialogue", async () => {
+      await ligne(page, "notes.txt").click();
+      await expect(page.getByRole("tab", { name: "notes.txt" })).toBeVisible();
+      await expect(ligne(page, "notes.txt")).toBeFocused();
+      await page.keyboard.press("Delete");
+      await expect(dlg("Supprimer notes.txt ?")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(ligne(page, "notes.txt")).toBeFocused();
+    });
+    await test.step("P-195_AC-010-6_AC-034-4_AC-049-4_menu_puis_dialogue_de_trois_lignes_et_suppression", async () => {
+      await ligne(page, "CHANGELOG.md").click({ modifiers: ["Control"] });
+      await ligne(page, "doc").click({ modifiers: ["Control"] });
+      await expect(arbre(page).getByRole("treeitem", { selected: true })).toHaveCount(3);
+      await ligne(page, "CHANGELOG.md").click({ button: "right" });
+      const m = menu(page, "Actions sur CHANGELOG.md");
+      await expect(m.getByRole("menuitem", { name: /^Supprimer/ })).not.toHaveAttribute("aria-disabled", "true");
+      await expect(m.getByRole("menuitem", { name: /^Renommer/ })).toHaveAttribute("aria-disabled", "true");
+      await m.getByRole("menuitem", { name: /^Supprimer/ }).click();
+      const d = dlg("Supprimer 3 éléments ?");
+      await expect(d).toBeVisible();
+      await expect(items(d)).toHaveText(["doc/", "CHANGELOG.md", "notes.txt"]);
+      await expect(d.getByRole("button", { name: "Annuler" })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(ligne(page, "CHANGELOG.md")).toBeFocused();
+      expect(fs.existsSync(path.join(dossier, "notes.txt"))).toBe(true);
+      await page.keyboard.press("Delete");
+      await expect(d).toBeVisible();
+      await d.getByRole("button", { name: "Supprimer" }).click();
+      await expect(d).toHaveCount(0);
+      for (const c of ["doc", "CHANGELOG.md", "notes.txt"]) expect(fs.existsSync(path.join(dossier, c))).toBe(false);
+      await expect(page.getByRole("tab", { name: "notes.txt" })).toHaveCount(0);
+      await expect(ligne(page, "README.md")).toHaveAttribute("aria-selected", "true");
+      await expect(arbre(page).getByRole("treeitem", { selected: true })).toHaveCount(1);
+      await expect(ligne(page, "README.md")).toBeFocused();
+      await page.keyboard.press("Delete");
+      await expect(dlg("Supprimer README.md ?")).toBeVisible();
+      await page.keyboard.press("Escape");
+    });
+    await test.step("P-196_AC-010-10_refus_de_ro_b_txt_le_dialogue_se_refait_avec_ce_qui_reste", async () => {
+      await ligne(page, "ro").click();
+      await expect(parChemin(page, "ro/b.txt")).toBeVisible();
+      await ligne(page, "ro").click({ modifiers: ["Control"] });
+      await ligne(page, "docs").click({ modifiers: ["Control"] });
+      await parChemin(page, "ro/b.txt").click({ modifiers: ["Control"] });
+      await ligne(page, "a.txt").click({ modifiers: ["Control"] });
+      await page.keyboard.press("Delete");
+      const d = dlg("Supprimer 3 éléments ?");
+      await expect(items(d)).toHaveText(["docs/", "b.txt", "a.txt"]);
+      await d.getByRole("button", { name: "Supprimer" }).click();
+      const d2 = dlg("Supprimer 2 éléments ?");
+      await expect(d2).toBeVisible();
+      await expect(items(d2)).toHaveText(["b.txt", "a.txt"]);
+      await expect(d2.getByRole("alert")).toHaveText("ro/b.txt : droits insuffisants.");
+      await expect(d2.getByRole("button", { name: "Supprimer" })).toBeFocused();
+      expect(fs.existsSync(path.join(dossier, "docs"))).toBe(false);
+      expect(fs.existsSync(path.join(dossier, "a.txt")) && fs.existsSync(path.join(dossier, "ro", "b.txt"))).toBe(true);
+      await expect(parChemin(page, "ro/b.txt")).toHaveAttribute("aria-selected", "true");
+      await expect(ligne(page, "a.txt")).toHaveAttribute("aria-selected", "true");
+      await d2.getByRole("button", { name: "Annuler" }).click();
+      await expect(d2).toHaveCount(0);
+      expect(fs.existsSync(path.join(dossier, "a.txt"))).toBe(true);
+    });
+    await test.step("P-197_AC-010-12_quatorze_noms_a_800_x_480_la_liste_defile_et_les_boutons_restent_entiers", async () => {
+      await page.setViewportSize({ width: 800, height: 480 });
+      await ligne(page, "captures").click();
+      await ligne(page, "capture-01.png").click();
+      await ligne(page, "capture-14.png").click({ modifiers: ["Shift"] });
+      await page.getByRole("button", { name: "Supprimer" }).first().click();
+      const d = dlg("Supprimer 14 éléments ?");
+      const liste = d.getByRole("list", { name: "Éléments à supprimer" });
+      await expect(liste).toHaveAttribute("tabindex", "0");
+      await expect(items(d).first()).toHaveText("capture-01.png");
+      await expect(items(d).first()).toBeInViewport({ ratio: 1 });
+      await expect(items(d).last()).not.toBeInViewport();
+      await expect(d.getByRole("button", { name: "Annuler" })).toBeInViewport({ ratio: 1 });
+      await expect(d.getByRole("button", { name: "Supprimer" })).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Shift+Tab");
+      await expect(liste).toBeFocused();
+      await page.keyboard.press("End");
+      await expect(items(d).last()).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Escape");
+      await expect(d).toHaveCount(0);
+    });
+  } finally {
+    fs.chmodSync(path.join(dossier, "ro"), 0o755);
+  }
 });
