@@ -1,6 +1,8 @@
 import { build } from "esbuild";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { grouper, lireEvolutions, verifierHistorique } from "./web/src/evolutions-source.js";
 import { fichiers } from "./web/guide/chapitres.js";
 
 // N'écrit un fichier que si son contenu change, pour ne pas relancer cargo.
@@ -13,12 +15,48 @@ function copier(src, dest) {
   ecrire(dest, readFileSync(src));
 }
 
+// Évolutions (REQ-241, DEC-144) : phrases de EVOLUTIONS.md groupées par version d'après l'historique git, dans un module virtuel.
+function git(...args) {
+  return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+}
+function messageGit(e) {
+  return String(e.stderr || e.message).trim().split("\n")[0];
+}
+let superficiel = "";
+let erreurGit = "";
+let journal = "";
+try {
+  superficiel = git("rev-parse", "--is-shallow-repository").trim();
+  journal = git("log", "--reverse", "--format=%D%x09%s");
+} catch (e) {
+  erreurGit = messageGit(e);
+}
+const echecHistorique = verifierHistorique(superficiel, erreurGit);
+if (echecHistorique) {
+  console.error(`Construction impossible : ${echecHistorique}`);
+  process.exit(1);
+}
+const versionConstruction = JSON.parse(readFileSync("package.json", "utf8")).version;
+const evolutions = grouper(lireEvolutions(readFileSync("EVOLUTIONS.md", "utf8")), journal, versionConstruction);
+const moduleEvolutions = {
+  name: "evolutions",
+  setup(b) {
+    b.onResolve({ filter: /^evolutions:liste$/ }, () => ({ path: "evolutions", namespace: "evolutions" }));
+    b.onLoad({ filter: /.*/, namespace: "evolutions" }, () => ({
+      contents: `export const evolutions = ${JSON.stringify(evolutions)};\nexport const version = ${JSON.stringify(`v${versionConstruction}`)};`,
+      loader: "js",
+      watchFiles: [resolve("EVOLUTIONS.md")],
+    }));
+  },
+};
+
 mkdirSync("web/dist/polices", { recursive: true });
 const r = await build({
   entryPoints: ["web/src/main.js"],
   bundle: true,
   minify: true,
   outfile: "web/dist/main.js",
+  plugins: [moduleEvolutions],
   write: false,
 });
 for (const f of r.outputFiles) ecrire(f.path, f.contents);
