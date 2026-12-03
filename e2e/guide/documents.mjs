@@ -5,7 +5,7 @@ const CLIENTS = "nom,ville,montant\nAlice,Paris,12\nBob,Lyon,30\nChloé,Nantes,1
 const PLAN =
   '{\n  "version": 1,\n  "boxes": [\n    {"id": "b1", "x": 60, "y": 60, "width": 160, "height": 80, "text": "Idée", "color": "blue"},\n    {"id": "b2", "x": 340, "y": 60, "width": 160, "height": 80, "text": "Maquette", "color": "yellow"},\n    {"id": "b3", "x": 620, "y": 60, "width": 160, "height": 80, "text": "Livraison", "color": "green"}\n  ],\n  "links": [\n    {"id": "l1", "from": "b1", "to": "b2"},\n    {"id": "l2", "from": "b2", "to": "b3", "text": "validé"}\n  ]\n}\n';
 const SUIVI =
-  '{\n  "version": 1,\n  "columns": [\n    {"id": "col1", "name": "À faire"},\n    {"id": "col2", "name": "En cours"},\n    {"id": "col3", "name": "Fait"}\n  ],\n  "cards": [\n    {"id": "card1", "column": "col1", "name": "Écrire la doc", "description": "Partie 1\\nPartie 2", "color": "blue", "complexity": "M", "due": "2026-03-12"},\n    {"id": "card2", "column": "col1", "name": "Relire"},\n    {"id": "card3", "column": "col2", "name": "Tester", "color": "orange"},\n    {"id": "card4", "column": "col3", "name": "Publier", "color": "green"}\n  ]\n}\n';
+  '{\n  "version": 1,\n  "numbering": "T-{n}",\n  "columns": [\n    {"id": "col1", "name": "à faire"},\n    {"id": "col2", "name": "en cours"},\n    {"id": "col3", "name": "fait"}\n  ],\n  "lanes": [\n    {"id": "lane1", "name": "Équipe A"},\n    {"id": "lane2", "name": "Équipe B"}\n  ],\n  "cards": [\n    {"id": "card1", "number": 1, "column": "col1", "lane": "lane1", "name": "Écrire la doc", "description": "Partie 1\\nPartie 2", "color": "blue", "complexity": "M", "due": "2026-03-12"},\n    {"id": "card2", "number": 2, "column": "col3", "lane": "lane2", "name": "Relire"},\n    {"id": "card3", "number": 3, "column": "col2", "lane": "lane1", "name": "Tester", "complexity": "L"}\n  ]\n}\n';
 
 export const tableur = {
   noms: ["tableur-grille", "tableur-recherche"],
@@ -44,7 +44,7 @@ export const whiteboards = {
 };
 
 export const kanbans = {
-  noms: ["kanban-tableau", "kanban-nouvelle-carte"],
+  noms: ["kanban-tableau", "kanban-edition", "kanban-nouvelle-carte"],
   async jouer({ page, yaide, ecrire, ouvrir }) {
     ecrireFichier(yaide, "suivi.jkbn", SUIVI);
     await ouvrir();
@@ -53,7 +53,11 @@ export const kanbans = {
     await tableau.waitFor();
     const mode = page.getByRole("button", { name: "Mode Édition" });
     await mode.waitFor();
-    await ecrire("kanban-tableau", { clip: reunir(await mode.boundingBox(), await clipHaut(tableau, 190)) });
+    await ecrire("kanban-tableau", { clip: reunir(await mode.boundingBox(), await clipHaut(tableau, 400)) });
+    await mode.click();
+    await page.getByRole("textbox", { name: "Numérotation des cartes" }).waitFor();
+    await ecrire("kanban-edition", { clip: reunir(await mode.boundingBox(), await clipHaut(tableau, 360)) });
+    await mode.click();
     await page.getByRole("button", { name: "Ajouter une carte" }).first().click();
     const dialogue = page.getByRole("dialog", { name: "Nouvelle carte" });
     await dialogue.waitFor();

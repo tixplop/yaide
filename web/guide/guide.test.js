@@ -85,6 +85,18 @@ test("REQ212_AC9_le_chapitre_des_kanbans_parle_du_Mode_Edition_de_la_Complexite_
   expect(texte).not.toMatch(/Deux boutons/);
 });
 
+test("REQ217_AC12_le_chapitre_des_kanbans_cite_la_numerotation_les_titres_de_colonnes_les_swimlanes_et_ses_trois_images", () => {
+  const texte = lire(chapitre("Les kanbans"));
+  expect(texte).toContain("Numérotation des cartes");
+  expect(texte).toContain("{n}");
+  expect(texte).toContain("T-{n}");
+  expect(texte).toContain("Le numéro d'une carte ne change plus, même si vous la déplacez.");
+  expect(texte).toMatch(/titre d'une colonne s'affiche avec une majuscule/);
+  expect(texte).toMatch(/fichier garde le nom tel qu'il est écrit/);
+  expect(texte).toMatch(/swimlanes sont posées sur un fond teinté/);
+  expect(images(texte).map((i) => i.chemin).sort()).toEqual(["kanban-edition", "kanban-nouvelle-carte", "kanban-tableau"].map((n) => `images/${n}.png`));
+});
+
 test("REQ217_AC11_le_chapitre_de_l_intelligence_de_code_cite_les_serveurs_les_commandes_les_raccourcis_et_ses_six_images", () => {
   const f = chapitre("L'intelligence de code");
   expect(f).toBe("07-code.md");

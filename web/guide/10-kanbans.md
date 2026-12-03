@@ -10,11 +10,11 @@ Un seul bouton, l'engrenage « Mode Édition », à droite des onglets, passe d'
 
 En mode « Édition », vous préparez le tableau :
 
-- « Ajouter une colonne » ajoute une colonne à droite. Son nom est un champ : tapez le vôtre.
-- « Ajouter une swimlane » ajoute un rang en bas, qui traverse toutes les colonnes. Les cartes déjà là passent dans la première swimlane.
+- « Ajouter une colonne » ajoute une colonne à droite. Son nom est un champ : tapez le vôtre. Le titre d'une colonne s'affiche avec une majuscule : « à faire » devient « À faire ». Le fichier garde le nom tel qu'il est écrit.
+- « Ajouter une swimlane » ajoute un rang en bas, qui traverse toutes les colonnes. Les cartes déjà là passent dans la première swimlane. Les swimlanes sont posées sur un fond teinté, et les colonnes sont séparées par un trait fin.
 - Chaque colonne et chaque swimlane a un bouton pour la supprimer. Si elle a des cartes, Yaide demande d'abord confirmation.
 
-![Un kanban en mode « Utilisation » : le bouton « Mode Édition » à droite des onglets, trois colonnes, « À faire », « En cours » et « Fait », et leurs cartes, certaines colorées, dont une avec son échéance et sa complexité.](images/kanban-tableau.png)
+![Un kanban en mode « Utilisation » : le bouton « Mode Édition » à droite des onglets, trois colonnes, « À faire », « En cours » et « Fait », deux swimlanes sur leur fond teinté et leurs cartes numérotées « T-1 », « T-2 » et « T-3 », certaines colorées, dont une avec son échéance et sa complexité.](images/kanban-tableau.png)
 
 ## Gérer les cartes
 
@@ -29,3 +29,17 @@ Passez en mode « Utilisation ». Dans chaque colonne, cliquez sur « Ajouter un
 - Au clavier, Maj+Haut et Maj+Bas montent et descendent la carte. Maj+Gauche et Maj+Droite la mettent à la fin de la colonne voisine.
 
 Les changements restent dans l'onglet, avec son point de modification, jusqu'à Ctrl+S. Fermez l'onglet sans enregistrer : le fichier reste comme avant.
+
+## Numéroter les cartes
+
+Passez en mode « Édition » et tapez un modèle dans le champ « Numérotation des cartes », par exemple :
+
+```
+T-{n}
+```
+
+Yaide remplace `{n}` par le numéro de la carte : « T-1 », « T-2 »… Un modèle sans `{n}` reçoit le numéro à la fin : `T-` donne aussi « T-1 ». Pour retirer les identifiants, videz le champ.
+
+![Le mode « Édition » d'un kanban : le champ « Numérotation des cartes » à `T-{n}`, puis les têtes des colonnes « à faire », « en cours » et « fait ».](images/kanban-edition.png)
+
+L'identifiant s'affiche au-dessus du nom de la carte. Le numéro d'une carte ne change plus, même si vous la déplacez.
