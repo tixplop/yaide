@@ -2104,6 +2104,34 @@ async fn connaissance_config(State(etat): State<Partage>, corps: Bytes) -> Respo
     }
 }
 
+/// `{ texte, mode }` (`"liens"`) → `{ texte, liens, boites }` : le whiteboard routé, écrit comme Yaide l'écrit
+/// (REQ-242). Le mode `"boites"` n'existe pas encore.
+async fn whiteboard_disposition(corps: Bytes) -> Response {
+    let Some(v) = corps_json(&corps) else {
+        return corps_invalide();
+    };
+    let (Some(texte), Some("liens")) = (v["texte"].as_str(), v["mode"].as_str()) else {
+        return json_rep(
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({ "erreur": "Donnez le texte du whiteboard et le mode « liens »." }),
+        );
+    };
+    let texte = texte.to_string();
+    let r = tokio::task::spawn_blocking(move || crate::agent::jdiag_routage::router_texte(&texte))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+    match r {
+        Ok((texte, liens)) => json_rep(
+            StatusCode::OK,
+            serde_json::json!({ "texte": texte, "liens": liens, "boites": 0 }),
+        ),
+        Err(erreur) => json_rep(
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({ "erreur": erreur }),
+        ),
+    }
+}
+
 /// Nom exact d'une collection, ou la réponse 400 ou 404 à rendre.
 #[allow(clippy::result_large_err)]
 fn collection_existante(base: &connaissance::Base, nom: &str) -> Result<String, Response> {
@@ -2924,6 +2952,7 @@ pub async fn servir(
         .route("/api/agent/mcp/serveurs", put(mcp_enregistrer))
         .route("/api/agent/mcp/serveurs/{nom}", delete(mcp_supprimer))
         .route("/api/connaissance", get(connaissance_etat))
+        .route("/api/whiteboard/disposition", post(whiteboard_disposition))
         .route("/api/connaissance/config", put(connaissance_config))
         .route(
             "/api/connaissance/collections/{nom}",

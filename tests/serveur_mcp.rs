@@ -634,6 +634,61 @@ fn REQ214_AC1_AC6_kanban_par_le_serveur_mcp() {
 }
 
 #[test]
+fn REQ242_AC7_route_et_outil_rendent_le_meme_texte_et_tools_list_l_offre() {
+    let s = nouvelle("ac242");
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let outils = c.outils();
+    let layout = outils
+        .iter()
+        .find(|t| t["name"] == "whiteboard_layout")
+        .expect("whiteboard_layout absent de tools/list");
+    assert_eq!(layout["inputSchema"]["required"], json!(["path", "mode"]));
+    let texte = "{\"version\": 1, \"boxes\": [{\"id\": \"b1\", \"x\": 200, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"\"}, {\"id\": \"b2\", \"x\": 0, \"y\": 200, \"width\": 160, \"height\": 80, \"text\": \"\"}, {\"id\": \"b3\", \"x\": 400, \"y\": 200, \"width\": 160, \"height\": 80, \"text\": \"\"}], \"links\": [{\"id\": \"l1\", \"from\": \"b1\", \"to\": \"b2\", \"fromSide\": \"bottom\", \"toSide\": \"top\", \"route\": \"orthogonal\", \"color\": \"red\", \"text\": \"oui\"}, {\"id\": \"l2\", \"from\": \"b1\", \"to\": \"b3\", \"fromSide\": \"bottom\", \"toSide\": \"top\", \"route\": \"orthogonal\"}]}";
+    std::fs::create_dir_all(s.projet.join("docs")).unwrap();
+    std::fs::write(s.projet.join("docs/plan.jdiag"), texte).unwrap();
+    let (erreur, rep) = c.appeler(
+        "whiteboard_layout",
+        json!({"path": "docs/plan.jdiag", "mode": "route_links"}),
+    );
+    assert!(!erreur, "{rep}");
+    assert_eq!(rep, "Routed 2 links in docs/plan.jdiag.");
+    let fichier = std::fs::read_to_string(s.projet.join("docs/plan.jdiag")).unwrap();
+    let (code, v) = s.appel(
+        "POST",
+        "/api/whiteboard/disposition",
+        &json!({"texte": texte, "mode": "liens"}),
+    );
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["texte"], fichier);
+    assert_eq!(
+        (v["liens"].clone(), v["boites"].clone()),
+        (json!(2), json!(0))
+    );
+    assert_ne!(fichier, texte);
+    let (code, v) = s.appel(
+        "POST",
+        "/api/whiteboard/disposition",
+        &json!({"texte": "pas du json", "mode": "liens"}),
+    );
+    assert_eq!((code, v["erreur"].as_str().is_some()), (400, true), "{v}");
+    let (code, _) = s.appel(
+        "POST",
+        "/api/whiteboard/disposition",
+        &json!({"texte": texte, "mode": "boites"}),
+    );
+    assert_eq!(code, 400);
+    let origine = format!("https://127.0.0.1:{}", s.port);
+    let (code, _) = s.api(
+        "POST",
+        "/api/whiteboard/disposition",
+        false,
+        &origine,
+        &json!({"texte": texte, "mode": "liens"}),
+    );
+    assert_eq!(code, 401);
+}
+
+#[test]
 fn REQ189_AC9_route_de_l_adresse_derriere_la_session_et_l_origine() {
     let s = nouvelle("ac9");
     let origine = format!("https://127.0.0.1:{}", s.port);

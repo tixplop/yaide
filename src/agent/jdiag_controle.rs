@@ -5,8 +5,8 @@
 use super::jdiag_trace::{milieu, trace};
 use serde_json::Value;
 
-type Point = (f64, f64);
-type Rect = (f64, f64, f64, f64); // x, y, largeur, hauteur
+pub(crate) type Point = (f64, f64);
+pub(crate) type Rect = (f64, f64, f64, f64); // x, y, largeur, hauteur
 
 const MAX_LIGNES: usize = 50;
 
@@ -18,7 +18,7 @@ fn texte<'a>(v: &'a Value, cle: &str) -> &'a str {
     v.get(cle).and_then(Value::as_str).unwrap_or("")
 }
 
-fn rect(b: &Value) -> Rect {
+pub(crate) fn rect(b: &Value) -> Rect {
     (
         nombre(b, "x"),
         nombre(b, "y"),
@@ -37,7 +37,7 @@ fn taille(v: &Value) -> (f64, f64) {
     }
 }
 
-fn contient(a: Rect, b: Rect) -> bool {
+pub(crate) fn contient(a: Rect, b: Rect) -> bool {
     a.0 <= b.0 && a.1 <= b.1 && a.0 + a.2 >= b.0 + b.2 && a.1 + a.3 >= b.1 + b.3
 }
 
@@ -46,7 +46,7 @@ fn chevauche(a: Rect, b: Rect) -> bool {
 }
 
 /// Le segment pénètre-t-il à l'intérieur du rectangle (bords exclus) ?
-fn segment_dans(p: Point, q: Point, r: Rect) -> bool {
+pub(crate) fn segment_dans(p: Point, q: Point, r: Rect) -> bool {
     let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
     let d = (q.0 - p.0, q.1 - p.1);
     for (dir, debut, min, max) in [(d.0, p.0, r.0, r.0 + r.2), (d.1, p.1, r.1, r.1 + r.3)] {
@@ -103,12 +103,12 @@ fn commun(a: (Point, Point), b: (Point, Point)) -> f64 {
 }
 
 /// Relation de deux tracés : superposition (longueur commune) ou croisement.
-enum Relation {
+pub(crate) enum Relation {
     Superpose(f64),
     Croise,
 }
 
-fn relation(a: &[Point], b: &[Point]) -> Option<Relation> {
+pub(crate) fn relation(a: &[Point], b: &[Point]) -> Option<Relation> {
     let segs =
         |p: &[Point]| -> Vec<(Point, Point)> { p.windows(2).map(|w| (w[0], w[1])).collect() };
     let (sa, sb) = (segs(a), segs(b));
@@ -136,6 +136,27 @@ fn relation(a: &[Point], b: &[Point]) -> Option<Relation> {
         }
     }
     None
+}
+
+/// Le tracé d'un lien de `de` vers `vers` passe-t-il sur la boîte `i` (REQ-148) ? Sans effet pour les deux
+/// boîtes du lien et pour celles qui contiennent l'une d'elles.
+pub(crate) fn lien_sur_boite(
+    trace: &[Point],
+    rects: &[Rect],
+    de: usize,
+    vers: usize,
+    i: usize,
+) -> bool {
+    if i == de || i == vers || contient(rects[i], rects[de]) || contient(rects[i], rects[vers]) {
+        return false;
+    }
+    let r = (
+        rects[i].0 + 1.0,
+        rects[i].1 + 1.0,
+        rects[i].2 - 2.0,
+        rects[i].3 - 2.0,
+    );
+    r.2 > 0.0 && r.3 > 0.0 && trace.windows(2).any(|w| segment_dans(w[0], w[1], r))
 }
 
 /// Nombre de lignes du texte une fois reparti dans `n` caractères par ligne (retour glouton aux espaces).
@@ -195,20 +216,7 @@ pub fn avertissements(whiteboard: &Value) -> Vec<String> {
             continue;
         };
         for (i, b) in boites.iter().enumerate() {
-            if i == de
-                || i == vers
-                || contient(rects[i], rects[de])
-                || contient(rects[i], rects[vers])
-            {
-                continue;
-            }
-            let r = (
-                rects[i].0 + 1.0,
-                rects[i].1 + 1.0,
-                rects[i].2 - 2.0,
-                rects[i].3 - 2.0,
-            );
-            if r.2 > 0.0 && r.3 > 0.0 && traces[k].windows(2).any(|w| segment_dans(w[0], w[1], r)) {
+            if lien_sur_boite(&traces[k], &rects, de, vers, i) {
                 m.push(format!(
                     "- Link {} ({} → {}) passes over box {}.",
                     id(l),

@@ -1601,6 +1601,50 @@ fn REQ214_AC1_outils_kanban_offerts_sans_agent_avec_agents_et_au_sous_agent() {
 }
 
 #[test]
+fn REQ242_AC7_outil_whiteboard_layout_offert_sans_agent_avec_agents_et_au_sous_agent() {
+    let (adresse, recues) = faux_provider(vec![
+        rep_texte("a"),
+        rep_texte("b"),
+        rep_outil("s1", "subagent", json!({"prompt": "cherche"})),
+        rep_texte("fait"),
+        rep_texte("fin"),
+    ]);
+    let s = lancer("ac242-7");
+    let p = configurer(&s, "openai", &adresse);
+    let verifier = |c: &Value| {
+        let o = outil_de(c, "whiteboard_layout").expect("whiteboard_layout offert");
+        assert_eq!(o["parameters"]["required"], json!(["path", "mode"]));
+        assert_eq!(
+            o["parameters"]["properties"]["mode"]["enum"],
+            json!(["route_links", "arrange_boxes"])
+        );
+        assert!(o["description"].as_str().unwrap().contains("route_links"));
+    };
+    attendre_fin(&s, &message(&s, &p, "un"));
+    verifier(&requetes_de_chat(&recues).pop().unwrap());
+    let r = s.appel(
+        "PUT",
+        "/api/agent/agents",
+        &json!({ "nom": "Relecteur", "couleur": "vert", "profil": p }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    let avant = requetes_de_chat(&recues).len();
+    let r = s.appel(
+        "POST",
+        "/api/agent/messages",
+        &json!({ "agents": ["relecteur"], "texte": "go" }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    attendre_fin(&s, r.json()["conversation"].as_str().unwrap());
+    verifier(&requetes_de_chat(&recues)[avant]);
+    attendre_fin(&s, &message(&s, &p, "sous"));
+    let chats = requetes_de_chat(&recues);
+    let n = chats.len();
+    assert!(outil_de(&chats[n - 2], "subagent").is_none());
+    verifier(&chats[n - 2]);
+}
+
+#[test]
 fn REQ107_AC2_AC3_appel_reussi_puis_trois_echecs_sans_message_ajoute() {
     let (adresse, recues) = faux_provider(vec![
         rep_outil(

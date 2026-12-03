@@ -4,6 +4,7 @@
 use super::agents::{Agents, COULEURS};
 use super::jdiag;
 use super::jdiag_controle;
+use super::jdiag_routage;
 use super::jkbn;
 use super::outils_config;
 use super::provider::DefOutil;
@@ -85,7 +86,8 @@ fn def(nom: &str, description: &str, proprietes: Value, requis: &[&str]) -> DefO
 }
 
 const DESCRIPTION_WHITEBOARD: &str = "Create or replace a whiteboard file (.jdiag), with its parent folders. The whiteboard is refused, and nothing written, if it is not valid. Required keys: version (1), model, boxes, links; arrows (free arrows) is optional. model is a short text that says the essentials of the diagram: one line per element, then one line per relation (name the boxes by their id if useful), with no position and no style; it is required and must be updated at every write, so that it matches the drawing. Box: id, x, y (top-left corner, integer pixels), width, height (integers), text (lines separated by \\n), spans (optional parts of the text with their own style). Link: id, from, to (box ids), text (optional label shown on the link, with spans and textSize). Free arrow: id, x1, y1 (start), x2, y2 (end), integers. Ids are unique across all objects: b<n> for boxes, l<n> for links, a<n> for arrows, n starting at 1. Optional keys and their allowed values, the first one being the default: ";
-const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontally and valign vertically; the default valign is middle, except top for symbol shapes (database to sad); they apply to boxes only. A new box is 160x80 (circle 100x100, diamond 160x100, text 160x40). The shapes dot (16x16) and bar (120x8) have no text. A link may give fromSide and toSide together (top, right, bottom, left, center (the box center; the line stops at its border)). A span is {start, end, bold, italic, underline, strike, color}: start and end are positions in characters (not bytes), end excluded, spans must not overlap, and a link label needs a text before its spans. Lists go from the lowest object to the highest. To change a whiteboard, read it with whiteboard_read, then write it whole. The result of whiteboard_write lists layout warnings (estimated sizes; the file is written anyway): overlapping boxes, links over boxes, crossing or overlapping links, texts that overlap or overflow; fix them by moving or enlarging boxes or changing fromSide, toSide or route, then write again.";
+const DESCRIPTION_LAYOUT: &str = "Lay out a whiteboard file (.jdiag) of the project in place, as Yaide writes it. Mode route_links keeps every box where it is and chooses, for each link, its fromSide, toSide and route (direct or orthogonal) so that links overlap, pass over boxes and cross as little as possible, in that order of priority; a curved link becomes direct or orthogonal; nothing else changes (model, boxes, free arrows and the other link keys are kept). The result says how many links were routed, then lists the layout warnings that remain (see whiteboard_write).";
+const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontally and valign vertically; the default valign is middle, except top for symbol shapes (database to sad); they apply to boxes only. A new box is 160x80 (circle 100x100, diamond 160x100, text 160x40). The shapes dot (16x16) and bar (120x8) have no text. A link may give fromSide and toSide together (top, right, bottom, left, center (the box center; the line stops at its border)). A span is {start, end, bold, italic, underline, strike, color}: start and end are positions in characters (not bytes), end excluded, spans must not overlap, and a link label needs a text before its spans. Lists go from the lowest object to the highest. To change a whiteboard, read it with whiteboard_read, then write it whole. The result of whiteboard_write lists layout warnings (estimated sizes; the file is written anyway): overlapping boxes, links over boxes, crossing or overlapping links, texts that overlap or overflow; fix them by moving or enlarging boxes or changing fromSide, toSide or route, then write again; to fix crossing, overlapping or box-crossing links without moving any box, call whiteboard_layout with mode route_links.";
 
 const DESCRIPTION_KANBAN: &str = "Create or replace a kanban file (.jkbn), with its parent folders. The kanban is refused, and nothing written, if it is not valid. Keys: version (1), numbering (optional text, the pattern of the card identifiers: {n} is replaced by the card number, T-{n} gives T-12, a pattern without {n} gets the number at the end; omit it or leave it empty for no numbering), columns (from left to right), lanes (swimlanes, from top to bottom; optional, omit it for no swimlanes) and cards. Column and swimlane: id, name. Card: id, number (optional integer >= 1, unique, never changes; when the kanban has a numbering, each card without number gets the greatest number plus 1, in the order of cards, on write), column (the id of its column), lane (the id of its swimlane; required if and only if the kanban has lanes), name, description (optional text, lines separated by \\n), color (optional, one of none | blue | green | yellow | orange | red | purple; none by default), complexity (optional, one of XS | S | M | L | XL | XXL; omit it for none), due (optional due date, YYYY-MM-DD, a day that exists in the calendar; omit it for none). Ids are unique across all objects: col<n> for columns, lane<n> for swimlanes, card<n> for cards, n starting at 1 (the smallest free integer). The order of the cards of a same cell (a column, or a column in a swimlane) is their order in cards, from top to bottom. To change a kanban, read it with kanban_read, then write it whole.";
 
@@ -268,6 +270,12 @@ pub fn definitions() -> Vec<DefOutil> {
             &description_whiteboard_write(),
             json!({"path": texte("Whiteboard path, relative to the project, ending with .jdiag"), "whiteboard": schema_whiteboard()}),
             &["path", "whiteboard"],
+        ),
+        def(
+            "whiteboard_layout",
+            DESCRIPTION_LAYOUT,
+            json!({"path": texte("Whiteboard path, relative to the project, ending with .jdiag"), "mode": json!({"type": "string", "enum": ["route_links", "arrange_boxes"], "description": "route_links: choose the sides and the route of every link; arrange_boxes: move the boxes"})}),
+            &["path", "mode"],
         ),
         def(
             "kanban_read",
@@ -497,9 +505,10 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
         };
     }
     let cle = match nom {
-        "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write" | "kanban_read"
-        | "kanban_write" | "lsp_definition" | "lsp_implementation" | "lsp_references"
-        | "lsp_hover" | "lsp_rename" | "lsp_format" | "lsp_code_actions" => "path",
+        "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write"
+        | "whiteboard_layout" | "kanban_read" | "kanban_write" | "lsp_definition"
+        | "lsp_implementation" | "lsp_references" | "lsp_hover" | "lsp_rename" | "lsp_format"
+        | "lsp_code_actions" => "path",
         "lsp_symbols" | "lsp_diagnostics" => {
             let c = if arguments["path"].as_str().is_some_and(|p| !p.is_empty()) {
                 "path"
@@ -626,6 +635,22 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
             Ok(ok(format!(
                 "Wrote {chemin}: {b} boxes, {l} links, {f} free arrows.{avertissements}"
             )))
+        }
+        "whiteboard_layout" => {
+            let chemin = chemin_jdiag(a)?;
+            if a["mode"].as_str() != Some("route_links") {
+                return Err("mode must be route_links or arrange_boxes.".into());
+            }
+            let (texte, _) = fichiers::lire(projet, chemin).map_err(phrase)?;
+            let (routé, n) =
+                tokio::task::spawn_blocking(move || jdiag_routage::router_texte(&texte))
+                    .await
+                    .map_err(|e| e.to_string())??;
+            fichiers::ecrire(projet, chemin, None, routé.as_bytes()).map_err(phrase)?;
+            let avertissements = serde_json::from_str::<Value>(&routé)
+                .map(|w| jdiag_controle::bloc(&w))
+                .unwrap_or_default();
+            Ok(ok(format!("Routed {n} links in {chemin}.{avertissements}")))
         }
         "kanban_read" => {
             let chemin = chemin_jkbn(a)?;
@@ -1451,6 +1476,7 @@ mod tests {
                 "edit",
                 "whiteboard_read",
                 "whiteboard_write",
+                "whiteboard_layout",
                 "kanban_read",
                 "kanban_write",
                 "bash",
@@ -3140,5 +3166,103 @@ mod tests {
                 "docs/suivi.jkbn"
             );
         }
+    }
+
+    const CHEVAUCHES: &str = "{\"version\": 1, \"boxes\": [{\"id\": \"b1\", \"x\": 200, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"\"}, {\"id\": \"b2\", \"x\": 0, \"y\": 200, \"width\": 160, \"height\": 80, \"text\": \"\"}, {\"id\": \"b3\", \"x\": 400, \"y\": 200, \"width\": 160, \"height\": 80, \"text\": \"\"}], \"links\": [{\"id\": \"l1\", \"from\": \"b1\", \"to\": \"b2\", \"fromSide\": \"bottom\", \"toSide\": \"top\", \"route\": \"orthogonal\", \"color\": \"red\", \"text\": \"oui\"}, {\"id\": \"l2\", \"from\": \"b1\", \"to\": \"b3\", \"fromSide\": \"bottom\", \"toSide\": \"top\", \"route\": \"orthogonal\"}]}";
+
+    #[tokio::test]
+    async fn REQ242_AC7_resultat_fichier_definition_et_argument_principal() {
+        let d = dossier("wb242a");
+        let c = ctx(&d);
+        fs::create_dir_all(d.join("docs")).unwrap();
+        fs::write(d.join("docs/plan.jdiag"), CHEVAUCHES).unwrap();
+        let r = lancer_outil(
+            &c,
+            "whiteboard_layout",
+            json!({"path": "docs/plan.jdiag", "mode": "route_links"}),
+        )
+        .await;
+        assert_eq!(r, ok("Routed 2 links in docs/plan.jdiag.".into()));
+        let ecrit = fs::read_to_string(d.join("docs/plan.jdiag")).unwrap();
+        assert_eq!(ecrit, jdiag_routage::router_texte(CHEVAUCHES).unwrap().0);
+        assert!(ecrit.contains("\"text\": \"oui\""));
+        assert_ne!(ecrit, jdiag::relire(CHEVAUCHES).unwrap());
+        assert_eq!(
+            argument_principal("whiteboard_layout", &json!({"path": "docs/plan.jdiag"})),
+            "docs/plan.jdiag"
+        );
+        let defs = definitions();
+        let layout = defs.iter().find(|d| d.nom == "whiteboard_layout").unwrap();
+        assert_eq!(layout.schema["required"], json!(["path", "mode"]));
+        assert_eq!(
+            layout.schema["properties"]["mode"]["enum"],
+            json!(["route_links", "arrange_boxes"])
+        );
+        let n: Vec<&str> = defs.iter().map(|d| d.nom.as_str()).collect();
+        assert_eq!(n[4..6], ["whiteboard_write", "whiteboard_layout"]);
+        assert!(description_whiteboard_write().contains("whiteboard_layout"));
+    }
+
+    #[tokio::test]
+    async fn REQ242_AC8_refus_et_avertissements_restants() {
+        let d = dossier("wb242b");
+        fs::create_dir_all(d.join("dossier.jdiag")).unwrap();
+        let c = ctx(&d);
+        fs::write(d.join("a.jdiag"), DEUX).unwrap();
+        let lancer = |a: Value| lancer_outil(&c, "whiteboard_layout", a);
+        let mode = "route_links";
+        assert_eq!(
+            lancer(json!({"mode": mode})).await,
+            echec("Missing or invalid argument: path.")
+        );
+        assert_eq!(
+            lancer(json!({"path": "plan.json", "mode": mode})).await,
+            echec("The path must end with .jdiag.")
+        );
+        assert_eq!(
+            lancer(json!({"path": "../x.jdiag", "mode": mode})).await,
+            echec("The path is outside the project.")
+        );
+        assert_eq!(
+            lancer(json!({"path": "absent.jdiag", "mode": mode})).await,
+            echec("File not found.")
+        );
+        assert!(
+            lancer(json!({"path": "dossier.jdiag", "mode": mode}))
+                .await
+                .echec
+        );
+        for m in [
+            json!({}),
+            json!({"mode": "tidy"}),
+            json!({"mode": "arrange_boxes"}),
+        ] {
+            let mut a = json!({"path": "a.jdiag"});
+            a.as_object_mut()
+                .unwrap()
+                .extend(m.as_object().unwrap().clone());
+            assert_eq!(
+                lancer(a).await,
+                echec("mode must be route_links or arrange_boxes.")
+            );
+        }
+        assert_eq!(fs::read_to_string(d.join("a.jdiag")).unwrap(), DEUX);
+        for (texte, cause) in illisibles() {
+            fs::write(d.join("m.jdiag"), texte).unwrap();
+            let r = lancer(json!({"path": "m.jdiag", "mode": mode})).await;
+            assert!(r.echec && r.contenu.starts_with(cause), "{texte} -> {r:?}");
+            assert_eq!(fs::read_to_string(d.join("m.jdiag")).unwrap(), texte);
+        }
+        // Neuf liens entre deux rangées de trois boîtes : un croisement reste signalé après la première ligne.
+        let croix = "{\"version\": 1, \"boxes\": [{\"id\": \"b1\", \"x\": 0, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"\"}, {\"id\": \"b2\", \"x\": 300, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"\"}, {\"id\": \"b3\", \"x\": 600, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"\"}, {\"id\": \"b4\", \"x\": 0, \"y\": 300, \"width\": 160, \"height\": 80, \"text\": \"\"}, {\"id\": \"b5\", \"x\": 300, \"y\": 300, \"width\": 160, \"height\": 80, \"text\": \"\"}, {\"id\": \"b6\", \"x\": 600, \"y\": 300, \"width\": 160, \"height\": 80, \"text\": \"\"}], \"links\": [{\"id\": \"l1\", \"from\": \"b1\", \"to\": \"b4\"}, {\"id\": \"l2\", \"from\": \"b1\", \"to\": \"b5\"}, {\"id\": \"l3\", \"from\": \"b1\", \"to\": \"b6\"}, {\"id\": \"l4\", \"from\": \"b2\", \"to\": \"b4\"}, {\"id\": \"l5\", \"from\": \"b2\", \"to\": \"b5\"}, {\"id\": \"l6\", \"from\": \"b2\", \"to\": \"b6\"}, {\"id\": \"l7\", \"from\": \"b3\", \"to\": \"b4\"}, {\"id\": \"l8\", \"from\": \"b3\", \"to\": \"b5\"}, {\"id\": \"l9\", \"from\": \"b3\", \"to\": \"b6\"}]}";
+        fs::write(d.join("c.jdiag"), croix).unwrap();
+        let r = lancer(json!({"path": "c.jdiag", "mode": mode})).await;
+        assert!(!r.echec, "{r:?}");
+        let (premiere, reste) = r.contenu.split_once('\n').unwrap_or((&r.contenu, ""));
+        assert_eq!(premiere, "Routed 9 links in c.jdiag.");
+        let w: Value =
+            serde_json::from_str(&fs::read_to_string(d.join("c.jdiag")).unwrap()).unwrap();
+        assert_eq!(reste, jdiag_controle::bloc(&w).trim_start_matches('\n'));
+        assert!(reste.contains("cross"), "{reste}");
     }
 }
