@@ -9,6 +9,7 @@ use std::collections::{HashMap, VecDeque};
 
 const ECART_COUCHES: i64 = 80;
 const ECART_BOITES: i64 = 40;
+const PLACE_DE_PASSAGE: i64 = 40;
 const PASSES: usize = 8;
 
 /// Liens (de, vers) entre deux boîtes distinctes, dans l'ordre de la liste.
@@ -110,16 +111,23 @@ fn croisements(segments: &[Vec<(usize, usize)>]) -> usize {
         .sum()
 }
 
-/// Ordre des nœuds dans chaque couche : ordre d'avant (`depart`), puis barycentres en allers et retours ; on
+/// Ordre des nœuds dans chaque couche : ordre d'avant (`depart`, à égalité les places de passage d'abord ; les
+/// `reelles` premiers nœuds sont des boîtes), puis barycentres en allers et retours ; on
 /// garde l'ordre qui a le moins de croisements entre couches voisines.
 fn ordonner(
     mut couches: Vec<Vec<usize>>,
     segments: &[(usize, usize)],
     depart: &[f64],
+    reelles: usize,
 ) -> Vec<Vec<usize>> {
     let total = depart.len();
     for c in couches.iter_mut() {
-        c.sort_by(|a, b| depart[*a].total_cmp(&depart[*b]).then(a.cmp(b)));
+        c.sort_by(|a, b| {
+            depart[*a]
+                .total_cmp(&depart[*b])
+                .then((*a >= reelles).cmp(&(*b >= reelles)).reverse())
+                .then(a.cmp(b))
+        });
     }
     let nb = couches.len();
     let mut haut: Vec<Vec<usize>> = vec![Vec::new(); total];
@@ -215,6 +223,10 @@ pub fn reorganiser(whiteboard: &Value) -> (Value, usize, usize) {
     let vertical = ecart_y >= ecart_x;
     // (axe des couches, axe d'une couche) d'un rectangle : position et taille.
     let axes = |i: usize| {
+        if i >= n {
+            // Place de passage : 40 px sur l'axe d'une couche, rien sur l'axe des couches.
+            return ((0, 0), (0, PLACE_DE_PASSAGE));
+        }
         let (x, y, w, h) = rects[i];
         if vertical {
             ((y, h), (x, w))
@@ -241,7 +253,7 @@ pub fn reorganiser(whiteboard: &Value) -> (Value, usize, usize) {
     for (i, &c) in couche_de.iter().enumerate() {
         contenu[c].push(i);
     }
-    // Nœuds fictifs : un par couche traversée par un lien qui saute des couches (pour l'ordre seulement).
+    // Nœuds fictifs : un par couche traversée par un lien qui saute des couches (rangés avec les boîtes, sans position écrite).
     let mut segments: Vec<(usize, usize)> = Vec::new();
     for &(u, v) in &orientes {
         let (cu, cv) = (couche_de[u], couche_de[v]);
@@ -256,18 +268,14 @@ pub fn reorganiser(whiteboard: &Value) -> (Value, usize, usize) {
         }
         segments.push((precedent, v));
     }
-    let ordre = ordonner(contenu, &segments, &depart);
+    let ordre = ordonner(contenu, &segments, &depart, n);
 
     // Positions : couches sur leur axe, boîtes centrées sur la ligne du milieu, couches centrées entre elles.
-    let ordre: Vec<Vec<usize>> = ordre
-        .into_iter()
-        .map(|c| c.into_iter().filter(|&v| v < n).collect())
-        .collect();
     let longueur = |c: &[usize]| -> i64 {
         c.iter().map(|&i| axes(i).1 .1).sum::<i64>() + ECART_BOITES * (c.len() as i64 - 1).max(0)
     };
     let plus_longue = ordre.iter().map(|c| longueur(c)).max().unwrap_or(0);
-    let mut place = vec![(0i64, 0i64); n]; // (sur l'axe des couches, sur l'axe d'une couche)
+    let mut place = vec![(0i64, 0i64); depart.len()]; // (sur l'axe des couches, sur l'axe d'une couche)
     let mut debut = 0;
     for c in &ordre {
         let epaisseur = c.iter().map(|&i| axes(i).0 .1).max().unwrap_or(0);
@@ -285,8 +293,8 @@ pub fn reorganiser(whiteboard: &Value) -> (Value, usize, usize) {
         rects.iter().map(|r| r.1).min().unwrap_or(0),
     );
     let min_apres = (
-        place.iter().map(|&p| en_xy(p).0).min().unwrap_or(0),
-        place.iter().map(|&p| en_xy(p).1).min().unwrap_or(0),
+        place[..n].iter().map(|&p| en_xy(p).0).min().unwrap_or(0),
+        place[..n].iter().map(|&p| en_xy(p).1).min().unwrap_or(0),
     );
     let mut resultat = whiteboard.clone();
     for (i, b) in resultat["boxes"]
@@ -315,7 +323,7 @@ mod tests {
     #![allow(non_snake_case)]
     use super::*;
     use crate::agent::jdiag_controle::avertissements;
-    use crate::agent::jdiag_routage::tests::{b, wb as wb_extra, Alea};
+    use crate::agent::jdiag_routage::tests::{b, bouts_sur_contour, defauts, wb as wb_extra, Alea};
     use std::time::Instant;
 
     fn l(id: &str, de: &str, vers: &str) -> Value {
@@ -355,6 +363,19 @@ mod tests {
             .into_iter()
             .filter(|m| {
                 m.contains("overlap on") || m.contains("cross") || m.contains("passes over")
+            })
+            .collect()
+    }
+
+    /// Les 14 liens d'un arbre binaire complet de 15 boîtes `n0` à `n14`.
+    fn liens_arbre() -> Vec<Value> {
+        (1..15)
+            .map(|i| {
+                l(
+                    &format!("l{i}"),
+                    &format!("n{}", (i - 1) / 2),
+                    &format!("n{i}"),
+                )
             })
             .collect()
     }
@@ -468,6 +489,59 @@ mod tests {
         deux_fois_pareil(&w);
     }
 
+    #[test]
+    fn REQ243_AC8_cas_signale_boucle_et_arbre_sans_trait_superpose_ni_lien_trop_pres() {
+        let cotes = |c: (&str, &str), coude: bool| {
+            let mut v = json!({"fromSide": c.0, "toSide": c.1});
+            if coude {
+                v["route"] = json!("orthogonal");
+            }
+            v
+        };
+        let lien = |id: &str, de: &str, vers: &str, c: (&str, &str), coude: bool| {
+            let mut v = l(id, de, vers);
+            for (k, x) in cotes(c, coude).as_object().unwrap() {
+                v[k] = x.clone();
+            }
+            v
+        };
+        let signale = wb(
+            vec![
+                b("b4", 531, -73, 160, 80),
+                b("b1", 771, -73, 160, 80),
+                b("b2", 1011, -73, 160, 80),
+                b("b3", 1251, -73, 160, 80),
+            ],
+            vec![
+                lien("l1", "b1", "b2", ("right", "left"), false),
+                lien("l2", "b2", "b3", ("top", "center"), false),
+                lien("l3", "b3", "b1", ("top", "top"), false),
+                lien("l4", "b4", "b2", ("bottom", "bottom"), false),
+                lien("l5", "b4", "b1", ("right", "left"), false),
+                lien("l6", "b4", "b3", ("bottom", "left"), true),
+            ],
+        );
+        let boucle = wb(
+            vec![
+                b("A", 0, 0, 160, 80),
+                b("B", 100, 40, 160, 80),
+                b("C", 50, 90, 160, 80),
+            ],
+            vec![l("l1", "A", "B"), l("l2", "B", "C"), l("l3", "C", "A")],
+        );
+        let boites: Vec<Value> = (0..15)
+            .map(|i| b(&format!("n{i}"), 37 * i, 91 * (i % 4), 160, 80))
+            .collect();
+        let liens = liens_arbre();
+        for w in [signale, boucle, wb(boites, liens)] {
+            let (r, _, _) = reorganiser(&w);
+            assert_eq!(chevauchements(&r), 0, "{r}");
+            let d = defauts(&r);
+            assert_eq!((d.0, d.1), (0, 0), "{r}");
+            bouts_sur_contour(&r);
+        }
+    }
+
     fn tire(g: &mut Alea, max: i64) -> i64 {
         g.suivant(max as u64) as i64
     }
@@ -486,15 +560,7 @@ mod tests {
                 )
             })
             .collect();
-        let liens: Vec<Value> = (1..15)
-            .map(|i| {
-                l(
-                    &format!("l{i}"),
-                    &format!("n{}", (i - 1) / 2),
-                    &format!("n{i}"),
-                )
-            })
-            .collect();
+        let liens = liens_arbre();
         let w = wb(boites, liens);
         let (r, _, _) = reorganiser(&w);
         let mut ys: Vec<i64> = (0..15).map(|i| pos(&r, &format!("n{i}")).1).collect();

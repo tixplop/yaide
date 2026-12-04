@@ -3,13 +3,14 @@
 //! mesures que les avertissements de REQ-148 (`jdiag_trace.rs`, `jdiag_controle.rs`).
 
 use super::jdiag::{self, COTES};
-use super::jdiag_controle::{lien_sur_boite, rect, relation, Point, Rect, Relation};
+use super::jdiag_controle::{
+    lien_longe_boite, lien_trop_pres_boite, liens_proches, rect, relation, Point, Rect, Relation,
+    MARGE_BOITE,
+};
 use super::jdiag_trace::trace;
 use serde_json::{json, Value};
 
 const PASSES: usize = 10;
-/// Écart sous lequel deux tracés ne peuvent ni se croiser ni se superposer (REQ-148 tolère 2 px).
-const MARGE: f64 = 3.0;
 
 /// Un choix pour un lien : tracé coudé ou droit, côtés des deux bouts (ensemble) ou aucun.
 #[derive(Clone, Copy, PartialEq)]
@@ -18,8 +19,8 @@ struct Choix {
     cotes: Option<(&'static str, &'static str)>,
 }
 
-/// Superpositions, liens sur une boîte, croisements, longueur : le plus petit gagne, dans cet ordre.
-type Cout = (usize, usize, usize, f64);
+/// Traits superposés, liens trop près, croisements, longueur : le plus petit gagne, dans cet ordre.
+pub(crate) type Cout = (usize, usize, usize, f64);
 
 fn meilleur(a: Cout, b: Cout) -> bool {
     (a.0, a.1, a.2) < (b.0, b.1, b.2) || ((a.0, a.1, a.2) == (b.0, b.1, b.2) && a.3 < b.3 - 1e-6)
@@ -70,7 +71,7 @@ fn candidats() -> Vec<Choix> {
     v
 }
 
-/// Rectangle englobant (x min, y min, x max, y max) élargi de `MARGE`.
+/// Rectangle englobant (x min, y min, x max, y max) élargi de `MARGE_BOITE`.
 fn englobant(t: &[Point]) -> Rect {
     let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     for p in t {
@@ -79,11 +80,76 @@ fn englobant(t: &[Point]) -> Rect {
         x1 = x1.max(p.0);
         y1 = y1.max(p.1);
     }
-    (x0 - MARGE, y0 - MARGE, x1 + MARGE, y1 + MARGE)
+    (
+        x0 - MARGE_BOITE,
+        y0 - MARGE_BOITE,
+        x1 + MARGE_BOITE,
+        y1 + MARGE_BOITE,
+    )
 }
 
 fn se_touchent(a: Rect, b: Rect) -> bool {
     a.0 <= b.2 && b.0 <= a.2 && a.1 <= b.3 && b.1 <= a.3
+}
+
+/// Un autre lien : si le tracé mesuré vient avant lui dans la liste, son tracé, son rectangle englobant.
+pub(crate) type Autre<'a> = (bool, &'a [Point], Rect);
+
+/// Coût du tracé `t` (lien de `de` vers `vers`) avec les boîtes, puis les autres liens. Mesure commune au
+/// calcul et aux tests. Avec une `borne`, rend `None` dès que le coût partiel ne peut plus la battre (les
+/// comptes ne font que croître) ; sans borne, rend toujours `Some`.
+pub(crate) fn mesurer<'a>(
+    t: &[Point],
+    rects: &[Rect],
+    de: usize,
+    vers: usize,
+    autres: impl Iterator<Item = Autre<'a>>,
+    borne: Option<Cout>,
+) -> Option<Cout> {
+    let eng = englobant(t);
+    let longueur = t
+        .windows(2)
+        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+        .sum();
+    let mut cout: Cout = (0, 0, 0, longueur);
+    let arret = |c: Cout| borne.is_some_and(|b| !meilleur(c, b));
+    if arret(cout) {
+        return None;
+    }
+    for (i, b) in rects.iter().enumerate() {
+        if !se_touchent(eng, (b.0, b.1, b.0 + b.2, b.1 + b.3)) {
+            continue;
+        }
+        cout.0 += usize::from(lien_longe_boite(t, rects, de, vers, i));
+        cout.1 += usize::from(lien_trop_pres_boite(t, rects, de, vers, i));
+        if arret(cout) {
+            return None;
+        }
+    }
+    for (avant, autre, eng_autre) in autres {
+        if autre.len() < 2 || !se_touchent(eng, eng_autre) {
+            continue;
+        }
+        let (s, p, c) = if avant {
+            defauts_paire(t, autre)
+        } else {
+            defauts_paire(autre, t)
+        };
+        cout = (cout.0 + s, cout.1 + p, cout.2 + c, cout.3);
+        if arret(cout) {
+            return None;
+        }
+    }
+    Some(cout)
+}
+
+/// Défauts de deux tracés (`a` avant `b` dans la liste) : (traits superposés, liens trop près, croisements).
+pub(crate) fn defauts_paire(a: &[Point], b: &[Point]) -> (usize, usize, usize) {
+    match relation(a, b) {
+        Some(Relation::Superpose(_)) => (1, 0, 0),
+        Some(Relation::Croise) => (0, usize::from(liens_proches(a, b)), 1),
+        None => (0, usize::from(liens_proches(a, b)), 0),
+    }
 }
 
 struct Calcul {
@@ -93,37 +159,24 @@ struct Calcul {
 }
 
 impl Calcul {
-    /// Le coût du lien `k` s'il prenait le tracé `t`, les autres liens fixes.
-    fn cout(&self, k: usize, t: &[Point], de: usize, vers: usize) -> Cout {
-        let eng = englobant(t);
-        let (mut superpose, mut croise) = (0, 0);
-        for (j, autre) in self.traces.iter().enumerate() {
-            if j == k || autre.len() < 2 || !se_touchent(eng, self.englobants[j]) {
-                continue;
-            }
-            let r = if k < j {
-                relation(t, autre)
-            } else {
-                relation(autre, t)
-            };
-            match r {
-                Some(Relation::Superpose(_)) => superpose += 1,
-                Some(Relation::Croise) => croise += 1,
-                None => {}
-            }
-        }
-        let sur = (0..self.rects.len())
-            .filter(|&i| {
-                let b = self.rects[i];
-                se_touchent(eng, (b.0, b.1, b.0 + b.2, b.1 + b.3))
-                    && lien_sur_boite(t, &self.rects, de, vers, i)
-            })
-            .count();
-        let longueur = t
-            .windows(2)
-            .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-            .sum();
-        (superpose, sur, croise, longueur)
+    /// Le coût du lien `k` s'il prenait le tracé `t`, les autres liens fixes ; `None` s'il ne peut pas battre
+    /// `borne` (le meilleur coût déjà trouvé pour ce lien, `None` pour le tracé courant).
+    fn cout(
+        &self,
+        k: usize,
+        t: &[Point],
+        de: usize,
+        vers: usize,
+        borne: Option<Cout>,
+    ) -> Option<Cout> {
+        let autres = self
+            .traces
+            .iter()
+            .zip(&self.englobants)
+            .enumerate()
+            .filter(|(j, _)| *j != k)
+            .map(|(j, (autre, eng))| (k < j, autre.as_slice(), *eng));
+        mesurer(t, &self.rects, de, vers, autres, borne)
     }
 }
 
@@ -176,7 +229,7 @@ pub fn router(whiteboard: &Value) -> (Value, usize) {
                 continue;
             };
             let courant = calcul.traces[k].clone();
-            let mut meilleur_cout = calcul.cout(k, &courant, de, vers);
+            let mut meilleur_cout = calcul.cout(k, &courant, de, vers, None).unwrap();
             let mut retenu = (actuel[k], courant);
             for c in tous.iter().filter(|c| **c != actuel[k]) {
                 appliquer(&mut liens[k], *c);
@@ -184,7 +237,9 @@ pub fn router(whiteboard: &Value) -> (Value, usize) {
                 if t.len() < 2 {
                     continue;
                 }
-                let cout = calcul.cout(k, &t, de, vers);
+                let Some(cout) = calcul.cout(k, &t, de, vers, Some(meilleur_cout)) else {
+                    continue;
+                };
                 if meilleur(cout, meilleur_cout) {
                     meilleur_cout = cout;
                     retenu = (*c, t);
@@ -253,27 +308,24 @@ pub(crate) mod tests {
         avert.iter().any(|m| m.contains(mot))
     }
 
-    /// Superpositions, liens sur une boîte, croisements : mesurés ici sans la limite de 50 lignes.
-    fn defauts(w: &Value) -> (usize, usize, usize) {
+    /// Traits superposés, liens trop près, croisements : les mesures de `Calcul::cout` sur tous les liens.
+    pub(crate) fn defauts(w: &Value) -> (usize, usize, usize) {
         let boites = w["boxes"].as_array().unwrap();
         let liens = w["links"].as_array().unwrap();
         let rects: Vec<Rect> = boites.iter().map(rect).collect();
         let traces: Vec<Vec<Point>> = liens.iter().map(|l| trace(boites, liens, l)).collect();
-        let (mut sup, mut sur, mut cro) = (0, 0, 0);
+        let (mut sup, mut pres, mut cro) = (0, 0, 0);
         for (k, l) in liens.iter().enumerate() {
             let pos = |c: &str| boites.iter().position(|b| b["id"] == l[c]).unwrap();
-            sur += (0..boites.len())
-                .filter(|&i| lien_sur_boite(&traces[k], &rects, pos("from"), pos("to"), i))
-                .count();
-            for j in k + 1..liens.len() {
-                match relation(&traces[k], &traces[j]) {
-                    Some(Relation::Superpose(_)) => sup += 1,
-                    Some(Relation::Croise) => cro += 1,
-                    None => {}
-                }
-            }
+            let suivants =
+                (k + 1..liens.len()).map(|j| (true, traces[j].as_slice(), englobant(&traces[j])));
+            let (s, p, c, _) =
+                mesurer(&traces[k], &rects, pos("from"), pos("to"), suivants, None).unwrap();
+            sup += s;
+            pres += p;
+            cro += c;
         }
-        (sup, sur, cro)
+        (sup, pres, cro)
     }
 
     fn routes_et_cotes_ok(w: &Value) {
@@ -380,6 +432,104 @@ pub(crate) mod tests {
             router_texte("not json").unwrap_err(),
             "The file is not valid JSON."
         );
+    }
+
+    /// Chaque tracé commence sur le contour de sa boîte de départ et finit sur celui de sa boîte d'arrivée.
+    pub(crate) fn bouts_sur_contour(w: &Value) {
+        let boites = w["boxes"].as_array().unwrap();
+        let liens = w["links"].as_array().unwrap();
+        let sur = |p: Point, r: Rect| {
+            let (dx, dy) = (
+                (p.0 - r.0).min(r.0 + r.2 - p.0),
+                (p.1 - r.1).min(r.1 + r.3 - p.1),
+            );
+            let dedans = p.0 >= r.0 - 0.5
+                && p.0 <= r.0 + r.2 + 0.5
+                && p.1 >= r.1 - 0.5
+                && p.1 <= r.1 + r.3 + 0.5;
+            dedans && (dx.abs() < 0.5 || dy.abs() < 0.5)
+        };
+        for l in liens {
+            let t = trace(boites, liens, l);
+            let boite = |c: &str| rect(boites.iter().find(|b| b["id"] == l[c]).unwrap());
+            assert!(sur(t[0], boite("from")), "{l} {t:?}");
+            assert!(sur(*t.last().unwrap(), boite("to")), "{l} {t:?}");
+        }
+    }
+
+    #[test]
+    fn REQ242_AC12_liens_aeres_sans_trait_superpose_ni_lien_trop_pres() {
+        let boites = vec![
+            b("A", 0, 0, 160, 80),
+            b("B", 240, 0, 160, 80),
+            b("C", 480, 0, 160, 80),
+        ];
+        let w = wb(
+            boites.clone(),
+            vec![
+                l(
+                    "l1",
+                    "A",
+                    "C",
+                    json!({"fromSide": "bottom", "toSide": "bottom"}),
+                ),
+                l("l2", "A", "B", json!({"fromSide": "top", "toSide": "top"})),
+                l(
+                    "l3",
+                    "B",
+                    "C",
+                    json!({"fromSide": "top", "toSide": "center"}),
+                ),
+            ],
+            json!({}),
+        );
+        let d = defauts(&w);
+        assert!(d.0 > 0 && d.1 > 0, "{d:?}");
+        let (r, _) = router(&w);
+        let d = defauts(&r);
+        assert_eq!((d.0, d.1), (0, 0), "{r}");
+        assert_eq!(r["boxes"], w["boxes"]);
+        bouts_sur_contour(&r);
+        // Deux liens coudés parallèles à 8 px.
+        let w = wb(
+            vec![
+                b("A", 0, 0, 160, 80),
+                b("B", 400, 0, 160, 80),
+                b("C", 0, 120, 160, 80),
+                b("D", 400, 120, 160, 80),
+            ],
+            vec![
+                l(
+                    "l1",
+                    "A",
+                    "B",
+                    json!({"route": "orthogonal", "fromSide": "bottom", "toSide": "bottom"}),
+                ),
+                l(
+                    "l2",
+                    "C",
+                    "D",
+                    json!({"route": "orthogonal", "fromSide": "top", "toSide": "top"}),
+                ),
+            ],
+            json!({}),
+        );
+        assert!(defauts(&w).1 > 0);
+        let (r, _) = router(&w);
+        assert_eq!(defauts(&r).1, 0, "{r}");
+        bouts_sur_contour(&r);
+        // Mesure : à 16 px tout juste de « B », le lien coudé de A à C n'est pas trop près.
+        let w = wb(
+            boites,
+            vec![l(
+                "l1",
+                "A",
+                "C",
+                json!({"route": "orthogonal", "fromSide": "bottom", "toSide": "bottom"}),
+            )],
+            json!({}),
+        );
+        assert_eq!(defauts(&w), (0, 0, 0));
     }
 
     pub(crate) struct Alea(pub(crate) u64);

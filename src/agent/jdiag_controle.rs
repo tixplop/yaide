@@ -85,21 +85,29 @@ fn croise(a: (Point, Point), b: (Point, Point)) -> Option<Point> {
     ok.then_some((a.0 .0 + r.0 * t, a.0 .1 + r.1 * t))
 }
 
-/// Longueur que deux segments portés par la même droite ont en commun.
-fn commun(a: (Point, Point), b: (Point, Point)) -> f64 {
+/// Position du segment `b` par rapport à la droite de `a` : (plus petite et plus grande distance de ses bouts
+/// à cette droite, longueur de sa projection sur `a`) ; `None` si `a` est un point ou si un bout de `b` est à plus de `seuil`.
+fn rapport(a: (Point, Point), b: (Point, Point), seuil: f64) -> Option<(f64, f64, f64)> {
     let (dx, dy) = (a.1 .0 - a.0 .0, a.1 .1 - a.0 .1);
     let l = dx.hypot(dy);
     if l < 1e-9 {
-        return 0.0;
+        return None;
     }
     let (ux, uy) = (dx / l, dy / l);
     let dist = |p: Point| ((p.0 - a.0 .0) * uy - (p.1 - a.0 .1) * ux).abs();
-    if dist(b.0) > 0.02 || dist(b.1) > 0.02 {
-        return 0.0;
+    let (d0, d1) = (dist(b.0), dist(b.1));
+    if d0.max(d1) > seuil {
+        return None;
     }
     let proj = |p: Point| (p.0 - a.0 .0) * ux + (p.1 - a.0 .1) * uy;
     let (p, q) = (proj(b.0), proj(b.1));
-    (l.min(p.max(q)) - 0.0_f64.max(p.min(q))).max(0.0)
+    let commun = (l.min(p.max(q)) - 0.0_f64.max(p.min(q))).max(0.0);
+    Some((d0.min(d1), d0.max(d1), commun))
+}
+
+/// Longueur que deux segments portés par la même droite ont en commun.
+fn commun(a: (Point, Point), b: (Point, Point)) -> f64 {
+    rapport(a, b, 0.02).map_or(0.0, |(_, _, longueur)| longueur)
 }
 
 /// Relation de deux tracés : superposition (longueur commune) ou croisement.
@@ -138,6 +146,12 @@ pub(crate) fn relation(a: &[Point], b: &[Point]) -> Option<Relation> {
     None
 }
 
+/// Le tracé entre-t-il dans le rectangle `r` réduit de 1 px ?
+fn entre(trace: &[Point], r: Rect) -> bool {
+    let r = (r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0);
+    r.2 > 0.0 && r.3 > 0.0 && trace.windows(2).any(|w| segment_dans(w[0], w[1], r))
+}
+
 /// Le tracé d'un lien de `de` vers `vers` passe-t-il sur la boîte `i` (REQ-148) ? Sans effet pour les deux
 /// boîtes du lien et pour celles qui contiennent l'une d'elles.
 pub(crate) fn lien_sur_boite(
@@ -150,13 +164,121 @@ pub(crate) fn lien_sur_boite(
     if i == de || i == vers || contient(rects[i], rects[de]) || contient(rects[i], rects[vers]) {
         return false;
     }
-    let r = (
-        rects[i].0 + 1.0,
-        rects[i].1 + 1.0,
-        rects[i].2 - 2.0,
-        rects[i].3 - 2.0,
-    );
-    r.2 > 0.0 && r.3 > 0.0 && trace.windows(2).any(|w| segment_dans(w[0], w[1], r))
+    entre(trace, rects[i])
+}
+
+/// Distance sous laquelle un lien est « trop près » d'une boîte ou d'un autre lien (REQ-242, DEC-146).
+pub(crate) const MARGE_BOITE: f64 = 16.0;
+
+fn distance_point_segment(p: Point, a: Point, b: Point) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 < 1e-18 {
+        0.0
+    } else {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2).clamp(0.0, 1.0)
+    };
+    (p.0 - (a.0 + dx * t)).hypot(p.1 - (a.1 + dy * t))
+}
+
+/// Distance exacte du segment `p`-`q` au rectangle plein (0 s'il le touche ou l'entre).
+fn distance_segment_rect(p: Point, q: Point, r: Rect) -> f64 {
+    let dedans = |m: Point| m.0 >= r.0 && m.0 <= r.0 + r.2 && m.1 >= r.1 && m.1 <= r.1 + r.3;
+    if dedans(p) || dedans(q) || segment_dans(p, q, r) {
+        return 0.0;
+    }
+    let coins = [
+        (r.0, r.1),
+        (r.0 + r.2, r.1),
+        (r.0 + r.2, r.1 + r.3),
+        (r.0, r.1 + r.3),
+    ];
+    let mut d = f64::MAX;
+    for k in 0..4 {
+        let (a, b) = (coins[k], coins[(k + 1) % 4]);
+        if croise((p, q), (a, b)).is_some() {
+            return 0.0;
+        }
+        d = d
+            .min(distance_point_segment(p, a, b))
+            .min(distance_point_segment(q, a, b))
+            .min(distance_point_segment(a, p, q))
+            .min(distance_point_segment(b, p, q));
+    }
+    d
+}
+
+/// Le tracé longe-t-il un bord de la boîte `i` (plus de 2 px en commun) ? Les deux boîtes du lien comptent ;
+/// pas celles qui en contiennent une (un cadre).
+pub(crate) fn lien_longe_boite(
+    trace: &[Point],
+    rects: &[Rect],
+    de: usize,
+    vers: usize,
+    i: usize,
+) -> bool {
+    if i != de && i != vers && (contient(rects[i], rects[de]) || contient(rects[i], rects[vers])) {
+        return false;
+    }
+    let r = rects[i];
+    let coins = [
+        (r.0, r.1),
+        (r.0 + r.2, r.1),
+        (r.0 + r.2, r.1 + r.3),
+        (r.0, r.1 + r.3),
+    ];
+    let total: f64 = trace
+        .windows(2)
+        .flat_map(|w| (0..4).map(move |k| (w[0], w[1], k)))
+        .map(|(p, q, k)| commun((p, q), (coins[k], coins[(k + 1) % 4])))
+        .sum();
+    total > 2.0
+}
+
+/// Le tracé est-il trop près de la boîte `i` ? Pour une boîte du lien : il y entre (rectangle réduit de 1 px),
+/// sauf si l'une contient l'autre ; pour une autre : il passe à moins de `MARGE_BOITE` ou dessus, sauf cadre.
+pub(crate) fn lien_trop_pres_boite(
+    trace: &[Point],
+    rects: &[Rect],
+    de: usize,
+    vers: usize,
+    i: usize,
+) -> bool {
+    let (a, b) = (rects[de], rects[vers]);
+    if i == de || i == vers {
+        if contient(a, b) || contient(b, a) {
+            return false;
+        }
+        return entre(trace, rects[i]);
+    }
+    if contient(rects[i], a) || contient(rects[i], b) {
+        return false;
+    }
+    trace
+        .windows(2)
+        .any(|w| distance_segment_rect(w[0], w[1], rects[i]) < MARGE_BOITE)
+}
+
+/// Deux tracés ont-ils des segments parallèles à moins de `MARGE_BOITE` (et à plus de 0,02 px) l'un de
+/// l'autre, sur plus de 2 px de longueur commune projetée ?
+pub(crate) fn liens_proches(a: &[Point], b: &[Point]) -> bool {
+    let mut total = 0.0;
+    for x in a.windows(2) {
+        let d = (x[1].0 - x[0].0, x[1].1 - x[0].1);
+        for y in b.windows(2) {
+            let e = (y[1].0 - y[0].0, y[1].1 - y[0].1);
+            let croix = d.0 * e.1 - d.1 * e.0;
+            if croix * croix > 1e-12 * (d.0 * d.0 + d.1 * d.1) * (e.0 * e.0 + e.1 * e.1) {
+                continue;
+            }
+            if let Some((pres, loin, longueur)) = rapport((x[0], x[1]), (y[0], y[1]), MARGE_BOITE) {
+                if loin - pres < 1e-6 && pres > 0.02 && pres < MARGE_BOITE {
+                    total += longueur;
+                }
+            }
+        }
+    }
+    total > 2.0
 }
 
 /// Nombre de lignes du texte une fois reparti dans `n` caractères par ligne (retour glouton aux espaces).
