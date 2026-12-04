@@ -790,9 +790,10 @@ export async function ecrireRaccourcis(objet) {
   return { erreur: (await r.text()).trim() || `erreur ${r.status}` };
 }
 
-/** Router les liens (`mode` « liens ») ou réorganiser les boîtes (« boites ») d'un whiteboard (REQ-242, REQ-243) : `{ texte, liens, boites }`, `{ erreur }` ou `{ coupure: true }`. */
-export async function disposerWhiteboard(texte, mode) {
-  const r = await appeler("/api/whiteboard/disposition", json("POST", { texte, mode }));
+/** Router les liens (`mode` « liens ») ou réorganiser les boîtes (« boites ») d'un whiteboard (REQ-242, REQ-243), sur `selection` (les `id` choisis) s'il y en a : `{ texte, liens, boites }`, `{ erreur }` ou `{ coupure: true }`. */
+export async function disposerWhiteboard(texte, mode, selection) {
+  const corps = selection?.length > 0 ? { texte, mode, selection } : { texte, mode };
+  const r = await appeler("/api/whiteboard/disposition", json("POST", corps));
   if (!r) return { coupure: true };
   if (r.ok) return await r.json();
   return { erreur: `erreur ${r.status}` };

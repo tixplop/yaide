@@ -490,7 +490,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     g.ongl = ongl;
     g.barre.replaceChildren(ongl);
     ongl.choisir(idActif);
-    const gardee = ["Router les liens", "Réorganiser les boîtes"].includes(commandeFocus) ? ongl.querySelector(`.onglets-droite button[aria-label="${commandeFocus}"]`) : null;
+    const gardee = commandeFocus?.match(/^(Router les liens|Réorganiser les boîtes)/) ? ongl.querySelector(`.onglets-droite button[aria-label="${commandeFocus}"]`) : null;
     if (gardee) gardee.focus();
     else if (avaitLeFocus) ongl.querySelector("[role=tab][aria-selected=true]")?.focus();
     const enfants = [o.alerteCsv, o.avis, o.erreurWf].filter(Boolean);
@@ -691,6 +691,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       surVue(v) {
         o.zoom = v.zoom;
         majBarreWhiteboard(o);
+      },
+      surChoix(oui) {
+        o.choix = oui;
+        majRoutage(o);
       },
       surAttente(oui) {
         o.calcul = oui;
@@ -927,6 +931,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const inactif = o.calcul === true || !(lireJdiag(o.zone.contenu())?.links.length > 0);
     borne(o.barreWb.routage, inactif);
     borne(o.barreWb.rangement, inactif);
+    const nomRoutage = o.choix ? "Router les liens de la sélection" : "Router les liens";
+    if (o.barreWb.routage.getAttribute("aria-label") !== nomRoutage) o.barreWb.routage.definirCommande({ nomAccessible: nomRoutage, icone: "route" });
+    const nomRangement = o.choix ? "Réorganiser les boîtes choisies" : "Réorganiser les boîtes";
+    if (o.barreWb.rangement.getAttribute("aria-label") !== nomRangement) o.barreWb.rangement.definirCommande({ nomAccessible: nomRangement, icone: "network" });
   }
 
   /** La barre d'outils de l'onglet de whiteboard `o` (C-005 `actionsDroite`) : une par groupe, refaite avec la barre des onglets. */
@@ -943,9 +951,9 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const arriere = commande("zoom-out", "Zoom arrière", () => o.zone.zoomArriere());
     const avant = commande("zoom-in", "Zoom avant", () => o.zone.zoomAvant());
     const tout = commande("scan", "Tout afficher", () => o.zone.toutAfficher());
-    const routage = commande("route", "Router les liens", () => o.zone.disposer("liens"));
+    const routage = commande("route", o.choix ? "Router les liens de la sélection" : "Router les liens", () => o.zone.disposer("liens"));
     routage.enveloppe.classList.add("ya-tableau-routage");
-    const rangement = commande("network", "Réorganiser les boîtes", () => o.zone.disposer("boites"));
+    const rangement = commande("network", o.choix ? "Réorganiser les boîtes choisies" : "Réorganiser les boîtes", () => o.zone.disposer("boites"));
     const theme = bouton({ icone: "sun", variante: "discret", nomAccessible: "Thème clair du whiteboard", presse: themeClairWhiteboard() });
     theme.enveloppe.classList.add("ya-tableau-theme");
     theme.addEventListener("click", () => changerThemeWhiteboard(themeClairWhiteboard() ? "dark" : "light"));

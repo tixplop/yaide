@@ -68,7 +68,7 @@ function nomBoite(boite) {
   return texte || "Boîte vide";
 }
 
-export function tableau({ nom, document: documentInitial, vue, outils, theme, surChangement, surVue, surAttente }) {
+export function tableau({ nom, document: documentInitial, vue, outils, theme, surChangement, surVue, surAttente, surChoix }) {
   if (!nom) throw new Error("tableau : nom requis");
   if (typeof surChangement !== "function") throw new Error("tableau : surChangement requis");
   const prefixe = `tableau${++compteur}`;
@@ -343,8 +343,13 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     couche = nouvelle;
   }
 
+  let choixSignale = "";
   function dessiner() {
     if (!dessin) return;
+    if (choisis.join(",") !== choixSignale) {
+      choixSignale = choisis.join(",");
+      surChoix?.(choisis.length > 0);
+    }
     const occ = calculerOccurrences();
     const z = vueCourante.zoom;
     const t = taille();
@@ -1433,14 +1438,23 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
   async function disposer(mode) {
     if (doc === null || enCalcul || doc.links.length === 0) return;
     const boites = mode === "boites";
+    const selection = saisie !== null ? [saisie] : [...choisis];
     finirSaisie();
     retirer(cause);
+    if (selection.length > 0) {
+      const dedans = (id) => selection.includes(id);
+      const aTraiter = boites ? doc.links.some((l) => dedans(l.from) && dedans(l.to)) : doc.links.some((l) => dedans(l.id) || dedans(l.from) || dedans(l.to));
+      if (!aTraiter) {
+        afficher({ texte: boites ? "Aucune boîte à réorganiser : choisissez des boîtes reliées entre elles." : "Aucun lien à router : choisissez un lien, ou une boîte qu'il relie.", variante: "info" });
+        return;
+      }
+    }
     const envoye = ecrireJdiag(doc);
     const zone = surface;
     enCalcul = true;
     zone.classList.add("ya-attente");
     surAttente?.(true);
-    const r = await disposerWhiteboard(envoye, mode);
+    const r = await disposerWhiteboard(envoye, mode, selection);
     enCalcul = false;
     zone.classList.remove("ya-attente");
     surAttente?.(false);

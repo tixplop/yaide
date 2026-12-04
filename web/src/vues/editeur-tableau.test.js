@@ -657,6 +657,21 @@ test("REQ242_AC9_deux_boutons_apres_tout_afficher_inactifs_sans_lien_aucun_effet
   await ouvrir(e, "plan.jdiag");
   expect(bouton("Router les liens").getAttribute("aria-disabled")).toBeNull();
   expect(bouton("Réorganiser les boîtes").getAttribute("aria-disabled")).toBeNull();
+  // Un objet choisi : les noms et les info-bulles le disent, à la même place ; Échap les rend.
+  const ordre = () => [...document.querySelectorAll(".onglets-droite button")].map((b) => b.getAttribute("aria-label")).slice(4, 7);
+  touche(surface(), "Tab");
+  expect(ordre()).toEqual(["Router les liens de la sélection", "Réorganiser les boîtes choisies", "Thème clair du whiteboard"]);
+  vi.useFakeTimers();
+  for (const nom of ["Router les liens de la sélection", "Réorganiser les boîtes choisies"]) {
+    bouton(nom).closest(".bouton-enveloppe").dispatchEvent(new Event("pointerenter"));
+    vi.advanceTimersByTime(500);
+    expect(document.querySelector(".info-bulle[data-ouverte]")?.textContent).toBe(nom);
+    bouton(nom).closest(".bouton-enveloppe").dispatchEvent(new Event("pointerleave"));
+    vi.advanceTimersByTime(500);
+  }
+  vi.useRealTimers();
+  touche(surface(), "Escape");
+  expect(ordre()).toEqual(["Router les liens", "Réorganiser les boîtes", "Thème clair du whiteboard"]);
   await ouvrir(e, "casse.jdiag");
   expect(bouton("Router les liens")).toBeNull();
   expect(bouton("Réorganiser les boîtes")).toBeNull();
@@ -673,25 +688,25 @@ test("REQ242_AC6_AC10_routage_attente_un_pas_rien_a_changer_saisie_finie", async
   let rendre;
   const appels = fauxDisposition(() => new Promise((r) => (rendre = r)));
   const zoomAvant = zoomAffiche();
-  bouton("Router les liens").focus();
-  bouton("Router les liens").click();
+  bouton("Router les liens de la sélection").focus();
+  bouton("Router les liens de la sélection").click();
   await vi.waitFor(() => expect(appels).toHaveLength(1));
-  expect(appels[0]).toEqual({ texte: texteAvant, mode: "liens" });
-  expect(bouton("Router les liens").getAttribute("aria-disabled")).toBe("true");
-  expect(bouton("Réorganiser les boîtes").getAttribute("aria-disabled")).toBe("true");
+  expect(appels[0]).toEqual({ texte: texteAvant, mode: "liens", selection: ["b1"] });
+  expect(bouton("Router les liens de la sélection").getAttribute("aria-disabled")).toBe("true");
+  expect(bouton("Réorganiser les boîtes choisies").getAttribute("aria-disabled")).toBe("true");
   expect(surface().classList.contains("ya-attente")).toBe(true);
   rendre(reponse(routeAttendu, 1));
   await vi.waitFor(() => expect(surface().classList.contains("ya-attente")).toBe(false));
-  expect(bouton("Router les liens").getAttribute("aria-disabled")).toBeNull();
+  expect(bouton("Router les liens de la sélection").getAttribute("aria-disabled")).toBeNull();
   await vi.waitFor(() => expect(statutTableau()).toBe("1 lien routé."));
   expect(toast()).toBeNull();
-  expect(document.activeElement).toBe(bouton("Router les liens"));
+  expect(document.activeElement).toBe(bouton("Router les liens de la sélection"));
   expect(zoomAffiche()).toBe(zoomAvant);
   expect(zone().querySelector("[data-id$=b1]").classList.contains("choisie")).toBe(true);
   expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
   // Ctrl+S écrit le texte rendu, Relancé : texte identique -> « Rien à changer ».
   fauxDisposition(async () => reponse(routeAttendu, 1));
-  bouton("Router les liens").click();
+  bouton("Router les liens de la sélection").click();
   await vi.waitFor(() => expect(toast()?.querySelector(".message-texte")?.textContent).toContain("Rien à changer : les liens sont déjà au mieux."));
   expect(toast().getAttribute("role")).toBe("status");
   // Ctrl+Z : un seul pas, le whiteboard d'avant le routage ; Ctrl+Y le rend de nouveau.
@@ -705,6 +720,72 @@ test("REQ242_AC6_AC10_routage_attente_un_pas_rien_a_changer_saisie_finie", async
   expect(serveur.ecritures[1][1]).toBe(routeAttendu);
 });
 
+// Trois boîtes : b1 -> b2 (lien l1) ; b3 seule.
+const TROIS = ecrireJdiag({ ...DOC, boxes: [...DOC.boxes, { id: "b3", x: 100, y: 400, width: 160, height: 80, text: "Seule" }] });
+
+test("REQ242_AC18_REQ243_AC12_selection_sans_rien_a_traiter_aucune_requete_toast_info_focus_garde_sinon_requete_avec_selection", async () => {
+  fauxServeur({ "plan.jdiag": TROIS });
+  document.body.append(zoneToasts());
+  const { e } = monter();
+  await ouvrir(e, "plan.jdiag");
+  const route3 = ecrireJdiag({ ...JSON.parse(TROIS), links: JSON.parse(ROUTE).links });
+  const appels = fauxDisposition(async () => reponse(route3, 1));
+  // b3 seule (aucun lien) : rien à router, rien à réorganiser.
+  touche(surface(), "Tab"); // b1
+  touche(surface(), "Tab"); // b2
+  touche(surface(), "Tab"); // b3
+  expect(bouton("Router les liens de la sélection")).not.toBeNull();
+  bouton("Router les liens de la sélection").focus();
+  bouton("Router les liens de la sélection").click();
+  await vi.waitFor(() => expect(toast()?.querySelector(".message-texte")?.textContent).toContain("Aucun lien à router : choisissez un lien, ou une boîte qu'il relie."));
+  expect(toast().getAttribute("role")).toBe("status");
+  expect(document.activeElement).toBe(bouton("Router les liens de la sélection"));
+  expect(surface().classList.contains("ya-attente")).toBe(false);
+  expect(onglet("plan.jdiag").dataset.modifie).toBeUndefined();
+  ctrl(surface(), "z"); // la commande sans effet n'a laissé aucun pas
+  await vi.waitFor(() => expect(statutTableau()).toBe("Rien à annuler."));
+  bouton("Réorganiser les boîtes choisies").focus();
+  bouton("Réorganiser les boîtes choisies").click();
+  await vi.waitFor(() => expect([...document.querySelectorAll(".ya-toast .message-texte")].map((x) => x.textContent).join("|")).toContain("Aucune boîte à réorganiser : choisissez des boîtes reliées entre elles."));
+  expect(document.activeElement).toBe(bouton("Réorganiser les boîtes choisies"));
+  expect(appels).toEqual([]);
+  // b1 seule : un lien la touche, mais aucun lien entre deux boîtes choisies.
+  touche(surface(), "Escape");
+  touche(surface(), "Tab");
+  bouton("Réorganiser les boîtes choisies").click();
+  await vi.waitFor(() => expect(document.querySelectorAll(".ya-toast .message-texte")).toHaveLength(2));
+  expect(appels).toEqual([]);
+  bouton("Router les liens de la sélection").click();
+  await vi.waitFor(() => expect(appels).toHaveLength(1));
+  expect(appels[0]).toEqual({ texte: TROIS, mode: "liens", selection: ["b1"] });
+  await vi.waitFor(() => expect(surface().classList.contains("ya-attente")).toBe(false));
+  // « A », « B » et « C » choisies (Ctrl+A) : la réorganisation part avec la sélection, les noms « choisies » restent, la vue est « Tout afficher », Ctrl+Z en un pas.
+  const rangee = ecrireJdiag({ ...JSON.parse(route3), boxes: JSON.parse(route3).boxes.map((b) => (b.id === "b2" ? { ...b, x: 100, y: 260 } : b)) });
+  const appels2 = fauxDisposition(async () => reponse(rangee, 1, 2));
+  ctrl(surface(), "a");
+  bouton("Zoom avant").click();
+  bouton("Réorganiser les boîtes choisies").focus();
+  bouton("Réorganiser les boîtes choisies").click();
+  await vi.waitFor(() => expect(appels2).toHaveLength(1));
+  expect(appels2[0].mode).toBe("boites");
+  expect([...appels2[0].selection].sort()).toEqual(["b1", "b2", "b3", "l1"]);
+  await vi.waitFor(() => expect(statutTableau()).toBe("2 boîtes réorganisées, 1 lien routé."));
+  expect(document.querySelectorAll(".ya-toast .message-texte")).toHaveLength(2); // les deux toasts d'avant seulement
+  expect(document.activeElement).toBe(bouton("Réorganiser les boîtes choisies"));
+  for (const id of ["b1", "b2"]) expect(surface().querySelector(`[data-id=${id}]`).classList.contains("choisie")).toBe(true);
+  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  const cadrage = () => surface().querySelector("svg").getAttribute("viewBox");
+  const [vue, zoom] = [cadrage(), zoomAffiche()];
+  bouton("Tout afficher").click();
+  expect([cadrage(), zoomAffiche()]).toEqual([vue, zoom]);
+  ctrl(surface(), "z");
+  expect([cadrage(), zoomAffiche()]).toEqual([vue, zoom]);
+  expect(bouton("Réorganiser les boîtes choisies")).not.toBeNull();
+  ctrlS();
+  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(1));
+  expect(serveur.ecritures[0][1]).toBe(route3);
+});
+
 test("REQ242_AC10_saisie_en_cours_finie_au_lancement", async () => {
   fauxServeur({ "plan.jdiag": TEXTE });
   document.body.append(zoneToasts());
@@ -715,9 +796,10 @@ test("REQ242_AC10_saisie_en_cours_finie_au_lancement", async () => {
   const champ = zone().querySelector("[contenteditable]");
   champ.textContent = "Refus";
   champ.dispatchEvent(new InputEvent("input", { bubbles: true }));
-  bouton("Router les liens").click();
+  bouton("Router les liens de la sélection").click();
   await vi.waitFor(() => expect(appels).toHaveLength(1));
   expect(JSON.parse(JSON.stringify(lireTexteBoites(appels[0].texte)))).toContain("Refus");
+  expect(appels[0].selection).toEqual(["b2"]);
 });
 const lireTexteBoites = (t) => JSON.parse(t).boxes.map((b) => b.text);
 
@@ -750,6 +832,7 @@ test("REQ242_AC11_REQ243_AC7_echec_serveur_et_changement_pendant_le_calcul", asy
   expect(JSON.parse(serveurTexte()).links).toEqual(DOC.links);
   rendre = null;
   const appels2 = fauxDisposition(() => new Promise((r) => (rendre = r)));
+  touche(surface(), "Escape"); // rien de choisi : tout le whiteboard
   bouton("Réorganiser les boîtes").click();
   await vi.waitFor(() => expect(appels2).toHaveLength(1));
   ctrl(surface(), "z");
