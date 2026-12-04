@@ -1590,5 +1590,206 @@
    320,
    -56
   ]
+ },
+ {
+  "nom": "coudé presque aligné : une seule droite (REQ-245)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 400,
+    "y": 6,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "route": "orthogonal"
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    160,
+    40
+   ],
+   [
+    400,
+    40
+   ]
+  ],
+  "milieu": [
+   280,
+   40
+  ]
+ },
+ {
+  "nom": "coudé, marche de 30 px gardée (REQ-245)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 400,
+    "y": 30,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "route": "orthogonal"
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    160,
+    40
+   ],
+   [
+    280,
+    40
+   ],
+   [
+    280,
+    70
+   ],
+   [
+    400,
+    70
+   ]
+  ],
+  "milieu": [
+   280,
+   55
+  ]
+ },
+ {
+  "nom": "coudé, marche de 10 px mais côté court : gardée (REQ-245)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 400,
+    "y": 38,
+    "width": 160,
+    "height": 24,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "route": "orthogonal"
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    160,
+    40
+   ],
+   [
+    280,
+    40
+   ],
+   [
+    280,
+    50
+   ],
+   [
+    400,
+    50
+   ]
+  ],
+  "milieu": [
+   280,
+   45
+  ]
+ },
+ {
+  "nom": "coudé presque aligné vers un cercle : une seule droite (REQ-245)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 400,
+    "y": 6,
+    "width": 160,
+    "height": 80,
+    "text": "",
+    "shape": "ellipse"
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "route": "orthogonal"
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    160,
+    40
+   ],
+   [
+    400.91,
+    40
+   ]
+  ],
+  "milieu": [
+   280.455,
+   40
+  ]
  }
 ]

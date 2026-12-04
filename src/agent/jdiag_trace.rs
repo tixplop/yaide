@@ -152,6 +152,146 @@ fn simplifier(points: Vec<Point>) -> Vec<Point> {
         .collect()
 }
 
+/// Un bout du lien : sa boîte et son côté.
+type BoutBoite<'a> = Option<(&'a Boite<'a>, &'a str)>;
+
+/// Un segment de moins de 16 px du dessin entre deux segments parallèles de même sens est une marche (REQ-245).
+const MARCHE_MAX: f64 = 16.0;
+
+fn vecteur(p: Point, q: Point) -> Point {
+    (q.0 - p.0, q.1 - p.1)
+}
+
+fn norme(v: Point) -> f64 {
+    v.0.hypot(v.1)
+}
+
+fn produit(u: Point, v: Point) -> f64 {
+    u.0 * v.0 + u.1 * v.1
+}
+
+/// Distance du centre de `b` à son bord, dans le sens de `cote`, sur la droite décalée de `e` le long du côté.
+fn profondeur_bord(b: &Boite, cote: &str, e: f64) -> f64 {
+    let (long, large) = if cote == "left" || cote == "right" {
+        (b.w / 2.0, b.h / 2.0)
+    } else {
+        (b.h / 2.0, b.w / 2.0)
+    };
+    match b.forme {
+        "ellipse" | "dot" => long * (1.0 - (e / large).powi(2)).max(0.0).sqrt(),
+        "diamond" => long * (1.0 - e.abs() / large).max(0.0),
+        _ => long,
+    }
+}
+
+/// Deux marches de bout : une seule droite sur la ligne du départ, l'arrivée glisse sur son côté jusqu'au bord de
+/// la forme, si elle reste à moins d'un quart du côté de son milieu. `None` si la fusion n'a pas lieu.
+fn glisser_arrivee(points: &[Point], depart: BoutBoite, arrivee: BoutBoite) -> Option<Vec<Point>> {
+    let (b, cote) = arrivee?;
+    let a = points[0];
+    let sortie = vecteur(a, points[1]);
+    if let Some((_, cote_depart)) = depart {
+        if produit(sortie, normale(cote_depart)) <= 0.0 {
+            return None;
+        }
+    }
+    let horizontal = cote == "left" || cote == "right";
+    if (sortie.1 == 0.0) != horizontal {
+        return None;
+    }
+    let (cx, cy) = centre(b);
+    let n = normale(cote);
+    let fin = if horizontal {
+        let e = a.1 - cy;
+        if e.abs() >= b.h / 4.0 {
+            return None;
+        }
+        (cx + n.0 * profondeur_bord(b, cote, e), a.1)
+    } else {
+        let e = a.0 - cx;
+        if e.abs() >= b.w / 4.0 {
+            return None;
+        }
+        (a.0, cy + n.1 * profondeur_bord(b, cote, e))
+    };
+    let v = vecteur(a, fin);
+    (produit(v, sortie) > 0.0 && norme(v) >= SORTIE_MIN).then(|| vec![a, fin])
+}
+
+/// Retire une marche de `points` (polyligne coudée), ou `None` s'il n'y en a plus à retirer.
+fn retirer_une_marche(
+    points: &[Point],
+    depart: BoutBoite,
+    arrivee: BoutBoite,
+) -> Option<Vec<Point>> {
+    let n = points.len().checked_sub(1)?;
+    let s = |i: usize| vecteur(points[i], points[i + 1]);
+    for i in 1..n.saturating_sub(1) {
+        let (g, m, d) = (s(i - 1), s(i), s(i + 1));
+        let horizontale = m.1 == 0.0;
+        if norme(m) == 0.0 || norme(m) >= MARCHE_MAX || (!horizontale && m.0 != 0.0) {
+            continue;
+        }
+        if g.0 * d.1 - g.1 * d.0 != 0.0 || produit(g, d) <= 0.0 || produit(g, m) != 0.0 {
+            continue;
+        }
+        if n == 3 {
+            if let Some(glisse) = glisser_arrivee(points, depart, arrivee) {
+                return Some(glisse);
+            }
+            continue;
+        }
+        // Un segment de bout ne bouge pas ; entre deux segments intérieurs, le plus court s'aligne sur le plus long.
+        let gauche = i > 1 && (i + 1 > n - 2 || norme(g) <= norme(d));
+        let j = if gauche { i - 2 } else { i + 2 };
+        let voisin = s(j);
+        let nouveau = (voisin.0 + m.0, voisin.1 + m.1);
+        if produit(nouveau, voisin) <= 0.0
+            || ((j == 0 || j == n - 1) && norme(nouveau) < SORTIE_MIN)
+        {
+            continue;
+        }
+        let mut p = points.to_vec();
+        let (mobiles, cible) = if gauche {
+            ([i - 1, i], p[i + 1])
+        } else {
+            ([i + 1, i + 2], p[i])
+        };
+        for k in mobiles {
+            if horizontale {
+                p[k].0 = cible.0;
+            } else {
+                p[k].1 = cible.1;
+            }
+        }
+        return Some(simplifier(p));
+    }
+    None
+}
+
+/// Fusion des marches d'un tracé coudé (REQ-245, DEC-148), la même que `fusionnerMarches` de
+/// `tableau-calculs.js` : une marche est un segment de moins de 16 px entre deux segments parallèles de même sens
+/// (un demi-tour n'en est pas une). Un segment intérieur s'aligne sur un segment qui touche une boîte, le plus court
+/// sur le plus long entre deux intérieurs ; seuls les deux segments de bout ne font qu'une droite sur la ligne du
+/// départ. Rien ne laisse une sortie ou une entrée de moins de 16 px ni un segment à rebours. Sans la boîte
+/// d'arrivée, le glissement n'a pas lieu.
+fn fusionner(points: Vec<Point>, depart: BoutBoite, arrivee: BoutBoite) -> Vec<Point> {
+    let mut p = points;
+    for _ in 0..p.len() {
+        match retirer_une_marche(&p, depart, arrivee) {
+            Some(suite) => p = suite,
+            None => break,
+        }
+    }
+    p
+}
+
+/// La fusion des marches sans glissement des bouts : le tracé d'un détour du routage (REQ-245) garde ses deux bouts
+/// sur leurs connecteurs. `points` : les deux bouts et les points de passage.
+pub(crate) fn fusionner_marches(points: Vec<Point>) -> Vec<Point> {
+    fusionner(points, None, None)
+}
+
 fn points_coudes(a: Point, b: Point, n1: Point, n2: Point) -> Vec<Point> {
     let m = SORTIE_MIN;
     let horiz1 = n1.0 != 0.0;
@@ -311,7 +451,11 @@ pub fn trace(boites: &[Value], liens: &[Value], lien: &Value) -> Vec<(f64, f64)>
         if route == "orthogonal" && quatre(from_side) && quatre(to_side) && !passages.is_empty() {
             std::iter::once(a).chain(passages).chain([b]).collect()
         } else if route == "orthogonal" {
-            simplifier(points_coudes(a, b, n1, n2))
+            fusionner(
+                simplifier(points_coudes(a, b, n1, n2)),
+                depart.1.map(|c| (&de, c)),
+                arrivee.1.map(|c| (&vers, c)),
+            )
         } else {
             vec![a, b]
         };
@@ -438,6 +582,130 @@ mod tests {
             }
             proche(milieu(&t), paire(&c["milieu"]), nom);
         }
+    }
+
+    fn lien_coude(b: Value, extra: Value) -> (Vec<Value>, Value) {
+        let a = json!({"id": "a", "x": 0, "y": 0, "width": 160, "height": 80, "text": ""});
+        let mut b = b;
+        b["id"] = json!("b");
+        b["width"] = b.get("width").cloned().unwrap_or(json!(160));
+        b["height"] = b.get("height").cloned().unwrap_or(json!(80));
+        let mut lien = json!({"id": "l1", "from": "a", "to": "b", "fromSide": "right", "toSide": "left", "route": "orthogonal"});
+        for (k, v) in extra.as_object().into_iter().flatten() {
+            lien[k] = v.clone();
+        }
+        (vec![a, b], lien)
+    }
+
+    fn trace_coude(b: Value, extra: Value) -> Vec<Point> {
+        let (boites, lien) = lien_coude(b, extra);
+        trace(&boites, std::slice::from_ref(&lien), &lien)
+    }
+
+    #[test]
+    fn req245_ac1_boites_presque_alignees_une_seule_droite_sinon_la_marche_reste() {
+        let t = trace_coude(json!({"x": 400, "y": 6}), json!({}));
+        assert_eq!(t, [(160.0, 40.0), (400.0, 40.0)]);
+        let t = trace_coude(json!({"x": 400, "y": 30}), json!({}));
+        assert_eq!(
+            t,
+            [(160.0, 40.0), (280.0, 40.0), (280.0, 70.0), (400.0, 70.0)]
+        );
+    }
+
+    #[test]
+    fn req245_ac2_cote_court_garde_la_marche_et_le_cercle_est_touche_a_1_px() {
+        let t = trace_coude(json!({"x": 400, "y": 38, "height": 24}), json!({}));
+        assert_eq!(
+            t,
+            [(160.0, 40.0), (280.0, 40.0), (280.0, 50.0), (400.0, 50.0)]
+        );
+        let t = trace_coude(json!({"x": 400, "y": 6, "shape": "ellipse"}), json!({}));
+        assert_eq!(t.len(), 2, "{t:?}");
+        assert_eq!((t[0], t[1].1), ((160.0, 40.0), 40.0));
+        let ecart = ((t[1].0 - 480.0) / 80.0).powi(2) + ((t[1].1 - 46.0) / 40.0).powi(2);
+        assert!((ecart - 1.0).abs() < 0.02, "{t:?}");
+    }
+
+    #[test]
+    fn req245_ac3_les_cas_communs_de_la_fusion_sont_dans_jdiag_traces_json() {
+        let cas: Vec<Value> = serde_json::from_str(include_str!("jdiag_traces.json")).unwrap();
+        let fusion: Vec<&Value> = cas
+            .iter()
+            .filter(|c| c["nom"].as_str().unwrap().contains("REQ-245"))
+            .collect();
+        assert_eq!(fusion.len(), 4);
+        for c in fusion {
+            let liens = c["links"].as_array().unwrap();
+            let lien = liens.iter().find(|l| l["id"] == c["lien"]).unwrap();
+            let t = trace(c["boxes"].as_array().unwrap(), liens, lien);
+            let attendu = c["points"].as_array().unwrap();
+            assert_eq!(t.len(), attendu.len(), "{c}");
+            for (p, q) in t.iter().zip(attendu) {
+                proche(*p, paire(q), c["nom"].as_str().unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn req245_ac4_fusion_pure_segments_interieurs_demi_tour_et_refus() {
+        let f = |p: &[Point]| fusionner_marches(p.to_vec());
+        // Un segment intérieur s'aligne sur le segment de bout.
+        assert_eq!(
+            f(&[
+                (0.0, 0.0),
+                (0.0, 50.0),
+                (10.0, 50.0),
+                (10.0, 100.0),
+                (60.0, 100.0),
+                (60.0, 140.0)
+            ]),
+            [(0.0, 0.0), (0.0, 100.0), (60.0, 100.0), (60.0, 140.0)]
+        );
+        // Entre deux intérieurs, le plus court s'aligne sur le plus long.
+        assert_eq!(
+            f(&[
+                (0.0, 0.0),
+                (0.0, 40.0),
+                (60.0, 40.0),
+                (60.0, 50.0),
+                (200.0, 50.0),
+                (200.0, 300.0)
+            ]),
+            [(0.0, 0.0), (0.0, 50.0), (200.0, 50.0), (200.0, 300.0)]
+        );
+        // Un demi-tour n'est pas une marche.
+        let demi_tour = [
+            (0.0, 0.0),
+            (40.0, 0.0),
+            (40.0, 10.0),
+            (20.0, 10.0),
+            (20.0, 60.0),
+            (0.0, 60.0),
+        ];
+        assert_eq!(f(&demi_tour), demi_tour);
+        // Une sortie de moins de 16 px : pas de fusion.
+        let court = [
+            (0.0, 0.0),
+            (16.0, 0.0),
+            (16.0, 50.0),
+            (6.0, 50.0),
+            (6.0, 90.0),
+            (30.0, 90.0),
+        ];
+        assert_eq!(f(&court), court);
+    }
+
+    #[test]
+    fn req245_ac5_lien_a_points_dessine_tel_quel_marche_comprise() {
+        let t = trace_coude(
+            json!({"x": 400, "y": 6}),
+            json!({"points": [[280, 40], [280, 46]]}),
+        );
+        assert_eq!(
+            t,
+            [(160.0, 40.0), (280.0, 40.0), (280.0, 46.0), (400.0, 46.0)]
+        );
     }
 
     #[test]

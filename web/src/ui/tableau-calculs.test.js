@@ -8,6 +8,7 @@ import {
   cranVoisin,
   dansRectangle,
   extremitesFleche,
+  fusionnerMarches,
   geometrieLien,
   milieuTrace,
   epaisseur,
@@ -510,4 +511,64 @@ test("REQ156_AC5_point_de_sortie_d_un_point_sur_l_ellipse_et_d_une_barre_sur_le_
   expect(t.x).toBeCloseTo(60, 0);
   const u = pointSortie(r, 300, 4);
   expect(u.x).toBeCloseTo(120, 0);
+});
+
+describe("REQ-245 : pas de marches sur les liens coudés", () => {
+  const A = { id: "a", x: 0, y: 0, width: 160, height: 80 };
+  const lienCoude = (b, extra = {}) => ({
+    doc: { boxes: [A, { id: "b", width: 160, height: 80, ...b }], links: [] },
+    lien: { id: "l1", from: "a", to: "b", fromSide: "right", toSide: "left", route: "orthogonal", ...extra },
+  });
+  const entier = ({ doc, lien }) => geometrieLien(doc, lien, 1);
+
+  test("REQ245_AC1_boites_presque_alignees_une_seule_droite_sinon_la_marche_reste", () => {
+    const g = entier(lienCoude({ x: 400, y: 6 }));
+    expect(g.entier).toBe("M 160 40 L 400 40");
+    expect(g.fin.point).toEqual({ x: 400, y: 40 });
+    expect(Math.sin(g.fin.angle)).toBeCloseTo(0);
+    expect(Math.cos(g.fin.angle)).toBeCloseTo(1);
+    expect(entier(lienCoude({ x: 400, y: 30 })).entier).toBe("M 160 40 L 280 40 L 280 70 L 400 70");
+  });
+
+  test("REQ245_AC2_cote_court_garde_la_marche_et_le_cercle_est_touche_a_1_px", () => {
+    expect(entier(lienCoude({ x: 400, y: 38, height: 24 })).entier).toBe("M 160 40 L 280 40 L 280 50 L 400 50");
+    const g = entier(lienCoude({ x: 400, y: 6, shape: "ellipse" }));
+    expect(g.entier).toMatch(/^M 160 40 L 4\d\d(\.\d+)? 40$/);
+    const fin = g.fin.point;
+    expect(fin.y).toBe(40);
+    expect(Math.abs(((fin.x - 480) / 80) ** 2 + ((fin.y - 46) / 40) ** 2 - 1)).toBeLessThan(0.02);
+  });
+
+  test("REQ245_AC3_les_cas_communs_de_la_fusion_sont_dans_jdiag_traces_json", () => {
+    const cas = JSON.parse(readFileSync("src/agent/jdiag_traces.json", "utf8")).filter((c) => c.nom.includes("REQ-245"));
+    expect(cas.length).toBe(4);
+    for (const c of cas) {
+      const lien = c.links.find((l) => l.id === c.lien);
+      const nombres = geometrieLien({ boxes: c.boxes, links: c.links }, lien, 1).entier.match(/-?\d+(?:\.\d+)?/g).map(Number);
+      expect(nombres, c.nom).toEqual(c.points.flat());
+    }
+  });
+
+  test("REQ245_AC4_fusion_pure_segments_interieurs_demi_tour_et_refus", () => {
+    const p = (...xy) => xy.map(([x, y]) => ({ x, y }));
+    const xy = (ps) => ps.map((q) => [q.x, q.y]);
+    // Un segment intérieur s'aligne sur le segment de bout : la marche de 10 px part.
+    expect(xy(fusionnerMarches(p([0, 0], [0, 50], [10, 50], [10, 100], [60, 100], [60, 140]), null, null))).toEqual([[0, 0], [0, 100], [60, 100], [60, 140]]);
+    // Entre deux intérieurs, le plus court s'aligne sur le plus long.
+    expect(xy(fusionnerMarches(p([0, 0], [0, 40], [60, 40], [60, 50], [200, 50], [200, 300]), null, null))).toEqual([[0, 0], [0, 50], [200, 50], [200, 300]]);
+    // Un demi-tour n'est pas une marche.
+    const demiTour = p([0, 0], [40, 0], [40, 10], [20, 10], [20, 60], [0, 60]);
+    expect(fusionnerMarches(demiTour, null, null)).toEqual(demiTour);
+    // Une sortie de moins de 16 px : pas de fusion.
+    const court = p([0, 0], [16, 0], [16, 50], [6, 50], [6, 90], [30, 90]);
+    expect(fusionnerMarches(court, null, null)).toEqual(court);
+  });
+
+  test("REQ245_AC5_fleche_libre_et_lien_a_points_gardent_leur_trace", () => {
+    const libre = trace({ route: "orthogonal", depart: { point: { x: 0, y: 0 }, cote: null }, arrivee: { point: { x: 300, y: 6 }, cote: null } });
+    expect(libre.entier).toBe("M 0 0 L 150 0 L 150 6 L 300 6");
+    const { doc, lien } = lienCoude({ x: 400, y: 6 }, { points: [[280, 40], [280, 46]] });
+    expect(geometrieLien(doc, lien, 1).entier).toBe("M 160 40 L 280 40 L 280 46 L 400 46");
+    expect(lien.points).toEqual([[280, 40], [280, 46]]);
+  });
 });

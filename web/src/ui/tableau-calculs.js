@@ -251,6 +251,87 @@ function simplifier(points) {
   });
 }
 
+const MARCHE_MAX = 16; // px du dessin : un segment plus court entre deux segments parallèles de même sens est une marche (REQ-245)
+
+const produit = (u, v) => u.x * v.x + u.y * v.y;
+const vecteur = (p, q) => ({ x: q.x - p.x, y: q.y - p.y });
+const norme = (v) => Math.hypot(v.x, v.y);
+
+// Distance du centre de `boite` à son bord, dans le sens de `cote`, sur la droite décalée de `e` le long du côté.
+function profondeurBord(boite, cote, e) {
+  const horizontal = cote === "left" || cote === "right";
+  const long = (horizontal ? boite.width : boite.height) / 2;
+  const large = (horizontal ? boite.height : boite.width) / 2;
+  if (boite.shape === "ellipse" || boite.shape === "dot") return long * Math.sqrt(Math.max(0, 1 - (e / large) ** 2));
+  if (boite.shape === "diamond") return long * Math.max(0, 1 - Math.abs(e) / large);
+  return long;
+}
+
+// Deux marches de bout : une seule droite sur la ligne du départ, l'arrivée glisse sur son côté jusqu'au bord de la
+// forme, si elle reste à moins d'un quart du côté de son milieu. `null` si la fusion n'a pas lieu.
+function glisserArrivee(points, depart, arrivee) {
+  if (!arrivee?.boite || !arrivee.cote) return null;
+  const { boite: b, cote } = arrivee;
+  const a = points[0];
+  const sortie = vecteur(a, points[1]);
+  if (depart?.cote && produit(sortie, NORMALES[depart.cote]) <= 0) return null;
+  const horizontal = cote === "left" || cote === "right";
+  if ((sortie.y === 0) !== horizontal) return null;
+  const cx = b.x + b.width / 2;
+  const cy = b.y + b.height / 2;
+  const e = horizontal ? a.y - cy : a.x - cx;
+  if (Math.abs(e) >= (horizontal ? b.height : b.width) / 4) return null;
+  const n = NORMALES[cote];
+  const fin = horizontal ? { x: cx + n.x * profondeurBord(b, cote, e), y: a.y } : { x: a.x, y: cy + n.y * profondeurBord(b, cote, e) };
+  const v = vecteur(a, fin);
+  return produit(v, sortie) > 0 && norme(v) >= SORTIE_MIN ? [a, fin] : null;
+}
+
+// Retire une marche de `points` (polyligne coudée), ou `null` s'il n'y en a plus à retirer.
+function retirerUneMarche(points, depart, arrivee) {
+  const n = points.length - 1;
+  const s = (i) => vecteur(points[i], points[i + 1]);
+  for (let i = 1; i <= n - 2; i++) {
+    const g = s(i - 1);
+    const m = s(i);
+    const d = s(i + 1);
+    const horizontale = m.y === 0;
+    if (norme(m) === 0 || norme(m) >= MARCHE_MAX || (!horizontale && m.x !== 0)) continue;
+    if (g.x * d.y - g.y * d.x !== 0 || produit(g, d) <= 0 || produit(g, m) !== 0) continue;
+    if (n === 3) {
+      const glisse = glisserArrivee(points, depart, arrivee);
+      if (glisse) return glisse;
+      continue;
+    }
+    // Un segment de bout ne bouge pas ; entre deux segments intérieurs, le plus court s'aligne sur le plus long.
+    const gauche = i - 1 >= 1 && (i + 1 > n - 2 || norme(g) <= norme(d));
+    const j = gauche ? i - 2 : i + 2;
+    const voisin = s(j);
+    const nouveau = { x: voisin.x + m.x, y: voisin.y + m.y };
+    if (produit(nouveau, voisin) <= 0 || ((j === 0 || j === n - 1) && norme(nouveau) < SORTIE_MIN)) continue;
+    const p = points.map((q) => ({ ...q }));
+    const [mobiles, cible] = gauche ? [[i - 1, i], p[i + 1]] : [[i + 1, i + 2], p[i]];
+    for (const k of mobiles) p[k][horizontale ? "x" : "y"] = cible[horizontale ? "x" : "y"];
+    return simplifier(p);
+  }
+  return null;
+}
+
+// Fusion des marches (REQ-245, DEC-148) d'un tracé coudé : une marche est un segment de moins de 16 px du dessin
+// entre deux segments parallèles de même sens (un demi-tour n'en est pas une). Un segment intérieur s'aligne sur un
+// segment qui touche une boîte, le plus court sur le plus long entre deux intérieurs ; seuls les deux segments de bout
+// ne font qu'une droite sur la ligne du départ. Rien ne laisse une sortie ou une entrée de moins de 16 px ni un segment
+// à rebours. `depart` et `arrivee` : `{ boite, cote }` de chaque bout ; sans la boîte d'arrivée, le glissement n'a pas lieu.
+export function fusionnerMarches(points, depart, arrivee) {
+  let p = points;
+  for (let essai = 0; essai < points.length; essai++) {
+    const suite = retirerUneMarche(p, depart, arrivee);
+    if (!suite) break;
+    p = suite;
+  }
+  return p;
+}
+
 // Points d'un tracé coudé. `n1` et `n2` : normales sortantes des deux côtés.
 function pointsCoudes(a, b, n1, n2) {
   const m = SORTIE_MIN;
@@ -294,7 +375,8 @@ function pointsCoudes(a, b, n1, n2) {
 // Longueurs en px du dessin, quel que soit le zoom.
 // `retrait` : longueur ôtée du trait à chaque bout (le trait s'arrête à la base de la pointe) ; `entier` est
 // le tracé complet, pour la zone de prise.
-// `passages` : les points de passage d'un lien coudé (REQ-135, DEC-147), en segments droits entre les deux bouts.
+// `passages` : les points de passage d'un lien coudé (REQ-135, DEC-147), en segments droits entre les deux bouts ;
+// sans eux, les marches du tracé coudé sont fusionnées (REQ-245) : `depart.boite` et `arrivee.boite` sont les boîtes des bouts.
 export function trace({ route, depart, arrivee, retrait, passages }) {
   const r = { debut: 0, fin: 0, ...retrait };
   const a = depart.point;
@@ -313,8 +395,10 @@ export function trace({ route, depart, arrivee, retrait, passages }) {
     const courbe = (p, q) => `M ${pt(p)} C ${pt(c1)}, ${pt(c2)}, ${pt(q)}`;
     return { d: courbe(recule(debut, r.debut), recule(fin, r.fin)), entier: courbe(a, b), debut, fin };
   }
+  // Un lien (ses deux boîtes données) voit ses marches fusionnées ; une flèche libre garde son tracé.
+  const coude = (ps) => (depart.boite && arrivee.boite ? fusionnerMarches(ps, depart, arrivee) : ps);
   let points = [a, b];
-  if (route === "orthogonal") points = passages?.length ? [a, ...passages.map(([x, y]) => ({ x, y })), b] : simplifier(pointsCoudes(a, b, n1, n2));
+  if (route === "orthogonal") points = passages?.length ? [a, ...passages.map(([x, y]) => ({ x, y })), b] : coude(simplifier(pointsCoudes(a, b, n1, n2)));
   const n = points.length;
   const premier = points[0];
   const dernier = points[n - 1];
@@ -323,7 +407,7 @@ export function trace({ route, depart, arrivee, retrait, passages }) {
     d: ligne(rogner(rogner(points, r.fin).reverse(), r.debut).reverse()),
     entier: ligne(points),
     debut: { point: a, angle: Math.atan2(premier.y - points[1].y, premier.x - points[1].x) },
-    fin: { point: b, angle: Math.atan2(dernier.y - points[n - 2].y, dernier.x - points[n - 2].x) },
+    fin: { point: dernier, angle: Math.atan2(dernier.y - points[n - 2].y, dernier.x - points[n - 2].x) },
   };
 }
 
@@ -401,6 +485,8 @@ export function geometrieLien(doc, lien, zoom) {
     depart = { point: connecteurs(de)[fromSide], cote: fromSide };
     arrivee = { point: connecteurs(vers)[toSide], cote: toSide };
   }
+  depart.boite = de;
+  arrivee.boite = vers;
   const passages = route === "orthogonal" && !sansCote && fromSide !== "center" && toSide !== "center" ? lien.points : undefined;
   const t = trace({ route, depart, arrivee, retrait: retraitPointes(lien.ends, lien.weight, zoom), passages });
   return { ...t, pointeDebut: pointe(t.debut, zoom, lien.weight), pointeFin: pointe(t.fin, zoom, lien.weight) };

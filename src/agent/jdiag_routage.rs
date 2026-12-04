@@ -8,7 +8,7 @@ use super::jdiag_controle::{
     Rect, Relation, MARGE_BOITE,
 };
 use super::jdiag_detour::Grille;
-use super::jdiag_trace::trace;
+use super::jdiag_trace::{fusionner_marches, trace};
 use serde_json::{json, Value};
 
 const PASSES: usize = 10;
@@ -217,6 +217,17 @@ pub(crate) fn defauts_paire(a: &[Point], b: &[Point]) -> (usize, usize, usize) {
     }
 }
 
+/// Les points de passage d'un détour de tracé `t` (de `de` vers `vers`) sans ses marches (REQ-245), s'il en a et si
+/// le tracé fusionné ne passe sur aucune boîte et reste à 16 px au moins de celles qu'il ne relie pas.
+fn detour_sans_marche(t: &[Point], rects: &[Rect], de: usize, vers: usize) -> Option<Vec<Point>> {
+    let fusion = fusionner_marches(t.to_vec());
+    if fusion.len() < 3 || fusion.len() >= t.len() {
+        return None;
+    }
+    let (sur, _, pres) = cout_boites(&fusion, rects, de, vers);
+    (sur == 0 && pres == 0).then(|| fusion[1..fusion.len() - 1].to_vec())
+}
+
 struct Calcul {
     rects: Vec<Rect>,
     traces: Vec<Vec<Point>>,
@@ -298,12 +309,28 @@ pub fn router(whiteboard: &Value) -> (Value, usize) {
     let nouveau = |k: usize, c: Choix, liens: &mut [Value], rects: &[Rect], de, vers| {
         appliquer(&mut liens[k], &c);
         let t = trace(boites, &inverses[k], &liens[k]);
-        (t.len() >= 2).then(|| Candidat {
-            choix: c,
+        if t.len() < 2 {
+            return None;
+        }
+        let mut candidat = Candidat {
             boites: cout_boites(&t, rects, de, vers),
             eng: englobant(&t),
             trace: t,
-        })
+            choix: c,
+        };
+        if let Some(points) = detour_sans_marche(&candidat.trace, rects, de, vers) {
+            let mut choix = candidat.choix.clone();
+            choix.points = points;
+            appliquer(&mut liens[k], &choix);
+            let t = trace(boites, &inverses[k], &liens[k]);
+            candidat = Candidat {
+                boites: cout_boites(&t, rects, de, vers),
+                eng: englobant(&t),
+                trace: t,
+                choix,
+            };
+        }
+        Some(candidat)
     };
     let detour = |de, vers| {
         grille.detour(de, vers).map(|(cd, cv, points)| Choix {
@@ -891,6 +918,68 @@ pub(crate) mod tests {
             bouts_des_coudes(&r);
             assert_eq!(router(&r).0, r);
         }
+    }
+
+    #[test]
+    fn REQ245_AC4_cinquante_whiteboards_serres_routes_sans_marche_sauf_sur_une_boite() {
+        let mut a = Alea(0x9E3779B97F4A7C15);
+        let mut avec_points = 0;
+        for _ in 0..50 {
+            let nb = 5 + a.suivant(26) as usize;
+            let nl = 5 + a.suivant(36) as usize;
+            let w = serre(&mut a, nb, nl);
+            let (r, _) = router(&w);
+            let boites = r["boxes"].as_array().unwrap();
+            let liens = r["links"].as_array().unwrap();
+            let rects: Vec<Rect> = boites.iter().map(rect).collect();
+            let pos = |l: &Value, c: &str| boites.iter().position(|b| b["id"] == l[c]).unwrap();
+            for l in liens
+                .iter()
+                .filter(|l| l.get("route").and_then(Value::as_str) == Some("orthogonal"))
+            {
+                avec_points += usize::from(l.get("points").is_some());
+                let (de, vers) = (pos(l, "from"), pos(l, "to"));
+                let t = trace(boites, liens, l);
+                let f = fusionner_marches(t.clone());
+                let defaut = |t: &[Point]| {
+                    (0..rects.len()).any(|i| {
+                        lien_sur_boite(t, &rects, de, vers, i)
+                            || (i != de
+                                && i != vers
+                                && lien_trop_pres_boite(t, &rects, de, vers, i))
+                    })
+                };
+                assert!(f == t || defaut(&f), "marche restante {l} {t:?}");
+            }
+            assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
+            assert_eq!(router(&r).0, r);
+        }
+        assert!(avec_points > 0);
+    }
+
+    #[test]
+    fn REQ245_AC4_detour_sans_marche_sauf_si_la_retirer_touche_une_boite() {
+        let rects: Vec<Rect> = vec![
+            (0.0, 0.0, 160.0, 80.0),
+            (400.0, 0.0, 160.0, 80.0),
+            (200.0, -300.0, 100.0, 334.0),
+        ];
+        // Marche de 10 px, boîte « C » à 50 px au-dessus du tracé aligné : la marche part.
+        let libre = [
+            (160.0, 40.0),
+            (184.0, 40.0),
+            (184.0, 50.0),
+            (384.0, 50.0),
+            (384.0, 340.0),
+            (400.0, 340.0),
+        ];
+        let autre: Vec<Rect> = vec![rects[0], rects[1], (200.0, -300.0, 100.0, 300.0)];
+        assert_eq!(
+            detour_sans_marche(&libre, &autre, 0, 1),
+            Some(vec![(384.0, 40.0), (384.0, 340.0)])
+        );
+        // « C » descend jusqu'à 34 : le tracé aligné (y = 40) passerait à 6 px d'elle, la marche reste.
+        assert_eq!(detour_sans_marche(&libre, &rects, 0, 1), None);
     }
 
     #[test]
