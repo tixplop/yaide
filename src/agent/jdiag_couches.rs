@@ -323,7 +323,10 @@ mod tests {
     #![allow(non_snake_case)]
     use super::*;
     use crate::agent::jdiag_controle::avertissements;
-    use crate::agent::jdiag_routage::tests::{b, bouts_sur_contour, defauts, wb as wb_extra, Alea};
+    use crate::agent::jdiag_routage::tests::{
+        b, bouts_des_coudes, bouts_sur_contour, defauts, liens_sur_une_boite,
+        liens_trop_pres_d_une_boite, wb as wb_extra, Alea,
+    };
     use std::time::Instant;
 
     fn l(id: &str, de: &str, vers: &str) -> Value {
@@ -489,23 +492,20 @@ mod tests {
         deux_fois_pareil(&w);
     }
 
-    #[test]
-    fn REQ243_AC8_cas_signale_boucle_et_arbre_sans_trait_superpose_ni_lien_trop_pres() {
-        let cotes = |c: (&str, &str), coude: bool| {
-            let mut v = json!({"fromSide": c.0, "toSide": c.1});
-            if coude {
-                v["route"] = json!("orthogonal");
-            }
-            v
-        };
-        let lien = |id: &str, de: &str, vers: &str, c: (&str, &str), coude: bool| {
-            let mut v = l(id, de, vers);
-            for (k, x) in cotes(c, coude).as_object().unwrap() {
-                v[k] = x.clone();
-            }
-            v
-        };
-        let signale = wb(
+    /// Un lien avec ses côtés, coudé ou non.
+    fn lien_cotes(id: &str, de: &str, vers: &str, c: (&str, &str), coude: bool) -> Value {
+        let mut v = l(id, de, vers);
+        v["fromSide"] = json!(c.0);
+        v["toSide"] = json!(c.1);
+        if coude {
+            v["route"] = json!("orthogonal");
+        }
+        v
+    }
+
+    /// Le cas signalé d'AC-243-8 (`tests/test.jdiag`).
+    fn signale() -> Value {
+        wb(
             vec![
                 b("b4", 531, -73, 160, 80),
                 b("b1", 771, -73, 160, 80),
@@ -513,37 +513,137 @@ mod tests {
                 b("b3", 1251, -73, 160, 80),
             ],
             vec![
-                lien("l1", "b1", "b2", ("right", "left"), false),
-                lien("l2", "b2", "b3", ("top", "center"), false),
-                lien("l3", "b3", "b1", ("top", "top"), false),
-                lien("l4", "b4", "b2", ("bottom", "bottom"), false),
-                lien("l5", "b4", "b1", ("right", "left"), false),
-                lien("l6", "b4", "b3", ("bottom", "left"), true),
+                lien_cotes("l1", "b1", "b2", ("right", "left"), false),
+                lien_cotes("l2", "b2", "b3", ("top", "center"), false),
+                lien_cotes("l3", "b3", "b1", ("top", "top"), false),
+                lien_cotes("l4", "b4", "b2", ("bottom", "bottom"), false),
+                lien_cotes("l5", "b4", "b1", ("right", "left"), false),
+                lien_cotes("l6", "b4", "b3", ("bottom", "left"), true),
             ],
-        );
-        let boucle = wb(
+        )
+    }
+
+    /// Trois boîtes reliées en boucle.
+    fn boucle() -> Value {
+        wb(
             vec![
                 b("A", 0, 0, 160, 80),
                 b("B", 100, 40, 160, 80),
                 b("C", 50, 90, 160, 80),
             ],
             vec![l("l1", "A", "B"), l("l2", "B", "C"), l("l3", "C", "A")],
-        );
+        )
+    }
+
+    /// L'arbre binaire de 15 boîtes, posées en désordre.
+    fn arbre_pose() -> Value {
         let boites: Vec<Value> = (0..15)
             .map(|i| b(&format!("n{i}"), 37 * i, 91 * (i % 4), 160, 80))
             .collect();
-        let liens = liens_arbre();
-        for w in [signale, boucle, wb(boites, liens)] {
-            let (r, _, _) = reorganiser(&w);
-            assert_eq!(chevauchements(&r), 0, "{r}");
-            let d = defauts(&r);
-            assert_eq!((d.0, d.1), (0, 0), "{r}");
-            bouts_sur_contour(&r);
-        }
+        wb(boites, liens_arbre())
     }
 
     fn tire(g: &mut Alea, max: i64) -> i64 {
         g.suivant(max as u64) as i64
+    }
+
+    /// Les 30 whiteboards tirés au hasard d'AC-243-4 : boîtes de tailles variées qui peuvent se chevaucher.
+    fn trente_au_hasard() -> Vec<Value> {
+        let mut g = Alea(42);
+        (0..30)
+            .map(|_| {
+                let n = 3 + tire(&mut g, 10) as usize;
+                let boites: Vec<Value> = (0..n)
+                    .map(|i| {
+                        b(
+                            &format!("b{i}"),
+                            tire(&mut g, 300),
+                            tire(&mut g, 300),
+                            20 + tire(&mut g, 200),
+                            20 + tire(&mut g, 150),
+                        )
+                    })
+                    .collect();
+                let liens: Vec<Value> = (0..n + 2)
+                    .map(|k| {
+                        l(
+                            &format!("l{k}"),
+                            &format!("b{}", tire(&mut g, n as i64)),
+                            &format!("b{}", tire(&mut g, n as i64)),
+                        )
+                    })
+                    .collect();
+                wb(boites, liens)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn REQ243_AC8_cas_signale_boucle_et_arbre_sans_trait_superpose_ni_lien_trop_pres() {
+        for w in [signale(), boucle(), arbre_pose()] {
+            let (r, _, _) = reorganiser(&w);
+            assert_eq!(chevauchements(&r), 0, "{r}");
+            let d = defauts(&r);
+            assert_eq!((d.0, d.1, d.2), (0, 0, 0), "{r}");
+            bouts_sur_contour(&r);
+        }
+    }
+
+    /// Aucun lien ne passe sur une boîte, ni à moins de 16 px d'une boîte qu'il ne relie pas ; les tracés
+    /// coudés partent et arrivent sur le contour de leurs boîtes.
+    fn liens_loin_des_boites(w: &Value) {
+        let (r, _, _) = reorganiser(w);
+        assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
+        assert_eq!(liens_trop_pres_d_une_boite(&r), 0, "{r}");
+        bouts_des_coudes(&r);
+    }
+
+    #[test]
+    fn REQ243_AC9_aucun_lien_sur_une_boite_ni_a_moins_de_16_px() {
+        let derriere = wb(
+            vec![
+                b("A", 0, 0, 160, 80),
+                b("B", 480, 0, 160, 80),
+                b("C", 240, -40, 160, 240),
+            ],
+            vec![l("l1", "A", "B")],
+        );
+        for w in [derriere, signale(), boucle(), arbre_pose()] {
+            liens_loin_des_boites(&w);
+        }
+        for w in trente_au_hasard() {
+            liens_loin_des_boites(&w);
+        }
+    }
+
+    #[test]
+    fn REQ243_AC10_commande_paiement_livraison_en_trois_rangees() {
+        let w = wb(
+            vec![
+                b("Livraison", 300, 0, 160, 80),
+                b("Commande", 0, 200, 160, 80),
+                b("Paiement", 300, 400, 160, 80),
+            ],
+            vec![
+                l("l1", "Commande", "Paiement"),
+                l("l2", "Paiement", "Livraison"),
+                l("l3", "Commande", "Livraison"),
+            ],
+        );
+        let (r, boites, liens) = reorganiser(&w);
+        assert_eq!((boites, liens), (3, 3));
+        // De haut en bas, chacune dans sa rangée.
+        let (c, p, v) = (
+            pos(&r, "Commande"),
+            pos(&r, "Paiement"),
+            pos(&r, "Livraison"),
+        );
+        assert!(c.1 + 80 < p.1 && p.1 + 80 < v.1, "{c:?} {p:?} {v:?}");
+        // Le lien de « Commande » vers « Livraison » reste loin de « Paiement ».
+        assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
+        assert_eq!(liens_trop_pres_d_une_boite(&r), 0, "{r}");
+        assert_eq!(chevauchements(&r), 0);
+        deux_fois_pareil(&w);
     }
 
     #[test]
@@ -590,30 +690,8 @@ mod tests {
 
     #[test]
     fn REQ243_AC4_trente_whiteboards_au_hasard_sans_chevauchement() {
-        let mut g = Alea(42);
-        for _ in 0..30 {
-            let n = 3 + tire(&mut g, 10) as usize;
-            let boites: Vec<Value> = (0..n)
-                .map(|i| {
-                    b(
-                        &format!("b{i}"),
-                        tire(&mut g, 300),
-                        tire(&mut g, 300),
-                        20 + tire(&mut g, 200),
-                        20 + tire(&mut g, 150),
-                    )
-                })
-                .collect();
-            let liens: Vec<Value> = (0..n + 2)
-                .map(|k| {
-                    l(
-                        &format!("l{k}"),
-                        &format!("b{}", tire(&mut g, n as i64)),
-                        &format!("b{}", tire(&mut g, n as i64)),
-                    )
-                })
-                .collect();
-            let (r, _, _) = reorganiser(&wb(boites, liens));
+        for w in trente_au_hasard() {
+            let (r, _, _) = reorganiser(&w);
             assert_eq!(chevauchements(&r), 0, "{r}");
         }
     }

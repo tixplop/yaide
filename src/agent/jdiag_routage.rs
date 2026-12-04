@@ -4,26 +4,41 @@
 
 use super::jdiag::{self, COTES};
 use super::jdiag_controle::{
-    lien_longe_boite, lien_trop_pres_boite, liens_proches, rect, relation, Point, Rect, Relation,
-    MARGE_BOITE,
+    lien_longe_boite, lien_sur_boite, lien_trop_pres_boite, liens_proches, rect, relation, Point,
+    Rect, Relation, MARGE_BOITE,
 };
+use super::jdiag_detour::Grille;
 use super::jdiag_trace::trace;
 use serde_json::{json, Value};
 
 const PASSES: usize = 10;
 
-/// Un choix pour un lien : tracé coudé ou droit, côtés des deux bouts (ensemble) ou aucun.
-#[derive(Clone, Copy, PartialEq)]
+/// Un candidat d'un lien : son choix, son tracé, ses défauts avec les boîtes (sur une boîte, traits superposés,
+/// trop près).
+#[derive(Clone)]
+struct Candidat {
+    choix: Choix,
+    trace: Vec<Point>,
+    boites: (usize, usize, usize),
+    eng: Rect,
+}
+
+/// Un choix pour un lien : tracé coudé ou droit, côtés des deux bouts (ensemble) ou aucun, points de passage
+/// (d'un lien coudé aux quatre côtés).
+#[derive(Clone, PartialEq)]
 struct Choix {
     coude: bool,
     cotes: Option<(&'static str, &'static str)>,
+    points: Vec<Point>,
 }
 
-/// Traits superposés, liens trop près, croisements, longueur : le plus petit gagne, dans cet ordre.
-pub(crate) type Cout = (usize, usize, usize, f64);
+/// Sur une boîte, traits superposés, liens trop près, croisements, longueur, coudes : le plus petit gagne,
+/// dans cet ordre.
+pub(crate) type Cout = (usize, usize, usize, usize, f64, usize);
 
 fn meilleur(a: Cout, b: Cout) -> bool {
-    (a.0, a.1, a.2) < (b.0, b.1, b.2) || ((a.0, a.1, a.2) == (b.0, b.1, b.2) && a.3 < b.3 - 1e-6)
+    let (ca, cb) = ((a.0, a.1, a.2, a.3), (b.0, b.1, b.2, b.3));
+    ca < cb || (ca == cb && (a.4 < b.4 - 1e-6 || ((a.4 - b.4).abs() <= 1e-6 && a.5 < b.5)))
 }
 
 fn cote(lien: &Value, cle: &str) -> Option<&'static str> {
@@ -33,17 +48,37 @@ fn cote(lien: &Value, cle: &str) -> Option<&'static str> {
 
 /// Le choix du fichier ; un lien courbe part comme droit, un seul côté donné compte pour aucun.
 fn depart(lien: &Value) -> Choix {
+    let coude = lien.get("route").and_then(Value::as_str) == Some("orthogonal");
+    let cotes = cote(lien, "fromSide").zip(cote(lien, "toSide"));
+    let points = lien
+        .get("points")
+        .and_then(Value::as_array)
+        .filter(|_| coude && cotes.is_some_and(|(a, b)| a != "center" && b != "center"))
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?)))
+        .collect();
     Choix {
-        coude: lien.get("route").and_then(Value::as_str) == Some("orthogonal"),
-        cotes: cote(lien, "fromSide").zip(cote(lien, "toSide")),
+        coude,
+        cotes,
+        points,
     }
 }
 
-fn appliquer(lien: &mut Value, c: Choix) {
+/// Un nombre du fichier : entier quand il l'est.
+fn nombre(v: f64) -> Value {
+    if v.fract() == 0.0 {
+        json!(v as i64)
+    } else {
+        json!(v)
+    }
+}
+
+fn appliquer(lien: &mut Value, c: &Choix) {
     let Some(o) = lien.as_object_mut() else {
         return;
     };
-    for cle in ["fromSide", "toSide", "route"] {
+    for cle in ["fromSide", "toSide", "route", "points"] {
         o.remove(cle);
     }
     if let Some((de, vers)) = c.cotes {
@@ -52,6 +87,10 @@ fn appliquer(lien: &mut Value, c: Choix) {
     }
     if c.coude {
         o.insert("route".into(), json!("orthogonal"));
+        if !c.points.is_empty() {
+            let paires = c.points.iter().map(|p| json!([nombre(p.0), nombre(p.1)]));
+            o.insert("points".into(), Value::Array(paires.collect()));
+        }
     }
 }
 
@@ -64,6 +103,7 @@ fn candidats() -> Vec<Choix> {
                 v.push(Choix {
                     coude,
                     cotes: Some((de, vers)),
+                    points: Vec::new(),
                 });
             }
         }
@@ -95,14 +135,32 @@ fn se_touchent(a: Rect, b: Rect) -> bool {
 /// Un autre lien : si le tracé mesuré vient avant lui dans la liste, son tracé, son rectangle englobant.
 pub(crate) type Autre<'a> = (bool, &'a [Point], Rect);
 
+/// Sur une boîte, traits superposés, liens trop près : les défauts du tracé `t` avec les boîtes.
+fn cout_boites(t: &[Point], rects: &[Rect], de: usize, vers: usize) -> (usize, usize, usize) {
+    let eng = englobant(t);
+    let mut c = (0, 0, 0);
+    for (i, b) in rects.iter().enumerate() {
+        if !se_touchent(eng, (b.0, b.1, b.0 + b.2, b.1 + b.3)) {
+            continue;
+        }
+        let (sur, pres) = sur_ou_pres_boite(t, rects, de, vers, i);
+        c.0 += usize::from(sur);
+        c.1 += usize::from(lien_longe_boite(t, rects, de, vers, i));
+        c.2 += usize::from(pres);
+    }
+    c
+}
+
 /// Coût du tracé `t` (lien de `de` vers `vers`) avec les boîtes, puis les autres liens. Mesure commune au
 /// calcul et aux tests. Avec une `borne`, rend `None` dès que le coût partiel ne peut plus la battre (les
-/// comptes ne font que croître) ; sans borne, rend toujours `Some`.
+/// comptes ne font que croître) ; sans borne, rend toujours `Some`. Les défauts avec les boîtes (`boites`)
+/// peuvent être donnés s'ils sont déjà connus : les boîtes ne bougent pas pendant le routage.
 pub(crate) fn mesurer<'a>(
     t: &[Point],
     rects: &[Rect],
     de: usize,
     vers: usize,
+    boites: Option<(usize, usize, usize)>,
     autres: impl Iterator<Item = Autre<'a>>,
     borne: Option<Cout>,
 ) -> Option<Cout> {
@@ -111,20 +169,11 @@ pub(crate) fn mesurer<'a>(
         .windows(2)
         .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
         .sum();
-    let mut cout: Cout = (0, 0, 0, longueur);
+    let (sur, sup, pres) = boites.unwrap_or_else(|| cout_boites(t, rects, de, vers));
+    let mut cout: Cout = (sur, sup, pres, 0, longueur, t.len().saturating_sub(2));
     let arret = |c: Cout| borne.is_some_and(|b| !meilleur(c, b));
     if arret(cout) {
         return None;
-    }
-    for (i, b) in rects.iter().enumerate() {
-        if !se_touchent(eng, (b.0, b.1, b.0 + b.2, b.1 + b.3)) {
-            continue;
-        }
-        cout.0 += usize::from(lien_longe_boite(t, rects, de, vers, i));
-        cout.1 += usize::from(lien_trop_pres_boite(t, rects, de, vers, i));
-        if arret(cout) {
-            return None;
-        }
     }
     for (avant, autre, eng_autre) in autres {
         if autre.len() < 2 || !se_touchent(eng, eng_autre) {
@@ -135,12 +184,28 @@ pub(crate) fn mesurer<'a>(
         } else {
             defauts_paire(autre, t)
         };
-        cout = (cout.0 + s, cout.1 + p, cout.2 + c, cout.3);
+        cout = (cout.0, cout.1 + s, cout.2 + p, cout.3 + c, cout.4, cout.5);
         if arret(cout) {
             return None;
         }
     }
     Some(cout)
+}
+
+/// Le tracé est-il sur la boîte `i` (il y entre ; pour une boîte du lien, entrer dedans suffit), ou seulement
+/// trop près d'elle (à moins de 16 px, sans entrer) ? « Sur » exclut « près ».
+fn sur_ou_pres_boite(
+    t: &[Point],
+    rects: &[Rect],
+    de: usize,
+    vers: usize,
+    i: usize,
+) -> (bool, bool) {
+    if !lien_trop_pres_boite(t, rects, de, vers, i) {
+        return (false, false);
+    }
+    let sur = i == de || i == vers || lien_sur_boite(t, rects, de, vers, i);
+    (sur, !sur)
 }
 
 /// Défauts de deux tracés (`a` avant `b` dans la liste) : (traits superposés, liens trop près, croisements).
@@ -160,7 +225,8 @@ struct Calcul {
 
 impl Calcul {
     /// Le coût du lien `k` s'il prenait le tracé `t`, les autres liens fixes ; `None` s'il ne peut pas battre
-    /// `borne` (le meilleur coût déjà trouvé pour ce lien, `None` pour le tracé courant).
+    /// `borne` (le meilleur coût déjà trouvé pour ce lien, `None` pour le tracé courant). `boites` : ses défauts
+    /// avec les boîtes s'ils sont déjà connus.
     fn cout(
         &self,
         k: usize,
@@ -168,6 +234,7 @@ impl Calcul {
         de: usize,
         vers: usize,
         borne: Option<Cout>,
+        boites: Option<(usize, usize, usize)>,
     ) -> Option<Cout> {
         let autres = self
             .traces
@@ -176,7 +243,7 @@ impl Calcul {
             .enumerate()
             .filter(|(j, _)| *j != k)
             .map(|(j, (autre, eng))| (k < j, autre.as_slice(), *eng));
-        mesurer(t, &self.rects, de, vers, autres, borne)
+        mesurer(t, &self.rects, de, vers, boites, autres, borne)
     }
 }
 
@@ -193,7 +260,7 @@ pub fn router(whiteboard: &Value) -> (Value, usize) {
     let index = |l: &Value, cle: &str| boites.iter().position(|b| b.get("id") == l.get(cle));
     let mut actuel: Vec<Choix> = liens.iter().map(depart).collect();
     for (l, c) in liens.iter_mut().zip(&actuel) {
-        appliquer(l, *c);
+        appliquer(l, c);
     }
     // `trace` ne regarde les autres liens que pour un lien inverse : on ne lui donne que celui-là.
     let inverses: Vec<Vec<Value>> = liens
@@ -222,38 +289,117 @@ pub fn router(whiteboard: &Value) -> (Value, usize) {
         traces,
     };
     let tous = candidats();
-    for _ in 0..PASSES {
-        let mut change = false;
+    // Les boîtes ne bougent pas : le tracé de chaque candidat d'un lien est calculé une fois, avec ses défauts
+    // avec les boîtes. Le détour d'un lien dont aucun candidat habituel n'évite les boîtes s'y ajoute, calculé
+    // aussi une fois, avant les passes.
+    let grille = Grille::new(&calcul.rects);
+    let mut candidats: Vec<Vec<Candidat>> = vec![Vec::new(); liens.len()];
+    let mut detour_calcule = vec![false; liens.len()];
+    let nouveau = |k: usize, c: Choix, liens: &mut [Value], rects: &[Rect], de, vers| {
+        appliquer(&mut liens[k], &c);
+        let t = trace(boites, &inverses[k], &liens[k]);
+        (t.len() >= 2).then(|| Candidat {
+            choix: c,
+            boites: cout_boites(&t, rects, de, vers),
+            eng: englobant(&t),
+            trace: t,
+        })
+    };
+    let detour = |de, vers| {
+        grille.detour(de, vers).map(|(cd, cv, points)| Choix {
+            coude: true,
+            cotes: Some((cd, cv)),
+            points,
+        })
+    };
+    for k in 0..liens.len() {
+        let Some((de, vers)) = bouts[k] else {
+            continue;
+        };
+        let rects = &calcul.rects;
+        let lot: Vec<Candidat> = tous
+            .iter()
+            .filter_map(|c| nouveau(k, c.clone(), &mut liens, rects, de, vers))
+            .collect();
+        candidats[k] = lot;
+        if !candidats[k]
+            .iter()
+            .any(|c| c.boites.0 == 0 && c.boites.2 == 0)
+        {
+            detour_calcule[k] = true;
+            let c = detour(de, vers).and_then(|c| nouveau(k, c, &mut liens, rects, de, vers));
+            candidats[k].extend(c);
+        }
+        appliquer(&mut liens[k], &actuel[k]);
+    }
+    // Après les passes, un lien qui a encore un défaut avec une boîte (les candidats habituels qui les évitent
+    // gênent d'autres liens) reçoit son détour s'il n'en a pas, et les passes reprennent.
+    // Un lien ne se réexamine que si un autre a changé là où un de ses candidats peut passer.
+    let mut a_revoir = vec![true; liens.len()];
+    loop {
+        for _ in 0..PASSES {
+            let mut change = false;
+            for k in 0..liens.len() {
+                let Some((de, vers)) = bouts[k] else {
+                    continue;
+                };
+                if !std::mem::take(&mut a_revoir[k]) {
+                    continue;
+                }
+                let courant = calcul.traces[k].clone();
+                let mut meilleur_cout = calcul.cout(k, &courant, de, vers, None, None).unwrap();
+                let mut retenu = (actuel[k].clone(), courant);
+                for c in candidats[k].iter().filter(|c| c.choix != actuel[k]) {
+                    let Some(cout) =
+                        calcul.cout(k, &c.trace, de, vers, Some(meilleur_cout), Some(c.boites))
+                    else {
+                        continue;
+                    };
+                    if meilleur(cout, meilleur_cout) {
+                        meilleur_cout = cout;
+                        retenu = (c.choix.clone(), c.trace.clone());
+                    }
+                }
+                appliquer(&mut liens[k], &retenu.0);
+                if retenu.0 != actuel[k] {
+                    actuel[k] = retenu.0;
+                    let avant = calcul.englobants[k];
+                    calcul.englobants[k] = englobant(&retenu.1);
+                    calcul.traces[k] = retenu.1;
+                    for (j, lot) in candidats.iter().enumerate() {
+                        let touche = |e: Rect| {
+                            se_touchent(calcul.englobants[j], e)
+                                || lot.iter().any(|c| se_touchent(c.eng, e))
+                        };
+                        if j != k && (touche(avant) || touche(calcul.englobants[k])) {
+                            a_revoir[j] = true;
+                        }
+                    }
+                    change = true;
+                }
+            }
+            if !change {
+                break;
+            }
+        }
+        let mut ajoute = false;
         for k in 0..liens.len() {
             let Some((de, vers)) = bouts[k] else {
                 continue;
             };
-            let courant = calcul.traces[k].clone();
-            let mut meilleur_cout = calcul.cout(k, &courant, de, vers, None).unwrap();
-            let mut retenu = (actuel[k], courant);
-            for c in tous.iter().filter(|c| **c != actuel[k]) {
-                appliquer(&mut liens[k], *c);
-                let t = trace(boites, &inverses[k], &liens[k]);
-                if t.len() < 2 {
-                    continue;
-                }
-                let Some(cout) = calcul.cout(k, &t, de, vers, Some(meilleur_cout)) else {
-                    continue;
-                };
-                if meilleur(cout, meilleur_cout) {
-                    meilleur_cout = cout;
-                    retenu = (*c, t);
-                }
+            let (sur, _, pres) = cout_boites(&calcul.traces[k], &calcul.rects, de, vers);
+            if detour_calcule[k] || (sur == 0 && pres == 0) {
+                continue;
             }
-            appliquer(&mut liens[k], retenu.0);
-            if retenu.0 != actuel[k] {
-                actuel[k] = retenu.0;
-                calcul.englobants[k] = englobant(&retenu.1);
-                calcul.traces[k] = retenu.1;
-                change = true;
-            }
+            detour_calcule[k] = true;
+            let rects = &calcul.rects;
+            let c = detour(de, vers).and_then(|c| nouveau(k, c, &mut liens, rects, de, vers));
+            ajoute |= c.is_some();
+            a_revoir[k] |= c.is_some();
+            candidats[k].extend(c);
+            appliquer(&mut liens[k], &actuel[k]);
         }
-        if !change {
+        if !ajoute {
             break;
         }
     }
@@ -308,24 +454,34 @@ pub(crate) mod tests {
         avert.iter().any(|m| m.contains(mot))
     }
 
-    /// Traits superposés, liens trop près, croisements : les mesures de `Calcul::cout` sur tous les liens.
-    pub(crate) fn defauts(w: &Value) -> (usize, usize, usize) {
+    /// Sur une boîte, traits superposés, liens trop près, croisements : les mesures de `Calcul::cout` sur
+    /// tous les liens.
+    pub(crate) fn defauts(w: &Value) -> (usize, usize, usize, usize) {
         let boites = w["boxes"].as_array().unwrap();
         let liens = w["links"].as_array().unwrap();
         let rects: Vec<Rect> = boites.iter().map(rect).collect();
         let traces: Vec<Vec<Point>> = liens.iter().map(|l| trace(boites, liens, l)).collect();
-        let (mut sup, mut pres, mut cro) = (0, 0, 0);
+        let (mut sur, mut sup, mut pres, mut cro) = (0, 0, 0, 0);
         for (k, l) in liens.iter().enumerate() {
             let pos = |c: &str| boites.iter().position(|b| b["id"] == l[c]).unwrap();
             let suivants =
                 (k + 1..liens.len()).map(|j| (true, traces[j].as_slice(), englobant(&traces[j])));
-            let (s, p, c, _) =
-                mesurer(&traces[k], &rects, pos("from"), pos("to"), suivants, None).unwrap();
+            let (o, s, p, c, _, _) = mesurer(
+                &traces[k],
+                &rects,
+                pos("from"),
+                pos("to"),
+                None,
+                suivants,
+                None,
+            )
+            .unwrap();
+            sur += o;
             sup += s;
             pres += p;
             cro += c;
         }
-        (sup, pres, cro)
+        (sur, sup, pres, cro)
     }
 
     fn routes_et_cotes_ok(w: &Value) {
@@ -400,9 +556,9 @@ pub(crate) mod tests {
             })
             .collect();
         let w = wb(boites, liens, json!({}));
-        assert_ne!(defauts(&w), (0, 0, 0));
+        assert_ne!(defauts(&w), (0, 0, 0, 0));
         let (r, _) = router(&w);
-        assert_eq!(defauts(&r), (0, 0, 0), "{r}");
+        assert_eq!(defauts(&r), (0, 0, 0, 0), "{r}");
         assert!(avertissements(&r).is_empty());
     }
 
@@ -484,10 +640,10 @@ pub(crate) mod tests {
             json!({}),
         );
         let d = defauts(&w);
-        assert!(d.0 > 0 && d.1 > 0, "{d:?}");
+        assert!(d.1 > 0 && d.2 > 0, "{d:?}");
         let (r, _) = router(&w);
         let d = defauts(&r);
-        assert_eq!((d.0, d.1), (0, 0), "{r}");
+        assert_eq!((d.0, d.1, d.2), (0, 0, 0), "{r}");
         assert_eq!(r["boxes"], w["boxes"]);
         bouts_sur_contour(&r);
         // Deux liens coudés parallèles à 8 px.
@@ -514,9 +670,9 @@ pub(crate) mod tests {
             ],
             json!({}),
         );
-        assert!(defauts(&w).1 > 0);
+        assert!(defauts(&w).2 > 0);
         let (r, _) = router(&w);
-        assert_eq!(defauts(&r).1, 0, "{r}");
+        assert_eq!(defauts(&r).2, 0, "{r}");
         bouts_sur_contour(&r);
         // Mesure : à 16 px tout juste de « B », le lien coudé de A à C n'est pas trop près.
         let w = wb(
@@ -529,7 +685,7 @@ pub(crate) mod tests {
             )],
             json!({}),
         );
-        assert_eq!(defauts(&w), (0, 0, 0));
+        assert_eq!(defauts(&w), (0, 0, 0, 0));
     }
 
     pub(crate) struct Alea(pub(crate) u64);
@@ -540,6 +696,35 @@ pub(crate) mod tests {
             self.0 ^= self.0 << 17;
             self.0 % n
         }
+    }
+
+    /// `nl` liens entre deux boîtes distinctes parmi `nb`, au tracé tiré par `route`, côtés au hasard.
+    fn liens_au_hasard(
+        a: &mut Alea,
+        nb: usize,
+        nl: usize,
+        route: impl Fn(&mut Alea) -> Option<&'static str>,
+    ) -> Vec<Value> {
+        (0..nl)
+            .map(|i| {
+                let de = a.suivant(nb as u64);
+                let vers = (de + 1 + a.suivant(nb as u64 - 1)) % nb as u64;
+                let mut extra = json!({});
+                if let Some(r) = route(a) {
+                    extra["route"] = json!(r);
+                }
+                if a.suivant(3) > 0 {
+                    extra["fromSide"] = json!(COTES[a.suivant(5) as usize]);
+                    extra["toSide"] = json!(COTES[a.suivant(5) as usize]);
+                }
+                l(
+                    &format!("l{}", i + 1),
+                    &format!("b{}", de + 1),
+                    &format!("b{}", vers + 1),
+                    extra,
+                )
+            })
+            .collect()
     }
 
     /// `nb` boîtes sur une grille (jamais de chevauchement), `nl` liens droits ou coudés, côtés au hasard.
@@ -554,27 +739,158 @@ pub(crate) mod tests {
                 b(&format!("b{}", i + 1), x as i64, y as i64, 160, 80)
             })
             .collect();
-        let liens = (0..nl)
-            .map(|i| {
-                let de = a.suivant(nb as u64);
-                let vers = (de + 1 + a.suivant(nb as u64 - 1)) % nb as u64;
-                let mut extra = json!({});
-                if a.suivant(2) == 0 {
-                    extra["route"] = json!("orthogonal");
-                }
-                if a.suivant(3) > 0 {
-                    extra["fromSide"] = json!(COTES[a.suivant(5) as usize]);
-                    extra["toSide"] = json!(COTES[a.suivant(5) as usize]);
-                }
-                l(
-                    &format!("l{}", i + 1),
-                    &format!("b{}", de + 1),
-                    &format!("b{}", vers + 1),
-                    extra,
-                )
-            })
-            .collect();
+        let liens = liens_au_hasard(a, nb, nl, |a| (a.suivant(2) == 0).then_some("orthogonal"));
         wb(boites, liens, json!({}))
+    }
+
+    /// Nombre de liens (entre deux boîtes distinctes) dont le tracé a un défaut avec une boîte :
+    /// `defaut(tracé, boîtes, de, vers, i)` pour une boîte `i`.
+    fn liens_avec_defaut(
+        w: &Value,
+        defaut: impl Fn(&[Point], &[Rect], usize, usize, usize) -> bool,
+    ) -> usize {
+        let boites = w["boxes"].as_array().unwrap();
+        let liens = w["links"].as_array().unwrap();
+        let rects: Vec<Rect> = boites.iter().map(rect).collect();
+        let pos = |l: &Value, c: &str| boites.iter().position(|b| b["id"] == l[c]).unwrap();
+        liens
+            .iter()
+            .filter(|l| pos(l, "from") != pos(l, "to"))
+            .filter(|l| {
+                let (de, vers) = (pos(l, "from"), pos(l, "to"));
+                let t = trace(boites, liens, l);
+                (0..rects.len()).any(|i| defaut(&t, &rects, de, vers, i))
+            })
+            .count()
+    }
+
+    /// Nombre de liens dont le tracé passe sur une boîte.
+    pub(crate) fn liens_sur_une_boite(w: &Value) -> usize {
+        liens_avec_defaut(w, lien_sur_boite)
+    }
+
+    /// Nombre de liens qui passent à moins de 16 px d'une boîte qu'ils ne relient pas.
+    pub(crate) fn liens_trop_pres_d_une_boite(w: &Value) -> usize {
+        liens_avec_defaut(w, |t, rects, de, vers, i| {
+            i != de && i != vers && lien_trop_pres_boite(t, rects, de, vers, i)
+        })
+    }
+
+    /// Les tracés coudés commencent et finissent sur le contour de leurs boîtes. Un tracé droit entre deux
+    /// centres est décalé de 4 px si le lien inverse existe : il n'est pas jugé.
+    pub(crate) fn bouts_des_coudes(w: &Value) {
+        let mut coudes = w.clone();
+        coudes["links"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|l| l["route"] == "orthogonal");
+        bouts_sur_contour(&coudes);
+    }
+
+    #[test]
+    fn REQ242_AC13_lien_droit_derriere_une_boite_la_contourne_par_le_haut() {
+        let boites = vec![
+            b("A", 0, 0, 160, 80),
+            b("B", 480, 0, 160, 80),
+            b("C", 240, -40, 160, 240),
+        ];
+        let w = wb(boites, vec![l("l1", "A", "B", json!({}))], json!({}));
+        let (r, n) = router(&w);
+        assert_eq!(n, 1);
+        let lien = &r["links"][0];
+        assert_eq!(lien["route"], "orthogonal");
+        assert!(!lien["points"].as_array().unwrap().is_empty(), "{r}");
+        let liens = r["links"].as_array().unwrap();
+        let t = trace(r["boxes"].as_array().unwrap(), liens, lien);
+        let haut = t.iter().map(|p| p.1).fold(f64::MAX, f64::min);
+        assert_eq!(haut, -56.0, "{t:?}");
+        assert_eq!(defauts(&r), (0, 0, 0, 0), "{t:?}");
+        assert_eq!(liens_sur_une_boite(&r), 0);
+        assert!(avertissements(&r).is_empty(), "{:?}", avertissements(&r));
+        assert_eq!(r["boxes"], w["boxes"]);
+        // Routé encore une fois : rien ne change.
+        assert_eq!(router(&r).0, r);
+    }
+
+    #[test]
+    fn REQ242_AC14_boite_enfermee_sort_par_le_passage_de_20_px() {
+        let boites = vec![
+            b("A", 0, 0, 160, 80),
+            b("h", -60, -60, 280, 40),
+            b("g", -60, 100, 280, 40),
+            b("d", -60, -20, 40, 120),
+            b("e", 200, -20, 40, 60),
+            b("f", 200, 60, 40, 40),
+            b("B", 400, 300, 160, 80),
+        ];
+        let w = wb(boites, vec![l("l1", "A", "B", json!({}))], json!({}));
+        let (r, _) = router(&w);
+        let liens = r["links"].as_array().unwrap();
+        let t = trace(r["boxes"].as_array().unwrap(), liens, &liens[0]);
+        // Un segment horizontal à y = 50 traverse tout le passage entre « e » (jusqu'à 40) et « f » (dès 60).
+        assert!(
+            t.windows(2).any(|s| s[0].1 == 50.0
+                && s[1].1 == 50.0
+                && s[0].0.min(s[1].0) <= 200.0
+                && s[0].0.max(s[1].0) >= 240.0),
+            "{t:?}"
+        );
+        assert_eq!(liens_sur_une_boite(&r), 0, "{t:?}");
+        assert_eq!(defauts(&r).0, 0);
+        bouts_sur_contour(&r);
+    }
+
+    /// `nb` boîtes de tailles variées à 8 px au moins les unes des autres, `nl` liens droits, coudés ou courbes.
+    fn serre(a: &mut Alea, nb: usize, nl: usize) -> Value {
+        let mut rects: Vec<(i64, i64, i64, i64)> = Vec::new();
+        while rects.len() < nb {
+            let (w, h) = (60 + a.suivant(120) as i64, 40 + a.suivant(80) as i64);
+            let (x, y) = (a.suivant(1400) as i64, a.suivant(1000) as i64);
+            let libre = rects.iter().all(|r| {
+                x + w + 8 <= r.0 || r.0 + r.2 + 8 <= x || y + h + 8 <= r.1 || r.1 + r.3 + 8 <= y
+            });
+            if libre {
+                rects.push((x, y, w, h));
+            }
+        }
+        let boites = rects
+            .iter()
+            .enumerate()
+            .map(|(i, r)| b(&format!("b{}", i + 1), r.0, r.1, r.2, r.3))
+            .collect();
+        let liens = liens_au_hasard(a, nb, nl, |a| match a.suivant(3) {
+            0 => Some("orthogonal"),
+            1 => Some("curved"),
+            _ => None,
+        });
+        wb(boites, liens, json!({}))
+    }
+
+    #[test]
+    fn REQ242_AC15_cinquante_whiteboards_serres_aucun_lien_sur_une_boite_et_idempotent() {
+        let mut a = Alea(0x9E3779B97F4A7C15);
+        for _ in 0..50 {
+            let nb = 5 + a.suivant(26) as usize;
+            let nl = 5 + a.suivant(36) as usize;
+            let w = serre(&mut a, nb, nl);
+            let (r, _) = router(&w);
+            assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
+            for l in r["links"].as_array().unwrap() {
+                if l.get("route").and_then(Value::as_str) == Some("orthogonal") {
+                    let t = trace(
+                        r["boxes"].as_array().unwrap(),
+                        r["links"].as_array().unwrap(),
+                        l,
+                    );
+                    assert!(
+                        t.windows(2).all(|s| s[0].0 == s[1].0 || s[0].1 == s[1].1),
+                        "{l} {t:?}"
+                    );
+                }
+            }
+            bouts_des_coudes(&r);
+            assert_eq!(router(&r).0, r);
+        }
     }
 
     #[test]
