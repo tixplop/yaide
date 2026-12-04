@@ -10,6 +10,7 @@ use super::jdiag_controle::{
 use super::jdiag_detour::Grille;
 use super::jdiag_trace::{fusionner_marches, trace};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 
 const PASSES: usize = 10;
 
@@ -261,6 +262,28 @@ impl Calcul {
 /// Route les liens du whiteboard (valide, tel que lu par `jdiag.rs`) : seuls `fromSide`, `toSide` et `route`
 /// changent. Rend le whiteboard et le nombre de liens routés.
 pub fn router(whiteboard: &Value) -> (Value, usize) {
+    router_selection(whiteboard, None)
+}
+
+/// Les liens d'une sélection d'`id` : ceux dont l'`id` est choisi et ceux dont un bout est une boîte choisie.
+/// `None` ou une sélection vide : tous les liens.
+pub(crate) fn liens_choisis(liens: &[Value], selection: Option<&HashSet<String>>) -> Vec<bool> {
+    match selection.filter(|s| !s.is_empty()) {
+        None => vec![true; liens.len()],
+        Some(s) => liens
+            .iter()
+            .map(|l| {
+                ["id", "from", "to"]
+                    .iter()
+                    .any(|c| l[c].as_str().is_some_and(|v| s.contains(v)))
+            })
+            .collect(),
+    }
+}
+
+/// Comme `router`, limité aux liens de la `selection` (REQ-242) : les autres liens gardent leur texte, mais
+/// leurs tracés comptent dans les mesures ; toutes les boîtes restent des obstacles.
+pub fn router_selection(whiteboard: &Value, selection: Option<&HashSet<String>>) -> (Value, usize) {
     let vide = Vec::new();
     let boites = whiteboard["boxes"].as_array().unwrap_or(&vide);
     let mut liens = whiteboard["links"].as_array().unwrap_or(&vide).clone();
@@ -268,9 +291,19 @@ pub fn router(whiteboard: &Value) -> (Value, usize) {
     if liens.is_empty() {
         return (resultat, 0);
     }
+    let choisi = liens_choisis(&liens, selection);
+    let n = choisi.iter().filter(|c| **c).count();
+    if n == 0 {
+        return (resultat, 0);
+    }
     let index = |l: &Value, cle: &str| boites.iter().position(|b| b.get("id") == l.get(cle));
     let mut actuel: Vec<Choix> = liens.iter().map(depart).collect();
-    for (l, c) in liens.iter_mut().zip(&actuel) {
+    for ((l, c), _) in liens
+        .iter_mut()
+        .zip(&actuel)
+        .zip(&choisi)
+        .filter(|(_, ch)| **ch)
+    {
         appliquer(l, c);
     }
     // `trace` ne regarde les autres liens que pour un lien inverse : on ne lui donne que celui-là.
@@ -287,7 +320,8 @@ pub fn router(whiteboard: &Value) -> (Value, usize) {
         .collect();
     let bouts: Vec<Option<(usize, usize)>> = liens
         .iter()
-        .map(|l| index(l, "from").zip(index(l, "to")))
+        .zip(&choisi)
+        .map(|(l, ch)| index(l, "from").zip(index(l, "to")).filter(|_| *ch))
         .collect();
     let traces: Vec<Vec<Point>> = liens
         .iter()
@@ -430,7 +464,6 @@ pub fn router(whiteboard: &Value) -> (Value, usize) {
             break;
         }
     }
-    let n = liens.len();
     resultat["links"] = Value::Array(liens);
     (resultat, n)
 }
@@ -444,7 +477,15 @@ pub fn lire_whiteboard(texte: &str) -> Result<Value, String> {
 /// Texte d'un fichier `.jdiag` → le texte routé, tel que Yaide l'écrit, et le nombre de liens routés.
 /// Le refus est celui de la lecture du whiteboard.
 pub fn router_texte(texte: &str) -> Result<(String, usize), String> {
-    let (route, n) = router(&lire_whiteboard(texte)?);
+    router_texte_selection(texte, None)
+}
+
+/// Comme `router_texte`, limité aux liens de la sélection.
+pub fn router_texte_selection(
+    texte: &str,
+    selection: Option<&HashSet<String>>,
+) -> Result<(String, usize), String> {
+    let (route, n) = router_selection(&lire_whiteboard(texte)?, selection);
     jdiag::en_texte(&route).map(|(t, _)| (t, n))
 }
 
@@ -543,6 +584,48 @@ pub(crate) mod tests {
         routes_et_cotes_ok(&r);
         assert_eq!(r["links"][0]["color"], "red");
         assert_eq!(r["links"][0]["text"], "oui");
+    }
+
+    #[test]
+    fn REQ242_AC17_routage_limite_a_la_selection() {
+        let w = wb(
+            vec![
+                b("A", 40, 80, 160, 80),
+                b("B", 500, 80, 160, 80),
+                b("M", 260, 90, 80, 40),
+                b("C", 40, 480, 160, 80),
+                b("D", 500, 480, 160, 80),
+                b("N", 260, 490, 80, 40),
+            ],
+            vec![l("l1", "A", "B", json!({})), l("l2", "C", "D", json!({}))],
+            json!({}),
+        );
+        let sel = |ids: &[&str]| -> HashSet<String> { ids.iter().map(|s| s.to_string()).collect() };
+        let (r, n) = router_selection(&w, Some(&sel(&["A"])));
+        assert_eq!(n, 1);
+        assert_eq!(r["boxes"], w["boxes"]);
+        assert_eq!(r["links"][1], w["links"][1]);
+        assert_ne!(r["links"][0], w["links"][0], "{r}");
+        let a = avertissements(&r);
+        assert!(
+            !a.iter().any(|m| m.contains("passes over box \"M\"")),
+            "{a:?}"
+        );
+        assert!(
+            a.iter().any(|m| m.contains("passes over box")),
+            "l2 reste sur N : {a:?}"
+        );
+        let (r, n) = router_selection(&w, Some(&sel(&["l2"])));
+        assert_eq!(n, 1);
+        assert_eq!(r["links"][0], w["links"][0]);
+        assert_ne!(r["links"][1], w["links"][1]);
+        let (r, n) = router_selection(&w, Some(&sel(&["M"])));
+        assert_eq!((n, &r), (0, &w));
+        let (r, n) = router_selection(&w, None);
+        assert_eq!(n, 2);
+        assert_eq!(r, router(&w).0);
+        let (r, n) = router_selection(&w, Some(&HashSet::new()));
+        assert_eq!((n, r), (2, router(&w).0));
     }
 
     #[test]

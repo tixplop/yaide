@@ -3,9 +3,9 @@
 
 use super::jdiag;
 use super::jdiag_controle::rect;
-use super::jdiag_routage::{lire_whiteboard, router};
+use super::jdiag_routage::{lire_whiteboard, router_selection};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 const ECART_COUCHES: i64 = 80;
 const ECART_BOITES: i64 = 40;
@@ -196,11 +196,67 @@ fn ordonner(
 /// Réorganise les boîtes (whiteboard valide, tel que lu par `jdiag.rs`) puis route les liens. Rend le whiteboard,
 /// le nombre de boîtes réorganisées (toutes, s'il y a un lien) et celui des liens routés.
 pub fn reorganiser(whiteboard: &Value) -> (Value, usize, usize) {
+    reorganiser_selection(whiteboard, None)
+}
+
+/// Comme `reorganiser`, limité à une sélection (REQ-243) : seules les boîtes choisies bougent, rangées d'après
+/// les liens qui en relient deux ; puis les liens de la sélection sont routés. `None` ou vide : tout.
+pub fn reorganiser_selection(
+    whiteboard: &Value,
+    selection: Option<&HashSet<String>>,
+) -> (Value, usize, usize) {
+    let selection = selection.filter(|s| !s.is_empty());
+    let Some(choisies) = selection else {
+        return match disposer(whiteboard) {
+            None => (whiteboard.clone(), 0, 0),
+            Some((place, n)) => {
+                let (route, liens) = router_selection(&place, None);
+                (route, n, liens)
+            }
+        };
+    };
+    let vide = Vec::new();
+    let boites = whiteboard["boxes"].as_array().unwrap_or(&vide);
+    let est_choisie = |b: &Value| b["id"].as_str().is_some_and(|i| choisies.contains(i));
+    let mut sous = whiteboard.clone();
+    sous["boxes"] = Value::Array(boites.iter().filter(|b| est_choisie(b)).cloned().collect());
+    sous["links"] = Value::Array(
+        whiteboard["links"]
+            .as_array()
+            .unwrap_or(&vide)
+            .iter()
+            .filter(|l| {
+                [&l["from"], &l["to"]]
+                    .iter()
+                    .all(|e| boites.iter().any(|b| est_choisie(b) && b["id"] == **e))
+            })
+            .cloned()
+            .collect(),
+    );
+    let Some((place, n)) = disposer(&sous) else {
+        return (whiteboard.clone(), 0, 0);
+    };
+    let mut resultat = whiteboard.clone();
+    for b in resultat["boxes"].as_array_mut().unwrap().iter_mut() {
+        if let Some(p) = place["boxes"]
+            .as_array()
+            .and_then(|l| l.iter().find(|p| p["id"] == b["id"]))
+        {
+            b["x"] = p["x"].clone();
+            b["y"] = p["y"].clone();
+        }
+    }
+    let (route, liens) = router_selection(&resultat, Some(choisies));
+    (route, n, liens)
+}
+
+/// Les boîtes du whiteboard rangées en couches (sans router) et leur nombre ; `None` s'il n'a aucun lien.
+fn disposer(whiteboard: &Value) -> Option<(Value, usize)> {
     let vide = Vec::new();
     let boites = whiteboard["boxes"].as_array().unwrap_or(&vide);
     let liens = aretes(whiteboard);
     if liens.is_empty() {
-        return (whiteboard.clone(), 0, 0);
+        return None;
     }
     let n = boites.len();
     let rects: Vec<(i64, i64, i64, i64)> = boites
@@ -307,14 +363,21 @@ pub fn reorganiser(whiteboard: &Value) -> (Value, usize, usize) {
         b["x"] = json!(x + min_avant.0 - min_apres.0);
         b["y"] = json!(y + min_avant.1 - min_apres.1);
     }
-    let (route, liens_routes) = router(&resultat);
-    (route, n, liens_routes)
+    Some((resultat, n))
 }
 
 /// Texte d'un fichier `.jdiag` → le texte réorganisé et routé, tel que Yaide l'écrit, le nombre de boîtes
 /// réorganisées et celui des liens routés. Le refus est celui de la lecture du whiteboard.
 pub fn reorganiser_texte(texte: &str) -> Result<(String, usize, usize), String> {
-    let (resultat, boites, liens) = reorganiser(&lire_whiteboard(texte)?);
+    reorganiser_texte_selection(texte, None)
+}
+
+/// Comme `reorganiser_texte`, limité à une sélection.
+pub fn reorganiser_texte_selection(
+    texte: &str,
+    selection: Option<&HashSet<String>>,
+) -> Result<(String, usize, usize), String> {
+    let (resultat, boites, liens) = reorganiser_selection(&lire_whiteboard(texte)?, selection);
     jdiag::en_texte(&resultat).map(|(t, _)| (t, boites, liens))
 }
 
@@ -421,6 +484,42 @@ mod tests {
             vec![l("l1", "A", "A")],
         );
         assert_eq!(reorganiser(&boucle), (boucle.clone(), 0, 0));
+    }
+
+    #[test]
+    fn REQ243_AC11_reorganisation_limitee_a_la_selection() {
+        let mut w = croisees();
+        w["boxes"]
+            .as_array_mut()
+            .unwrap()
+            .extend([b("E", 800, 0, 160, 80), b("F", 800, 400, 160, 80)]);
+        w["links"]
+            .as_array_mut()
+            .unwrap()
+            .extend([l("l3", "E", "F"), l("l4", "A", "E")]);
+        let w = wb(
+            w["boxes"].as_array().unwrap().clone(),
+            w["links"].as_array().unwrap().clone(),
+        );
+        let sel = |ids: &[&str]| -> HashSet<String> { ids.iter().map(|s| s.to_string()).collect() };
+        let (r, boites, liens) = reorganiser_selection(&w, Some(&sel(&["A", "B", "C", "D"])));
+        assert_eq!((boites, liens), (4, 3));
+        assert_eq!(pos(&r, "A"), (0, 0));
+        assert_eq!(pos(&r, "B"), (200, 0));
+        assert_eq!(pos(&r, "D"), (0, 160));
+        assert_eq!(pos(&r, "C"), (200, 160));
+        assert_eq!(pos(&r, "E"), (800, 0));
+        assert_eq!(pos(&r, "F"), (800, 400));
+        assert_eq!(r["links"][2], w["links"][2]);
+        let (r, boites, liens) = reorganiser_selection(&w, Some(&sel(&["A", "B"])));
+        assert_eq!((boites, liens, &r), (0, 0, &w));
+        let (r, boites, liens) = reorganiser_selection(&w, None);
+        assert_eq!((boites, liens), (6, 4));
+        assert_eq!((r.clone(), boites, liens), reorganiser(&w));
+        assert_eq!(
+            reorganiser_selection(&w, Some(&HashSet::new())),
+            reorganiser(&w)
+        );
     }
 
     #[test]

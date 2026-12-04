@@ -689,6 +689,49 @@ fn REQ242_AC7_route_et_outil_rendent_le_meme_texte_et_tools_list_l_offre() {
 }
 
 #[test]
+fn REQ242_AC17_REQ243_AC11_route_disposition_limitee_a_la_selection() {
+    let s = nouvelle("sel243");
+    let boite = |id: &str, x: i64, y: i64| json!({"id": id, "x": x, "y": y, "width": 160, "height": 80, "text": id});
+    let texte = serde_json::to_string(&json!({
+        "version": 1,
+        "boxes": [boite("A", 0, 0), boite("B", 300, 0), boite("C", 0, 400), boite("D", 300, 400), boite("E", 800, 0), boite("F", 800, 400)],
+        "links": [{"id": "l1", "from": "A", "to": "D"}, {"id": "l2", "from": "B", "to": "C"}, {"id": "l3", "from": "E", "to": "F"}, {"id": "l4", "from": "A", "to": "E"}],
+    }))
+    .unwrap();
+    let appel = |mode: &str, sel: serde_json::Value| {
+        s.appel(
+            "POST",
+            "/api/whiteboard/disposition",
+            &json!({"texte": texte, "mode": mode, "selection": sel}),
+        )
+    };
+    let (code, v) = appel("boites", json!(["A", "B", "C", "D"]));
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(
+        (v["boites"].clone(), v["liens"].clone()),
+        (json!(4), json!(3))
+    );
+    let rendu: serde_json::Value = serde_json::from_str(v["texte"].as_str().unwrap()).unwrap();
+    assert_eq!(rendu["boxes"][4]["x"], 800);
+    assert_eq!(rendu["boxes"][1]["x"], 200);
+    let (code, v) = appel("boites", json!(["A", "B"]));
+    assert_eq!(
+        (code, v["boites"].clone(), v["liens"].clone()),
+        (200, json!(0), json!(0))
+    );
+    let (_, tout) = appel("boites", json!([]));
+    assert_eq!(tout["boites"], 6);
+    let (code, v) = appel("liens", json!(["l3"]));
+    assert_eq!((code, v["liens"].clone()), (200, json!(1)));
+    let (_, tout) = appel("liens", json!([]));
+    assert_eq!(tout["liens"], 4);
+    for mauvais in [json!("A"), json!([1]), json!({"a": 1})] {
+        let (code, v) = appel("liens", mauvais);
+        assert_eq!((code, v["erreur"].as_str().is_some()), (400, true), "{v}");
+    }
+}
+
+#[test]
 fn REQ243_AC6_route_et_outil_rendent_le_meme_texte_pour_arrange_boxes() {
     let s = nouvelle("ac243");
     let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);

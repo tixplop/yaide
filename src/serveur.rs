@@ -2104,7 +2104,7 @@ async fn connaissance_config(State(etat): State<Partage>, corps: Bytes) -> Respo
     }
 }
 
-/// `{ texte, mode }` (`"liens"` ou `"boites"`) → `{ texte, liens, boites }` : le whiteboard routé (REQ-242), ou
+/// `{ texte, mode, selection? }` (`"liens"` ou `"boites"` ; `selection` : liste d'`id`, absente ou vide = tout) → `{ texte, liens, boites }` : le whiteboard routé (REQ-242), ou
 /// ses boîtes réorganisées puis ses liens routés (REQ-243), écrit comme Yaide l'écrit.
 async fn whiteboard_disposition(corps: Bytes) -> Response {
     let Some(v) = corps_json(&corps) else {
@@ -2118,13 +2118,28 @@ async fn whiteboard_disposition(corps: Bytes) -> Response {
             serde_json::json!({ "erreur": "Donnez le texte du whiteboard et le mode « liens » ou « boites »." }),
         );
     };
+    let selection: Option<std::collections::HashSet<String>> = match &v["selection"] {
+        serde_json::Value::Null => None,
+        serde_json::Value::Array(l) => l
+            .iter()
+            .map(|e| e.as_str().map(str::to_string))
+            .collect::<Option<_>>(),
+        _ => None,
+    };
+    if !v["selection"].is_null() && selection.is_none() {
+        return json_rep(
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({ "erreur": "La sélection doit être une liste de chaînes." }),
+        );
+    }
     let texte = texte.to_string();
     let boites = mode == "boites";
     let r = tokio::task::spawn_blocking(move || {
+        let sel = selection.as_ref();
         if boites {
-            crate::agent::jdiag_couches::reorganiser_texte(&texte)
+            crate::agent::jdiag_couches::reorganiser_texte_selection(&texte, sel)
         } else {
-            crate::agent::jdiag_routage::router_texte(&texte).map(|(t, l)| (t, 0, l))
+            crate::agent::jdiag_routage::router_texte_selection(&texte, sel).map(|(t, l)| (t, 0, l))
         }
     })
     .await
