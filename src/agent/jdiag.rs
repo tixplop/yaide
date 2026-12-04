@@ -260,7 +260,7 @@ fn identifiant(o: &Objet) -> &str {
 }
 
 /// Points de passage d'un lien (REQ-132, DEC-147) : `Err` si `points` n'est pas une liste de paires de
-/// nombres ; `Ok(None)` si le lien ne les garde pas (pas coudé, pas deux côtés parmi les quatre, vide).
+/// nombres ; `Ok(None)` si le lien ne les garde pas (ni coudé ni courbe à un point, pas deux côtés parmi les quatre, vide).
 fn points_gardes(v: &Value, route: &str) -> Result<Option<Value>, ()> {
     let Some(brut) = v.get("points") else {
         return Ok(None);
@@ -277,7 +277,9 @@ fn points_gardes(v: &Value, route: &str) -> Result<Option<Value>, ()> {
         paires.push(Value::Array(vec![nombre(x)?, nombre(y)?]));
     }
     let quatre = |c| matches!(cote(v, c), Some("top" | "right" | "bottom" | "left"));
-    let gardes = route == "orthogonal" && quatre("fromSide") && quatre("toSide");
+    let gardes = quatre("fromSide")
+        && quatre("toSide")
+        && (route == "orthogonal" || (route == "curved" && paires.len() == 1));
     Ok((gardes && !paires.is_empty()).then_some(Value::Array(paires)))
 }
 

@@ -132,6 +132,14 @@ test("REQ135_AC9_suivrePoints_decale_les_points_quand_les_deux_boites_bougent_du
   expect(suivrePoints(avant, apres).boxes).toBe(apres.boxes);
 });
 
+test("REQ244_AC4_suivrePoints_vaut_pour_une_courbe_a_un_point", () => {
+  const avant = AVEC_POINTS();
+  avant.links[0] = { ...avant.links[0], route: "curved", points: [[320, -56]] };
+  const deux = bouge(bouge(avant, "b1", { x: 40, y: 10 }), "b2", { x: 520, y: 10 });
+  expect(suivrePoints(avant, deux).links[0].points).toEqual([[360, -46]]);
+  expect(suivrePoints(avant, bouge(avant, "b1", { x: 40 })).links[0].points).toBeUndefined();
+});
+
 test("REQ135_AC8_suivrePoints_retire_les_points_dans_tous_les_autres_cas", () => {
   const avant = AVEC_POINTS();
   const sans = (apres) => suivrePoints(avant, apres).links[0].points;

@@ -375,7 +375,7 @@ function pointsCoudes(a, b, n1, n2) {
 // Longueurs en px du dessin, quel que soit le zoom.
 // `retrait` : longueur ôtée du trait à chaque bout (le trait s'arrête à la base de la pointe) ; `entier` est
 // le tracé complet, pour la zone de prise.
-// `passages` : les points de passage d'un lien coudé (REQ-135, DEC-147), en segments droits entre les deux bouts ;
+// `passages` : les points de passage d'un lien coudé (REQ-135, DEC-147), en segments droits entre les deux bouts, ou le point unique d'une courbe (REQ-244, DEC-148) par lequel passe son milieu ;
 // sans eux, les marches du tracé coudé sont fusionnées (REQ-245) : `depart.boite` et `arrivee.boite` sont les boîtes des bouts.
 export function trace({ route, depart, arrivee, retrait, passages }) {
   const r = { debut: 0, fin: 0, ...retrait };
@@ -387,8 +387,16 @@ export function trace({ route, depart, arrivee, retrait, passages }) {
   const pt = (p) => `${arrondi(p.x)} ${arrondi(p.y)}`;
   if (route === "curved") {
     const k = Math.max(COURBE_MIN, Math.hypot(b.x - a.x, b.y - a.y) / 2);
-    const c1 = { x: a.x + n1.x * k, y: a.y + n1.y * k };
-    const c2 = { x: b.x + n2.x * k, y: b.y + n2.y * k };
+    let c1 = { x: a.x + n1.x * k, y: a.y + n1.y * k };
+    let c2 = { x: b.x + n2.x * k, y: b.y + n2.y * k };
+    if (passages?.length === 1) {
+      // Le point de la courbe à mi-paramètre est B(0,5) = (a + 3·c1 + 3·c2 + b) / 8 : décaler c1 et c2 de (m - B) / 0,75 l'amène en m.
+      const [mx, my] = passages[0];
+      const dx = (mx - (a.x + 3 * c1.x + 3 * c2.x + b.x) / 8) / 0.75;
+      const dy = (my - (a.y + 3 * c1.y + 3 * c2.y + b.y) / 8) / 0.75;
+      c1 = { x: c1.x + dx, y: c1.y + dy };
+      c2 = { x: c2.x + dx, y: c2.y + dy };
+    }
     const debut = { point: a, angle: Math.atan2(a.y - c1.y, a.x - c1.x) };
     const fin = { point: b, angle: Math.atan2(b.y - c2.y, b.x - c2.x) };
     const recule = (bout, l) => ({ x: bout.point.x - Math.cos(bout.angle) * l, y: bout.point.y - Math.sin(bout.angle) * l });
@@ -487,7 +495,7 @@ export function geometrieLien(doc, lien, zoom) {
   }
   depart.boite = de;
   arrivee.boite = vers;
-  const passages = route === "orthogonal" && !sansCote && fromSide !== "center" && toSide !== "center" ? lien.points : undefined;
+  const passages = (route === "orthogonal" || route === "curved") && !sansCote && fromSide !== "center" && toSide !== "center" ? lien.points : undefined;
   const t = trace({ route, depart, arrivee, retrait: retraitPointes(lien.ends, lien.weight, zoom), passages });
   return { ...t, pointeDebut: pointe(t.debut, zoom, lien.weight), pointeFin: pointe(t.fin, zoom, lien.weight) };
 }

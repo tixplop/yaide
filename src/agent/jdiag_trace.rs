@@ -342,6 +342,16 @@ fn points_coudes(a: Point, b: Point, n1: Point, n2: Point) -> Vec<Point> {
     vec![a, p1, milieu, p2, b]
 }
 
+/// Les points de passage `points` d'un lien (REQ-132, DEC-148).
+fn passages_json(lien: &Value) -> Vec<Point> {
+    lien.get("points")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?)))
+        .collect()
+}
+
 /// Tracé complet du lien `lien` à 100 % : la polyligne (droit, coudé), ou la courbe de Bézier échantillonnée en
 /// 200 segments (201 points), les coordonnées arrondies à 0,01 comme le dessin. Vide si une boîte manque.
 /// `boites` et `liens` sont les objets JSON validés par `jdiag.rs` (valeurs par défaut non écrites).
@@ -424,8 +434,20 @@ pub fn trace(boites: &[Value], liens: &[Value], lien: &Value) -> Vec<(f64, f64)>
     let rond = |p: Point| (arrondi(p.0), arrondi(p.1));
     if route == "curved" {
         let k = COURBE_MIN.max((b.0 - a.0).hypot(b.1 - a.1) / 2.0);
-        let c1 = (a.0 + n1.0 * k, a.1 + n1.1 * k);
-        let c2 = (b.0 + n2.0 * k, b.1 + n2.1 * k);
+        let (mut c1, mut c2) = (
+            (a.0 + n1.0 * k, a.1 + n1.1 * k),
+            (b.0 + n2.0 * k, b.1 + n2.1 * k),
+        );
+        let quatre = |c: Option<&str>| matches!(c, Some("top" | "right" | "bottom" | "left"));
+        if let (true, [m]) = (
+            quatre(from_side) && quatre(to_side),
+            passages_json(lien).as_slice(),
+        ) {
+            // Décaler c1 et c2 de (m - B(0,5)) / 0,75 amène le milieu de la courbe en m.
+            let dx = (m.0 - (a.0 + 3.0 * c1.0 + 3.0 * c2.0 + b.0) / 8.0) / 0.75;
+            let dy = (m.1 - (a.1 + 3.0 * c1.1 + 3.0 * c2.1 + b.1) / 8.0) / 0.75;
+            (c1, c2) = ((c1.0 + dx, c1.1 + dy), (c2.0 + dx, c2.1 + dy));
+        }
         let (p0, p1, p2, p3) = (rond(a), rond(c1), rond(c2), rond(b));
         return (0..=200)
             .map(|i| {
@@ -439,13 +461,7 @@ pub fn trace(boites: &[Value], liens: &[Value], lien: &Value) -> Vec<(f64, f64)>
             })
             .collect();
     }
-    let passages: Vec<Point> = lien
-        .get("points")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|p| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?)))
-        .collect();
+    let passages = passages_json(lien);
     let quatre = |c: Option<&str>| matches!(c, Some("top" | "right" | "bottom" | "left"));
     let points =
         if route == "orthogonal" && quatre(from_side) && quatre(to_side) && !passages.is_empty() {
@@ -600,6 +616,28 @@ mod tests {
     fn trace_coude(b: Value, extra: Value) -> Vec<Point> {
         let (boites, lien) = lien_coude(b, extra);
         trace(&boites, std::slice::from_ref(&lien), &lien)
+    }
+
+    #[test]
+    fn req244_ac4_courbe_a_un_point_passe_par_ce_point_a_mi_parametre() {
+        let (boites, mut lien) = lien_coude(
+            json!({"x": 400, "y": 300}),
+            json!({"route": "curved", "fromSide": "bottom", "toSide": "bottom"}),
+        );
+        let sans = trace(&boites, std::slice::from_ref(&lien), &lien);
+        lien["points"] = json!([[240, 500]]);
+        let t = trace(&boites, std::slice::from_ref(&lien), &lien);
+        assert_eq!(t.len(), 201);
+        proche(t[100], (240.0, 500.0), "milieu du paramètre");
+        assert_ne!(t[100], sans[100]);
+        // Deux points, ou un côté au centre : ignorés.
+        lien["points"] = json!([[240, 500], [1, 2]]);
+        assert_eq!(trace(&boites, std::slice::from_ref(&lien), &lien), sans);
+        lien["points"] = json!([[240, 500]]);
+        lien["toSide"] = json!("center");
+        let centre = trace(&boites, std::slice::from_ref(&lien), &lien);
+        lien["points"] = json!([]);
+        assert_eq!(centre, trace(&boites, std::slice::from_ref(&lien), &lien));
     }
 
     #[test]

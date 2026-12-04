@@ -144,15 +144,16 @@ export function normaliserSpans(text, spans) {
 
 const QUATRE_COTES = ["top", "right", "bottom", "left"];
 
-// Points de passage d'un lien (REQ-132, DEC-147) : `undefined` si le lien ne les garde pas (pas coudé, pas
-// deux côtés parmi les quatre, vide), `null` si `points` n'est pas une liste de paires de nombres.
+// Points de passage d'un lien (REQ-132, DEC-147, DEC-148) : `undefined` si le lien ne les garde pas (ni coudé ni courbe, pas
+// deux côtés parmi les quatre, vide, ou plus d'un point pour une courbe), `null` si `points` n'est pas une liste de paires de nombres.
 function pointsGardes(lien, brut) {
   if (brut === undefined) return undefined;
   if (!Array.isArray(brut)) return null;
   for (const p of brut) {
     if (!Array.isArray(p) || p.length !== 2 || !p.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
   }
-  const gardes = lien.route === "orthogonal" && QUATRE_COTES.includes(lien.fromSide) && QUATRE_COTES.includes(lien.toSide);
+  const cotes = QUATRE_COTES.includes(lien.fromSide) && QUATRE_COTES.includes(lien.toSide);
+  const gardes = cotes && (lien.route === "orthogonal" || (lien.route === "curved" && brut.length === 1));
   return gardes && brut.length > 0 ? brut.map(([x, y]) => [x, y]) : undefined;
 }
 

@@ -467,6 +467,23 @@ test("REQ135_AC9_lien_a_points_en_segments_droits_du_haut_de_b1_au_haut_de_b2_po
   expect(droit.entier).not.toContain("-56");
 });
 
+test("REQ244_AC4_courbe_a_un_point_passe_par_ce_point_a_mi_parametre_un_seul_C", () => {
+  const doc = {
+    boxes: [{ ...boite(0, 0, 160, 80), id: "b1" }, { ...boite(400, 300, 160, 80), id: "b2" }],
+    links: [{ id: "l1", from: "b1", to: "b2", fromSide: "bottom", toSide: "bottom", route: "curved", points: [[240, 500]], ends: "end" }],
+  };
+  const g = geometrieLien(doc, doc.links[0], 1);
+  expect(g.entier.match(/C/g)).toHaveLength(1);
+  const [x0, y0, x1, y1, x2, y2, x3, y3] = g.entier.match(/-?\d+(?:\.\d+)?/g).map(Number);
+  expect((x0 + 3 * x1 + 3 * x2 + x3) / 8).toBeCloseTo(240, 1);
+  expect((y0 + 3 * y1 + 3 * y2 + y3) / 8).toBeCloseTo(500, 1);
+  // Sans point, la courbe habituelle ; les pointes suivent la tangente décalée.
+  const sans = geometrieLien(doc, { ...doc.links[0], points: undefined }, 1);
+  expect(sans.entier).not.toBe(g.entier);
+  expect(g.fin.point).toEqual({ x: 480, y: 380 });
+  expect(g.fin.angle).not.toBe(sans.fin.angle);
+});
+
 test("REQ149_AC6_zone_de_texte_d_un_symbole_bande_des_deux_cinquiemes_du_bas_marges_de_8_px", () => {
   expect(zoneTexte({ ...boite(10, 20, 100, 100), shape: "database" })).toEqual({ x: 18, y: 80, width: 84, height: 40 });
 });

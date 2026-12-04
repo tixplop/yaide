@@ -252,6 +252,34 @@ describe("REQ132_AC17 : points de passage d'un lien coudé", () => {
   });
 });
 
+describe("REQ132_AC18 : point d'un lien courbe", () => {
+  const lien = (extra) => `{"id": "l1", "from": "b1", "to": "b2", ${extra}}`;
+  const fichier = (l) =>
+    `{\n  "version": 1,\n  "boxes": [\n    {"id": "b1", "x": 0, "y": 0, "width": 160, "height": 80, "text": ""},\n    {"id": "b2", "x": 480, "y": 0, "width": 160, "height": 80, "text": ""}\n  ],\n  "links": [\n    ${l}\n  ]\n}\n`;
+  const COURBE = '"fromSide": "top", "toSide": "top", "route": "curved"';
+
+  test("un point gardé et réécrit à l'identique, juste après route", () => {
+    const texte = fichier(lien(`${COURBE}, "points": [[320, -90]]`));
+    expect(lireJdiag(texte).links[0].points).toEqual([[320, -90]]);
+    expect(ecrireJdiag(lireJdiag(texte))).toBe(texte);
+  });
+
+  test.each([
+    ["deux points", `${COURBE}, "points": [[1, 2], [3, 4]]`, COURBE],
+    ["liste vide", `${COURBE}, "points": []`, COURBE],
+    ["toSide center", '"fromSide": "top", "toSide": "center", "route": "curved", "points": [[1, 2]]', '"fromSide": "top", "toSide": "center", "route": "curved"'],
+    ["sans côtés", '"route": "curved", "points": [[1, 2]]', '"route": "curved"'],
+  ])("ignoré et non réécrit : %s", (_, entree, sortie) => {
+    const doc = lireJdiag(fichier(lien(entree)));
+    expect(doc.links[0].points).toBeUndefined();
+    expect(ecrireJdiag(doc)).toBe(fichier(lien(sortie)));
+  });
+
+  test("points illisible : refus", () => {
+    expect(lireJdiag(fichier(lien(`${COURBE}, "points": [["1", 2]]`)))).toBeNull();
+  });
+});
+
 describe("REQ147_AC10 : texte de lien blanc", () => {
   const doc = (text) =>
     `{"version": 1, "boxes": [{"id": "b1", "x": 0, "y": 0, "width": 1, "height": 1, "text": ""}, {"id": "b2", "x": 9, "y": 0, "width": 1, "height": 1, "text": ""}], "links": [{"id": "l1", "from": "b1", "to": "b2", "text": ${JSON.stringify(text)}, "spans": [{"start": 0, "end": 1, "bold": true}]}]}`;
