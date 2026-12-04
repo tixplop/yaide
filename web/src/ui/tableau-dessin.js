@@ -226,6 +226,23 @@ export function poigneesLien(doc, lien, z) {
   return poigneesBouts(geo.debut.point, geo.fin.point, z);
 }
 
+// Poignées de segment du lien choisi seul (REQ-244) : `liste` vient de `poigneesSegments`. Une barrette creuse de 12 × 6 px couchée
+// le long de son segment, ou un rond creux de 9 px pour une courbe ; zone de prise de 16 × 16 px. `tenue` : la seule affichée, pleine.
+export function poigneesSegmentsDessin(liste, z, tenue = false) {
+  const g = svg("g", { class: "poignees segments", "aria-hidden": "true" });
+  for (const { x, y, sens, rang } of liste) {
+    const poignee = svg("g", { class: tenue ? "segment tenue" : "segment" }, g);
+    svg("rect", { class: "prise", "data-poignee": "segment", "data-rang": rang, "data-sens": sens, x: x - 8 / z, y: y - 8 / z, width: 16 / z, height: 16 / z }, poignee);
+    if (sens === "courbe") {
+      svg("circle", { class: "rond", cx: x, cy: y, r: 4.5 / z }, poignee);
+    } else {
+      const [l, h] = sens === "horizontal" ? [12, 6] : [6, 12];
+      svg("rect", { class: "barrette", x: x - l / 2 / z, y: y - h / 2 / z, width: l / z, height: h / z, rx: 3 / z }, poignee);
+    }
+  }
+  return g;
+}
+
 // Anneau de 2 px des formes pleines choisies, séparé de la forme (REQ-156) : sa couleur reste entière.
 export function anneauxPleines(boites, z) {
   const g = svg("g", { class: "anneaux", "aria-hidden": "true" });

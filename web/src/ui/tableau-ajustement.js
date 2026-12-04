@@ -99,3 +99,20 @@ export function finirAjustement(doc, lien) {
   delete sans.points;
   return nets.length > 2 ? { ...sans, points: nets.slice(1, -1).map((q) => [q.x, q.y]) } : sans;
 }
+
+// Le milieu du segment tenu d'un lien coudé ajusté : parmi les segments de même sens, celui qui est le plus près du pointeur
+// (le rang change quand une sortie de 16 px ou un segment nouveau s'ajoute).
+export function segmentTenu(doc, lien, sens, pointeur) {
+  if (courbe(lien)) return poigneesSegments(doc, lien, 1)[0];
+  const p = polyligne(doc, lien);
+  const horizontal = sens === "horizontal";
+  const perp = horizontal ? "y" : "x";
+  let meilleur = null;
+  for (let i = 0; i < p.length - 1; i++) {
+    if ((p[i].y === p[i + 1].y) !== horizontal) continue;
+    const ecart = Math.abs(p[i][perp] - pointeur[perp]);
+    if (!meilleur || ecart < meilleur.ecart) meilleur = { ecart, rang: i };
+  }
+  const { rang } = meilleur;
+  return { x: (p[rang].x + p[rang + 1].x) / 2, y: (p[rang].y + p[rang + 1].y) / 2, sens, rang };
+}

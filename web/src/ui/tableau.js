@@ -7,12 +7,13 @@ import { versKlaxoon } from "../klaxoon.js";
 import { afficher, retirer } from "./toasts.js";
 import { depuisMermaid } from "../mermaid-jdiag.js";
 import { chargerMermaid } from "./diagramme.js";
+import { ajusterCourbe, ajusterSegment, finirAjustement, poigneesSegments, segmentTenu } from "./tableau-ajustement.js";
 import { auPlan, coller, copier, rattacher, suivrePoints } from "./tableau-edition.js";
 import { boiteOutils } from "./tableau-outils.js";
 import { afficherPanneau, chercherTexte, marquerOccurrences, panneauRecherche, texteRemplacant, viderRecherche } from "./panneau-recherche.js";
 import { connecteurProcheAffiche, connecteursAffiches, centrerObjet, connecteurs, dansRectangle, decalageAnneau, estFormePleine, estSymbole, geometrieLien, milieuTrace, pointSurBord, cranVoisin, extremitesFleche, rectangleFleche, toutAfficher as calculerToutAfficher, voirObjet, zoomerAutour } from "./tableau-calculs.js";
 import { basculer, colorer, decalages, etatTexte, inserer, lireTexte, pointA, rendreZone } from "./tableau-texte.js";
-import { anneauxPleines, dessinBoite, dessinConnecteurs, dessinFleche, dessinFormeProvisoire, dessinLien, dessinProvisoire, dessinRectangleSelection, poigneesBoite, poigneesFleche, poigneesLien, svg } from "./tableau-dessin.js";
+import { anneauxPleines, dessinBoite, dessinConnecteurs, dessinFleche, dessinFormeProvisoire, dessinLien, dessinProvisoire, dessinRectangleSelection, poigneesBoite, poigneesFleche, poigneesLien, poigneesSegmentsDessin, svg } from "./tableau-dessin.js";
 
 // C-018 : whiteboard. Un SVG dont le `viewBox` suit la vue ; le document est celui de `jdiag.js`.
 const aide = () => {
@@ -364,7 +365,13 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     if (pleines.length > 0 && !saisie) dessin.append(anneauxPleines(pleines, z));
     if (b) dessin.append(poigneesBoite(b, z));
     if (libre) dessin.append(poigneesFleche(libre, z));
-    if (lien && !(geste?.actif && geste.type === "boutLien")) dessin.append(poigneesLien(doc, lien, z));
+    if (lien && geste?.actif && geste.type === "segment") {
+      dessin.append(poigneesSegmentsDessin([geste.tenue], z, true));
+    } else if (lien && !(geste?.actif && geste.type === "boutLien")) {
+      dessin.append(poigneesLien(doc, lien, z));
+      const segments = poigneesSegments(doc, lien, z);
+      if (segments.length > 0) dessin.append(poigneesSegmentsDessin(segments, z));
+    }
     if (provisoire) dessin.append(flecheProvisoire(z));
     if (formeProvisoire) dessin.append(dessinFormeProvisoire(formeProvisoire));
     if (geste?.type === "selection" && geste.actif) dessin.append(dessinRectangleSelection(geste.rect));
@@ -1119,6 +1126,9 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     return new Map(ids.map((x) => [x, { ...objet(x) }]).filter(([x]) => boite(x) || (doc.arrows ?? []).some((f) => f.id === x)));
   }
 
+  // Le document `d` où le lien `lien` remplace celui de même `id`.
+  const avecLien = (d, lien) => ({ ...d, links: d.links.map((l) => (l.id === lien.id ? lien : l)) });
+
   function surAppui(e) {
     if (doc === null || geste || e.button !== 0 || editeur?.contains(e.target)) return;
     const base = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, actif: false };
@@ -1163,6 +1173,13 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       geste = { ...base, type: "boutLien", id: lien.id, bout: poignee, fixe: poignee === "depart" ? a : d, ends: lien.ends };
       return;
     }
+    if (poignee === "segment" && lien) {
+      capturer(e);
+      surface.focus({ preventScroll: true });
+      const sens = e.target.getAttribute("data-sens");
+      geste = { ...base, type: "segment", id: lien.id, rang: Number(e.target.getAttribute("data-rang")), sens, docOrigine: doc, lienOrigine: lien };
+      return;
+    }
     const g = e.target.closest?.("g.boite, g.lien, g.fleche");
     if (choix.outil === "selection") {
       geste = { ...base, type: "selection", p0: pointDessin(e) };
@@ -1203,6 +1220,10 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
         surface.focus({ preventScroll: true });
       } else if (geste.type === "selection") surface.focus({ preventScroll: true });
       else if (geste.type === "vue") surface.classList.add("tiree");
+      else if (geste.type === "segment") {
+        surface.focus({ preventScroll: true });
+        surface.classList.add(`segment-${geste.sens}`);
+      }
     }
     if (geste.type === "vue") {
       changerVue({ ...vueCourante, x: geste.origine.x - dx / z, y: geste.origine.y - dy / z });
@@ -1234,6 +1255,14 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       const [depart, arrivee] = geste.bout === "depart" ? [pointeur, geste.fixe] : [geste.fixe, pointeur];
       provisoire = { lien: true, ends: geste.ends, depart, arrivee };
       cible = boiteSous(pointeur, autre)?.id ?? null;
+    } else if (geste.type === "segment") {
+      const p = pointDessin(e);
+      const { docOrigine: d0, lienOrigine: l0 } = geste;
+      const lien = geste.sens === "courbe" ? ajusterCourbe(d0, l0, p) : ajusterSegment(d0, l0, geste.rang, p);
+      const nouveau = avecLien(d0, lien);
+      geste.tenue = segmentTenu(nouveau, lien, geste.sens, p);
+      geste.lien = lien;
+      appliquer(nouveau, geste);
     } else if (geste.type === "forme") {
       formeProvisoire = rectangleTrace(geste.p0, pointDessin(e), choix.forme);
     } else if (geste.type === "fleche") {
@@ -1264,6 +1293,12 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     if (fin.type === "boutLien" && fin.actif && cible) {
       const nouveau = rattacher(doc, fin.id, fin.bout, cible, connecteurProcheAffiche(boite(cible), pointDessin(e), vueCourante.zoom));
       if (nouveau !== doc) appliquer(nouveau);
+      surface.focus({ preventScroll: true });
+    }
+    if (fin.type === "segment" && fin.actif && fin.lien) {
+      const lien = finirAjustement(doc, doc.links.find((l) => l.id === fin.id));
+      appliquer(avecLien(doc, lien), fin);
+      choisis = [fin.id];
       surface.focus({ preventScroll: true });
     }
     if (fin.type === "liaison" && !fin.actif) {
@@ -1323,7 +1358,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     provisoire = null;
     formeProvisoire = null;
     cible = null;
-    surface?.classList.remove("tiree");
+    surface?.classList.remove("tiree", "segment-horizontal", "segment-vertical", "segment-courbe");
     // Un simple clic ne redessine pas : le dessin remplacé sous le pointeur ferait perdre le `click` à la boîte visée.
     if (actif) dessiner();
   }
@@ -1334,6 +1369,10 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     const l = e.target.closest?.("g.lien");
     if (l) {
       commencerSaisie(l.getAttribute("data-id"));
+      return;
+    }
+    if (e.target.closest?.('[data-poignee="segment"]') && lienChoisi()) {
+      commencerSaisie(lienChoisi().id);
       return;
     }
     // Le connecteur du centre laisse passer le double-clic : la saisie de sa boîte.

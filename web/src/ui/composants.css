@@ -1143,6 +1143,15 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-tableau .poignees .prise { fill: transparent; stroke: none; pointer-events: all; }
 .ya-tableau .poignees .prise[data-poignee="depart"], .ya-tableau .poignees .prise[data-poignee="arrivee"] { cursor: crosshair; }
 .ya-tableau .poignees .prise[data-poignee="taille"] { cursor: nwse-resize; }
+.ya-tableau .poignees.segments .barrette, .ya-tableau .poignees.segments .rond { fill: var(--bg-200); stroke: var(--accent-fg); stroke-width: 1.5px; pointer-events: none; }
+.ya-tableau .poignees.segments .segment:hover :is(.barrette, .rond), .ya-tableau .poignees.segments .segment.tenue :is(.barrette, .rond) { fill: var(--accent-fg); stroke: var(--bg-200); stroke-width: var(--trait); }
+.ya-tableau .poignees .prise[data-sens="horizontal"] { cursor: row-resize; }
+.ya-tableau .poignees .prise[data-sens="vertical"] { cursor: col-resize; }
+.ya-tableau .poignees .prise[data-sens="courbe"] { cursor: move; }
+.ya-tableau-surface:is(.segment-horizontal, .segment-vertical, .segment-courbe), .ya-tableau-surface:is(.segment-horizontal, .segment-vertical, .segment-courbe) * { user-select: none; }
+.ya-tableau-surface.segment-horizontal, .ya-tableau-surface.segment-horizontal * { cursor: row-resize !important; }
+.ya-tableau-surface.segment-vertical, .ya-tableau-surface.segment-vertical * { cursor: col-resize !important; }
+.ya-tableau-surface.segment-courbe, .ya-tableau-surface.segment-courbe * { cursor: move !important; }
 .ya-tableau-surface.crosshair { cursor: crosshair; }
 .ya-tableau-surface.crosshair .boite .forme { cursor: crosshair; }
 .ya-tableau-surface.tiree { cursor: grabbing; }

@@ -127,3 +127,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-587 : Vous routez les liens d'un whiteboard sans bouger les boîtes, ou vous rangez les boîtes pour limiter les croisements.
 - T-589 : « Router les liens » et « Réorganiser les boîtes » écartent les liens des boîtes et les uns des autres, sans les détacher de leurs boîtes.
 - T-592 : « Router les liens » et « Réorganiser les boîtes » font contourner les boîtes aux liens, qui ne passent plus dessus ni dessous.
+- T-597 : On ajuste un lien coudé ou courbe en glissant les poignées de ses segments, et les liens coudés n'ont plus de petites marches.

@@ -528,8 +528,8 @@ test("REQ135_AC10_lien_choisi_en_accent_deux_poignees_coude_presse_clic_sur_la_d
   expect(obj("l1").querySelectorAll("path.trait")).toHaveLength(1);
   expect(obj("l1").querySelectorAll("polygon.pointe")).toHaveLength(1);
   const poignees = [...t.element.querySelectorAll("[data-poignee]")];
-  expect(poignees.map((r) => r.getAttribute("data-poignee"))).toEqual(["depart", "arrivee"]);
-  expect(poignees.map((r) => [Number(r.getAttribute("x")) + 8, Number(r.getAttribute("y")) + 8])).toEqual([[80, 0], [560, 0]]);
+  expect(poignees.map((r) => r.getAttribute("data-poignee"))).toEqual(["depart", "arrivee", "segment", "segment", "segment"]);
+  expect(poignees.map((r) => [Number(r.getAttribute("x")) + 8, Number(r.getAttribute("y")) + 8])).toEqual([[80, 0], [560, 0], [80, -28], [320, -56], [560, -28]]);
   expect(barreOutils("Coudé").getAttribute("aria-pressed")).toBe("true");
   clic(obj("b3").querySelector("rect"));
   expect(obj("b3").classList.contains("choisie")).toBe(true);
