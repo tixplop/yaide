@@ -25,13 +25,14 @@ const boutonClaude = (page) => page.getByRole("button", { name: "Claude", exact:
 const saisie = (page) => page.locator(".claude .xterm-helper-textarea");
 const ecran = (page) => page.locator(".claude .xterm-rows");
 
-test("REQ068_parcours_30_session_a_cote_du_code", async ({ page }) => {
+test("REQ068_parcours_30_session_a_cote_du_code_REQ246_AC6", async ({ page }) => {
   await page.clock.install();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const dossier = depotExemple();
   const args = path.join(dossier, "src", "args.rs");
   fs.writeFileSync(args, "fn args() {}\n");
   // Le faux Claude attend une ligne, la note dans src/args.rs, puis laisse un shell.
-  yaide = await lancerYaide({ dossier, claude: fauxClaude('read demande\necho "// $demande" >> src/args.rs\nexec /bin/sh') });
+  yaide = await lancerYaide({ dossier, claude: fauxClaude('read demande\necho "// $demande" >> src/args.rs\nprintf \'\\033]52;c;%s\\007\' "$(printf \'copié depuis Claude\' | base64)"\nexec /bin/sh') });
   await page.setViewportSize({ width: 1280, height: 800 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await ligne(page, "src").click();
@@ -57,6 +58,9 @@ test("REQ068_parcours_30_session_a_cote_du_code", async ({ page }) => {
   await page.keyboard.press("Enter");
   await onglet(page, /^args\.rs/).click();
   await avancer(page, () => expect(page.getByRole("textbox", { name: "Éditeur args.rs" })).toContainText("// ajoute un test", { timeout: 300 }));
+
+  // 3 bis. Le faux Claude a envoyé OSC 52 : le presse-papiers du navigateur le reçoit (AC-246-6).
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("copié depuis Claude");
 
   // 4. Ctrl+P part au terminal ; Ctrl+Maj+F sort le focus vers le rail.
   await onglet(page, "Claude 1").click();

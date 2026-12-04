@@ -57,6 +57,7 @@ export function vueClaude({ id, nom, surFin }) {
         rebranchement = false;
         // Le serveur renvoie l'affichage récent : on repart d'un terminal vide.
         term.term.reset();
+        term.attendreRejeu();
         envoyerTaille();
         term.definirConnecte(true);
       },

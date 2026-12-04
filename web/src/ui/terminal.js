@@ -1,4 +1,5 @@
 import { Terminal } from "@xterm/xterm";
+import { Base64, ClipboardAddon } from "@xterm/addon-clipboard";
 import "@xterm/xterm/css/xterm.css";
 import { indication } from "./indication.js";
 import { estMac } from "../references.js";
@@ -56,6 +57,21 @@ export function terminal({ flux, connecte = true, nom, arrete, surTaille } = {})
     fontSize: 12.5,
     lineHeight: 1,
   });
+  // Copie demandée par un programme (OSC 52, REQ-246) : écriture seule, jamais pendant le rejeu de l'affichage récent.
+  let rejeu = false;
+  const fournisseur = {
+    writeText: async (cible, texte) => {
+      if (rejeu || (cible !== "c" && cible !== "")) return;
+      try {
+        await navigator.clipboard.writeText(texte);
+      } catch {
+        // Écriture refusée par le navigateur : rien ne s'affiche.
+      }
+    },
+  };
+  term.loadAddon(new ClipboardAddon(new Base64(), fournisseur));
+  // Enregistré après l'addon, donc appelé avant lui : une demande de lecture (`?`) s'arrête ici.
+  term.parser.registerOscHandler(52, (d) => d.split(";")[1] === "?");
   term.open(zone);
   // Ctrl+Maj+F reste à l'application : xterm ne le traite pas, il remonte jusqu'au document.
   // Hors macOS, Ctrl+C avec sélection et Ctrl+V vont au navigateur (événements copy et paste, que xterm traite).
@@ -70,7 +86,9 @@ export function terminal({ flux, connecte = true, nom, arrete, surTaille } = {})
   flux.binaryType = "arraybuffer";
   term.onData((d) => flux.send(d));
   flux.addEventListener("message", (e) => {
-    term.write(typeof e.data === "string" ? e.data : new Uint8Array(e.data));
+    const donnees = typeof e.data === "string" ? e.data : new Uint8Array(e.data);
+    if (rejeu) term.write(donnees, () => (rejeu = false));
+    else term.write(donnees);
   });
 
   // Sans module d'ajustement : la taille d'une cellule se déduit de l'écran de xterm.
@@ -124,6 +142,10 @@ export function terminal({ flux, connecte = true, nom, arrete, surTaille } = {})
 
   racine.term = term;
   racine.ajuster = ajuster;
+  // À l'ouverture d'une connexion : le prochain message est l'affichage récent, il ne copie rien.
+  racine.attendreRejeu = () => {
+    rejeu = true;
+  };
   racine.focus = () => term.focus();
   // Session terminée : l'affichage reste, la saisie et le curseur disparaissent, et une reconnexion ne les rend pas.
   let fini = false;

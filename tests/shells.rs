@@ -317,6 +317,22 @@ fn vivant(pid: u32) -> bool {
 }
 
 #[test]
+fn req246_ac4_premier_message_binaire_meme_vide() {
+    // Un shell qui n'écrit rien : l'affichage récent est vide, mais il est quand même envoyé en premier.
+    let s = lancer("a246", Some("/bin/cat"));
+    let id = ouvrir(&s);
+    let mut w = ws(&s, id);
+    let fin = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < fin {
+        if let Some(m) = recevoir(&mut w) {
+            assert_eq!(m, Some(Vec::new()), "premier message : binaire vide");
+            return;
+        }
+    }
+    panic!("aucun message reçu");
+}
+
+#[test]
 fn req019_ac1_chaque_shell_a_sa_session() {
     let s = lancer("a1", Some("/bin/sh"));
     let (a, b) = (ouvrir(&s), ouvrir(&s));

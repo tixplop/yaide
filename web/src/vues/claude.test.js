@@ -22,6 +22,7 @@ vi.mock("../ui/terminal.js", () => ({
       ecrit: [],
     };
     racine.term = { cols: 80, rows: 24, reset: vi.fn() };
+    racine.attendreRejeu = vi.fn();
     flux.addEventListener("message", (e) => t.ecrit.push(e.data));
     racine.focus = vi.fn();
     // Une mesure à 100 × 30 : le terminal transmet sa taille quand elle change.
@@ -140,6 +141,17 @@ test("REQ068_AC18_attente_de_la_connexion_puis_reprise", async () => {
   expect(terminaux[0].attente).toBe(false);
   expect(terminaux[0].connecte).toBe(true);
   expect(surFin).not.toHaveBeenCalled();
+});
+
+test("REQ246_AC4_chaque_ouverture_attend_l_affichage_recent", async () => {
+  monter();
+  const rejeu = terminaux[0].racine.attendreRejeu;
+  dernier().ouvrir();
+  expect(rejeu).toHaveBeenCalledTimes(1);
+  dernier().onclose({ code: 1006, reason: "" });
+  await vi.advanceTimersByTimeAsync(1000);
+  dernier().ouvrir();
+  expect(rejeu).toHaveBeenCalledTimes(2);
 });
 
 test("REQ068_AC18_1001_on_attend_le_retour", async () => {

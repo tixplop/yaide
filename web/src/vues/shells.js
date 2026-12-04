@@ -477,6 +477,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
         s.ouvert = true;
         // Le serveur renvoie l'affichage récent : on repart d'un terminal vide.
         s.terminal.term.reset();
+        s.terminal.attendreRejeu();
         // Un shell réduit n'a jamais été mesuré : sa taille ne part qu'à son réaffichage.
         if (!s.reduit) envoyerTaille(s);
         majConnecte(s);

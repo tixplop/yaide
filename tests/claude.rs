@@ -370,6 +370,39 @@ fn req102_ac12_claude_sans_ecran_alterne() {
 }
 
 #[test]
+fn req246_ac5_variables_du_terminal_parent_retirees() {
+    let (path, temoin) = faux_claude("parent-vte");
+    let s = lancer_avec_env(
+        "parent-vte",
+        &path,
+        &[
+            ("VTE_VERSION", "7600"),
+            ("STY", "1.ecran"),
+            ("YA_RESTE", "la"),
+        ],
+    );
+    let _id = ouvrir(&s);
+    let t = lire_temoin(&temoin);
+    for v in ["VTE_VERSION", "STY"] {
+        assert!(
+            !t.lines().any(|l| l.starts_with(&format!("{v}="))),
+            "{v} : {t}"
+        );
+    }
+    assert!(t.contains("\nYA_RESTE=la\n"), "{t}");
+    let (code, corps) = http(s.port, "POST", "/api/shells", &s.cookie, "");
+    assert_eq!(code, 201, "{corps}");
+    let id: u32 = corps
+        .trim_start_matches("{\"id\":")
+        .trim_end_matches('}')
+        .parse()
+        .unwrap();
+    let mut sh = ws(&s, id);
+    taper(&mut sh, "echo V${VTE_VERSION}W${STY}X${YA_RESTE}Y\n");
+    lire_jusque(&mut sh, "VWXlaY\r\n", 10);
+}
+
+#[test]
 fn req068_ac20_session_lancee_depuis_claude_code() {
     let (path, temoin) = faux_claude("imbrique");
     let s = lancer_avec_env(

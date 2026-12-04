@@ -582,6 +582,10 @@ impl Registre {
         cmd.cwd(projet);
         cmd.args(args);
         cmd.env("TERM", "xterm-256color");
+        // Variables du terminal d'où Yaide a été lancé : elles empêcheraient OSC 52 (DEC-149).
+        for v in ["VTE_VERSION", "STY"] {
+            cmd.env_remove(v);
+        }
         for v in if claude { VARIABLES_CLAUDE_CODE } else { &[] } {
             cmd.env_remove(v);
         }

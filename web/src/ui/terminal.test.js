@@ -286,3 +286,69 @@ test("REQ102_AC6_macos_ctrl_c_envoie_l_interruption_meme_avec_selection", async 
     vi.unstubAllGlobals();
   }
 });
+
+// ---- Copie OSC 52 (REQ-246)
+const b64 = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t)));
+function presse(ecrire) {
+  const writeText = vi.fn(ecrire ?? (() => Promise.resolve()));
+  const readText = vi.fn(() => Promise.resolve("secret"));
+  Object.defineProperty(navigator, "clipboard", { value: { writeText, readText }, configurable: true });
+  return { writeText, readText };
+}
+const ecrire = (t, d) => new Promise((r) => t.term.write(d, r));
+const ligne0 = (t) => t.term.buffer.active.getLine(0).translateToString(true);
+
+test("REQ246_AC1_copie_osc52_cible_c_ou_vide_fin_bel_ou_st", async () => {
+  const { writeText } = presse();
+  const { flux, t } = monter();
+  const texte = "bonjour é";
+  await ecrire(t, `\x1b]52;c;${b64(texte)}\x07`);
+  await ecrire(t, `\x1b]52;c;${b64(texte)}\x1b\\`);
+  await ecrire(t, `\x1b]52;;${b64(texte)}\x07`);
+  expect(writeText.mock.calls).toEqual([[texte], [texte], [texte]]);
+  expect(ligne0(t)).toBe("");
+  expect(flux.envoyes).toEqual([]);
+});
+
+test("REQ246_AC2_demande_de_lecture_ignoree", async () => {
+  const { writeText, readText } = presse();
+  const { flux, t } = monter();
+  await ecrire(t, "\x1b]52;c;?\x07suite");
+  expect(readText).not.toHaveBeenCalled();
+  expect(writeText).not.toHaveBeenCalled();
+  expect(flux.envoyes).toEqual([]);
+  expect(ligne0(t)).toBe("suite");
+});
+
+test("REQ246_AC3_ecriture_refusee_sans_erreur_et_le_texte_suit", async () => {
+  const { writeText } = presse(() => Promise.reject(new Error("refusé")));
+  const non = vi.fn();
+  process.on("unhandledRejection", non);
+  const { t } = monter();
+  await ecrire(t, `\x1b]52;c;${b64("x")}\x07après`);
+  await new Promise((r) => setTimeout(r, 0));
+  process.off("unhandledRejection", non);
+  expect(writeText).toHaveBeenCalledTimes(1);
+  expect(non).not.toHaveBeenCalled();
+  expect(ligne0(t)).toBe("après");
+});
+
+test("REQ246_AC4_affichage_recent_ne_copie_rien_puis_la_copie_reprend", async () => {
+  const { writeText } = presse();
+  const { flux, t } = monter();
+  t.attendreRejeu();
+  flux.recevoir(`ancien\x1b]52;c;${b64("vieux")}\x07`);
+  await ecrire(t, "");
+  expect(writeText).not.toHaveBeenCalled();
+  expect(ligne0(t)).toBe("ancien");
+  flux.recevoir(`\x1b]52;c;${b64("neuf")}\x07`);
+  await ecrire(t, "");
+  expect(writeText.mock.calls).toEqual([["neuf"]]);
+  // Affichage récent vide : le rejeu se lève quand même.
+  t.attendreRejeu();
+  flux.recevoir(new ArrayBuffer(0));
+  await ecrire(t, "");
+  flux.recevoir(`\x1b]52;c;${b64("encore")}\x07`);
+  await ecrire(t, "");
+  expect(writeText.mock.calls).toEqual([["neuf"], ["encore"]]);
+});

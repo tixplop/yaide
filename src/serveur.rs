@@ -722,12 +722,12 @@ async fn client_shell(mut socket: WebSocket, shell: Arc<shells::Shell>) {
     let (recent, mut direct) = shell.abonner();
     let delai = Duration::from_secs(30);
     let deja_fini = shell.est_fini();
-    if !recent.is_empty()
-        && !matches!(
-            tokio::time::timeout(delai, socket.send(Message::Binary(recent.into()))).await,
-            Ok(Ok(()))
-        )
-    {
+    // Premier message de chaque connexion, même vide : le terminal sait que l'affichage récent
+    // est passé (REQ-246).
+    if !matches!(
+        tokio::time::timeout(delai, socket.send(Message::Binary(recent.into()))).await,
+        Ok(Ok(()))
+    ) {
         return;
     }
     if !deja_fini {

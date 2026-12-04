@@ -477,3 +477,37 @@ test("REQ208_AC9_aria_haspopup_Maj_F10_ouvre_sous_la_cellule_Echap_rend_le_focus
   expect(evt.defaultPrevented).toBe(false);
   expect(menu()).toBeNull();
 });
+
+test("REQ246_AC4_shells_affichage_recent_ouverture_et_reconnexion_ne_copient_rien", async () => {
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  const osc = (t) => `\x1b]52;c;${btoa(t)}\x07`;
+  simulerShells({ ids: [1] });
+  const { vue } = monter();
+  const ws = async (n) => {
+    await vi.waitFor(() => expect(FauxWebSocket.tous.filter((w) => w.url.endsWith("/shells/1/ws"))).toHaveLength(n));
+    const w = FauxWebSocket.tous.filter((x) => x.url.endsWith("/shells/1/ws")).at(-1);
+    await vi.waitFor(() => expect(w.envoyes.length).toBeGreaterThan(0));
+    return w;
+  };
+  const ecrit = () => new Promise((r) => vue.querySelector(".shells .terminal").term.write("", r));
+  let w = await ws(1);
+  w.onmessage({ data: new TextEncoder().encode(`vieux${osc("ancien")}`).buffer });
+  await ecrit();
+  expect(writeText).not.toHaveBeenCalled();
+  w.onmessage({ data: new TextEncoder().encode(osc("neuf")).buffer });
+  await ecrit();
+  expect(writeText.mock.calls).toEqual([["neuf"]]);
+  // Coupure puis reconnexion : le nouvel affichage récent ne copie rien non plus.
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  w.onclose({ code: 1006 });
+  await vi.advanceTimersByTimeAsync(1000);
+  w = await ws(2);
+  vi.useRealTimers();
+  w.onmessage({ data: new TextEncoder().encode(osc("rejoue")).buffer });
+  await ecrit();
+  expect(writeText.mock.calls).toEqual([["neuf"]]);
+  w.onmessage({ data: new TextEncoder().encode(osc("suivant")).buffer });
+  await ecrit();
+  expect(writeText.mock.calls).toEqual([["neuf"], ["suivant"]]);
+});
