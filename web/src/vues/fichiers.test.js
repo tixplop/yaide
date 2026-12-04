@@ -90,6 +90,7 @@ async function monter(disque, options = {}) {
       if (r?.status) return { ok: false, status: r.status, json: async () => r.corps };
       return { ok: true, status: 200, json: async () => ({ wsl: r?.wsl ?? true }) };
     }
+    if (disque.binaires?.includes(chemin) && url.startsWith("/api/fichier?")) return { ok: false, status: 415, json: async () => ({ cause: "binaire", message: "x" }) };
     if (disque.contenus && url.startsWith("/api/fichier?")) {
       return { ok: true, status: 200, headers: new Headers({ "x-version": "1" }), text: async () => disque.contenus[chemin] ?? "" };
     }
@@ -2508,6 +2509,29 @@ test("REQ008_AC8_la_lecture_tardive_du_premier_clic_laisse_le_focus_sur_la_derni
   expect(ongletActif()).toMatch(/^a\.txt/);
   expect(document.activeElement).toBe(ligne(vue, "a.txt"));
   expect(dansEditeur(e)).toBe(false);
+});
+
+test("REQ008_AC7_lecture_tardive_sans_onglet_actif_ouvre_quand_meme_le_fichier_et_le_focus_reste_sur_la_ligne", async () => {
+  let rendre;
+  const disque = {
+    "": [f("a.txt"), f("notes.bin")],
+    contenus: { "a.txt": "a" },
+    binaires: ["notes.bin"],
+    attente: (url) => (String(url).includes("a.txt") ? new Promise((r) => (rendre = r)) : undefined),
+  };
+  const { vue, dire } = await monterAvecEditeur(disque);
+  ligne(vue, "a.txt").click();
+  await attendre();
+  ligne(vue, "notes.bin").click();
+  await attendre();
+  await attendre();
+  expect(dire).toHaveBeenCalledWith(expect.objectContaining({ texte: "notes.bin est un fichier binaire. Yaide ne l'ouvre pas." }));
+  rendre();
+  await attendre();
+  await attendre();
+  expect(ongletActif()).toMatch(/^a\.txt/);
+  expect(document.body.textContent).not.toContain("Aucun fichier ouvert.");
+  expect(document.activeElement).toBe(ligne(vue, "notes.bin"));
 });
 
 test("REQ008_AC10_lecture_tardive_apres_un_ctrl_clic_le_focus_reste_sur_la_ligne_du_ctrl_clic", async () => {

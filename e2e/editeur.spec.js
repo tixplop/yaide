@@ -710,18 +710,6 @@ test("REQ008_AC7_AC8_REQ031_AC1_groupe_lectures_tardives_et_icone_de_fermeture",
   });
 });
 
-test("REQ008_AC7_lecture_tardive_sans_onglet_actif_ouvre_quand_meme_le_fichier", async ({ page }) => {
-  await ouvrir(page, (d) => fs.writeFileSync(path.join(d, "notes.bin"), Buffer.from([0, 1, 2, 0])));
-  const liberer = await retarder(page, "a.txt");
-  await ligne(page, "a.txt").click();
-  await ligne(page, "notes.bin").click();
-  await expect(page.getByText("notes.bin est un fichier binaire. Yaide ne l'ouvre pas.")).toBeVisible();
-  liberer();
-  await expect(onglet(page, "a.txt")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText("Aucun fichier ouvert.")).toHaveCount(0);
-  await expect(ligne(page, "notes.bin")).toBeFocused();
-});
-
 test("V002_chargement_pendant_la_lecture_et_pendant_la_restauration_jamais_aucun_fichier_ouvert", async ({ page }) => {
   await ouvrir(page);
   // La route retient la réponse tant que le test n'a pas vu « Chargement… ».
