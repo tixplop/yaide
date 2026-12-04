@@ -299,11 +299,22 @@ pub fn trace(boites: &[Value], liens: &[Value], lien: &Value) -> Vec<(f64, f64)>
             })
             .collect();
     }
-    let points = if route == "orthogonal" {
-        simplifier(points_coudes(a, b, n1, n2))
-    } else {
-        vec![a, b]
-    };
+    let passages: Vec<Point> = lien
+        .get("points")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p.get(0)?.as_f64()?, p.get(1)?.as_f64()?)))
+        .collect();
+    let quatre = |c: Option<&str>| matches!(c, Some("top" | "right" | "bottom" | "left"));
+    let points =
+        if route == "orthogonal" && quatre(from_side) && quatre(to_side) && !passages.is_empty() {
+            std::iter::once(a).chain(passages).chain([b]).collect()
+        } else if route == "orthogonal" {
+            simplifier(points_coudes(a, b, n1, n2))
+        } else {
+            vec![a, b]
+        };
     points.into_iter().map(rond).collect()
 }
 
@@ -434,5 +445,24 @@ mod tests {
         let boites = [json!({"id": "a", "x": 0, "y": 0, "width": 10, "height": 10})];
         let lien = json!({"id": "l", "from": "a", "to": "z"});
         assert!(trace(&boites, std::slice::from_ref(&lien), &lien).is_empty());
+    }
+
+    #[test]
+    fn req135_ac9_lien_a_points_en_segments_droits_du_haut_au_haut() {
+        let boites = [
+            json!({"id": "b1", "x": 0, "y": 0, "width": 160, "height": 80, "text": ""}),
+            json!({"id": "b2", "x": 480, "y": 0, "width": 160, "height": 80, "text": ""}),
+        ];
+        let mut lien = json!({"id": "l1", "from": "b1", "to": "b2", "fromSide": "top", "toSide": "top", "route": "orthogonal", "points": [[80, -56], [560, -56]]});
+        let t = trace(&boites, std::slice::from_ref(&lien), &lien);
+        assert_eq!(
+            t,
+            [(80.0, 0.0), (80.0, -56.0), (560.0, -56.0), (560.0, 0.0)]
+        );
+        proche(milieu(&t), (320.0, -56.0), "milieu");
+        // Un lien droit ignore les points.
+        lien["route"] = json!("direct");
+        let t = trace(&boites, std::slice::from_ref(&lien), &lien);
+        assert_eq!(t.len(), 2);
     }
 }

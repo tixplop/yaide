@@ -216,6 +216,42 @@ describe("jdiag", () => {
   });
 });
 
+describe("REQ132_AC17 : points de passage d'un lien coudé", () => {
+  const lien = (extra) => `{"id": "l1", "from": "b1", "to": "b2", ${extra}}`;
+  const fichier = (l) =>
+    `{\n  "version": 1,\n  "boxes": [\n    {"id": "b1", "x": 0, "y": 0, "width": 160, "height": 80, "text": ""},\n    {"id": "b2", "x": 480, "y": 0, "width": 160, "height": 80, "text": ""}\n  ],\n  "links": [\n    ${l}\n  ]\n}\n`;
+  const BASE = '"fromSide": "top", "toSide": "top", "route": "orthogonal", "points": [[80, -56], [560, -56]]';
+
+  test("lu puis réécrit à l'identique, points juste après route", () => {
+    const texte = fichier(lien(BASE));
+    const doc = lireJdiag(texte);
+    expect(doc.links[0].points).toEqual([[80, -56], [560, -56]]);
+    expect(ecrireJdiag(doc)).toBe(texte);
+    const avecBouts = fichier(lien(`${BASE}, "ends": "both"`));
+    expect(ecrireJdiag(lireJdiag(avecBouts))).toBe(avecBouts);
+  });
+
+  test.each([
+    ["route direct", '"fromSide": "top", "toSide": "top", "route": "direct", "points": [[80, -56]]', '"fromSide": "top", "toSide": "top"'],
+    ["toSide center", '"fromSide": "top", "toSide": "center", "route": "orthogonal", "points": [[80, -56]]', '"fromSide": "top", "toSide": "center", "route": "orthogonal"'],
+    ["sans côtés", '"route": "orthogonal", "points": [[80, -56]]', '"route": "orthogonal"'],
+    ["liste vide", '"fromSide": "top", "toSide": "top", "route": "orthogonal", "points": []', '"fromSide": "top", "toSide": "top", "route": "orthogonal"'],
+  ])("ignoré et non réécrit : %s", (_, entree, sortie) => {
+    const doc = lireJdiag(fichier(lien(entree)));
+    expect(doc.links[0].points).toBeUndefined();
+    expect(ecrireJdiag(doc)).toBe(fichier(lien(sortie)));
+  });
+
+  test.each(["{}", "[[1]]", '[["1", 2]]', "[[1, 2, 3]]", "3"])("illisible : points %s", (p) => {
+    expect(lireJdiag(fichier(lien(`"fromSide": "top", "toSide": "top", "route": "orthogonal", "points": ${p}`)))).toBeNull();
+  });
+
+  test("un demi s'écrit 0.5, un entier sans .0", () => {
+    const doc = lireJdiag(fichier(lien(BASE.replace("[[80, -56], [560, -56]]", "[[80.0, -56.5]]"))));
+    expect(ecrireJdiag(doc)).toContain('"points": [[80, -56.5]]');
+  });
+});
+
 describe("REQ147_AC10 : texte de lien blanc", () => {
   const doc = (text) =>
     `{"version": 1, "boxes": [{"id": "b1", "x": 0, "y": 0, "width": 1, "height": 1, "text": ""}, {"id": "b2", "x": 9, "y": 0, "width": 1, "height": 1, "text": ""}], "links": [{"id": "l1", "from": "b1", "to": "b2", "text": ${JSON.stringify(text)}, "spans": [{"start": 0, "end": 1, "bold": true}]}]}`;

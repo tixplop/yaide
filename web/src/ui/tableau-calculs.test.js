@@ -450,6 +450,22 @@ describe("cas communs avec le tracé Rust (src/agent/jdiag_traces.json)", () => 
   });
 });
 
+test("REQ135_AC9_lien_a_points_en_segments_droits_du_haut_de_b1_au_haut_de_b2_pointe_verticale", () => {
+  const doc = {
+    boxes: [{ ...boite(0, 0, 160, 80), id: "b1" }, { ...boite(480, 0, 160, 80), id: "b2" }, { ...boite(240, -40, 160, 240), id: "b3" }],
+    links: [{ id: "l1", from: "b1", to: "b2", fromSide: "top", toSide: "top", route: "orthogonal", points: [[80, -56], [560, -56]], ends: "end" }],
+  };
+  const g = geometrieLien(doc, doc.links[0], 1);
+  expect(g.entier).toBe("M 80 0 L 80 -56 L 560 -56 L 560 0");
+  expect(g.fin.point).toEqual({ x: 560, y: 0 });
+  expect(Math.abs(Math.cos(g.fin.angle))).toBeLessThan(1e-9);
+  expect(Math.sin(g.fin.angle)).toBeCloseTo(1);
+  expect(milieuTrace(doc, doc.links[0])).toEqual({ x: 320, y: -56 });
+  // Droit : les points sont ignorés.
+  const droit = geometrieLien(doc, { ...doc.links[0], route: "direct" }, 1);
+  expect(droit.entier).not.toContain("-56");
+});
+
 test("REQ149_AC6_zone_de_texte_d_un_symbole_bande_des_deux_cinquiemes_du_bas_marges_de_8_px", () => {
   expect(zoneTexte({ ...boite(10, 20, 100, 100), shape: "database" })).toEqual({ x: 18, y: 80, width: 84, height: 40 });
 });

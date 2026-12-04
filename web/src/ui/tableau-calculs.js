@@ -294,7 +294,8 @@ function pointsCoudes(a, b, n1, n2) {
 // Longueurs en px du dessin, quel que soit le zoom.
 // `retrait` : longueur ôtée du trait à chaque bout (le trait s'arrête à la base de la pointe) ; `entier` est
 // le tracé complet, pour la zone de prise.
-export function trace({ route, depart, arrivee, retrait }) {
+// `passages` : les points de passage d'un lien coudé (REQ-135, DEC-147), en segments droits entre les deux bouts.
+export function trace({ route, depart, arrivee, retrait, passages }) {
   const r = { debut: 0, fin: 0, ...retrait };
   const a = depart.point;
   const b = arrivee.point;
@@ -312,7 +313,8 @@ export function trace({ route, depart, arrivee, retrait }) {
     const courbe = (p, q) => `M ${pt(p)} C ${pt(c1)}, ${pt(c2)}, ${pt(q)}`;
     return { d: courbe(recule(debut, r.debut), recule(fin, r.fin)), entier: courbe(a, b), debut, fin };
   }
-  const points = route === "orthogonal" ? simplifier(pointsCoudes(a, b, n1, n2)) : [a, b];
+  let points = [a, b];
+  if (route === "orthogonal") points = passages?.length ? [a, ...passages.map(([x, y]) => ({ x, y })), b] : simplifier(pointsCoudes(a, b, n1, n2));
   const n = points.length;
   const premier = points[0];
   const dernier = points[n - 1];
@@ -399,7 +401,8 @@ export function geometrieLien(doc, lien, zoom) {
     depart = { point: connecteurs(de)[fromSide], cote: fromSide };
     arrivee = { point: connecteurs(vers)[toSide], cote: toSide };
   }
-  const t = trace({ route, depart, arrivee, retrait: retraitPointes(lien.ends, lien.weight, zoom) });
+  const passages = route === "orthogonal" && !sansCote && fromSide !== "center" && toSide !== "center" ? lien.points : undefined;
+  const t = trace({ route, depart, arrivee, retrait: retraitPointes(lien.ends, lien.weight, zoom), passages });
   return { ...t, pointeDebut: pointe(t.debut, zoom, lien.weight), pointeFin: pointe(t.fin, zoom, lien.weight) };
 }
 

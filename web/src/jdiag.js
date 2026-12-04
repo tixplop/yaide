@@ -142,6 +142,20 @@ export function normaliserSpans(text, spans) {
   return sortie;
 }
 
+const QUATRE_COTES = ["top", "right", "bottom", "left"];
+
+// Points de passage d'un lien (REQ-132, DEC-147) : `undefined` si le lien ne les garde pas (pas coudé, pas
+// deux côtés parmi les quatre, vide), `null` si `points` n'est pas une liste de paires de nombres.
+function pointsGardes(lien, brut) {
+  if (brut === undefined) return undefined;
+  if (!Array.isArray(brut)) return null;
+  for (const p of brut) {
+    if (!Array.isArray(p) || p.length !== 2 || !p.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  }
+  const gardes = lien.route === "orthogonal" && QUATRE_COTES.includes(lien.fromSide) && QUATRE_COTES.includes(lien.toSide);
+  return gardes && brut.length > 0 ? brut.map(([x, y]) => [x, y]) : undefined;
+}
+
 function lireCotes(objet, copie) {
   const de = objet.fromSide;
   const vers = objet.toSide;
@@ -187,6 +201,9 @@ export function lireJdiag(texte) {
   for (const l of brut.links) {
     const lien = copier(l, CLES_LIEN, STYLE_TRAIT);
     if (!lien || ids.has(lien.id) || !lireCotes(l, lien)) return null;
+    const points = pointsGardes(lien, l.points);
+    if (points === null) return null;
+    if (points) lien.points = points;
     lien.text = l.text === undefined ? "" : l.text;
     lien.textSize = l.textSize === undefined ? TAILLES_TEXTE[0] : l.textSize;
     if (typeof lien.text !== "string" || !TAILLES_TEXTE.includes(lien.textSize)) return null;
@@ -224,6 +241,7 @@ function clesEcrites(objet, requises, styles, cotes, defaut = (o, c, v) => v[0])
 
 // Les parties s'écrivent sur la ligne de leur objet : `{"start": 0, "end": 5, "bold": true}`.
 function valeur(cle, v) {
+  if (cle === "points") return "[" + v.map(([x, y]) => `[${x}, ${y}]`).join(", ") + "]";
   if (cle !== "spans") return JSON.stringify(v);
   return "[" + v.map((p) => "{" + Object.entries(p).map(([c, x]) => `${JSON.stringify(c)}: ${JSON.stringify(x)}`).join(", ") + "}").join(", ") + "]";
 }
@@ -251,8 +269,10 @@ function ligneBoite(o) {
 }
 
 function ligneLien(o) {
-  const l = spansEcrits(o);
+  const points = pointsGardes(o, o.points) ?? undefined;
+  const l = { ...spansEcrits(o), points };
   const cles = clesEcrites(l, CLES_LIEN, STYLE_TRAIT, true);
+  if (points) cles.splice(cles.indexOf("route") + 1, 0, "points");
   const texte = !/^\s*$/.test(l.text ?? "");
   if (texte) cles.push("text");
   if (texte && l.spans.length > 0) cles.push("spans");

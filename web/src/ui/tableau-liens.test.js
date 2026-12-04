@@ -183,3 +183,29 @@ test("REQ142_AC6_depart_glisse_sur_la_boite_de_l_autre_bout_n_est_pas_surligne",
   ptr(surface(), "pointerup", 180, 312);
   expect(dernier().links[0]).toMatchObject({ from: "b3", fromSide: "top", to: "b2" });
 });
+
+test("REQ135_AC9_detour_dessine_en_un_seul_path_par_les_points_sans_rond_ni_poignee_pointe_verticale", () => {
+  monter({
+    version: 1,
+    boxes: [
+      { id: "b1", x: 0, y: 0, width: 160, height: 80, text: "" },
+      { id: "b2", x: 480, y: 0, width: 160, height: 80, text: "" },
+      { id: "b3", x: 240, y: -40, width: 160, height: 240, text: "" },
+    ],
+    links: [{ id: "l1", from: "b1", to: "b2", fromSide: "top", toSide: "top", route: "orthogonal", points: [[80, -56], [560, -56]], text: "direct" }],
+  });
+  const g = obj("l1");
+  const traits = [...g.querySelectorAll("path")].filter((p) => p.getAttribute("class") !== "prise");
+  expect(traits).toHaveLength(1);
+  expect(traits[0].getAttribute("d")).toMatch(/^M 80 0 L 80 -56 L 560 -56 L 560 /);
+  expect(g.querySelector("circle")).toBeNull();
+  expect(t.element.querySelector("[data-poignee]")).toBeNull();
+  const pointe = g.querySelector("polygon.pointe");
+  const sommets = pointe.getAttribute("points").split(" ").map((p) => p.split(",").map(Number));
+  expect(sommets[0]).toEqual([560, 0]);
+  expect(sommets[1][0]).toBeLessThan(sommets[0][0] + 5);
+  expect(sommets[1][1]).toBeLessThan(0);
+  const fo = g.querySelector("foreignObject");
+  expect(Number(fo.getAttribute("x")) + Number(fo.getAttribute("width")) / 2).toBe(320);
+  expect(Number(fo.getAttribute("y")) + Number(fo.getAttribute("height")) / 2).toBe(-56);
+});

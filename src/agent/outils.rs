@@ -88,7 +88,7 @@ fn def(nom: &str, description: &str, proprietes: Value, requis: &[&str]) -> DefO
 
 const DESCRIPTION_WHITEBOARD: &str = "Create or replace a whiteboard file (.jdiag), with its parent folders. The whiteboard is refused, and nothing written, if it is not valid. Required keys: version (1), model, boxes, links; arrows (free arrows) is optional. model is a short text that says the essentials of the diagram: one line per element, then one line per relation (name the boxes by their id if useful), with no position and no style; it is required and must be updated at every write, so that it matches the drawing. Box: id, x, y (top-left corner, integer pixels), width, height (integers), text (lines separated by \\n), spans (optional parts of the text with their own style). Link: id, from, to (box ids), text (optional label shown on the link, with spans and textSize). Free arrow: id, x1, y1 (start), x2, y2 (end), integers. Ids are unique across all objects: b<n> for boxes, l<n> for links, a<n> for arrows, n starting at 1. Optional keys and their allowed values, the first one being the default: ";
 const DESCRIPTION_LAYOUT: &str = "Lay out a whiteboard file (.jdiag) of the project in place, as Yaide writes it. Mode route_links keeps every box where it is and chooses, for each link, its fromSide, toSide and route (direct or orthogonal) so that links overlap, pass over boxes and cross as little as possible, in that order of priority; a curved link becomes direct or orthogonal; nothing else changes (model, boxes, free arrows and the other link keys are kept). The result says how many links were routed, then lists the layout warnings that remain (see whiteboard_write).";
-const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontally and valign vertically; the default valign is middle, except top for symbol shapes (database to sad); they apply to boxes only. A new box is 160x80 (circle 100x100, diamond 160x100, text 160x40). The shapes dot (16x16) and bar (120x8) have no text. A link may give fromSide and toSide together (top, right, bottom, left, center (the box center; the line stops at its border)). A span is {start, end, bold, italic, underline, strike, color}: start and end are positions in characters (not bytes), end excluded, spans must not overlap, and a link label needs a text before its spans. Lists go from the lowest object to the highest. To change a whiteboard, read it with whiteboard_read, then write it whole. The result of whiteboard_write lists layout warnings (estimated sizes; the file is written anyway): overlapping boxes, links over boxes, crossing or overlapping links, texts that overlap or overflow; fix them by moving or enlarging boxes or changing fromSide, toSide or route, then write again; to fix crossing, overlapping or box-crossing links without moving any box, call whiteboard_layout with mode route_links.";
+const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontally and valign vertically; the default valign is middle, except top for symbol shapes (database to sad); they apply to boxes only. A new box is 160x80 (circle 100x100, diamond 160x100, text 160x40). The shapes dot (16x16) and bar (120x8) have no text. A link may give fromSide and toSide together (top, right, bottom, left, center (the box center; the line stops at its border)). An orthogonal link whose fromSide and toSide are both one of top, right, bottom, left may have points, a list of [x, y] corners it goes through, in order, in straight segments from its start connector to its end connector; whiteboard_layout sets them to go around boxes, and they must be removed from a link when only one of its boxes is moved. A span is {start, end, bold, italic, underline, strike, color}: start and end are positions in characters (not bytes), end excluded, spans must not overlap, and a link label needs a text before its spans. Lists go from the lowest object to the highest. To change a whiteboard, read it with whiteboard_read, then write it whole. The result of whiteboard_write lists layout warnings (estimated sizes; the file is written anyway): overlapping boxes, links over boxes, crossing or overlapping links, texts that overlap or overflow; fix them by moving or enlarging boxes or changing fromSide, toSide or route, then write again; to fix crossing, overlapping or box-crossing links without moving any box, call whiteboard_layout with mode route_links.";
 
 const DESCRIPTION_KANBAN: &str = "Create or replace a kanban file (.jkbn), with its parent folders. The kanban is refused, and nothing written, if it is not valid. Keys: version (1), numbering (optional text, the pattern of the card identifiers: {n} is replaced by the card number, T-{n} gives T-12, a pattern without {n} gets the number at the end; omit it or leave it empty for no numbering), columns (from left to right), lanes (swimlanes, from top to bottom; optional, omit it for no swimlanes) and cards. Column and swimlane: id, name. Card: id, number (optional integer >= 1, unique, never changes; when the kanban has a numbering, each card without number gets the greatest number plus 1, in the order of cards, on write), column (the id of its column), lane (the id of its swimlane; required if and only if the kanban has lanes), name, description (optional text, lines separated by \\n), color (optional, one of none | blue | green | yellow | orange | red | purple; none by default), complexity (optional, one of XS | S | M | L | XL | XXL; omit it for none), due (optional due date, YYYY-MM-DD, a day that exists in the calendar; omit it for none). Ids are unique across all objects: col<n> for columns, lane<n> for swimlanes, card<n> for cards, n starting at 1 (the smallest free integer). The order of the cards of a same cell (a column, or a column in a swimlane) is their order in cards, from top to bottom. To change a kanban, read it with kanban_read, then write it whole.";
 
@@ -203,6 +203,7 @@ fn schema_whiteboard() -> Value {
         json!({
             "fromSide": cote,
             "toSide": cote,
+            "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}},
             "text": {"type": "string"},
             "spans": spans,
             "textSize": {"type": "string", "enum": jdiag::style_boite()[5].1},
@@ -1980,6 +1981,80 @@ mod tests {
             .contenu
             .contains("center (the box center; the line stops at its border)"));
         assert!(!d.join("m.jdiag").exists());
+    }
+
+    #[tokio::test]
+    async fn REQ132_AC17_points_de_passage_ecrits_relus_refuses_et_sans_avertissement() {
+        let d = dossier("wb17");
+        let c = ctx(&d);
+        let ligne = "{\"id\": \"l1\", \"from\": \"b1\", \"to\": \"b2\", \"fromSide\": \"top\", \"toSide\": \"top\", \"route\": \"orthogonal\", \"points\": [[80, -56], [560, -56]]}";
+        let fichier = format!(
+            "{{\n  \"version\": 1,\n  \"boxes\": [\n    {{\"id\": \"b1\", \"x\": 0, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"Début\"}},\n    {{\"id\": \"b2\", \"x\": 480, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"Fin\"}},\n    {{\"id\": \"b3\", \"x\": 240, \"y\": -40, \"width\": 160, \"height\": 240, \"text\": \"Milieu\"}}\n  ],\n  \"links\": [\n    {ligne}\n  ]\n}}\n"
+        );
+        let r = ecrire_wb(&c, "p.jdiag", &fichier).await;
+        assert!(!r.echec, "{r:?}");
+        // AC-135-9 : le détour ne donne aucun avertissement.
+        assert!(!r.contenu.contains("warnings"), "{}", r.contenu);
+        assert_eq!(
+            fs::read_to_string(d.join("p.jdiag")).unwrap(),
+            avec_m(&fichier)
+        );
+        let r = lancer_outil(&c, "whiteboard_read", json!({"path": "p.jdiag"})).await;
+        assert_eq!(r, ok(avec_m(&fichier)));
+        // Sans détour, le lien droit passerait sur « Milieu » : l'avertissement existe bien.
+        let sans = fichier.replace(", \"points\": [[80, -56], [560, -56]]", "");
+        let r = ecrire_wb(&c, "q.jdiag", &sans).await;
+        assert!(r.contenu.contains("warnings"), "{}", r.contenu);
+        // Ignorés et non réécrits.
+        for (de, vers) in [
+            ("\"route\": \"orthogonal\"", "\"route\": \"direct\""),
+            ("\"toSide\": \"top\"", "\"toSide\": \"center\""),
+            ("\"points\": [[80, -56], [560, -56]]", "\"points\": []"),
+        ] {
+            let r = ecrire_wb(&c, "i.jdiag", &fichier.replace(de, vers)).await;
+            assert!(!r.echec, "{r:?}");
+            let ecrit = fs::read_to_string(d.join("i.jdiag")).unwrap();
+            assert!(!ecrit.contains("points"), "{vers} : {ecrit}");
+        }
+        let r = ecrire_wb(
+            &c,
+            "i.jdiag",
+            &fichier.replace(", \"fromSide\": \"top\", \"toSide\": \"top\"", ""),
+        )
+        .await;
+        assert!(!r.echec, "{r:?}");
+        assert!(!fs::read_to_string(d.join("i.jdiag"))
+            .unwrap()
+            .contains("points"));
+        // Illisibles.
+        for mauvais in ["{}", "[[1]]", "[[\"1\", 2]]"] {
+            let r = ecrire_wb(
+                &c,
+                "m.jdiag",
+                &fichier.replace("[[80, -56], [560, -56]]", mauvais),
+            )
+            .await;
+            assert!(
+                r.echec && r.contenu.starts_with("links[0]: points"),
+                "{mauvais} : {r:?}"
+            );
+            assert!(!d.join("m.jdiag").exists());
+        }
+        // Un demi s'écrit 0.5, un entier sans .0.
+        let demi = fichier.replace("[[80, -56], [560, -56]]", "[[80.0, -56.5]]");
+        ecrire_wb(&c, "h.jdiag", &demi).await;
+        assert!(fs::read_to_string(d.join("h.jdiag"))
+            .unwrap()
+            .contains("[[80, -56.5]]"));
+        // Le schéma et la description disent `points`.
+        let defs = definitions();
+        let w = defs.iter().find(|o| o.nom == "whiteboard_write").unwrap();
+        let points = &w.schema["properties"]["whiteboard"]["properties"]["links"]["items"]
+            ["properties"]["points"];
+        assert_eq!(points["type"], "array");
+        assert_eq!(points["items"]["items"]["type"], "number");
+        assert!(w.description.contains("may have points"));
+        assert!(w.description.contains("whiteboard_layout sets them"));
     }
 
     #[tokio::test]

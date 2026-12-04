@@ -259,6 +259,39 @@ fn identifiant(o: &Objet) -> &str {
     o[0].1.as_str().unwrap_or("")
 }
 
+/// Points de passage d'un lien (REQ-132, DEC-147) : `Err` si `points` n'est pas une liste de paires de
+/// nombres ; `Ok(None)` si le lien ne les garde pas (pas coudé, pas deux côtés parmi les quatre, vide).
+fn points_gardes(v: &Value, route: &str) -> Result<Option<Value>, ()> {
+    let Some(brut) = v.get("points") else {
+        return Ok(None);
+    };
+    let mut paires = Vec::new();
+    for p in brut.as_array().ok_or(())? {
+        let [x, y] = p.as_array().ok_or(())?.as_slice() else {
+            return Err(());
+        };
+        let nombre = |n: &Value| {
+            let f = n.as_f64().ok_or(())?;
+            Ok::<Value, ()>(entier(n).map_or_else(|| json!(f), |i| json!(i)))
+        };
+        paires.push(Value::Array(vec![nombre(x)?, nombre(y)?]));
+    }
+    let quatre = |c| matches!(cote(v, c), Some("top" | "right" | "bottom" | "left"));
+    let gardes = route == "orthogonal" && quatre("fromSide") && quatre("toSide");
+    Ok((gardes && !paires.is_empty()).then_some(Value::Array(paires)))
+}
+
+/// Des points de passage, sur la ligne de leur lien : `[[80, -56], [560, -56]]`.
+fn ecrire_points(points: &Value) -> String {
+    let paires: Vec<String> = points
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| format!("[{}, {}]", p[0], p[1]))
+        .collect();
+    format!("[{}]", paires.join(", "))
+}
+
 fn cote<'a>(v: &'a Value, cle: &str) -> Option<&'a str> {
     v.get(cle)?.as_str().filter(|c| COTES.contains(c))
 }
@@ -277,6 +310,8 @@ fn ligne(o: &Objet) -> String {
         .map(|(c, v)| {
             let v = if c == "spans" {
                 ecrire_spans(v)
+            } else if c == "points" {
+                ecrire_points(v)
             } else {
                 serde_json::to_string(v).unwrap()
             };
@@ -351,6 +386,20 @@ pub fn en_texte(brut: &Value) -> Result<(String, [usize; 3]), String> {
             };
             o.insert(3, ("fromSide".into(), json!(de)));
             o.insert(4, ("toSide".into(), json!(vers)));
+        }
+        let route = o
+            .iter()
+            .find(|(c, _)| c == "route")
+            .and_then(|(_, r)| r.as_str())
+            .unwrap_or("direct");
+        let points = points_gardes(v, route)
+            .map_err(|()| format!("links[{i}]: points must be a list of [x, y] numbers."))?;
+        if let Some(points) = points {
+            let apres = o
+                .iter()
+                .position(|(c, _)| c == "route")
+                .map_or(0, |r| r + 1);
+            o.insert(apres, ("points".into(), points));
         }
         // Le texte, ses parties et sa taille ne valent que pour les liens, après les styles.
         let texte = match v.get("text") {
@@ -544,5 +593,40 @@ mod tests {
             "{ecrit}"
         );
         assert_eq!(relire(&ecrit).unwrap(), ecrit);
+    }
+
+    #[test]
+    fn req132_ac17_points_de_passage_ecrits_gardes_ou_ignores_et_refuses() {
+        let lien = |extra: Value| {
+            let mut l = json!({"id": "l1", "from": "b1", "to": "b2", "fromSide": "top", "toSide": "top", "route": "orthogonal", "points": [[80, -56], [560, -56]]});
+            for (c, v) in extra.as_object().unwrap() {
+                l[c] = v.clone();
+            }
+            json!({"version": 1, "boxes": [
+                {"id": "b1", "x": 0, "y": 0, "width": 160, "height": 80, "text": ""},
+                {"id": "b2", "x": 480, "y": 0, "width": 160, "height": 80, "text": ""}],
+                "links": [l]})
+        };
+        let (texte, _) = en_texte(&lien(json!({"ends": "both"}))).unwrap();
+        assert!(texte.contains("\"route\": \"orthogonal\", \"points\": [[80, -56], [560, -56]], \"ends\": \"both\"}"), "{texte}");
+        assert_eq!(relire(&texte).unwrap(), texte);
+        for extra in [
+            json!({"route": "direct"}),
+            json!({"toSide": "center"}),
+            json!({"points": []}),
+        ] {
+            let (texte, _) = en_texte(&lien(extra)).unwrap();
+            assert!(!texte.contains("points"), "{texte}");
+        }
+        let mut sans = lien(json!({}));
+        sans["links"][0].as_object_mut().unwrap().remove("fromSide");
+        sans["links"][0].as_object_mut().unwrap().remove("toSide");
+        assert!(!en_texte(&sans).unwrap().0.contains("points"));
+        for mauvais in [json!({}), json!([[1]]), json!([["1", 2]])] {
+            let e = en_texte(&lien(json!({"points": mauvais}))).unwrap_err();
+            assert_eq!(e, "links[0]: points must be a list of [x, y] numbers.");
+        }
+        let (texte, _) = en_texte(&lien(json!({"points": [[80.0, -56.5]]}))).unwrap();
+        assert!(texte.contains("[[80, -56.5]]"), "{texte}");
     }
 }

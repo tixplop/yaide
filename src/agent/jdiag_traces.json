@@ -1518,5 +1518,77 @@
    260.17651490616674,
    29.83246111534233
   ]
+ },
+ {
+  "nom": "coudé avec points de passage au-dessus d'une boîte (AC-132-17)",
+  "boxes": [
+   {
+    "id": "b1",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b2",
+    "x": 480,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b3",
+    "x": 240,
+    "y": -40,
+    "width": 160,
+    "height": 240,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "b1",
+    "to": "b2",
+    "fromSide": "top",
+    "toSide": "top",
+    "route": "orthogonal",
+    "points": [
+     [
+      80,
+      -56
+     ],
+     [
+      560,
+      -56
+     ]
+    ]
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    80,
+    0
+   ],
+   [
+    80,
+    -56
+   ],
+   [
+    560,
+    -56
+   ],
+   [
+    560,
+    0
+   ]
+  ],
+  "milieu": [
+   320,
+   -56
+  ]
  }
 ]
