@@ -126,7 +126,7 @@ export function centrerObjet(vue, taille, objet, { haut = 0, outils = null } = {
 
 const COTES = ["top", "right", "bottom", "left"];
 const NORMALES = { top: { x: 0, y: -1 }, right: { x: 1, y: 0 }, bottom: { x: 0, y: 1 }, left: { x: -1, y: 0 } };
-const SORTIE_MIN = 16; // px du dessin : segment perpendiculaire minimal à la sortie et à l'entrée
+export const SORTIE_MIN = 16; // px du dessin : segment perpendiculaire minimal à la sortie et à l'entrée
 const COURBE_MIN = 40; // px du dessin : longueur minimale des points de contrôle d'une courbe
 // Pointes à l'écran selon l'épaisseur (`weight`) : [longueur, largeur] en px.
 const POINTES = { thin: [10, 8], medium: [14, 11], thick: [18, 14] };
@@ -239,7 +239,7 @@ export function cotesProches(a, b) {
 const arrondi = (n) => Number(n.toFixed(2));
 
 // Retire les points confondus et ceux qui sont au milieu d'un segment droit sans demi-tour.
-function simplifier(points) {
+export function simplifier(points) {
   const sans = points.filter((p, i) => i === 0 || p.x !== points[i - 1].x || p.y !== points[i - 1].y);
   return sans.filter((p, i) => {
     if (i === 0 || i === sans.length - 1) return true;
@@ -456,6 +456,15 @@ export function pointe(bout, zoom, weight = "thin") {
 // la droite des centres, d'un bord de forme à l'autre, décalée de 4 px si un lien de sens contraire existe.
 // Sans côté, coudé ou courbe : les côtés les plus proches.
 export function geometrieLien(doc, lien, zoom) {
+  const { route, depart, arrivee, sansCote } = boutsLien(doc, lien);
+  const { fromSide, toSide } = lien;
+  const passages = (route === "orthogonal" || route === "curved") && !sansCote && fromSide !== "center" && toSide !== "center" ? lien.points : undefined;
+  const t = trace({ route, depart, arrivee, retrait: retraitPointes(lien.ends, lien.weight, zoom), passages });
+  return { ...t, pointeDebut: pointe(t.debut, zoom, lien.weight), pointeFin: pointe(t.fin, zoom, lien.weight) };
+}
+
+// Les deux bouts d'un lien (`{ point, cote, boite }`), sa route, et `sansCote` : le lien n'a pas ses deux côtés.
+export function boutsLien(doc, lien) {
   const de = doc.boxes.find((b) => b.id === lien.from);
   const vers = doc.boxes.find((b) => b.id === lien.to);
   const route = lien.route ?? "direct";
@@ -495,31 +504,28 @@ export function geometrieLien(doc, lien, zoom) {
   }
   depart.boite = de;
   arrivee.boite = vers;
-  const passages = (route === "orthogonal" || route === "curved") && !sansCote && fromSide !== "center" && toSide !== "center" ? lien.points : undefined;
-  const t = trace({ route, depart, arrivee, retrait: retraitPointes(lien.ends, lien.weight, zoom), passages });
-  return { ...t, pointeDebut: pointe(t.debut, zoom, lien.weight), pointeFin: pointe(t.fin, zoom, lien.weight) };
+  return { route, depart, arrivee, sansCote };
+}
+
+// Points d'un tracé `entier` (chemin SVG) : ceux d'une polyligne, ou la courbe de Bézier échantillonnée en `pas` intervalles
+// (le point d'indice `pas / 2` est celui de mi-paramètre).
+export function pointsDuTrace(entier, pas = 100) {
+  const n = entier.match(/-?\d+(?:\.\d+)?/g).map(Number);
+  if (!entier.includes("C")) return Array.from({ length: n.length / 2 }, (_, i) => ({ x: n[2 * i], y: n[2 * i + 1] }));
+  const points = [];
+  for (let i = 0; i <= pas; i++) {
+    const u = i / pas;
+    const k = 1 - u;
+    const c = [k * k * k, 3 * k * k * u, 3 * k * u * u, u * u * u];
+    points.push({ x: c[0] * n[0] + c[1] * n[2] + c[2] * n[4] + c[3] * n[6], y: c[0] * n[1] + c[1] * n[3] + c[2] * n[5] + c[3] * n[7] });
+  }
+  return points;
 }
 
 // Point à mi-longueur du tracé complet d'un lien (décalage de 4 px compris) : le tracé droit ou coudé est
 // une polyligne, la courbe de Bézier est échantillonnée finement.
 export function milieuTrace(doc, lien) {
-  const entier = geometrieLien(doc, lien, 1).entier;
-  const nombres = entier.match(/-?\d+(?:\.\d+)?/g).map(Number);
-  const points = [];
-  if (entier.includes("C")) {
-    const [x0, y0, x1, y1, x2, y2, x3, y3] = nombres;
-    for (let i = 0; i <= 200; i++) {
-      const u = i / 200;
-      const k = 1 - u;
-      const a = k * k * k;
-      const b = 3 * k * k * u;
-      const c = 3 * k * u * u;
-      const d = u * u * u;
-      points.push({ x: a * x0 + b * x1 + c * x2 + d * x3, y: a * y0 + b * y1 + c * y2 + d * y3 });
-    }
-  } else {
-    for (let i = 0; i < nombres.length; i += 2) points.push({ x: nombres[i], y: nombres[i + 1] });
-  }
+  const points = pointsDuTrace(geometrieLien(doc, lien, 1).entier, 200);
   const longueurs = points.slice(1).map((p, i) => Math.hypot(p.x - points[i].x, p.y - points[i].y));
   let reste = longueurs.reduce((a, b) => a + b, 0) / 2;
   for (let i = 0; i < longueurs.length; i++) {

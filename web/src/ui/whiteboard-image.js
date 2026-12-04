@@ -1,6 +1,6 @@
 import { lireJdiag } from "../jdiag.js";
 import { dessinBoite, dessinFleche, dessinLien, svg } from "./tableau-dessin.js";
-import { geometrieLien, trace } from "./tableau-calculs.js";
+import { geometrieLien, pointsDuTrace, trace } from "./tableau-calculs.js";
 import { rendreZone } from "./tableau-texte.js";
 
 // Dessin d'un whiteboard en image, pour l'aperçu, le mode hybride et le PDF (REQ-179, DEC-117) : le SVG de l'onglet
@@ -10,20 +10,6 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const PROPRIETES = ["fill", "fill-opacity", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "opacity", "color", "font-family", "font-size", "font-weight", "font-style", "line-height", "text-decoration-line", "text-align"];
 const PROPRIETES_HTML = ["display", "flex-direction", "justify-content", "align-items", "box-sizing", "padding", "white-space", "overflow-wrap", "overflow", "border-radius", "background-color", "width", "height"];
 const SANS_VALEUR = new Set(["", "auto", "normal"]);
-
-// Points d'un tracé `entier` (chemin SVG) : ceux d'une polyligne, ou la courbe de Bézier échantillonnée.
-function pointsDuTrace(entier) {
-  const n = entier.match(/-?\d+(?:\.\d+)?/g).map(Number);
-  if (!entier.includes("C")) return Array.from({ length: n.length / 2 }, (_, i) => ({ x: n[2 * i], y: n[2 * i + 1] }));
-  const points = [];
-  for (let i = 0; i <= 100; i++) {
-    const u = i / 100;
-    const k = 1 - u;
-    const c = [k * k * k, 3 * k * k * u, 3 * k * u * u, u * u * u];
-    points.push({ x: c[0] * n[0] + c[1] * n[2] + c[2] * n[4] + c[3] * n[6], y: c[0] * n[1] + c[1] * n[3] + c[2] * n[5] + c[3] * n[7] });
-  }
-  return points;
-}
 
 // Rectangle de tous les objets : boîtes, et tous les points du tracé des liens et des flèches libres, pointes comprises.
 function cadre(doc) {
