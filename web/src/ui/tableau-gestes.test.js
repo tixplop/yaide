@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ecrireJdiag } from "../jdiag.js";
 import { tableau } from "./tableau.js";
 
 const css = readFileSync("web/src/ui/composants.css", "utf8");
@@ -30,6 +31,7 @@ beforeEach(() => {
 afterEach(() => {
   t?.detruire();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const surface = () => t.element.querySelector("[role=application]");
@@ -449,4 +451,187 @@ test("REQ130_AC9_boite_choisie_poignee_de_taille_et_cinq_connecteurs", () => {
   survol(150, 140);
   expect(poignee("taille")).not.toBeNull();
   expect(connecteursDe("b1")).toHaveLength(5);
+});
+
+// ---- REQ-135 : points de passage d'un lien coudé (P-201, DEC-147) ----
+const DETOUR = () => ({
+  version: 1,
+  boxes: [
+    { id: "b1", x: 0, y: 0, width: 160, height: 80, text: "" },
+    { id: "b2", x: 480, y: 0, width: 160, height: 80, text: "" },
+    { id: "b3", x: 240, y: -40, width: 160, height: 240, text: "" },
+  ],
+  links: [{ id: "l1", from: "b1", to: "b2", fromSide: "top", toSide: "top", route: "orthogonal", points: [[80, -56], [560, -56]], text: "direct" }],
+});
+const ctrlKey = (key) => surface().dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true }));
+const barreOutils = (nom) => [...t.element.querySelectorAll("[role=toolbar] button")].find((b) => b.getAttribute("aria-label") === nom);
+
+test("REQ135_AC8_une_boite_seule_deplacee_ou_redimensionnee_ou_tracé_droit_retire_les_points_en_un_pas_et_ctrl_z_les_rend", () => {
+  monter(DETOUR());
+  glisser(obj("b1").querySelector("rect"), [80, 40], [80, 140]);
+  expect(dernier().links[0].points).toBeUndefined();
+  expect(dernier().links[0]).toMatchObject({ route: "orthogonal", fromSide: "top" });
+  expect(dernier().boxes[0].y).toBe(100);
+  expect(changements.every((d) => d.links[0].points === undefined)).toBe(true);
+  ctrlKey("z");
+  expect(dernier().links[0].points).toEqual([[80, -56], [560, -56]]);
+  expect(dernier().boxes[0].y).toBe(0);
+  t.detruire();
+  // taille changée
+  monter(DETOUR());
+  clic(obj("b1").querySelector("rect"));
+  survol(158, 78);
+  glisser(poignee("taille"), [158, 78], [198, 98]);
+  expect(boite(dernier(), "b1")).toMatchObject({ width: 200, height: 100 });
+  expect(dernier().links[0].points).toBeUndefined();
+  ctrlKey("z");
+  expect(dernier().links[0].points).toEqual([[80, -56], [560, -56]]);
+  t.detruire();
+  // tracé « Droit » choisi
+  monter(DETOUR());
+  clic(obj("l1").querySelector(".prise"));
+  barreOutils("Droit").click();
+  expect(dernier().links[0].points).toBeUndefined();
+  expect(dernier().links[0].route).toBe("direct");
+  ctrlKey("z");
+  expect(dernier().links[0]).toMatchObject({ route: "orthogonal", points: [[80, -56], [560, -56]] });
+});
+
+test("REQ135_AC9_deux_boites_deplacees_ensemble_decalent_les_points_et_la_copie_les_decale_comme_les_boites", () => {
+  monter(DETOUR());
+  ctrlKey("a");
+  glisser(obj("b1").querySelector("rect"), [80, 40], [120, 40]);
+  expect(dernier().boxes.map((b) => b.x)).toEqual([40, 520, 280]);
+  expect(dernier().links[0].points).toEqual([[120, -56], [600, -56]]);
+  expect(ecrireJdiag(dernier())).toContain('"points": [[120, -56], [600, -56]]');
+  ctrlKey("z");
+  expect(dernier().links[0].points).toEqual([[80, -56], [560, -56]]);
+  t.detruire();
+  monter(DETOUR());
+  ctrlKey("a");
+  ctrlKey("c");
+  ctrlKey("v");
+  surface().dispatchEvent(new Event("paste", { bubbles: true, cancelable: true }));
+  const copie = dernier().links.at(-1);
+  expect(dernier().links).toHaveLength(2);
+  expect(copie.points).toEqual([[100, -36], [580, -36]]);
+  expect(dernier().links[0].points).toEqual([[80, -56], [560, -56]]);
+});
+
+test("REQ135_AC10_lien_choisi_en_accent_deux_poignees_coude_presse_clic_sur_la_droite_choisit_b3_puis_b2_glissee_seule_sans_detour_ni_toast", () => {
+  monter(DETOUR());
+  const prise = obj("l1").querySelector(".prise");
+  prise.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 200, clientY: -56 }));
+  expect(obj("l1").classList.contains("choisie")).toBe(true);
+  expect(css).toMatch(/\.ya-tableau :is\(\.lien, \.fleche\)\.choisie \.trait \{[^}]*stroke: var\(--accent-fg\); stroke-width: max\(2px, var\(--e\)\)/);
+  expect(css).toMatch(/\.ya-tableau :is\(\.lien, \.fleche\)\.choisie \.pointe \{[^}]*fill: var\(--accent-fg\)/);
+  expect(obj("l1").querySelectorAll("path.trait")).toHaveLength(1);
+  expect(obj("l1").querySelectorAll("polygon.pointe")).toHaveLength(1);
+  const poignees = [...t.element.querySelectorAll("[data-poignee]")];
+  expect(poignees.map((r) => r.getAttribute("data-poignee"))).toEqual(["depart", "arrivee"]);
+  expect(poignees.map((r) => [Number(r.getAttribute("x")) + 8, Number(r.getAttribute("y")) + 8])).toEqual([[80, 0], [560, 0]]);
+  expect(barreOutils("Coudé").getAttribute("aria-pressed")).toBe("true");
+  clic(obj("b3").querySelector("rect"));
+  expect(obj("b3").classList.contains("choisie")).toBe(true);
+  expect(obj("l1").classList.contains("choisie")).toBe(false);
+  t.detruire();
+  monter(DETOUR());
+  glisser(obj("b2").querySelector("rect"), [560, 40], [560, 80]);
+  expect(dernier().links[0].points).toBeUndefined();
+  const traits = [...obj("l1").querySelectorAll("path")].filter((p) => p.getAttribute("class") !== "prise");
+  expect(traits).toHaveLength(1);
+  expect(traits[0].getAttribute("d")).not.toContain("-56");
+  expect(document.querySelector(".ya-toast")).toBeNull();
+});
+
+// ---- REQ-242, REQ-243 : le texte rendu par le serveur est appliqué tel quel (sortie réelle de router_texte et de reorganiser_texte) ----
+const ROUTE_242 = `{
+  "version": 1,
+  "boxes": [
+    {"id": "b1", "x": 0, "y": 0, "width": 160, "height": 80, "text": "A"},
+    {"id": "b2", "x": 480, "y": 0, "width": 160, "height": 80, "text": "B"},
+    {"id": "b3", "x": 240, "y": -40, "width": 160, "height": 240, "text": "C"}
+  ],
+  "links": [
+    {"id": "l1", "from": "b1", "to": "b2", "fromSide": "right", "toSide": "left", "route": "orthogonal", "points": [[224, 40], [224, -56], [464, -56], [464, 40]], "text": "direct"}
+  ]
+}
+`;
+const ARRANGE_243 = `{
+  "version": 1,
+  "boxes": [
+    {"id": "b1", "x": 0, "y": 320, "width": 160, "height": 80, "text": "Livraison"},
+    {"id": "b2", "x": 0, "y": 0, "width": 160, "height": 80, "text": "Commande"},
+    {"id": "b3", "x": 40, "y": 160, "width": 160, "height": 80, "text": "Paiement"}
+  ],
+  "links": [
+    {"id": "l1", "from": "b2", "to": "b3"},
+    {"id": "l2", "from": "b3", "to": "b1"},
+    {"id": "l3", "from": "b2", "to": "b1", "fromSide": "left", "toSide": "left", "route": "orthogonal"}
+  ]
+}
+`;
+const serveurDispose = (texte, liens, boites = 0) =>
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ texte, liens, boites }) })));
+const statut = () => t.element.querySelector("[role=status]").textContent;
+const attendreStatut = () => vi.waitFor(() => expect(statut()).not.toBe(""));
+
+test("REQ242_AC16_le_texte_du_serveur_est_applique_tel_quel_status_dit_un_lien_route_et_la_vue_ne_bouge_pas", async () => {
+  const doc = DETOUR();
+  doc.links = [{ id: "l1", from: "b1", to: "b2", text: "direct" }];
+  monter(doc);
+  serveurDispose(ROUTE_242, 1);
+  await t.disposer("liens");
+  await attendreStatut();
+  expect(statut()).toBe("1 lien routé.");
+  expect(document.querySelector(".ya-toast")).toBeNull();
+  expect(vues).toEqual([]);
+  expect(ecrireJdiag(dernier())).toBe(ROUTE_242);
+  expect(dernier().links[0].points).toEqual([[224, 40], [224, -56], [464, -56], [464, 40]]);
+  const traits = [...obj("l1").querySelectorAll("path")].filter((p) => p.getAttribute("class") !== "prise");
+  expect(traits[0].getAttribute("d")).toContain("-56");
+  const fo = obj("l1").querySelector("foreignObject");
+  expect(Number(fo.getAttribute("x")) + Number(fo.getAttribute("width")) / 2).toBe(320);
+  expect(Number(fo.getAttribute("y")) + Number(fo.getAttribute("height")) / 2).toBe(-56);
+  expect(changements).toHaveLength(1);
+});
+
+test("REQ243_AC10_la_reorganisation_applique_le_texte_tel_quel_un_pas_ctrl_z_rend_l_avant_et_les_points_du_serveur_ne_sont_pas_ajustes", async () => {
+  const doc = {
+    version: 1,
+    boxes: [
+      { id: "b1", x: 300, y: 0, width: 160, height: 80, text: "Livraison" },
+      { id: "b2", x: 0, y: 200, width: 160, height: 80, text: "Commande" },
+      { id: "b3", x: 300, y: 400, width: 160, height: 80, text: "Paiement" },
+    ],
+    links: [{ id: "l1", from: "b2", to: "b3" }, { id: "l2", from: "b3", to: "b1" }, { id: "l3", from: "b2", to: "b1" }],
+  };
+  monter(doc);
+  const avant = ecrireJdiag(doc);
+  serveurDispose(ARRANGE_243, 3, 3);
+  await t.disposer("boites");
+  await attendreStatut();
+  expect(statut()).toBe("3 boîtes réorganisées, 3 liens routés.");
+  expect(document.querySelector(".ya-toast")).toBeNull();
+  expect(ecrireJdiag(dernier())).toBe(ARRANGE_243);
+  expect(changements).toHaveLength(1);
+  const [vx, vy, largeur, hauteur] = surface().querySelector("svg").getAttribute("viewBox").split(" ").map(Number);
+  for (const b of dernier().boxes) {
+    expect(b.x).toBeGreaterThanOrEqual(vx);
+    expect(b.x + b.width).toBeLessThanOrEqual(vx + largeur);
+    expect(b.y).toBeGreaterThanOrEqual(vy);
+    expect(b.y + b.height).toBeLessThanOrEqual(vy + hauteur);
+  }
+  ctrlKey("z");
+  expect(ecrireJdiag(dernier())).toBe(avant);
+});
+
+test("REQ243_AC10_les_points_rendus_par_le_serveur_restent_tels_quels_meme_si_les_boites_ont_bouge", async () => {
+  monter(DETOUR());
+  const rendu = { ...DETOUR(), boxes: DETOUR().boxes.map((b) => (b.id === "b1" ? { ...b, y: 100 } : b)) };
+  serveurDispose(ecrireJdiag(rendu), 1, 3);
+  await t.disposer("boites");
+  await attendreStatut();
+  expect(dernier().links[0].points).toEqual([[80, -56], [560, -56]]);
+  expect(dernier().boxes[0].y).toBe(100);
 });

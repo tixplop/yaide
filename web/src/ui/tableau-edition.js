@@ -47,7 +47,9 @@ export function coller(doc, copie, n) {
   for (const l of copie.links) {
     const id = idLibre("l", courant);
     ids.push(id);
-    courant.links.push({ ...structuredClone(l), id, from: nouveaux.get(l.from), to: nouveaux.get(l.to) });
+    const copieLien = { ...structuredClone(l), id, from: nouveaux.get(l.from), to: nouveaux.get(l.to) };
+    if (l.points) copieLien.points = l.points.map(([x, y]) => [x + d, y + d]);
+    courant.links.push(copieLien);
   }
   for (const f of copie.arrows) {
     const id = idLibre("a", courant);
@@ -78,4 +80,32 @@ export function rattacher(doc, idLien, bout, idBoite, cote) {
   const toSide = depart ? coteAutre : cote;
   if (from === lien.from && to === lien.to && fromSide === lien.fromSide && toSide === lien.toSide) return doc;
   return { ...doc, links: doc.links.map((l) => (l.id === idLien ? { ...l, from, to, fromSide, toSide } : l)) };
+}
+
+// Points de passage des liens (REQ-135, DEC-147) : dans `apres`, un lien dont les points n'ont pas changé les garde, décalés,
+// si ses deux boîtes ont bougé du même vecteur sans changer de taille et que ses bouts, côtés et tracé sont les mêmes ;
+// il les garde tels quels si rien n'a bougé ; sinon il les perd. Rend `apres` lui-même s'il n'y a rien à ajuster.
+export function suivrePoints(avant, apres) {
+  if (!avant || !apres || avant === apres || !apres.links.some((l) => l.points)) return apres;
+  const boite = (d, id) => d.boxes.find((b) => b.id === id);
+  let change = false;
+  const links = apres.links.map((l) => {
+    const ancien = avant.links.find((a) => a.id === l.id);
+    if (!l.points || !ancien || JSON.stringify(ancien.points) !== JSON.stringify(l.points)) return l;
+    const memes = ["from", "to", "fromSide", "toSide", "route"].every((k) => ancien[k] === l[k]);
+    const [a1, a2, n1, n2] = [boite(avant, ancien.from), boite(avant, ancien.to), boite(apres, l.from), boite(apres, l.to)];
+    if (memes && a1 && a2 && n1 && n2 && n1.width === a1.width && n1.height === a1.height && n2.width === a2.width && n2.height === a2.height) {
+      const [dx, dy] = [n1.x - a1.x, n1.y - a1.y];
+      if (n2.x - a2.x === dx && n2.y - a2.y === dy) {
+        if (dx === 0 && dy === 0) return l;
+        change = true;
+        return { ...l, points: l.points.map(([x, y]) => [x + dx, y + dy]) };
+      }
+    }
+    change = true;
+    const sans = { ...l };
+    delete sans.points;
+    return sans;
+  });
+  return change ? { ...apres, links } : apres;
 }

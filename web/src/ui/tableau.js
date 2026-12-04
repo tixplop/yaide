@@ -7,7 +7,7 @@ import { versKlaxoon } from "../klaxoon.js";
 import { afficher, retirer } from "./toasts.js";
 import { depuisMermaid } from "../mermaid-jdiag.js";
 import { chargerMermaid } from "./diagramme.js";
-import { auPlan, coller, copier, rattacher } from "./tableau-edition.js";
+import { auPlan, coller, copier, rattacher, suivrePoints } from "./tableau-edition.js";
 import { boiteOutils } from "./tableau-outils.js";
 import { afficherPanneau, chercherTexte, marquerOccurrences, panneauRecherche, texteRemplacant, viderRecherche } from "./panneau-recherche.js";
 import { connecteurProcheAffiche, connecteursAffiches, centrerObjet, connecteurs, dansRectangle, decalageAnneau, estFormePleine, estSymbole, geometrieLien, milieuTrace, pointSurBord, cranVoisin, extremitesFleche, rectangleFleche, toutAfficher as calculerToutAfficher, voirObjet, zoomerAutour } from "./tableau-calculs.js";
@@ -134,7 +134,9 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
   let aRefaire = [];
   let dernierGroupe = null; // le groupe du dernier pas : ses appels suivants le prolongent
   let annonce = null; // { texte, choix } : message de Ctrl+Z / Ctrl+Y dans la zone status
-  const appliquer = (nouveau, groupe = null) => {
+  // `brut` : le texte rendu par le serveur est appliqué tel quel, sans ajuster les points (REQ-242, REQ-243).
+  const appliquer = (nouveau, groupe = null, brut = false) => {
+    if (!brut) nouveau = suivrePoints(doc, nouveau);
     if (groupe === null || groupe !== dernierGroupe) {
       passes.push(doc);
       if (passes.length > 100) passes.shift();
@@ -1413,7 +1415,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       afficher({ texte: boites ? "Rien à changer : les boîtes sont déjà rangées." : "Rien à changer : les liens sont déjà au mieux.", variante: "info" });
       return;
     }
-    appliquer(nouveau);
+    appliquer(nouveau, null, true);
     if (boites) afficherTout();
     else dessiner();
     const liens = pluriel(r.liens, "lien routé", "liens routés");

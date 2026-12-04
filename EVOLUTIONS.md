@@ -126,3 +126,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-583 : Vous supprimez plusieurs fichiers d'un coup après une seule confirmation, et Suppr agit sur l'arbre après un clic.
 - T-587 : Vous routez les liens d'un whiteboard sans bouger les boîtes, ou vous rangez les boîtes pour limiter les croisements.
 - T-589 : « Router les liens » et « Réorganiser les boîtes » écartent les liens des boîtes et les uns des autres, sans les détacher de leurs boîtes.
+- T-592 : « Router les liens » et « Réorganiser les boîtes » font contourner les boîtes aux liens, qui ne passent plus dessus ni dessous.

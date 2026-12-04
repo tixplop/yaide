@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { auPlan, coller, copier, rattacher } from "./tableau-edition.js";
+import { auPlan, coller, copier, rattacher, suivrePoints } from "./tableau-edition.js";
 
 const DOC = () => ({
   version: 1,
@@ -112,4 +112,58 @@ test("REQ130_AC12_rattacher_au_centre_et_lien_sans_cote_l_autre_bout_prend_le_co
   expect(rattacher(doc, "l1", "arrivee", "b2", "center").links[0]).toEqual({ id: "l1", from: "b1", to: "b2", fromSide: "right", toSide: "center" });
   const deux = { ...doc, links: [{ id: "l1", from: "b1", to: "b2", fromSide: "right", toSide: "left" }] };
   expect(rattacher(deux, "l1", "depart", "b1", "center").links[0]).toMatchObject({ fromSide: "center", toSide: "left" });
+});
+
+const AVEC_POINTS = () => ({
+  version: 1,
+  boxes: [
+    { id: "b1", x: 0, y: 0, width: 160, height: 80 },
+    { id: "b2", x: 480, y: 0, width: 160, height: 80 },
+    { id: "b3", x: 0, y: 300, width: 160, height: 80 },
+  ],
+  links: [{ id: "l1", from: "b1", to: "b2", fromSide: "top", toSide: "top", route: "orthogonal", points: [[80, -56], [560, -56]] }],
+});
+const bouge = (doc, id, patch) => ({ ...doc, boxes: doc.boxes.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
+
+test("REQ135_AC9_suivrePoints_decale_les_points_quand_les_deux_boites_bougent_du_meme_vecteur", () => {
+  const avant = AVEC_POINTS();
+  const apres = bouge(bouge(avant, "b1", { x: 40, y: 10 }), "b2", { x: 520, y: 10 });
+  expect(suivrePoints(avant, apres).links[0].points).toEqual([[120, -46], [600, -46]]);
+  expect(suivrePoints(avant, apres).boxes).toBe(apres.boxes);
+});
+
+test("REQ135_AC8_suivrePoints_retire_les_points_dans_tous_les_autres_cas", () => {
+  const avant = AVEC_POINTS();
+  const sans = (apres) => suivrePoints(avant, apres).links[0].points;
+  expect(sans(bouge(avant, "b1", { x: 40 }))).toBeUndefined();
+  expect(sans(bouge(bouge(avant, "b1", { x: 40 }), "b2", { x: 530 }))).toBeUndefined();
+  expect(sans(bouge(avant, "b1", { width: 200 }))).toBeUndefined();
+  expect(sans(bouge(bouge(avant, "b1", { width: 200 }), "b2", { width: 200 }))).toBeUndefined();
+  expect(sans(rattacher(avant, "l1", "arrivee", "b3", "top"))).toBeUndefined();
+  expect(sans(rattacher(avant, "l1", "arrivee", "b2", "left"))).toBeUndefined();
+  expect(sans({ ...avant, links: [{ ...avant.links[0], route: undefined }] })).toBeUndefined();
+  expect(sans({ ...avant, links: [{ ...avant.links[0], toSide: "bottom" }] })).toBeUndefined();
+  expect(sans({ ...avant, boxes: avant.boxes.filter((b) => b.id !== "b2") })).toBeUndefined();
+});
+
+test("REQ135_AC8_suivrePoints_ne_touche_rien_sans_geste_sur_les_boites_ni_pour_des_points_changes_ou_un_lien_nouveau", () => {
+  const avant = AVEC_POINTS();
+  const texte = { ...avant, links: [{ ...avant.links[0], text: "oui" }] };
+  expect(suivrePoints(avant, texte)).toBe(texte);
+  const route = { ...avant, links: [{ ...avant.links[0], points: [[1, 2]] }] };
+  expect(suivrePoints(avant, route)).toBe(route);
+  const neuf = { ...avant, links: [...avant.links, { id: "l2", from: "b1", to: "b3", points: [[5, 5]] }] };
+  expect(suivrePoints(avant, neuf)).toBe(neuf);
+  expect(suivrePoints(avant, avant)).toBe(avant);
+  expect(suivrePoints(null, avant)).toBe(avant);
+  const sansPoints = { ...avant, links: [{ id: "l1", from: "b1", to: "b2" }] };
+  expect(suivrePoints(sansPoints, bouge(sansPoints, "b1", { x: 9 }))).toEqual(bouge(sansPoints, "b1", { x: 9 }));
+});
+
+test("REQ135_AC9_coller_decale_les_points_du_lien_copie_comme_ses_boites", () => {
+  const doc = AVEC_POINTS();
+  const r = coller(doc, copier(doc, ["b1", "b2", "l1"]), 2);
+  expect(r.doc.links[1].points).toEqual([[120, -16], [600, -16]]);
+  expect(r.doc.boxes[3]).toMatchObject({ x: 40, y: 40 });
+  expect(doc.links[0].points).toEqual([[80, -56], [560, -56]]);
 });
