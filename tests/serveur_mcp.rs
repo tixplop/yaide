@@ -1,5 +1,5 @@
 #![allow(non_snake_case)]
-mod commun;
+use crate::commun;
 use commun::mcp::{curl, port_yaide, Client};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};

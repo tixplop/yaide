@@ -1,7 +1,7 @@
 //! Outils `lsp_*` des agents et du serveur MCP (REQ-237, DEC-142) : un faux serveur de langage
 //! partagé avec les pages, interrogé par le serveur MCP de Yaide.
 #![allow(non_snake_case)]
-mod commun;
+use crate::commun;
 use commun::lsp::*;
 use serde_json::{json, Value};
 
