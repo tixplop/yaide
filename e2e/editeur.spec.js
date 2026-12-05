@@ -498,8 +498,8 @@ test("REQ058_AC1_AC2_AC5_AC6_AC8_AC9_AC11_AC12_AC13_AC14_AC15_AC16_AC18_AC19_AC2
     await expect(cadre()).toHaveCSS("background-color", "rgb(255, 255, 255)");
     const style = () => texte.evaluate((e) => JSON.stringify(getComputedStyle(e)));
     const avant = await style();
-    await page.getByRole("button", { name: "Thème clair" }).click();
-    await expect(page.getByRole("button", { name: "Thème clair" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Thème clair", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Thème clair", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(texte).toHaveCSS("color", "rgb(0, 0, 0)");
     await expect(cadre()).toHaveCSS("background-color", "rgb(255, 255, 255)");
     expect(await style()).toBe(avant);

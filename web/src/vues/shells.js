@@ -265,7 +265,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
       surGlisser: (id, ev) => debuterGlisse(id === EST_LOGS ? id : Number(id), ev),
       surMenu: (id, position) => ouvrirMenuOnglet(id === EST_LOGS ? id : Number(id), position),
     });
-    onglet.setAttribute("aria-label", "Shells");
+    (onglet.tablist ?? onglet).setAttribute("aria-label", "Shells");
     entete.replaceChildren(onglet);
     activer(actif);
   }

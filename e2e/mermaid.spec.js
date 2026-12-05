@@ -221,7 +221,7 @@ test("REQ122_AC1_AC2_AC3_AC4_AC6_AC8_AC9_REQ152_AC1_AC3_AC5_AC6_AC8_AC9_AC10_AC1
     const avantEd = await boite(dansEditeur);
     const srcAvant = await dessin.getAttribute("src");
     const srcAvantEd = await dansEditeur.getAttribute("src");
-    await page.getByRole("button", { name: "Thème clair" }).click();
+    await page.getByRole("button", { name: "Thème clair", exact: true }).click();
     expect(await fond(dessin)).toBe(BLANC);
     // AC-152-11 : même chose pour le diagramme de l'éditeur.
     expect(await fond(dansEditeur)).toBe(BLANC);
@@ -233,7 +233,7 @@ test("REQ122_AC1_AC2_AC3_AC4_AC6_AC8_AC9_REQ152_AC1_AC3_AC5_AC6_AC8_AC9_AC10_AC1
     const apres = await boite(dessin);
     proche(apres.w, avant.w);
     proche(apres.h, avant.h);
-    await page.getByRole("button", { name: "Thème clair" }).click();
+    await page.getByRole("button", { name: "Thème clair", exact: true }).click();
 
     // AC-122-3 : « Suite » en moins de 1 s, sans Ctrl+S ; le disque ne change pas (la partie « pendant une coupure » : apercu.test.js, REQ122_AC3_nouveau_dessin_contenant_Suite_pendant_une_coupure_sans_aucune_requete).
     await editeur("architecture.md").click();
@@ -375,7 +375,7 @@ test("REQ123_AC1_AC2_AC4_AC7_AC8_parcours_P091_fichier_mmd", async ({ page }) =>
     const nat = await img.evaluate((i) => i.naturalWidth);
     expect((await boite(img)).w).toBeLessThan(nat);
     await verifier();
-    await page.getByRole("button", { name: "Thème clair" }).click();
+    await page.getByRole("button", { name: "Thème clair", exact: true }).click();
     await verifier();
 
     // AC-123-4 : rien ne s'exécute, aucune requête externe, un clic n'ouvre rien.

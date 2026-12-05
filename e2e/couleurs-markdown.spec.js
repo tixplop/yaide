@@ -100,7 +100,7 @@ test("REQ115_AC2_AC3_AC5_AC6_AC8_parcours_83_couleurs_du_rendu_markdown", async 
     expect(await couleur(pre.locator("span", { hasText: /^fn$/ }))).toBe(motCle);
 
     // Clair : « Titre » brun, le reste comme avant, sans recharger.
-    await page.getByRole("button", { name: "Thème clair" }).click();
+    await page.getByRole("button", { name: "Thème clair", exact: true }).click();
     await expect.poll(() => couleur(l("cm-hy-titre1"))).toBe("rgb(160, 64, 0)");
     expect(await couleurTexte(l("cm-hy-titre1"), "Titre")).toBe("rgb(160, 64, 0)");
     expect(await couleur(apercu.getByRole("heading", { name: "Titre", exact: true }))).toBe("rgb(160, 64, 0)");
@@ -121,7 +121,7 @@ test("REQ115_AC2_AC3_AC5_AC6_AC8_parcours_83_couleurs_du_rendu_markdown", async 
     expect(await couleur(apercu.getByRole("heading", { name: "Section", exact: true }))).toBe(inkClair);
 
     // Retour au sombre : l'orange revient.
-    await page.getByRole("button", { name: "Thème clair" }).click();
+    await page.getByRole("button", { name: "Thème clair", exact: true }).click();
     await expect.poll(() => couleur(l("cm-hy-titre1"))).toBe("rgb(255, 136, 0)");
     // AC-115-12 : curseur sur « # Titre » → « Titre » orange, « # » en --ink-muted.
     await editeur.locator(".cm-line.cm-hy-titre1").click();

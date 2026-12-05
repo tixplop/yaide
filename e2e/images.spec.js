@@ -133,9 +133,9 @@ test("REQ120_AC1_AC4_AC6_AC9_AC11_AC12_parcours_P088_images_du_projet", async ({
     expect(await fond(logo)).toBe(BLANC);
     expect(await fond(zone)).toBe("rgb(31, 31, 31)");
     await expect(logo).toHaveAttribute("draggable", "false");
-    await page.getByRole("button", { name: "Thème clair" }).click();
+    await page.getByRole("button", { name: "Thème clair", exact: true }).click();
     expect(await fond(logo)).toBe(BLANC);
-    await page.getByRole("button", { name: "Thème clair" }).click();
+    await page.getByRole("button", { name: "Thème clair", exact: true }).click();
 
     // AC-120-4 : 16 × 16 à sa taille ; 4000 × 3000 entière, proportions gardées, sans défilement.
     await ouvrirPourEcrire(page, "petite.png");
@@ -258,12 +258,12 @@ test("REQ121_AC2_AC4_AC6_AC8_AC9_parcours_P089_apercu_svg", async ({ page }) => 
     proche(t.y + t.h / 2, ap.y + ap.h / 2);
     expect(await fond(trace)).toBe(BLANC);
     expect(await apercu.evaluate((e) => e.querySelectorAll("a[href],button,input,select,textarea,[tabindex]").length + (e.hasAttribute("tabindex") ? 1 : 0))).toBe(0);
-    await page.getByRole("button", { name: "Thème clair" }).click();
+    await page.getByRole("button", { name: "Thème clair", exact: true }).click();
     expect(await fond(trace)).toBe(BLANC);
     const tc = await boite(trace);
     proche(tc.w, 120);
     proche(tc.h, 120);
-    await page.getByRole("button", { name: "Thème clair" }).click();
+    await page.getByRole("button", { name: "Thème clair", exact: true }).click();
     expect(await pixel()).toEqual([255, 0, 0, 255]);
 
     // AC-121-2 : red → blue, le dessin change en moins de 1 s, sans Ctrl+S ; le disque ne change pas.

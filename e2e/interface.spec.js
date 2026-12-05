@@ -59,7 +59,7 @@ test("REQ028_AC8_AC7_ordre_de_Tab_complet_et_contour_de_focus_a_chaque_arret", a
     expect(contour.some(Boolean), `contour absent à l'arrêt ${i} (${z})`).toBe(true);
     if (z !== zones.at(-1)) zones.push(z);
   }
-  expect(zones).toEqual(["Ouverture rapide", "Guide utilisateur", "Replier le panneau", "Replier les shells", "Thème clair", "Déconnexion", "Arrêter Yaide", "rail", "Nouveau shell", "Réduire le shell", "Fermer le shell", "panneau", "Largeur du panneau", "onglets de fichiers", "éditeur", "Hauteur des shells", "onglets de shells", "terminal"]);
+  expect(zones).toEqual(["Ouverture rapide", "Guide utilisateur", "Replier le panneau", "Replier les shells", "Thème clair", "Déconnexion", "Arrêter Yaide", "rail", "Nouveau shell", "Réduire le shell", "Fermer le shell", "panneau", "Largeur du panneau", "onglets de fichiers", "éditeur", "Hauteur des shells", "onglets de shells", "Thème clair des shells", "terminal"]);
   const contourTerminal = await page.locator(".terminal-zone:visible").evaluate((e) => getComputedStyle(e).outlineStyle);
   expect(contourTerminal).not.toBe("none");
 });
@@ -119,7 +119,7 @@ async function relancerSur(page, dossier, avecShell = false) {
 
 /** Relit dans le thème courant (sombre), puis en clair, et rend le thème comme il était. `lecture(theme)` fait les assertions. */
 async function dansLesDeuxThemes(page, lecture) {
-  const bascule = page.getByRole("button", { name: "Thème clair" });
+  const bascule = page.getByRole("button", { name: "Thème clair", exact: true });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await lecture("dark");
   await bascule.click();
@@ -246,7 +246,7 @@ test("REQ033_AC1_AC8_AC11_AC12_REQ247_AC1_AC3_AC5_fonds_des_zones_icones_des_com
     await expect.poll(() => lire(bouton), { message: `${theme} : couleur` }).toBe(attendu ? t["--accent-fg"] : t["--ink-muted"]);
     expect(await lire(bouton, "backgroundColor"), `${theme} : fond`).toBe(attendu ? t["--accent-soft"] : "rgba(0, 0, 0, 0)");
   };
-  const theme = page.getByRole("button", { name: "Thème clair" });
+  const theme = page.getByRole("button", { name: "Thème clair", exact: true });
   await verifier("dark");
   await presse("dark", theme, false);
   await pullPush("dark");
@@ -501,7 +501,7 @@ test("REQ036_AC3_REQ028_AC9_REQ037_AC4_AC10_AC11_AC12_REQ032_AC6_REQ038_AC2_AC4_
   await test.step("REQ038_AC2_AC4_le_bouton_Theme_clair_change_tout_sans_recharger_et_revient", async () => {
     await page.getByLabel("Éditeur main.rs").focus();
     await page.keyboard.type("// garde");
-    const b = page.getByRole("button", { name: "Thème clair" });
+    const b = page.getByRole("button", { name: "Thème clair", exact: true });
     await expect(b).toHaveAttribute("aria-pressed", "false");
     await b.click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
@@ -632,7 +632,7 @@ test("REQ031_AC1_AC2_AC6_AC8_REQ032_AC13_REQ040_AC13_AC15_AC28_8_AC28_9_AC31_1_c
     // Deux commandes différentes n'ont pas la même icône, sauf les deux « Fermer ».
     const parIcone = new Map();
     // Exception explicite (DEC-026, AC-031-2) : la loupe sert à « Recherche » et à « Ouverture rapide ».
-    const groupe = (nom) => (nom.startsWith("Fermer") ? "Fermer" : nom.startsWith("Indexer") ? "Indexer" : nom === "Ouverture rapide" ? "Recherche" : nom.startsWith("Supprimer") ? "Supprimer" : nom);
+    const groupe = (nom) => (nom.startsWith("Fermer") ? "Fermer" : nom.startsWith("Indexer") ? "Indexer" : nom === "Ouverture rapide" ? "Recherche" : nom.startsWith("Supprimer") ? "Supprimer" : nom.startsWith("Thème clair") ? "Thème clair" : nom);
     for (const c of toutes) parIcone.set(c.icone, new Set([...(parIcone.get(c.icone) ?? []), groupe(c.nom)]));
     for (const [icone, ensemble] of parIcone) expect(ensemble.size, `icône ${icone} : ${[...ensemble]}`).toBe(1);
     // « Fermer le shell » n'a pas l'icône de la fermeture d'un onglet.

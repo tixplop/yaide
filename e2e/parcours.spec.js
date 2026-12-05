@@ -182,7 +182,7 @@ test("REQ038_AC1_AC2_AC3_parcours_10_passer_en_theme_clair", async ({ page }) =>
   await page.keyboard.type("echo resultat_$((6*7))");
   await page.keyboard.press("Enter");
   await expect(ecran(page)).toContainText("resultat_42");
-  const bouton = page.getByRole("button", { name: "Thème clair" });
+  const bouton = page.getByRole("button", { name: "Thème clair", exact: true });
   await expect(bouton).toHaveAttribute("aria-pressed", "false");
   const fonds = () => page.evaluate(() => ({ code: getComputedStyle(document.querySelector(".cm-editor")).backgroundColor, rail: getComputedStyle(document.querySelector(".cadre-rail")).backgroundColor }));
   const sombre = await fonds();
@@ -222,9 +222,9 @@ test("REQ038_AC1_AC2_AC3_parcours_10_passer_en_theme_clair", async ({ page }) =>
   await page.keyboard.press("Enter");
   await expect(page.getByRole("tab", { name: "shell 1" })).toBeVisible();
   // Retour au sombre.
-  await page.getByRole("button", { name: "Thème clair" }).click();
+  await page.getByRole("button", { name: "Thème clair", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.getByRole("button", { name: "Thème clair" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "Thème clair", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator(".cm-editor")).toBeVisible();
   expect(await fonds()).toEqual(sombre);
   await page.mouse.move(0, 400);
@@ -273,7 +273,7 @@ test("REQ042_REQ043_REQ044_parcours_13_relire_un_readme_dans_l_apercu", async ({
   expect(await apercu.evaluate((e) => e.scrollWidth === e.clientWidth)).toBe(true);
   // 5. Thème clair, sans retaper.
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.getByRole("button", { name: "Thème clair" }).click();
+  await page.getByRole("button", { name: "Thème clair", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   expect(await fnRust.evaluate((e) => getComputedStyle(e).color)).not.toBe(sombre);
   // 6. Remplacer inconnu par rs colore le bloc, sans sauvegarder.

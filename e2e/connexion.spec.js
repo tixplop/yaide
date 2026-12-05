@@ -67,7 +67,7 @@ test("REQ004_AC5_AC6_AC7_REQ028_AC9_REQ005_AC3_ecran_de_connexion_puis_mises_en_
     });
     await expect(async () => {
       const commande = await page.locator(".ya-command").boundingBox();
-      const theme = await page.getByRole("button", { name: "Thème clair" }).boundingBox();
+      const theme = await page.getByRole("button", { name: "Thème clair", exact: true }).boundingBox();
       const sortir = await page.getByRole("button", { name: "Déconnexion" }).boundingBox();
       expect(commande.x + commande.width).toBeLessThanOrEqual(theme.x);
       const rail = await page.locator(".cadre-rail").boundingBox();

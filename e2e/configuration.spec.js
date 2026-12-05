@@ -90,7 +90,7 @@ test("REQ116_AC1_AC6_AC7_REQ117_AC5_AC18_parcours_85_86_dialogue_configuration",
     expect(await couleurTexte(titreEditeur)).toBe("rgb(138, 180, 248)");
     await dlg.getByRole("button", { name: "Fermer", exact: true }).click();
     await expect(dlg).toBeHidden();
-    await page.getByRole("button", { name: "Thème clair" }).click();
+    await page.getByRole("button", { name: "Thème clair", exact: true }).click();
     await expect.poll(() => couleur(titreApercu)).toBe("rgb(29, 79, 145)");
     expect(await couleurTexte(titreEditeur)).toBe("rgb(29, 79, 145)");
 

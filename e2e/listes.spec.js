@@ -222,7 +222,7 @@ test("REQ178_AC1_AC3_AC4_AC5_AC6_AC7_AC8_AC10_AC11_parcours_139_listes_imbriquee
     const fond = () => page.evaluate(() => { const s = document.createElement("span"); s.style.backgroundColor = "var(--bg-200)"; document.body.append(s); const v = getComputedStyle(s).backgroundColor; s.remove(); return v; });
     await ouvrir(page, "notes.md", 2);
     for (const [theme, muted, ink] of [["sombre", "rgb(160, 160, 160)", "rgb(204, 204, 204)"], ["clair", "rgb(92, 92, 92)", "rgb(31, 31, 31)"]]) {
-      if (theme === "clair") await page.getByRole("button", { name: "Thème clair" }).click();
+      if (theme === "clair") await page.getByRole("button", { name: "Thème clair", exact: true }).click();
       await expect.poll(async () => (await mesurer(page, "Préparer la version", true)).puce.couleur, theme).toBe(muted);
       const bg = await fond();
       for (const t of ["Préparer la version", "Mettre à jour le changelog", "Relire les entrées de novembre", "Vérifier les liens"]) {
