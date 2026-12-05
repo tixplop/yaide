@@ -133,3 +133,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-602 : Les icônes des rails et de la barre d'état ont chacune leur couleur, pour trouver un bouton d'un coup d'œil.
 - T-606 : Les onglets Claude et les shells ont chacun leur bouton pour passer leur terminal en clair ou en sombre, sans changer le reste de Yaide.
 - T-610 : L'icône de l'onglet prend une couleur propre à chaque projet, que l'on règle dans « Configuration », section « Interface ».
+- T-611 : Le bouton du thème des shells n'apparaît plus sur l'onglet « Logs », qui suit le thème de Yaide.

@@ -592,7 +592,7 @@ test("REQ249_AC3_sans_choix_les_shells_suivent_yaide_et_la_console_des_logs_gard
   sansChoix();
 });
 
-test("REQ249_AC4_AC6_pas_de_bouton_sans_zone_présent_avec_Logs_actif_et_Tab_va_de_Logs_au_bouton_puis_à_Sévérité", async () => {
+test("REQ249_AC4_AC6_AC7_pas_de_bouton_sans_zone_ni_avec_Logs_seul_ni_Logs_actif_Tab_va_de_Logs_à_Sévérité_et_le_bouton_revient_avec_un_shell", async () => {
   sansChoix();
   simulerShells({ ids: [] });
   const { vue } = monter();
@@ -600,16 +600,42 @@ test("REQ249_AC4_AC6_pas_de_bouton_sans_zone_présent_avec_Logs_actif_et_Tab_va_
   expect(boutonThemeShells(vue)).toBeNull();
   boutonLogs(vue).click();
   await vi.waitFor(() => expect(onglets(vue)).toEqual(["Logs"]));
-  const b = boutonThemeShells(vue);
-  expect(b).not.toBeNull();
-  expect(b.getAttribute("aria-pressed")).toBe("false");
-  // Le bouton suit la tablist dans le DOM : arrêt de Tab juste après les onglets.
-  const tablist = vue.querySelector(".shells [role=tablist]") ?? vue.querySelector("[role=tablist]");
-  expect(tablist.parentElement.querySelector(":scope > .onglets-droite")).toBe(b.closest(".onglets-droite"));
-  expect(tablist.nextElementSibling).toBe(b.closest(".onglets-droite"));
+  expect(boutonThemeShells(vue)).toBeNull();
   const severite = vue.querySelector(".ya-journal-severite select");
-  expect(ongletDe(vue, "Logs").compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(b.compareDocumentPosition(severite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(vue.querySelector(".shells-corps").contains(b)).toBe(false);
+  expect(ongletDe(vue, "Logs").compareDocumentPosition(severite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  sansChoix();
+});
+
+test("REQ249_AC7_AC4_shells_en_clair_Logs_actif_retire_le_bouton_du_DOM_et_un_shell_le_ramène_le_même_en_aria_pressed_true", async () => {
+  sansChoix();
+  simulerShells({ ids: [1] });
+  const { vue } = monter();
+  await vi.waitFor(() => expect(onglets(vue)).toEqual(["shell 1"]));
+  const b = boutonThemeShells(vue);
+  const positionBouton = () => {
+    const tablist = vue.querySelector(".ya-term-barre [role=tablist]");
+    expect(boutonThemeShells(vue)).toBe(b);
+    expect(tablist.nextElementSibling).toBe(b.closest(".onglets-droite"));
+    expect(ongletDe(vue, "shell 1").compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(b.compareDocumentPosition(vue.querySelector(".ya-journal-severite select")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(vue.querySelector(".shells-corps").contains(b)).toBe(false);
+  };
+  // La console existe (cachée) dès que « Logs » a été ouvert : « Sévérité » suit alors le bouton avec un shell actif.
+  boutonLogs(vue).click();
+  await vi.waitFor(() => expect(onglets(vue)).toEqual(["shell 1", "Logs"]));
+  ongletDe(vue, "shell 1").click();
+  positionBouton();
+  b.click();
+  expect(b.getAttribute("aria-pressed")).toBe("true");
+  ongletDe(vue, "Logs").click();
+  expect(boutonThemeShells(vue)).toBeNull();
+  expect(vue.contains(b)).toBe(false);
+  const severite = vue.querySelector(".ya-journal-severite select");
+  expect(ongletDe(vue, "Logs").compareDocumentPosition(severite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  ongletDe(vue, "shell 1").click();
+  expect(boutonThemeShells(vue)).toBe(b);
+  expect(b.getAttribute("aria-pressed")).toBe("true");
+  positionBouton();
+  expect(themesShells(vue)).toEqual(["light"]);
   sansChoix();
 });

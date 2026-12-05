@@ -168,6 +168,12 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     actif = id;
     majReduireFermer();
     onglet?.choisir(String(id));
+    // Le bouton du thème des shells n'est dans la barre que pour un shell actif ; c'est le même élément qui revient (REQ-249).
+    const droite = onglet?.querySelector(".onglets-droite");
+    if (droite) {
+      if (id === EST_LOGS) boutonTheme.enveloppe.remove();
+      else if (boutonTheme.enveloppe.parentNode !== droite) droite.append(boutonTheme.enveloppe);
+    }
     for (const s of shells.values()) s.terminal.hidden = s.id !== id;
     const s = shells.get(id);
     if (vueJournal) vueJournal.hidden = id !== EST_LOGS;

@@ -378,11 +378,9 @@ test("REQ248_AC1_AC2_AC5_AC6_REQ249_AC1_AC2_AC3_AC4_AC5_AC6_parcours_209_210_the
   // AC-249-3 et AC-249-6 : shells en clair, « Logs » actif ; console aux couleurs de Yaide, bouton entier et Tab vers « Sévérité ».
   await page.getByRole("button", { name: "Logs" }).click();
   await expect(onglet(page, "Logs")).toHaveAttribute("aria-selected", "true");
-  await expect(themeShells).toBeVisible();
+  await expect(themeShells).toHaveCount(0);
   expect(await couleur(page.locator(".shells-corps .ya-journal"), "backgroundColor")).not.toBe(CLAIR);
   await onglet(page, "Logs").focus();
-  await page.keyboard.press("Tab");
-  await expect(themeShells).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Sévérité")).toBeFocused();
   // 12 shells dans une zone étroite : le bouton reste entier, calé à droite, hors de la partie qui défile.
