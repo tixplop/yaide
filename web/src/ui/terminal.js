@@ -25,8 +25,8 @@ const ANSI = {
 };
 
 // xterm.js ne lit pas les variables CSS : on lui donne leurs valeurs calculées.
-function themeDepuisTokens() {
-  const style = getComputedStyle(document.documentElement);
+function themeDepuisTokens(element = document.documentElement) {
+  const style = getComputedStyle(element);
   const v = (token) => style.getPropertyValue(token).trim();
   const theme = { background: v("--bg-000"), foreground: v("--ink"), cursor: v("--accent-fg"), cursorAccent: v("--bg-000"), selectionBackground: v("--selection") };
   for (const [nom, token] of Object.entries(ANSI)) theme[nom] = v(token);
@@ -37,7 +37,7 @@ const POLICE = '12.5px "JetBrains Mono"';
 
 const CTRL_MAJ_F = (e) => e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "f";
 
-export function terminal({ flux, connecte = true, nom, arrete, surTaille } = {}) {
+export function terminal({ flux, connecte = true, nom, arrete, surTaille, theme } = {}) {
   if (!flux) throw new Error("terminal : flux requis");
   if (!nom) throw new Error("terminal : nom requis");
   const racine = document.createElement("div");
@@ -48,11 +48,36 @@ export function terminal({ flux, connecte = true, nom, arrete, surTaille } = {})
   zone.className = "terminal-zone";
   zone.setAttribute("aria-label", nom);
   racine.append(attente, zone);
+  // Thème propre (REQ-248, REQ-249) : les tokens de la zone sont ceux du thème choisi, `<html>` ne change pas.
+  const poserTheme = (t) => {
+    if (t === "dark" || t === "light") {
+      racine.dataset.theme = t;
+      racine.style.colorScheme = t;
+    } else {
+      delete racine.dataset.theme;
+      racine.style.colorScheme = "";
+    }
+  };
+  if (theme !== undefined && theme !== "dark" && theme !== "light") throw new Error(`terminal : theme inconnu « ${theme} »`);
+  poserTheme(theme);
+  // Avec un thème propre, les valeurs calculées se lisent sur la racine ; à la création elle n'est pas encore dans le document : une sonde de même thème en tient lieu.
+  const themeXterm = () => {
+    if (!racine.dataset.theme) return themeDepuisTokens();
+    if (racine.isConnected) return themeDepuisTokens(racine);
+    const sonde = document.createElement("div");
+    sonde.dataset.theme = racine.dataset.theme;
+    document.body.append(sonde);
+    try {
+      return themeDepuisTokens(sonde);
+    } finally {
+      sonde.remove();
+    }
+  };
 
   const term = new Terminal({
     cursorBlink: false,
     cursorStyle: "block",
-    theme: themeDepuisTokens(),
+    theme: themeXterm(),
     fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim(),
     fontSize: 12.5,
     lineHeight: 1,
@@ -136,11 +161,16 @@ export function terminal({ flux, connecte = true, nom, arrete, surTaille } = {})
     document.fonts.addEventListener?.("loadingdone", policeArrivee);
   }
   const suivreTheme = () => {
-    term.options.theme = themeDepuisTokens();
+    term.options.theme = themeXterm();
   };
   document.addEventListener("yaide-theme", suivreTheme);
 
   racine.term = term;
+  racine.definirTheme = (t) => {
+    if (t !== undefined && t !== "dark" && t !== "light") throw new Error(`terminal : theme inconnu « ${t} »`);
+    poserTheme(t);
+    suivreTheme();
+  };
   racine.ajuster = ajuster;
   // À l'ouverture d'une connexion : le prochain message est l'affichage récent, il ne copie rien.
   racine.attendreRejeu = () => {

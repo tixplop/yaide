@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
-import { changerTheme, changerThemeTableur, themeCourant, themeTableur } from "./theme.js";
+import { changerTheme, changerThemeClaude, changerThemeShells, changerThemeTableur, themeClaude, themeCourant, themeShells, themeTableur, themeWhiteboard } from "./theme.js";
 
 const initial = readFileSync("web/src/theme-initial.js", "utf8");
 const lancerInitial = () => new Function(initial)();
@@ -74,4 +74,41 @@ test("REQ158_AC1_le_choix_du_tableur_est_null_sans_choix_rejette_l_inconnu_et_é
   localStorage.setItem("yaide-theme-tableur", "rose");
   expect(themeTableur()).toBeNull();
   document.removeEventListener("yaide-theme-tableur", recu);
+});
+
+test("REQ248_REQ249_choix_Claude_et_shells_null_sans_choix_distincts_rejettent_l_inconnu_et_émettent", () => {
+  for (const [lire, changer, nom] of [[themeClaude, changerThemeClaude, "claude"], [themeShells, changerThemeShells, "shells"]]) {
+    expect(lire()).toBeNull();
+    expect(() => changer("rose")).toThrow("thème inconnu");
+    expect(lire()).toBeNull();
+    const recu = vi.fn();
+    document.addEventListener(`yaide-theme-${nom}`, recu);
+    changer("light");
+    expect(lire()).toBe("light");
+    expect(localStorage.getItem(`yaide-theme-${nom}`)).toBe("light");
+    expect(recu.mock.calls[0][0].detail).toBe("light");
+    document.removeEventListener(`yaide-theme-${nom}`, recu);
+  }
+  // Les choix sont distincts, et `<html>` ne change pas.
+  expect(themeTableur()).toBeNull();
+  expect(themeWhiteboard()).toBeNull();
+  expect(document.documentElement.getAttribute("data-theme")).toBeNull();
+  localStorage.setItem("yaide-theme-claude", "rose");
+  expect(themeClaude()).toBeNull();
+});
+
+// Luminance relative et rapport de contraste WCAG.
+const lum = (hex) => {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const contraste = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+
+test("REQ248_AC5_REQ249_AC5_le_texte_par_défaut_atteint_4_5_sur_le_fond_dans_les_deux_thèmes", () => {
+  const tokens = readFileSync("web/src/ui/tokens.css", "utf8");
+  for (const [theme, selecteur] of [["sombre", ':root, [data-theme="dark"]'], ["clair", '[data-theme="light"]']]) {
+    const bloc = tokens.slice(tokens.indexOf(selecteur));
+    const val = (nom) => bloc.match(new RegExp(`${nom}:\\s*(#[0-9a-fA-F]{6})`))[1];
+    expect([theme, contraste(val("--ink"), val("--bg-000")) >= 4.5]).toEqual([theme, true]);
+  }
 });

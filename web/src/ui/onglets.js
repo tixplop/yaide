@@ -159,11 +159,18 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
     racine.append(cellule);
     if (o.compteur !== undefined) definirCompteur(o.id, o.compteur);
   }
+  // En `shells`, les actions de droite (REQ-249) sont hors de la tablist, qui défile seule : une barre les contient toutes deux.
+  // `racine` reste la tablist ; `barre` est l'élément rendu (la tablist elle-même sans actions).
+  let barre = racine;
   if (actionsDroite.length) {
     const d = document.createElement("div");
     d.className = "onglets-droite";
     d.append(...actionsDroite);
-    racine.append(d);
+    if (shells) {
+      barre = document.createElement("div");
+      barre.className = "ya-term-barre";
+      barre.append(racine, d);
+    } else racine.append(d);
   }
 
   function choisir(id, notifier = false) {
@@ -230,16 +237,16 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
     const centre = apres ? c.offsetLeft + c.offsetWidth + 2 : c.offsetLeft - 2;
     marque.style.left = `${racine.offsetLeft - racine.scrollLeft + centre - 3}px`;
     marque.style.top = `${racine.offsetTop + c.offsetTop}px`;
-    racine.parentElement.append(marque);
+    barre.parentElement.append(marque);
   };
-  if (shells) racine.addEventListener("scroll", () => marque && racine.parentElement && poserMarque());
+  if (shells) racine.addEventListener("scroll", () => marque && barre.parentElement && poserMarque());
   racine.definirInsertion = (place) => {
     marque?.remove();
     marque = null;
     placeVisee = null;
     if (place === null || place === undefined) return;
     if (!Number.isInteger(place) || place < 0 || place > liste.length) throw new Error(`onglets : insertion entre 0 et ${liste.length} requise`);
-    if (!liste.length || (shells && !racine.parentElement)) return;
+    if (!liste.length || (shells && !barre.parentElement)) return;
     placeVisee = place;
     marque = document.createElement("span");
     marque.className = shells ? "ya-insertion ya-insertion-shells" : "ya-insertion";
@@ -252,5 +259,9 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
   if (avecMenu) racine.addEventListener("pointerdown", () => (cleRecente = false));
   const premier = liste[0]?.id;
   choisir(elements.has(actif) ? actif : premier);
-  return racine;
+  if (barre !== racine) {
+    for (const m of ["choisir", "definirCompteur", "definirCourant", "definirInsertion"]) barre[m] = racine[m];
+    barre.tablist = racine;
+  }
+  return barre;
 }

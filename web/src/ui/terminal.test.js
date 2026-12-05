@@ -352,3 +352,39 @@ test("REQ246_AC4_affichage_recent_ne_copie_rien_puis_la_copie_reprend", async ()
   await ecrire(t, "");
   expect(writeText.mock.calls).toEqual([["neuf"], ["encore"]]);
 });
+
+test("REQ248_AC5_REQ249_AC5_la_zone_porte_data_theme_et_color_scheme_sans_toucher_html", () => {
+  document.documentElement.setAttribute("data-theme", "dark");
+  document.documentElement.style.colorScheme = "dark";
+  const { t } = monter({ theme: "light" });
+  expect(t.dataset.theme).toBe("light");
+  expect(t.style.colorScheme).toBe("light");
+  expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  expect(document.documentElement.style.colorScheme).toBe("dark");
+  t.definirTheme("dark");
+  expect(t.dataset.theme).toBe("dark");
+  expect(t.style.colorScheme).toBe("dark");
+  t.definirTheme(undefined);
+  expect(t.dataset.theme).toBeUndefined();
+  expect(t.style.colorScheme).toBe("");
+  expect(() => t.definirTheme("rose")).toThrow("theme inconnu");
+  expect(() => terminal({ flux: new FauxFlux(), nom: "x", theme: "rose" })).toThrow("theme inconnu");
+  // Sans option, rien ne change.
+  const { t: libre } = monter();
+  expect(libre.dataset.theme).toBeUndefined();
+  expect(libre.style.colorScheme).toBe("");
+  document.documentElement.removeAttribute("data-theme");
+  document.documentElement.style.colorScheme = "";
+});
+
+test("REQ248_AC5_REQ249_AC5_le_theme_xterm_est_lu_sur_la_zone_et_suit_chaque_changement", () => {
+  const { t } = monter({ theme: "light" });
+  t.style.setProperty("--bg-000", "#abcdef");
+  t.style.setProperty("--ink", "#111111");
+  document.dispatchEvent(new CustomEvent("yaide-theme", { detail: "dark" }));
+  expect(t.term.options.theme.background).toBe("#abcdef");
+  expect(t.term.options.theme.foreground).toBe("#111111");
+  t.style.setProperty("--bg-000", "#fedcba");
+  t.definirTheme("dark");
+  expect(t.term.options.theme.background).toBe("#fedcba");
+});

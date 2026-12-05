@@ -965,3 +965,28 @@ test("REQ247_AC2_AC6_AC7_onglet_du_rail_a_sa_teinte_et_un_etat_distinct_au_repos
   expect(forces).toContain(".ya-activity .onglet[aria-selected=\"true\"]");
   expect(forces).toMatch(/\.ya-activity \.onglet\[aria-selected="true"\] \{[^}]*border-left: var\(--trait-fort\) solid Highlight/);
 });
+
+test("REQ249_AC6_actionsDroite_des_shells_hors_de_la_tablist_qui_defile_et_apres_elle_dans_le_DOM", () => {
+  const bouton = Object.assign(document.createElement("button"), { textContent: "Thème" });
+  const r = onglets({ presentation: "shells", actif: "a", actionsDroite: [bouton], onglets: [{ id: "a", libelle: "a" }, { id: "b", libelle: "b" }] });
+  const tablist = r.tablist;
+  expect(tablist.getAttribute("role")).toBe("tablist");
+  expect(tablist.classList.contains("ya-term-tabs")).toBe(true);
+  expect(tablist.contains(bouton)).toBe(false);
+  expect(tablist.querySelectorAll('[role="tab"]')).toHaveLength(2);
+  expect(r.contains(bouton)).toBe(true);
+  expect(bouton.closest(".onglets-droite").previousElementSibling).toBe(tablist);
+  expect(r.lastElementChild).toBe(bouton.closest(".onglets-droite"));
+  // Les méthodes de la barre restent sur l'élément rendu.
+  r.choisir("b");
+  expect(tablist.querySelector('[aria-selected="true"]').textContent).toBe("b");
+  // Fond --bg-000, 8 px du bord, la tablist prend la place qui reste et défile seule.
+  const css = readFileSync("web/src/ui/composants.css", "utf8");
+  expect(css).toMatch(/\.ya-term-barre \{[^}]*padding-right: var\(--space-2\)[^}]*background: var\(--bg-000\)/);
+  expect(css).toMatch(/\.ya-term-barre > \.ya-term-tabs \{[^}]*min-width: 0/);
+  expect(css).toMatch(/\.ya-term-tabs \{[^}]*overflow-x: auto/);
+  // Sans actions, la barre reste la tablist.
+  const seule = onglets({ presentation: "shells", actif: "a", onglets: [{ id: "a", libelle: "a" }] });
+  expect(seule.getAttribute("role")).toBe("tablist");
+  expect(seule.tablist).toBeUndefined();
+});
