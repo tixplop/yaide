@@ -227,14 +227,14 @@ const contraste = (a, b) => {
   return (x + 0.05) / (y + 0.05);
 };
 
-test("REQ248_AC1_AC2_AC5_AC6_parcours_209_210_theme_clair_de_claude", async ({ page }) => {
+test("REQ248_AC1_AC2_AC5_AC6_REQ249_AC1_AC2_AC3_AC4_AC5_AC6_parcours_209_210_theme_clair_de_claude_et_des_shells", async ({ page }) => {
   const dejaLance = temoin();
   yaide = await lancerYaide({ claude: fauxClaude(`if [ -e "${dejaLance}" ]; then echo "Error: Node.js"; exit 1; fi; touch "${dejaLance}"\nexec /bin/sh`) });
   // Chaque terminal Claude noté à son apparition : celui d'après rechargement doit naître clair.
   await page.addInitScript(() => {
     window.__themesNes = [];
     new MutationObserver(() => {
-      for (const t of document.querySelectorAll(".claude > .terminal")) if (!t.__vu) { t.__vu = true; window.__themesNes.push(t.dataset.theme ?? "aucun"); }
+      for (const t of document.querySelectorAll(".claude > .terminal, .shells-corps > .terminal")) if (!t.__vu) { t.__vu = true; window.__themesNes.push(t.dataset.theme ?? "aucun"); }
     }).observe(document, { childList: true, subtree: true });
   });
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -282,23 +282,83 @@ test("REQ248_AC1_AC2_AC5_AC6_parcours_209_210_theme_clair_de_claude", async ({ p
   expect(await couleur(bulle, "backgroundColor")).toBe("rgb(42, 42, 43)");
 
   // AC-248-6 : seul bouton à droite des onglets, contour de focus du thème clair, nom du terminal.
-  await expect(page.locator(".onglets-droite button")).toHaveCount(1);
+  await expect(page.locator(".onglets-droite:not(.ya-term-barre *) button")).toHaveCount(1);
   await saisie(page).focus();
   expect(await couleur(zone, "outlineColor")).toBe("rgb(0, 95, 184)");
   expect(await couleur(zone, "outlineWidth")).toBe("1px");
+
+  // AC-249-1, AC-249-4, AC-249-5 : deux shells, `sleep 300` en cours dans le premier ; un clic les passe en clair, le reste ne bouge pas.
+  const themeShells = page.getByRole("button", { name: "Thème clair des shells" });
+  const zoneShell = (n) => page.locator(`.shells-corps .terminal-zone[aria-label="Shell ${n}"]`);
+  const saisieShell = (n) => zoneShell(n).locator(".xterm-helper-textarea");
+  await expect(themeShells).toHaveCount(0);
+  const ongletsShell = page.getByRole("tab", { name: /^shell \d+$/ });
+  await page.getByRole("button", { name: "Nouveau shell" }).click();
+  await expect(ongletsShell).toHaveCount(1);
+  await page.getByRole("button", { name: "Nouveau shell" }).click();
+  await expect(ongletsShell).toHaveCount(2);
+  const [nom1, nom2] = await ongletsShell.allTextContents();
+  const [n1, n2] = [nom1, nom2].map((n) => Number(n.slice(6)));
+  await onglet(page, nom1).click();
+  await saisieShell(n1).focus();
+  await page.keyboard.type("sleep 300 & echo sp=[$!]; wait");
+  await page.keyboard.press("Enter");
+  await expect(zoneShell(n1)).toContainText(/sp=\[\d+\]/);
+  const sp = (await zoneShell(n1).innerText()).match(/sp=\[(\d+)\]/)[1];
+  await expect(themeShells).toHaveAttribute("aria-pressed", "false");
+  expect(await couleur(zoneShell(n1), "backgroundColor")).toBe(SOMBRE);
+  await themeShells.click();
+  await expect(themeShells).toHaveAttribute("aria-pressed", "true");
+  await expect(themeShells).toBeFocused();
+  for (const n of [n1, n2]) expect(await couleur(zoneShell(n), "backgroundColor")).toBe(CLAIR);
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
+  expect(await couleur(page.locator(".ya-term-barre"), "backgroundColor")).toBe(SOMBRE);
+  expect(await couleur(arbre(page), "backgroundColor")).not.toBe(CLAIR);
+  expect(await couleur(page.locator(".claude:visible .terminal-zone"), "backgroundColor")).toBe(CLAIR);
+  await expect(zoneShell(n1)).toContainText(`sp=[${sp}]`);
+  await onglet(page, nom2).click();
+  await saisieShell(n2).focus();
+  await page.keyboard.type(`kill -0 ${sp} && echo vivant=ok`);
+  await page.keyboard.press("Enter");
+  await expect(zoneShell(n2)).toContainText("vivant=ok");
+  // AC-249-5 : `color-scheme` de la zone et de <html>, contraste, info-bulle sombre.
+  expect(await couleur(zoneShell(n2).locator("xpath=.."), "colorScheme")).toBe("light");
+  const texteShell = await page.locator(".shells-corps .terminal:visible .xterm-rows").evaluate((e) => getComputedStyle(e).color);
+  expect(contraste(texteShell, CLAIR)).toBeGreaterThanOrEqual(4.5);
+  await themeShells.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  const bulleShells = page.getByRole("tooltip");
+  await expect(bulleShells).toHaveText("Thème clair des shells");
+  expect(await couleur(bulleShells, "backgroundColor")).toBe("rgb(42, 42, 43)");
+  // AC-249-4 : le bouton suit les onglets dans l'ordre de Tab, avant le terminal.
+  await onglet(page, nom2).focus();
+  await page.keyboard.press("Tab");
+  await expect(themeShells).toBeFocused();
 
   // AC-248-2 : rechargé, le terminal naît clair, sans passer par le sombre.
   await page.reload();
   await expect(onglet(page, "Claude 1")).toHaveAttribute("aria-selected", "true");
   await expect(theme).toHaveAttribute("aria-pressed", "true");
   expect(await couleur(zone, "backgroundColor")).toBe(CLAIR);
-  expect(await page.evaluate(() => window.__themesNes)).toEqual(["light"]);
+  // AC-249-2 : les shells reviennent en clair, sans passer par le sombre (Claude puis les deux shells).
+  await expect(themeShells).toHaveAttribute("aria-pressed", "true");
+  await expect(zoneShell(n1)).toBeAttached();
+  await expect(zoneShell(n2)).toBeAttached();
+  expect(await page.evaluate(() => window.__themesNes)).toEqual(expect.arrayContaining(["light"]));
+  expect(await page.evaluate(() => window.__themesNes)).not.toContain("aucun");
+  expect(await page.evaluate(() => window.__themesNes)).not.toContain("dark");
+  for (const n of [n1, n2]) expect(await couleur(zoneShell(n), "backgroundColor")).toBe(CLAIR);
   // « Thème clair » de la barre de titre ne change pas le choix.
   await page.getByRole("button", { name: "Thème clair", exact: true }).click();
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("light");
   await expect(theme).toHaveAttribute("aria-pressed", "true");
+  await expect(themeShells).toHaveAttribute("aria-pressed", "true");
   expect(await couleur(zone, "backgroundColor")).toBe(CLAIR);
+  for (const n of [n1, n2]) expect(await couleur(zoneShell(n), "backgroundColor")).toBe(CLAIR);
   await page.getByRole("button", { name: "Thème clair", exact: true }).click();
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
+  for (const n of [n1, n2]) expect(await couleur(zoneShell(n), "backgroundColor")).toBe(CLAIR);
 
   // AC-248-6 : « Claude 2 » s'arrête avec le code 1 : message sur le fond sombre, le bouton reste, pressé.
   await boutonClaude(page).click();
@@ -307,11 +367,51 @@ test("REQ248_AC1_AC2_AC5_AC6_parcours_209_210_theme_clair_de_claude", async ({ p
   await expect(alerte.locator("xpath=ancestor-or-self::*[@data-theme='light']")).toHaveCount(0);
   expect(await couleur(alerte, "colorScheme")).toBe("dark");
   await expect(theme).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".onglets-droite button")).toHaveCount(1);
+  await expect(page.locator(".onglets-droite:not(.ya-term-barre *) button")).toHaveCount(1);
   // Un clic repasse tous les terminaux en sombre.
   await theme.click();
   await expect(theme).toHaveAttribute("aria-pressed", "false");
   expect(await couleur(page.locator(".claude:visible .terminal-zone"), "backgroundColor")).toBe(SOMBRE);
   await onglet(page, "Claude 1").click();
   expect(await couleur(zone, "backgroundColor")).toBe(SOMBRE);
+
+  // AC-249-3 et AC-249-6 : shells en clair, « Logs » actif ; console aux couleurs de Yaide, bouton entier et Tab vers « Sévérité ».
+  await page.getByRole("button", { name: "Logs" }).click();
+  await expect(onglet(page, "Logs")).toHaveAttribute("aria-selected", "true");
+  await expect(themeShells).toBeVisible();
+  expect(await couleur(page.locator(".shells-corps .ya-journal"), "backgroundColor")).not.toBe(CLAIR);
+  await onglet(page, "Logs").focus();
+  await page.keyboard.press("Tab");
+  await expect(themeShells).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("Sévérité")).toBeFocused();
+  // 12 shells dans une zone étroite : le bouton reste entier, calé à droite, hors de la partie qui défile.
+  await onglet(page, nom2).click();
+  for (let i = 3; i <= 12; i++) {
+    await page.getByRole("button", { name: "Nouveau shell" }).click();
+    await expect(ongletsShell).toHaveCount(i);
+  }
+  const liste = page.locator(".ya-term-barre [role=tablist]");
+  const mesures = async () => ({
+    zone: await page.locator(".ya-term-barre").evaluate((e) => e.getBoundingClientRect().toJSON()),
+    bouton: await themeShells.evaluate((e) => e.getBoundingClientRect().toJSON()),
+    liste: await liste.evaluate((e) => ({ ...e.getBoundingClientRect().toJSON(), defile: e.scrollWidth > e.clientWidth })),
+  });
+  const m = await mesures();
+  expect(m.liste.defile).toBe(true);
+  expect(m.bouton.right).toBeLessThanOrEqual(m.zone.right);
+  expect(m.bouton.left).toBeGreaterThanOrEqual(m.liste.right);
+  expect(m.bouton.width).toBe(24);
+  await expect(themeShells).toBeInViewport({ ratio: 1 });
+  // Un shell réduit puis affiché par « Shells réduits » revient en clair, la barre garde le fond de Yaide.
+  await page.getByRole("button", { name: "Réduire le shell" }).click();
+  await page.getByRole("button", { name: "Shells réduits" }).click();
+  await page.getByRole("menuitem").last().click();
+  await expect(page.locator(".shells-corps .terminal:visible .terminal-zone")).toHaveCount(1);
+  expect(await couleur(page.locator(".shells-corps .terminal:visible .terminal-zone"), "backgroundColor")).toBe(CLAIR);
+  expect(await couleur(page.locator(".ya-term-barre"), "backgroundColor")).toBe(SOMBRE);
+  // Un clic repasse tous les shells en sombre.
+  await themeShells.click();
+  await expect(themeShells).toHaveAttribute("aria-pressed", "false");
+  expect(await couleur(page.locator(".shells-corps .terminal:visible .terminal-zone"), "backgroundColor")).toBe(SOMBRE);
 });

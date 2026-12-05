@@ -12,6 +12,7 @@ import { imageDeGlisse, suivreFocusPression } from "./depot-onglets.js";
 import { fermerInfoBulleDans } from "../ui/info-bulle.js";
 import { TYPE_SHELL, onglets } from "../ui/onglets.js";
 import { terminal } from "../ui/terminal.js";
+import { changerThemeShells, themeCourant, themeShells } from "../ui/theme.js";
 
 export const PAUSE_REPRISE = 1000;
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
@@ -214,6 +215,17 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     else if (etaitActif || avaitLeFocus) focaliserActif();
   }
 
+  // « Thème clair des shells » (REQ-249) : un seul bouton, réutilisé à chaque rendu de la barre ; il garde donc le focus au clic.
+  const themeClair = () => (themeShells() ?? themeCourant()) === "light";
+  const boutonTheme = bouton({ icone: "sun", variante: "discret", nomAccessible: "Thème clair des shells", presse: themeClair(), caleeInfoBulle: "droite" });
+  boutonTheme.addEventListener("click", () => changerThemeShells(themeClair() ? "dark" : "light"));
+  const suivreTheme = () => {
+    for (const s of shells.values()) s.terminal.definirTheme(themeShells() ?? undefined);
+    boutonTheme.setAttribute("aria-pressed", String(themeClair()));
+  };
+  document.addEventListener("yaide-theme", suivreTheme);
+  document.addEventListener("yaide-theme-shells", suivreTheme);
+
   function afficher() {
     const vis = visibles();
     const nombreReduits = reduits().length;
@@ -245,6 +257,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     }
     onglet = onglets({
       presentation: "shells",
+      actionsDroite: [boutonTheme.enveloppe],
       onglets: barre().map((k) => (k === EST_LOGS ? { id: EST_LOGS, libelle: nomDe(k), icone: "list", fermable: true } : { id: String(k), libelle: nomDe(k), icone: "terminal", fermable: true })),
       actif: String(actif),
       surChoix: (id) => activer(id === EST_LOGS ? id : Number(id), true),
@@ -500,6 +513,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
       flux: s.flux,
       nom: `Shell ${id}`,
       connecte: false,
+      theme: themeShells() ?? undefined,
       surTaille: (c, l) => s.ws?.readyState === 1 && s.ws.send(`taille ${c} ${l}`),
     });
     shells.set(id, s);
@@ -626,6 +640,8 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
   };
   racine.detruire = () => {
     detruit = true;
+    document.removeEventListener("yaide-theme", suivreTheme);
+    document.removeEventListener("yaide-theme-shells", suivreTheme);
     finirGlisse();
     focusPression.arreter();
     menuReduits?.fermer();

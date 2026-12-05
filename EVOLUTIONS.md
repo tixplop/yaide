@@ -131,3 +131,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-598 : Ce que Claude Code copie (commande /copy, sélection en plein écran) arrive dans le presse-papiers de votre navigateur.
 - T-600 : « Router les liens » et « Réorganiser les boîtes » n'agissent que sur les objets choisis, sans choix sur tout le whiteboard.
 - T-602 : Les icônes des rails et de la barre d'état ont chacune leur couleur, pour trouver un bouton d'un coup d'œil.
+- T-606 : Les onglets Claude et les shells ont chacun leur bouton pour passer leur terminal en clair ou en sombre, sans changer le reste de Yaide.

@@ -511,3 +511,105 @@ test("REQ246_AC4_shells_affichage_recent_ouverture_et_reconnexion_ne_copient_rie
   await ecrit();
   expect(writeText.mock.calls).toEqual([["neuf"], ["suivant"]]);
 });
+
+// ---- T-606 : « Thème clair des shells » (REQ-249) ----
+
+const boutonThemeShells = (vue) => vue.querySelector("button[aria-label='Thème clair des shells']");
+const themesShells = (vue) => [...vue.querySelectorAll(".shells-corps > .terminal")].map((t) => t.dataset.theme ?? "aucun");
+const sansChoix = () => {
+  localStorage.removeItem("yaide-theme-shells");
+  document.documentElement.setAttribute("data-theme", "dark");
+};
+
+test("REQ249_AC1_AC2_AC4_AC5_clic_change_tous_les_shells_reduits_compris_choix_gardé_et_propre", async () => {
+  sansChoix();
+  simulerShells({ ids: [1, 2] });
+  const { vue } = monter();
+  await vi.waitFor(() => expect(onglets(vue)).toEqual(["shell 1", "shell 2"]));
+  const b = boutonThemeShells(vue);
+  expect(b.getAttribute("aria-pressed")).toBe("false");
+  expect(b.querySelector("svg[data-icone=sun]")).not.toBeNull();
+  expect(b.closest(".onglets-droite")).not.toBeNull();
+  expect(themesShells(vue)).toEqual(["aucun", "aucun"]);
+  // Shell 2 réduit avant le clic : il suit aussi.
+  ongletDe(vue, "shell 2").click();
+  bout(vue, "Réduire le shell").click();
+  expect(onglets(vue)).toEqual(["shell 1"]);
+  b.focus();
+  b.click();
+  expect(localStorage.getItem("yaide-theme-shells")).toBe("light");
+  expect(b.getAttribute("aria-pressed")).toBe("true");
+  expect(document.activeElement).toBe(b);
+  expect(boutonThemeShells(vue)).toBe(b);
+  expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+  expect(vue.querySelector(".shells").closest("[data-theme]")).toBe(document.documentElement);
+  // Affiché par « Shells réduits » : en clair.
+  bout(vue, "Shells réduits").click();
+  commandes()[0].click();
+  await vi.waitFor(() => expect(onglets(vue)).toEqual(["shell 1", "shell 2"]));
+  expect(themesShells(vue)).toEqual(["light", "light"]);
+  // Nouveau shell : en clair.
+  bout(vue, "Nouveau shell").click();
+  await vi.waitFor(() => expect(onglets(vue).length).toBe(3));
+  expect(themesShells(vue)).toEqual(["light", "light", "light"]);
+  // « Thème clair » de la barre de titre ne change pas le choix.
+  document.documentElement.setAttribute("data-theme", "light");
+  document.dispatchEvent(new CustomEvent("yaide-theme", { detail: "light" }));
+  expect(themesShells(vue)).toEqual(["light", "light", "light"]);
+  b.click();
+  expect(themesShells(vue)).toEqual(["dark", "dark", "dark"]);
+  expect(b.getAttribute("aria-pressed")).toBe("false");
+  sansChoix();
+});
+
+test("REQ249_AC2_choix_gardé_un_shell_ouvert_après_rechargement_naît_en_clair", async () => {
+  sansChoix();
+  localStorage.setItem("yaide-theme-shells", "light");
+  simulerShells({ ids: [1] });
+  const { vue } = monter();
+  await vi.waitFor(() => expect(onglets(vue)).toEqual(["shell 1"]));
+  expect(themesShells(vue)).toEqual(["light"]);
+  expect(boutonThemeShells(vue).getAttribute("aria-pressed")).toBe("true");
+  sansChoix();
+});
+
+test("REQ249_AC3_sans_choix_les_shells_suivent_yaide_et_la_console_des_logs_garde_le_thème_de_yaide", async () => {
+  sansChoix();
+  document.documentElement.setAttribute("data-theme", "light");
+  simulerShells({ ids: [1] });
+  const { vue } = monter();
+  await vi.waitFor(() => expect(onglets(vue)).toEqual(["shell 1"]));
+  expect(boutonThemeShells(vue).getAttribute("aria-pressed")).toBe("true");
+  document.documentElement.setAttribute("data-theme", "dark");
+  document.dispatchEvent(new CustomEvent("yaide-theme", { detail: "dark" }));
+  expect(boutonThemeShells(vue).getAttribute("aria-pressed")).toBe("false");
+  // Shells en clair, « Logs » actif : la console n'a pas de thème propre.
+  boutonThemeShells(vue).click();
+  boutonLogs(vue).click();
+  await vi.waitFor(() => expect(onglets(vue)).toEqual(["shell 1", "Logs"]));
+  expect(vue.querySelector(".shells-corps > .ya-journal").closest("[data-theme]")).toBe(document.documentElement);
+  expect(vue.querySelector(".shells").closest("[data-theme]")).toBe(document.documentElement);
+  sansChoix();
+});
+
+test("REQ249_AC4_AC6_pas_de_bouton_sans_zone_présent_avec_Logs_actif_et_Tab_va_de_Logs_au_bouton_puis_à_Sévérité", async () => {
+  sansChoix();
+  simulerShells({ ids: [] });
+  const { vue } = monter();
+  await vi.waitFor(() => expect(bout(vue, "Nouveau shell")).not.toBeNull());
+  expect(boutonThemeShells(vue)).toBeNull();
+  boutonLogs(vue).click();
+  await vi.waitFor(() => expect(onglets(vue)).toEqual(["Logs"]));
+  const b = boutonThemeShells(vue);
+  expect(b).not.toBeNull();
+  expect(b.getAttribute("aria-pressed")).toBe("false");
+  // Le bouton suit la tablist dans le DOM : arrêt de Tab juste après les onglets.
+  const tablist = vue.querySelector(".shells [role=tablist]") ?? vue.querySelector("[role=tablist]");
+  expect(tablist.parentElement.querySelector(":scope > .onglets-droite")).toBe(b.closest(".onglets-droite"));
+  expect(tablist.nextElementSibling).toBe(b.closest(".onglets-droite"));
+  const severite = vue.querySelector(".ya-journal-severite select");
+  expect(ongletDe(vue, "Logs").compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(b.compareDocumentPosition(severite) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(vue.querySelector(".shells-corps").contains(b)).toBe(false);
+  sansChoix();
+});

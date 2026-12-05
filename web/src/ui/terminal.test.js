@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { terminal } from "./terminal.js";
 
 const tokens = readFileSync("web/src/ui/tokens.css", "utf8");
@@ -21,9 +21,16 @@ class FauxFlux extends EventTarget {
   }
 }
 
+// Un terminal laissé en place garde son écoute de « yaide-theme » : chaque changement de thème relit alors les styles de tous les précédents (8 s à la fin du fichier).
+const montes = [];
+afterEach(() => {
+  for (const t of montes.splice(0)) t.detruire();
+  document.body.replaceChildren();
+});
 function monter(options = {}) {
   const flux = new FauxFlux();
   const t = terminal({ flux, nom: "Shell 1", ...options });
+  montes.push(t);
   document.body.append(t);
   return { flux, t };
 }
