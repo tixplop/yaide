@@ -1,5 +1,5 @@
 fn main() {
-    println!("cargo:rerun-if-changed=web/dist");
+    println!("cargo:rerun-if-changed=../web/dist");
     for f in [
         "index.html",
         "main.js",
@@ -17,7 +17,7 @@ fn main() {
         "polices/NotoSansSC-Regular.ttf",
         "polices/OFL-NotoSansCJK.txt",
     ] {
-        if !std::path::Path::new("web/dist").join(f).exists() {
+        if !std::path::Path::new("../web/dist").join(f).exists() {
             panic!("web/dist/{f} est absent : lancez d'abord `npm run build`.");
         }
     }

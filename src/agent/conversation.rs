@@ -2646,6 +2646,7 @@ mod tests {
 
     fn faux_mcp() -> String {
         Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
             .join("tests/faux-mcp.mjs")
             .display()
             .to_string()

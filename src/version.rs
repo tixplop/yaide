@@ -4,7 +4,16 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tokio::sync::watch;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+static VERSION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// Donne la version du binaire lancé (lue dans son manifeste) ; sans appel, celle du noyau.
+pub fn definir(v: &'static str) {
+    let _ = VERSION.set(v);
+}
+
+pub fn version() -> &'static str {
+    VERSION.get().copied().unwrap_or(env!("CARGO_PKG_VERSION"))
+}
 const URL_PAR_DEFAUT: &str = "https://github.com/tixplop/yaide/releases/latest";
 pub const PERIODE: Duration = Duration::from_secs(600);
 
@@ -40,7 +49,7 @@ impl Version {
             .lock()
             .unwrap()
             .clone()
-            .filter(|d| plus_recente(d, VERSION))
+            .filter(|d| plus_recente(d, version()))
     }
 
     pub fn etat_maj(&self) -> Maj {
@@ -192,7 +201,7 @@ mod tests {
     fn req092_ac4_derniere_ignore_une_version_non_plus_recente() {
         let v = Version::new();
         assert_eq!(v.derniere(), None);
-        v.garder(VERSION.to_string());
+        v.garder(version().to_string());
         assert_eq!(v.derniere(), None);
         v.garder("999.0.0".to_string());
         assert_eq!(v.derniere(), Some("999.0.0".into()));

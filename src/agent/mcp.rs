@@ -952,6 +952,7 @@ mod tests {
 
     fn faux() -> String {
         Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
             .join("tests/faux-mcp.mjs")
             .display()
             .to_string()

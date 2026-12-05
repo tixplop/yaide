@@ -1381,7 +1381,7 @@ async fn version_etat(State(etat): State<Partage>) -> Response {
     json_rep(
         StatusCode::OK,
         serde_json::json!({
-            "version": version::VERSION,
+            "version": version::version(),
             "derniere": etat.version.derniere(),
             "maj": maj,
             "installee": installee,
@@ -2783,7 +2783,7 @@ pub async fn servir(
         Severite::Information,
         &format!(
             "Yaide v{} démarré sur https://localhost:{port}.",
-            env!("CARGO_PKG_VERSION")
+            version::version()
         ),
     );
     let serveur_mcp = match mcp {

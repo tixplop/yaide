@@ -385,7 +385,9 @@ mod tests {
             std::env::temp_dir().join(format!("yaide-opencode-journal-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dossier);
         std::fs::create_dir_all(&dossier).unwrap();
-        let faux = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/faux-opencode.mjs");
+        let faux = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("tests/faux-opencode.mjs");
         let script = dossier.join("opencode");
         let node = std::env::split_paths(&std::env::var_os("PATH").unwrap())
             .map(|d| d.join("node"))
