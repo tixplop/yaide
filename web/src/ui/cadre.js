@@ -5,6 +5,7 @@ import { message } from "./message.js";
 import { fermerInfoBulleDans, infoBulle } from "./info-bulle.js";
 import { appliquer as borneMouvement, bornesAria, limitesPoignee, partDe, partDepuis } from "../disposition.js";
 import { limites, poignee } from "./poignee.js";
+import { svgIcone } from "../icone-onglet.js";
 
 let compteurTitre = 0;
 
@@ -17,8 +18,20 @@ function zone(balise, classe, contenu) {
 
 const px = (n) => `${Math.round(n)}px`;
 
-/** Symbole yaide en SVG intégré, masqué aux lecteurs d'écran. Couleurs lues dans les tokens. */
-export function symbole(taille) {
+/**
+ * Symbole yaide en SVG intégré, masqué aux lecteurs d'écran. Sans `fond`, couleurs lues dans les tokens ;
+ * avec `fond` (`#rrggbb`, REQ-250), le SVG de l'icône de l'onglet : ce fond, glyphe `#ffffff` dans les deux thèmes.
+ */
+export function symbole(taille, fond) {
+  if (fond) {
+    const modele = document.createElement("template");
+    modele.innerHTML = svgIcone(fond);
+    const svg = modele.content.firstElementChild;
+    svg.setAttribute("width", String(taille));
+    svg.setAttribute("height", String(taille));
+    svg.setAttribute("aria-hidden", "true");
+    return svg;
+  }
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 64 64");
   s.setAttribute("width", String(taille));
@@ -32,7 +45,7 @@ export function symbole(taille) {
 }
 
 /**
- * C-010. `barreTitre` : { projet, chemin, surOuvrir, actions } ; `rail` : { onglets, commandes } ;
+ * C-010. `barreTitre` : { projet, chemin, surOuvrir, fond (couleur du symbole), surAPropos(bouton) (clic sur « À propos de Yaide », REQ-251), actions } ; `rail` : { onglets, commandes } ;
  * `panneau` : { titre, repli (bouton de repli, après le titre), entete (élément fixe sous le titre), corps } ;
  * `barreEtat` : { branche, lien ({ geste, suite } ou rien), position, langage, version, connexion (`connecte` par défaut, ou `deconnecte`), televersement (entier 0 à 100, ou rien : jauge après la branche, REQ-185), logs (`rien` par défaut, `avertissements` ou `erreurs` : bouton « Logs », premier élément, REQ-187 ; `surLogs` : son clic), maj: { etat, derniere, raison }, surMaj, surVersion } (textes, ou rien ; `etat` : aucune, disponible, encours, echec, installee ; `surMaj` : clic sur « Mettre à jour » ; `surVersion(bouton)` : clic sur la version, un bouton, REQ-241) ; `agent` : { titre, repli, corps } (colonne à droite) ; `railDroit` : { commandes, pied } (listes de boutons, dans l'ordre ; `pied`, vide par défaut, au bas du rail après les commandes) ;
  * `tailles` : { panneau, agent, shells } en pixels ; `replis` : { panneau, agent, shells } (faux par défaut, vrai pour l'agent) ;
@@ -55,7 +68,20 @@ export function cadre({ barreTitre = {}, rail = {}, panneau = {}, agent = {}, ra
   ouvrir.append(icone("search", 14), nomProjet);
   ouvrir.addEventListener("click", () => barreTitre.surOuvrir?.());
   infoBulle({ texte: `${barreTitre.chemin ? `${barreTitre.chemin} · ` : ""}Ouverture rapide (Ctrl+P)`, ancre: ouvrir });
-  const gauche = zone("div", "ya-titlebar-symbole", symbole(18));
+  // « À propos de Yaide » (REQ-251) : le symbole yaide est un bouton, toujours là, premier arrêt de Tab.
+  const aPropos = zone("button", "ya-apropos", symbole(18, barreTitre.fond));
+  aPropos.type = "button";
+  aPropos.setAttribute("aria-label", "À propos de Yaide");
+  aPropos.setAttribute("aria-haspopup", "dialog");
+  aPropos.addEventListener("click", () => barreTitre.surAPropos?.(aPropos));
+  infoBulle({ texte: "À propos de Yaide", ancre: aPropos, calee: "gauche" });
+  aPropos.definirOuvert = (oui) => aPropos.toggleAttribute("data-ouvert", Boolean(oui));
+  aPropos.poserFocus = () => {
+    aPropos.classList.add("ya-focus-garde");
+    aPropos.addEventListener("blur", () => aPropos.classList.remove("ya-focus-garde"), { once: true });
+    aPropos.focus();
+  };
+  const gauche = zone("div", "ya-titlebar-symbole", aPropos);
   haut.append(gauche, ouvrir, zone("div", "ya-titlebar-actions", barreTitre.actions));
 
   const nav = zone("nav", "cadre-rail-onglets", rail.onglets);

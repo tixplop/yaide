@@ -1,10 +1,11 @@
 import { bouton } from "./bouton.js";
 import { liste } from "./liste.js";
+import { symbole } from "./cadre.js";
 
 const POSITIONS = ["centre", "milieu", "palette", "reglages", "guide"];
 let compteur = 0;
 
-export function dialogue({ titre, contenu = [], actions = [], focusInitial, position = "centre", sansChamp = false, aide, sections, listeFiltree = false, lecture = false, focusFermeture, surAnnuler }) {
+export function dialogue({ titre, contenu = [], actions = [], focusInitial, position = "centre", sansChamp = false, aide, sections, listeFiltree = false, lecture = false, focusFermeture, apropos, surAnnuler }) {
   if (!titre) throw new Error("dialogue : titre requis");
   if (sansChamp && position !== "palette") throw new Error("dialogue : sansChamp demande la position « palette »");
   if (!focusInitial && !sansChamp) throw new Error("dialogue : focusInitial requis");
@@ -13,12 +14,18 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
   if (listeFiltree && position !== "reglages") throw new Error("dialogue : listeFiltree demande la position « reglages »");
   if (lecture && (position !== "reglages" || contenu.length !== 1 || actions.length !== 1)) throw new Error("dialogue : lecture demande la position « reglages », la zone des versions et « Fermer » seul");
   if (focusFermeture && position !== "milieu") throw new Error("dialogue : focusFermeture demande la position « milieu »");
+  if (apropos && (position !== "milieu" || actions.length !== 1)) throw new Error("dialogue : apropos demande la position « milieu » et « Fermer » seul");
   if (!POSITIONS.includes(position)) throw new Error(`dialogue : position inconnue « ${position} »`);
   if (position === "guide" && (contenu.length !== 2 || actions.length !== 1)) throw new Error("dialogue : guide demande la liste, le texte et « Fermer » seul");
   const el = document.createElement("dialog");
   el.className = { centre: "dialogue", milieu: "dialogue ya-milieu", palette: "dialogue ya-palette", reglages: "dialogue ya-reglages", guide: "dialogue ya-guide" }[position];
   // « Liste filtrée » (REQ-234) : hauteur fixe, la liste défile seule.
   if (listeFiltree) el.classList.add("ya-reglages-liste");
+  // « À propos de Yaide » (REQ-251) : `apropos` est la phrase, cible de `aria-describedby` ; modal, le voile ferme.
+  if (apropos) {
+    el.classList.add("ya-apropos-dialogue");
+    el.setAttribute("aria-modal", "true");
+  }
   // « Lecture » (REQ-241) : la zone des versions, seule à défiler, puis « Fermer ». Tab va de la zone à « Fermer » et revient à la zone.
   if (lecture) {
     el.classList.add("ya-lecture");
@@ -73,6 +80,7 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
     el.append(sections);
   }
   const idAide = `dialogue-${compteur}-aide`;
+  if (apropos) el.setAttribute("aria-describedby", apropos.id || (apropos.id = idAide));
   const poserAide = (a) => {
     if (position === "milieu") a.classList.add("ya-aide-dialogue");
     el.setAttribute("aria-describedby", a.id || (a.id = idAide));
@@ -101,7 +109,7 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
     surAnnuler();
   });
   // Palette sans champ, guide : un clic sur le fond (hors du dialogue) vaut Échap.
-  if (sansChamp || position === "guide" || lecture) {
+  if (sansChamp || position === "guide" || lecture || apropos) {
     el.addEventListener("click", (e) => {
       if (e.target !== el) return;
       const r = el.getBoundingClientRect();
@@ -138,7 +146,7 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
       // Le guide est caché, pas détruit : il rouvre au même chapitre et au même défilement.
       if (position !== "guide") el.remove();
       if (focusFermeture) focusFermeture.focus();
-      else if (rendreFocus && lecture && origine?.poserFocus) origine.poserFocus();
+      else if (rendreFocus && (lecture || apropos) && origine?.poserFocus) origine.poserFocus();
       else if (rendreFocus) origine?.focus?.({ preventScroll: true });
     },
     // Refait le titre et le contenu (confirmation sur plusieurs objets, REQ-010) ; le résultat et les actions restent.
@@ -321,4 +329,25 @@ export function dialogueChoix({ titre, aide, nom, lignes, groupes, selection, su
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) annuler();
   });
   return d;
+}
+
+const PHRASE_APROPOS = "Un éditeur de code, un shell et un suivi Git dans le navigateur, servis par un seul binaire. Rien n'est envoyé vers l'extérieur.";
+
+/**
+ * Contenu du dialogue « À propos de Yaide » (C-007, REQ-251) : la marque (symbole de 48 px au `fond` du projet, « yaide », `version`),
+ * la phrase et le `chemin` du projet, coupé au début par « … ». Rend `{ contenu, phrase }` ; `phrase` est l'option `apropos` de `dialogue`.
+ */
+export function contenuApropos({ fond, version, chemin }) {
+  const texte = (balise, classe, t) => Object.assign(document.createElement(balise), { className: classe, textContent: t });
+  const noms = document.createElement("div");
+  noms.className = "ya-apropos-noms";
+  noms.append(texte("p", "ya-apropos-nom", "yaide"), texte("p", "ya-apropos-version", version));
+  const marque = document.createElement("div");
+  marque.className = "ya-apropos-marque";
+  marque.append(symbole(48, fond), noms);
+  const phrase = texte("p", "ya-apropos-phrase", PHRASE_APROPOS);
+  const lieu = texte("p", "ya-apropos-chemin", "");
+  lieu.title = chemin;
+  lieu.append(Object.assign(document.createElement("bdi"), { textContent: chemin }));
+  return { contenu: [marque, phrase, lieu], phrase };
 }

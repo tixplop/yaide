@@ -317,3 +317,8 @@ test("REQ143_AC5_la_bulle_prend_le_theme_de_la_zone_de_son_ancre_sinon_aucun", (
   vi.advanceTimersByTime(400);
   expect(b2.hasAttribute("data-theme")).toBe(false);
 });
+
+test("REQ251_AC8_placer_calee_a_gauche_bord_gauche_sur_celui_de_l_ancre", () => {
+  const r = { left: 5, top: 4, right: 29, bottom: 28, width: 24, height: 24 };
+  expect(placer(r, bulle, "dessous", fen, "gauche")).toEqual({ left: 5, top: 28 });
+});

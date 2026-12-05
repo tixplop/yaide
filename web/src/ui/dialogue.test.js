@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { beforeAll, expect, test, vi } from "vitest";
 import { bouton } from "./bouton.js";
-import { amenerDansLaVue, dialogue, dialogueChoix, groupe, ligneAdresse, listeElements, zoneVersions } from "./dialogue.js";
+import { amenerDansLaVue, contenuApropos, dialogue, dialogueChoix, groupe, ligneAdresse, listeElements, zoneVersions } from "./dialogue.js";
 import { champ } from "./champ.js";
 import { message } from "./message.js";
 import { indication } from "./indication.js";
@@ -835,4 +835,94 @@ test("REQ010_AC12_refaire_remplace_titre_liste_phrase_et_le_message_erreur_va_en
   ok.focus();
   expect(document.activeElement).toBe(ok);
   d.fermer();
+});
+
+// C-007 « À propos de Yaide » (REQ-251).
+const PHRASE = "Un éditeur de code, un shell et un suivi Git dans le navigateur, servis par un seul binaire. Rien n'est envoyé vers l'extérieur.";
+function monterApropos(opts = {}) {
+  const declencheur = bouton({ libelle: "Ouvrir" });
+  declencheur.poserFocus = vi.fn(() => declencheur.focus());
+  document.body.append(declencheur);
+  declencheur.focus();
+  const { contenu, phrase } = contenuApropos({ fond: "#2e7d32", version: "v0.9.1", chemin: "/home/marie/code/boutique" });
+  const fermer = bouton({ libelle: "Fermer" });
+  const surAnnuler = vi.fn();
+  const d = dialogue({ titre: "À propos de Yaide", position: "milieu", contenu, actions: [fermer], focusInitial: fermer, apropos: phrase, surAnnuler, ...opts });
+  return { d, fermer, surAnnuler, declencheur, phrase };
+}
+
+test("REQ251_AC4_AC6_dialogue_apropos_role_nom_ordre_symbole_phrase_reliee_focus_initial", () => {
+  const { d, fermer, phrase } = monterApropos();
+  d.ouvrir();
+  const el = d.element;
+  expect(el.getAttribute("aria-modal")).toBe("true");
+  const h = el.querySelector("h2");
+  expect(h.textContent).toBe("À propos de Yaide");
+  expect(el.getAttribute("aria-labelledby")).toBe(h.id);
+  expect(el.getAttribute("aria-describedby")).toBe(phrase.id);
+  expect(phrase.textContent).toBe(PHRASE);
+  expect(el.querySelectorAll("button")).toHaveLength(1);
+  expect(el.querySelectorAll("a, input, select, textarea")).toHaveLength(0);
+  expect(document.activeElement).toBe(fermer);
+  const svg = el.querySelector("svg");
+  expect([svg.getAttribute("width"), svg.getAttribute("height"), svg.getAttribute("aria-hidden")]).toEqual(["48", "48", "true"]);
+  expect(svg.querySelector("rect").getAttribute("fill")).toBe("#2e7d32");
+  expect(svg.querySelector("path").getAttribute("stroke")).toBe("#ffffff");
+  const nom = el.querySelector(".ya-apropos-nom");
+  expect(nom.tagName).toBe("P");
+  expect(nom.textContent).toBe("yaide");
+  expect(el.querySelector(".ya-apropos-version").textContent).toBe("v0.9.1");
+  const chemin = el.querySelector(".ya-apropos-chemin");
+  expect(chemin.getAttribute("title")).toBe("/home/marie/code/boutique");
+  expect(chemin.querySelector("bdi").textContent).toBe("/home/marie/code/boutique");
+  // Ordre : titre, marque, phrase, chemin, actions.
+  const ordre = [h, svg, nom, el.querySelector(".ya-apropos-version"), phrase, chemin, fermer];
+  for (let i = 1; i < ordre.length; i++) expect(ordre[i - 1].compareDocumentPosition(ordre[i]) & Node.DOCUMENT_POSITION_FOLLOWING, String(i)).toBeTruthy();
+  d.fermer();
+});
+
+test("REQ251_AC4_Echap_Fermer_et_voile_appellent_surAnnuler_Tab_reste_sur_Fermer", () => {
+  const { d, fermer, surAnnuler, declencheur } = monterApropos();
+  d.ouvrir();
+  const el = d.element;
+  el.dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(surAnnuler).toHaveBeenCalledTimes(1);
+  fermer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  expect(surAnnuler).toHaveBeenCalledTimes(2);
+  el.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: -5, clientY: -5 }));
+  expect(surAnnuler).toHaveBeenCalledTimes(3);
+  for (const shiftKey of [false, true]) {
+    const ev = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+    fermer.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(fermer);
+  }
+  d.fermer();
+  expect(declencheur.poserFocus).toHaveBeenCalled();
+  expect(document.activeElement).toBe(declencheur);
+});
+
+test("REQ251_AC7_focus_visible_de_Fermer_pose_a_l_ouverture", () => {
+  const { d, fermer } = monterApropos();
+  fermer.poserFocus = vi.fn(fermer.poserFocus);
+  d.ouvrir();
+  expect(fermer.poserFocus).toHaveBeenCalled();
+  expect(fermer.classList.contains("ya-focus-garde")).toBe(true);
+  d.fermer();
+});
+
+test("REQ251_AC5_AC9_chemin_coupe_au_debut_par_rtl_et_largeur_du_dialogue", () => {
+  expect(regle(".ya-apropos-chemin")).toMatch(/direction: rtl/);
+  expect(regle(".ya-apropos-chemin")).toMatch(/text-overflow: ellipsis/);
+  expect(regle(".ya-apropos-chemin")).toMatch(/white-space: nowrap/);
+  expect(regle(".dialogue")).toContain("width: var(--largeur-dialogue)");
+  expect(regle(".ya-apropos-nom")).toContain("letter-spacing: -.02em");
+  expect(regle(".ya-titlebar-symbole")).not.toContain("padding");
+});
+
+test("REQ251_AC4_apropos_refuse_une_autre_position_ou_plusieurs_actions", () => {
+  const f = bouton({ libelle: "Fermer" });
+  const phrase = document.createElement("p");
+  expect(() => dialogue({ titre: "t", apropos: phrase, actions: [f], focusInitial: f, surAnnuler() {} })).toThrow(/apropos/);
+  expect(() => dialogue({ titre: "t", position: "milieu", apropos: phrase, actions: [f, bouton({ libelle: "x" })], focusInitial: f, surAnnuler() {} })).toThrow(/apropos/);
 });

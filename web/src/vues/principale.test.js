@@ -20,8 +20,8 @@ test("REQ037_AC2_barre_de_titre_symbole_ouverture_rapide_theme_et_deconnexion", 
   const barre = vue.querySelector("header");
   expect(barre.querySelector("svg[aria-hidden=true]")).not.toBeNull();
   const noms = [...barre.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
-  expect(noms).toEqual(["Ouverture rapide", "Guide utilisateur", "Replier le panneau", "Replier les shells", "Thème clair", "Déconnexion", "Arrêter Yaide"]);
-  expect(barre.querySelector("button").textContent).toBe("projet");
+  expect(noms).toEqual(["À propos de Yaide", "Ouverture rapide", "Guide utilisateur", "Replier le panneau", "Replier les shells", "Thème clair", "Déconnexion", "Arrêter Yaide"]);
+  expect(barre.querySelector("[aria-label='Ouverture rapide']").textContent).toBe("projet");
   expect(barre.textContent).toBe("projet");
   expect(barre.querySelector("[aria-label=Déconnexion]").textContent).toBe("");
   expect(barre.querySelector("nav, [role=menubar]")).toBeNull();

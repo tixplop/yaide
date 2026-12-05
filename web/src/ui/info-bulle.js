@@ -18,7 +18,8 @@ function ecouterDocument() {
 }
 
 // Position (coin haut gauche) d'une bulle autour d'une ancre, retournée puis bornée pour rester dans la fenêtre.
-// `calee` « droite » (version de la barre d'état, REQ-241) : le bord droit de la bulle sur celui de l'ancre, pour « dessus » et « dessous ».
+// `calee` « droite » (version de la barre d'état, REQ-241) : le bord droit de la bulle sur celui de l'ancre, pour « dessus » et « dessous » ;
+// « gauche » (« À propos de Yaide », REQ-251) : le bord gauche sur celui de l'ancre.
 export function placer(a, b, position, fenetre, calee) {
   let left;
   let top;
@@ -29,7 +30,7 @@ export function placer(a, b, position, fenetre, calee) {
     if (position === "gauche" && left < 0) left = a.right;
     top = a.top + a.height / 2 - b.hauteur / 2;
   } else {
-    left = calee === "droite" ? a.right - b.largeur : centreX;
+    left = calee === "droite" ? a.right - b.largeur : calee === "gauche" ? a.left : centreX;
     top = position === "dessus" ? a.top - b.hauteur : a.bottom;
     if (position === "dessous" && top + b.hauteur > fenetre.hauteur) top = a.top - b.hauteur;
     if (position === "dessus" && top < 0) top = a.bottom;

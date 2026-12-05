@@ -384,6 +384,14 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-milieu .dialogue-titre { margin: 0; }
 .ya-milieu .ya-aide-dialogue { margin: var(--space-1) 0 0; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
 .ya-milieu .dialogue-actions { margin-top: var(--space-4); }
+/* « À propos de Yaide » (REQ-251) : texte à lire, sans aide ni champ ; le chemin se coupe au début par « … ». */
+.ya-apropos-dialogue .dialogue-contenu { margin-top: var(--space-4); gap: 0; }
+.ya-apropos-marque { display: flex; align-items: center; gap: var(--space-3); }
+.ya-apropos-marque svg { flex: none; }
+.ya-apropos-nom { margin: 0; font: 600 28px/32px var(--font-mono); letter-spacing: -.02em; color: var(--ink); }
+.ya-apropos-version { margin: 0; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
+.ya-apropos-phrase { margin: var(--space-4) 0 0; font: 13px/20px var(--font-sans); color: var(--ink); }
+.ya-apropos-chemin { margin: var(--space-3) 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; font: var(--texte-petit) var(--font-mono); color: var(--ink-muted); }
 /* V-018 : la case d'une carte, sous le titre du dialogue. */
 .ya-dialogue-carte .ya-aide-dialogue { margin: var(--space-1) 0 var(--space-3); font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
 /* Palette : ancrée 4 px sous la barre de titre, centrée, sans titre visible. */
@@ -495,7 +503,13 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .cadre.cadre-sans-rail-droit.cadre-panneau-replie.cadre-agent-replie { grid-template-columns: var(--size-activity) 0 0 minmax(0, 1fr) 0 0 0; }
 .cadre-panneau[hidden], .cadre-agent[hidden], .poignee-vertical[hidden] { display: none; }
 .ya-titlebar { grid-column: 1 / -1; box-sizing: border-box; display: grid; grid-template-columns: minmax(var(--largeur-actions-titre), 1fr) minmax(240px, 560px) minmax(var(--largeur-actions-titre), 1fr); align-items: center; gap: var(--space-3); padding: 0 var(--space-2); background: var(--bg-000); border-bottom: var(--trait) solid var(--line); font-size: 13px; color: var(--ink-muted); }
-.ya-titlebar-symbole { display: flex; align-items: center; padding-left: var(--space-1); }
+.ya-titlebar-symbole { display: flex; align-items: center; }
+/* « À propos de Yaide » (REQ-251) : le symbole reste à 8 px du bord de la fenêtre ; le symbole ne change jamais de couleur avec l'état. */
+.ya-apropos { box-sizing: border-box; width: 24px; height: 24px; margin-inline-start: -3px; padding: 0; display: inline-grid; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
+.ya-apropos:hover, .ya-apropos:active, .ya-apropos[data-ouvert] { background: var(--bg-400); }
+.ya-apropos:active { box-shadow: inset 0 0 0 1px var(--ink); }
+.ya-apropos:focus-visible, .ya-apropos.ya-focus-garde { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
+.ya-apropos svg { display: block; }
 .ya-titlebar-actions { display: flex; justify-content: flex-end; gap: 2px; }
 .ya-command { box-sizing: border-box; height: 24px; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; padding: 0 var(--space-2); border-radius: var(--radius-md); border: var(--trait) solid var(--line); background: var(--bg-100); color: var(--ink-muted); font: inherit; font-size: 12px; cursor: pointer; }
 .ya-command:hover { background: var(--bg-300); border-color: var(--line-strong); }

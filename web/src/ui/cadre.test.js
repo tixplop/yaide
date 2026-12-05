@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
-import { cadre } from "./cadre.js";
+import { cadre, symbole } from "./cadre.js";
 import { bouton } from "./bouton.js";
 import { onglets } from "./onglets.js";
 import { infoBulle } from "./info-bulle.js";
@@ -1385,4 +1385,109 @@ test("REQ247_AC3_AC6_AC7_branche_lien_et_logs_de_la_barre_d_etat_ont_leur_teinte
   expect(forces).toContain('.ya-logs[data-etat="rien"]');
   expect(forces).toMatch(/\.ya-activity \.onglet\[aria-selected="true"\] \{[^}]*border-left: var\(--trait-fort\) solid/);
   expect(forces).toMatch(/\.cadre-rail-droit \.ya-icon-btn\[data-actif\] \{[^}]*border-right: var\(--trait-fort\) solid/);
+});
+
+// REQ-250, REQ-251 : le symbole yaide à fond donné et le bouton « À propos de Yaide » de la barre de titre.
+const aPropos = (c) => c.querySelector('.ya-titlebar button[aria-label="À propos de Yaide"]');
+
+test("REQ250_AC11_symbole_de_la_barre_de_titre_au_fond_du_projet_glyphe_blanc_dans_les_deux_themes", () => {
+  const c = cadre({ barreTitre: { projet: "p", fond: "#2e7d32", surAPropos() {} } });
+  document.body.append(c);
+  const svg = aPropos(c).querySelector("svg");
+  const verifier = () => {
+    expect(svg.querySelector("rect").getAttribute("fill")).toBe("#2e7d32");
+    expect(svg.querySelector("path").getAttribute("stroke")).toBe("#ffffff");
+    expect(svg.querySelector("circle").getAttribute("fill")).toBe("#ffffff");
+  };
+  verifier();
+  document.documentElement.dataset.theme = "light";
+  verifier();
+  delete document.documentElement.dataset.theme;
+  // Sans fond : le symbole de la connexion garde les tokens.
+  const s = symbole(40);
+  expect(s.querySelector("rect").getAttribute("style")).toContain("var(--accent)");
+  expect(s.querySelector("rect").hasAttribute("fill")).toBe(false);
+  expect(s.getAttribute("width")).toBe("40");
+  c.remove();
+});
+
+test("REQ250_AC12_symbole_18_sur_18_dont_le_fill_ne_bouge_pas", () => {
+  const c = cadre({ barreTitre: { projet: "p", fond: "#1f9391", surAPropos() {} } });
+  document.body.append(c);
+  const b = aPropos(c);
+  const svg = b.querySelector("svg");
+  expect(svg.getAttribute("viewBox")).toBe("0 0 64 64");
+  expect([svg.getAttribute("width"), svg.getAttribute("height")]).toEqual(["18", "18"]);
+  expect(svg.getAttribute("aria-hidden")).toBe("true");
+  expect(svg.querySelector("rect").getAttribute("rx")).toBe("14");
+  const fill = () => svg.querySelector("rect").getAttribute("fill");
+  b.dispatchEvent(new Event("pointerenter"));
+  b.focus();
+  b.definirOuvert(true);
+  document.documentElement.dataset.theme = "light";
+  expect(fill()).toBe("#1f9391");
+  expect(svg.querySelector("rect").hasAttribute("style")).toBe(false);
+  delete document.documentElement.dataset.theme;
+  c.remove();
+});
+
+test("REQ251_AC1_bouton_a_propos_present_et_actif_sans_aucune_fonction", () => {
+  const surAPropos = vi.fn();
+  const c = cadre({ barreTitre: { projet: "p", fond: "#2e7d32", surAPropos }, fonctions: { recherche: false, git: false, shells: false, agents: false, claude: false } });
+  document.body.append(c);
+  const b = aPropos(c);
+  expect(b).not.toBeNull();
+  expect(b.disabled).toBe(false);
+  expect(b.getAttribute("aria-disabled")).toBeNull();
+  expect(b.querySelector("svg")).not.toBeNull();
+  expect(c.querySelector(".ya-titlebar").firstElementChild.contains(b)).toBe(true);
+  b.click();
+  expect(surAPropos).toHaveBeenCalledWith(b);
+  c.remove();
+});
+
+test("REQ251_AC4_AC7_bouton_haspopup_sans_title_info_bulle_au_survol_et_au_focus_fond_ouvert", () => {
+  vi.useFakeTimers();
+  const c = cadre({ barreTitre: { projet: "p", fond: "#2e7d32", surAPropos() {} } });
+  document.body.append(c);
+  const b = aPropos(c);
+  expect(b.getAttribute("aria-haspopup")).toBe("dialog");
+  expect(b.hasAttribute("title")).toBe(false);
+  expect(b.hasAttribute("aria-expanded")).toBe(false);
+  const ouvertes = () => [...document.querySelectorAll('[role="tooltip"]')].filter((e) => e.dataset.ouverte === "true").map((e) => e.textContent);
+  b.dispatchEvent(new Event("pointerenter"));
+  vi.advanceTimersByTime(400);
+  expect(ouvertes()).toEqual(["À propos de Yaide"]);
+  b.dispatchEvent(new Event("pointerleave"));
+  expect(ouvertes()).toEqual([]);
+  b.focus();
+  expect(ouvertes()).toEqual(["À propos de Yaide"]);
+  b.blur();
+  expect(ouvertes()).toEqual([]);
+  b.poserFocus();
+  expect(b.classList.contains("ya-focus-garde")).toBe(true);
+  expect(document.activeElement).toBe(b);
+  b.definirOuvert(true);
+  expect(b.hasAttribute("data-ouvert")).toBe(true);
+  b.definirOuvert(false);
+  expect(b.hasAttribute("data-ouvert")).toBe(false);
+  vi.useRealTimers();
+  c.remove();
+});
+
+test("REQ251_AC7_feuille_fond_bg_400_survol_et_ouvert_symbole_a_8px_du_bord", () => {
+  expect(regle(".ya-apropos[data-ouvert]")).toContain("background: var(--bg-400)");
+  expect(regle(".ya-apropos:hover")).toContain("background: var(--bg-400)");
+  expect(regle(".ya-apropos")).toContain("margin-inline-start: -3px");
+  expect(regle(".ya-apropos")).toMatch(/width: 24px; height: 24px/);
+  expect(regle(".ya-apropos:focus-visible")).toContain("outline: 2px solid var(--accent-fg)");
+});
+
+test("REQ251_AC8_premier_arret_de_tab_avant_ouverture_rapide", () => {
+  const c = cadre({ barreTitre: { projet: "p", fond: "#2e7d32", surAPropos() {} }, rail: { onglets: p("rail") } });
+  document.body.append(c);
+  const focalisables = [...c.querySelectorAll(".ya-titlebar button")];
+  expect(focalisables[0]).toBe(aPropos(c));
+  expect(focalisables[1].getAttribute("aria-label")).toBe("Ouverture rapide");
+  c.remove();
 });
