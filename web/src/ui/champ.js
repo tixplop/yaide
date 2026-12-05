@@ -6,7 +6,7 @@ import { champRaccourci } from "./champ-raccourci.js";
 import { prochainesFoisCron } from "../api.js";
 
 const TYPES = ["texte", "motDePasse", "secret", "multiligne", "liste", "case", "couleur", "codeCouleur", "copie", "cron", "date", "raccourci"];
-const PRESENTATIONS = ["normale", "ligne", "barre"];
+const PRESENTATIONS = ["normale", "ligne", "barre", "grille"];
 const NOMS_COULEURS = { violet: "Violet", vert: "Vert", orange: "Orange", rose: "Rose", sarcelle: "Sarcelle", gris: "Gris" };
 // Palette `cartes` (REQ-213) : valeurs de REQ-210, libellés et jeton `--boite-<couleur>`.
 const CARTES = [["none", "Aucune"], ["blue", "Bleu", "--boite-bleu-trait"], ["green", "Vert", "--boite-vert-trait"], ["yellow", "Jaune", "--boite-jaune-trait"], ["orange", "Orange", "--boite-orange-trait"], ["red", "Rouge", "--boite-rouge-trait"], ["purple", "Violet", "--boite-violet-trait"]];
@@ -27,11 +27,15 @@ const DELAI_FRAPPE_CRON = 300;
 const DELAI_REESSAI_CRON = 5000;
 const JOUR_CRON = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
-export function champ({ libelle, type = "texte", valeur = "", options = [], indication, aide, erreur, libelleMasque = false, desactive = false, lectureSeule = false, clavier, palette, presentation = "normale", avant, action, ligne = false, raison, sansRetour = false, nomCopier, surCopie, lignes, message, etat, surCombinaison, surValider, surAnnuler }) {
+export function champ({ libelle, type = "texte", valeur = "", options = [], indication, aide, erreur, libelleMasque = false, desactive = false, lectureSeule = false, clavier, palette, presentation: presentationDemandee, parDefaut, courtAccepte = true, avant, action, ligne = false, raison, sansRetour = false, nomCopier, surCopie, lignes, message, etat, surCombinaison, surValider, surAnnuler }) {
   if (!libelle) throw new Error("champ : libelle requis");
+  const presentation = presentationDemandee ?? (type === "codeCouleur" ? "grille" : "normale");
   if (!TYPES.includes(type)) throw new Error(`champ : type inconnu « ${type} »`);
   if (clavier !== undefined && !(clavier in CLAVIERS)) throw new Error(`champ : clavier inconnu « ${clavier} »`);
   if (!PRESENTATIONS.includes(presentation)) throw new Error(`champ : presentation inconnue « ${presentation} »`);
+  if (presentation === "grille" && type !== "codeCouleur") throw new Error("champ : la presentation « grille » n'existe que pour un codeCouleur");
+  if (type === "codeCouleur" && !["grille", "normale"].includes(presentation)) throw new Error("champ : codeCouleur a la presentation « grille » ou « normale »");
+  if (parDefaut !== undefined && (type !== "codeCouleur" || !/^#[0-9a-f]{6}$/.test(parDefaut))) throw new Error("champ : parDefaut est un #rrggbb, pour le type « codeCouleur »");
   if (presentation === "barre" && type !== "liste") throw new Error("champ : la presentation « barre » n'existe que pour une liste");
   if (ligne && presentation !== "barre") throw new Error("champ : « ligne » n'existe que pour la presentation « barre »");
   if (sansRetour && type !== "multiligne") throw new Error("champ : sansRetour demande le type « multiligne »");
@@ -41,7 +45,7 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
   const n = ++compteur;
   if (type === "raccourci") return champRaccourci({ libelle, valeur, message, etat, surCombinaison, surValider, surAnnuler, n });
   if (type === "copie") return champCopie({ libelle, valeur, aide, nomCopier, surCopie, n });
-  if (type === "codeCouleur") return champCodeCouleur({ libelle, valeur, erreur, desactive, n });
+  if (type === "codeCouleur") return champCodeCouleur({ libelle, valeur, erreur, desactive, n, presentation, parDefaut, courtAccepte, indication, aide });
   if (type === "couleur") return palette === "cartes" ? champCouleur(libelle, valeur || "none", n, desactive, CARTES, "ya-swatches-cartes") : champCouleur(libelle, valeur || "violet", n, desactive, CHOIX_AGENTS);
   if (type === "case" && presentation === "ligne") return caseEnLigne({ libelle, valeur, avant, action, desactive, n });
   const racine = document.createElement("div");
@@ -126,13 +130,8 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
     aideEl = a;
   }
   if (erreur && presentation !== "barre") {
-    const e = document.createElement("div");
-    e.className = "champ-erreur";
-    e.id = `champ-${n}-erreur`;
-    e.setAttribute("role", "alert");
-    e.textContent = erreur;
+    const e = messageErreur(saisie, n, erreur);
     decrit.push(e.id);
-    saisie.setAttribute("aria-invalid", "true");
     racine.append(e);
   }
   // Le message d'erreur vient entre le champ et l'aide.
@@ -180,13 +179,8 @@ function ligneDate(saisie, racine, n, desactive) {
     const v = saisie.validity;
     if (!v.badInput && !v.rangeUnderflow && !v.rangeOverflow) return true;
     if (!racine.querySelector(".champ-erreur")) {
-      const e = document.createElement("div");
-      e.className = "champ-erreur";
-      e.id = `champ-${n}-erreur`;
-      e.setAttribute("role", "alert");
-      e.textContent = "Date incomplète ou impossible. Videz le champ ou corrigez-la.";
+      const e = messageErreur(saisie, n, "Date incomplète ou impossible. Videz le champ ou corrigez-la.");
       ligne.after(e);
-      saisie.setAttribute("aria-invalid", "true");
       saisie.setAttribute("aria-describedby", [saisie.getAttribute("aria-describedby"), e.id].filter(Boolean).join(" "));
     }
     saisie.focus();
@@ -365,7 +359,8 @@ function champCouleur(libelle, valeur, n, desactive, choix, classe = "") {
 const CODE_COULEUR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 // C-002, `codeCouleur` : pastille native pour la souris (hors Tab), puis le champ texte. Rien n'est vérifié pendant la frappe.
-function champCodeCouleur({ libelle, valeur, erreur, desactive, n }) {
+function champCodeCouleur({ libelle, valeur, erreur, desactive, n, presentation, parDefaut, courtAccepte, indication, aide }) {
+  const normale = presentation === "normale";
   const racine = document.createElement("div");
   racine.className = "champ champ-code-couleur";
   const rangee = document.createElement("div");
@@ -379,14 +374,26 @@ function champCodeCouleur({ libelle, valeur, erreur, desactive, n }) {
   saisie.type = "text";
   saisie.id = `champ-${n}`;
   saisie.className = "ya-input ya-code-couleur-saisie";
-  saisie.placeholder = "par défaut";
+  saisie.placeholder = normale ? (indication ?? "") : "par défaut";
   saisie.spellcheck = false;
   saisie.setAttribute("autocomplete", "off");
-  saisie.setAttribute("aria-label", libelle);
+  if (normale) {
+    racine.classList.add("ya-code-couleur-normale");
+    const label = document.createElement("label");
+    label.className = "champ-libelle";
+    label.htmlFor = saisie.id;
+    label.textContent = libelle;
+    racine.append(label);
+  } else saisie.setAttribute("aria-label", libelle);
   saisie.value = valeur;
   const suivre = () => {
     const v = saisie.value;
-    const valide = CODE_COULEUR.test(v);
+    if (parDefaut && v === "") {
+      pastille.value = parDefaut;
+      pastille.classList.remove("vide");
+      return;
+    }
+    const valide = CODE_COULEUR.test(v) && (courtAccepte || v.length === 7);
     if (valide) pastille.value = v.length === 4 ? `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`.toLowerCase() : v.toLowerCase();
     pastille.classList.toggle("vide", !valide);
   };
@@ -400,17 +407,54 @@ function champCodeCouleur({ libelle, valeur, erreur, desactive, n }) {
   saisie.disabled = desactive;
   rangee.append(pastille, saisie);
   racine.append(rangee);
+  if (normale) return codeCouleurNormale({ racine, saisie, erreur, aide, n });
   if (erreur) {
-    const e = document.createElement("div");
-    e.className = "ya-grille-erreur";
-    e.id = `champ-${n}-erreur`;
-    e.setAttribute("role", "alert");
-    e.textContent = erreur;
-    saisie.setAttribute("aria-invalid", "true");
+    const e = messageErreur(saisie, n, erreur, "ya-grille-erreur");
     saisie.setAttribute("aria-describedby", e.id);
     // Le message va sous la ligne de la grille : l'appelant le place (`racine.messageErreur`).
     racine.messageErreur = e;
   }
+  return racine;
+}
+
+// Message d'erreur d'un champ : `role="alert"`, et `aria-invalid` sur la saisie.
+function messageErreur(saisie, n, texte, classe = "champ-erreur") {
+  const e = document.createElement("div");
+  e.className = classe;
+  e.id = `champ-${n}-erreur`;
+  e.setAttribute("role", "alert");
+  e.textContent = texte;
+  saisie.setAttribute("aria-invalid", "true");
+  return e;
+}
+
+// `normale` : l'erreur sous la ligne, puis l'aide ; l'erreur part dès que le champ change.
+function codeCouleurNormale({ racine, saisie, erreur, aide, n }) {
+  const idAide = `champ-${n}-aide`;
+  let e;
+  const decrire = () => {
+    const ids = [e && e.id, aide && idAide].filter(Boolean);
+    if (ids.length) saisie.setAttribute("aria-describedby", ids.join(" "));
+    else saisie.removeAttribute("aria-describedby");
+  };
+  if (erreur) {
+    e = messageErreur(saisie, n, erreur);
+    racine.append(e);
+    saisie.addEventListener("input", () => {
+      e.remove();
+      e = undefined;
+      saisie.removeAttribute("aria-invalid");
+      decrire();
+    }, { once: true });
+  }
+  if (aide) {
+    const a = document.createElement("div");
+    a.className = "champ-aide";
+    a.id = idAide;
+    a.textContent = aide;
+    racine.append(a);
+  }
+  decrire();
   return racine;
 }
 

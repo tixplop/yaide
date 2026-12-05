@@ -402,6 +402,67 @@ test("REQ117_AC15_codeCouleur_erreur_et_desactive", () => {
   expect(d.saisie.disabled).toBe(true);
 });
 
+function normale(extra = {}) {
+  return codeCouleur({ libelle: "Couleur de l'onglet", presentation: "normale", ...extra });
+}
+
+test("REQ071_AC21_codeCouleur_normale_label_visible_pastille_hors_tab_defaut_et_indication", () => {
+  const { c, pastille, saisie } = normale({ parDefaut: "#1f9391", indication: "calculée", aide: "Le fond de l'icône." });
+  const label = c.querySelector("label");
+  expect(label.textContent).toBe("Couleur de l'onglet");
+  expect(label.htmlFor).toBe(saisie.id);
+  expect(label.classList.contains("masque")).toBe(false);
+  expect(saisie.type).toBe("text");
+  expect(saisie.hasAttribute("aria-label")).toBe(false);
+  expect(pastille.tabIndex).toBe(-1);
+  expect(pastille.getAttribute("aria-label")).toBe("Choisir : Couleur de l'onglet");
+  expect(saisie.placeholder).toBe("calculée");
+  expect(pastille.value).toBe("#1f9391");
+  expect(pastille.classList.contains("vide")).toBe(false);
+  const aide = c.querySelector(".champ-aide");
+  expect(saisie.getAttribute("aria-describedby")).toBe(aide.id);
+  expect(aide.textContent).toBe("Le fond de l'icône.");
+  expect(c.lastElementChild).toBe(aide);
+});
+
+test("REQ071_AC21_codeCouleur_normale_valeur_refusee_garde_le_trait_et_court_refuse_selon_option", () => {
+  const { pastille, saisie } = normale({ parDefaut: "#1f9391" });
+  taper(saisie, "#2e7d3");
+  expect(pastille.classList.contains("vide")).toBe(true);
+  taper(saisie, "#2e7");
+  expect(pastille.classList.contains("vide")).toBe(false);
+  taper(saisie, "");
+  expect(pastille.classList.contains("vide")).toBe(false);
+  expect(pastille.value).toBe("#1f9391");
+  const strict = normale({ parDefaut: "#1f9391", courtAccepte: false });
+  taper(strict.saisie, "#2e7");
+  expect(strict.pastille.classList.contains("vide")).toBe(true);
+  taper(strict.saisie, "#2E7D32");
+  expect(strict.pastille.classList.contains("vide")).toBe(false);
+  expect(strict.pastille.value).toBe("#2e7d32");
+  expect(normale({ valeur: "#2e7d3" }).pastille.classList.contains("vide")).toBe(true);
+});
+
+test("REQ071_AC21_codeCouleur_normale_erreur_sous_la_ligne_citee_avant_aide_et_retiree_a_la_frappe", () => {
+  const { c, saisie } = normale({ erreur: "Saisissez une couleur.", aide: "Aide.", valeur: "vert" });
+  const msg = c.querySelector("[role=alert]");
+  expect(msg.textContent).toBe("Saisissez une couleur.");
+  expect(msg.previousElementSibling.classList.contains("ya-code-couleur")).toBe(true);
+  expect(saisie.getAttribute("aria-invalid")).toBe("true");
+  const aide = c.querySelector(".champ-aide");
+  expect(saisie.getAttribute("aria-describedby")).toBe(`${msg.id} ${aide.id}`);
+  taper(saisie, "vertx");
+  expect(c.querySelector("[role=alert]")).toBeNull();
+  expect(saisie.hasAttribute("aria-invalid")).toBe(false);
+  expect(saisie.getAttribute("aria-describedby")).toBe(aide.id);
+});
+
+test("REQ071_AC21_codeCouleur_option_invalide_refusee", () => {
+  expect(() => champ({ libelle: "X", type: "codeCouleur", parDefaut: "vert" })).toThrow();
+  expect(() => champ({ libelle: "X", type: "texte", parDefaut: "#112233" })).toThrow();
+  expect(() => champ({ libelle: "X", type: "codeCouleur", presentation: "barre" })).toThrow();
+});
+
 const OPENCODE = '{\n  "mcp": {\n    "servers": {\n      "yaide": {\n        "type": "remote",\n        "url": "http://127.0.0.1:9443/mcp",\n        "oauth": false\n      }\n    }\n  }\n}';
 
 test("REQ189_AC11_champ_copie_groupe_nomme_pre_sans_tabindex_bouton_nomme_et_decrit", () => {

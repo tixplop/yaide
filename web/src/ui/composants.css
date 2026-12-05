@@ -925,6 +925,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-pastille:disabled { opacity: .45; }
 .ya-code-couleur-saisie { flex: none; width: 94px; font-family: var(--font-mono); font-size: 12.5px; }
 .ya-code-couleur-saisie::placeholder { font-family: var(--font-sans); }
+.ya-code-couleur-normale { align-items: flex-start; }
 
 /* C-001 `pastilles` : trois ronds de 8 px, 2 px entre eux, 6 px avant le libellé. */
 .ya-btn-pastilles { gap: 2px; }
