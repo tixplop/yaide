@@ -1,9 +1,14 @@
 import { expect, test, vi } from "vitest";
+import { couleurCalculee, svgIcone } from "./icone-onglet.js";
+
+document.head.innerHTML = '<link rel="icon" href="x">';
+const iconeALaVue = [];
 
 const ordre = [];
 const lireRaccourcis = vi.hoisted(() => vi.fn(async () => ({ raccourcis: {} })));
 const principale = vi.fn((options) => {
   ordre.push("vue");
+  iconeALaVue.push(document.querySelector('link[rel="icon"]').getAttribute("href"));
   const el = document.createElement("div");
   el.options = options;
   return el;
@@ -34,4 +39,12 @@ test("REQ235_AC4_le_focus_de_la_fenetre_relit_les_raccourcis", async () => {
   const avant = lireRaccourcis.mock.calls.length;
   window.dispatchEvent(new Event("focus"));
   await vi.waitFor(() => expect(lireRaccourcis.mock.calls.length).toBe(avant + 1));
+});
+
+test("REQ250_AC3_sans_couleur_dans_le_fichier_l_icone_a_le_fond_calcule_du_chemin_avant_la_vue", async () => {
+  await vi.waitFor(() => expect(iconeALaVue.length).toBeGreaterThan(0));
+  const attendu = "data:image/svg+xml," + encodeURIComponent(svgIcone(couleurCalculee("/p")));
+  expect(iconeALaVue[0]).toBe(attendu);
+  expect(couleurCalculee("/p")).toBe(couleurCalculee("/p"));
+  expect(couleurCalculee("/home/marie/code/boutique")).not.toBe(couleurCalculee("/home/marie/code/api-boutique"));
 });

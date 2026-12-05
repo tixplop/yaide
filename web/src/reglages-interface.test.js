@@ -82,3 +82,46 @@ test("REQ071_lire_distingue_absent_illisible_coupure_et_autre_erreur", async () 
   repondre({ ok: true, status: 200, text: async () => '{"fonctions":{"git":false}}', headers: { get: () => "v1" } });
   expect(await lire()).toEqual({ replis: {}, fonctions: { ...TOUT, git: false } });
 });
+
+const reponseFichier = (texte) => vi.fn(async () => ({ ok: true, status: 200, text: async () => texte, headers: { get: () => "v1" } }));
+const MOT = ".yaide/interface.json : couleur ignorée, format attendu #rrggbb.";
+
+test("REQ250_AC4_analyser_couleur_en_minuscules_avec_replis", () => {
+  const attendu = { replis: { panneau: true }, fonctions: TOUT, couleur: "#2e7d32" };
+  expect(analyser('{ "couleur": "#2e7d32", "replis": { "panneau": true } }')).toEqual(attendu);
+  expect(analyser('{ "couleur": "#2E7D32", "replis": { "panneau": true } }')).toEqual(attendu);
+});
+
+test("REQ250_AC5_analyser_couleur_invalide_ignoree_seule", () => {
+  for (const c of ['"vert"', '"#2e7d3"', '"#ggghhh"', "12", "null", '"#2e7d32 "']) {
+    const r = analyser(`{ "couleur": ${c}, "fonctions": { "git": false } }`);
+    expect(r, c).toEqual({ replis: {}, fonctions: { ...TOUT, git: false }, couleurInvalide: true });
+    expect(r.couleur).toBeUndefined();
+  }
+});
+
+test("REQ250_AC5_AC10_charger_journalise_une_fois_par_chargement_sans_toast", async () => {
+  vi.resetModules();
+  const { charger: chargerNeuf, lire: lireNeuf } = await import("./reglages-interface.js");
+  const journal = await import("./journal.js");
+  journal.reinitialiser();
+  vi.stubGlobal("fetch", reponseFichier('{"couleur":"vert","fonctions":{"git":false}}'));
+  const r = await chargerNeuf();
+  expect(r).toEqual({ replis: {}, fonctions: { ...TOUT, git: false }, couleurInvalide: true });
+  expect(await lireNeuf()).toEqual(r);
+  expect(await lireNeuf()).toEqual(r);
+  const lignes = journal.lignes().filter((l) => l.message === MOT);
+  expect(lignes).toHaveLength(1);
+  expect(lignes[0].severite).toBe("avertissement");
+  expect(document.querySelector('[role="status"], [role="alert"]')).toBeNull();
+});
+
+test("REQ250_AC5_charger_couleur_valide_ne_journalise_rien", async () => {
+  vi.resetModules();
+  const { charger: chargerNeuf } = await import("./reglages-interface.js");
+  const journal = await import("./journal.js");
+  journal.reinitialiser();
+  vi.stubGlobal("fetch", reponseFichier('{"couleur":"#2E7D32"}'));
+  expect((await chargerNeuf()).couleur).toBe("#2e7d32");
+  expect(journal.lignes()).toEqual([]);
+});

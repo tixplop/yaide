@@ -7,6 +7,7 @@ import { evolutions, version as versionLancee } from "evolutions:liste";
 import { copierEnTexteSimple } from "./ui/copie.js";
 import { suivreErreursPage } from "./journal.js";
 import { charger as chargerRaccourcis } from "./raccourcis.js";
+import { couleurCalculee, poserIcone } from "./icone-onglet.js";
 
 export function titre() {
   return "yaide";
@@ -23,10 +24,12 @@ async function demarrer(app) {
   };
   const connexion = (expiree, fin) => {
     document.title = "yaide";
+    poserIcone();
     montrer(vueConnexion({ chemin: projet.chemin, expiree, fin, surSucces: principale }));
   };
   const principale = async () => {
     const [reglages, couleurs] = await Promise.all([charger(), chargerCouleurs(), chargerRaccourcis()]);
+    poserIcone(reglages.couleur ?? couleurCalculee(projet.chemin));
     montrer(vuePrincipale({ chemin: projet.chemin, reglages, couleursIllisibles: couleurs.illisible, evolutions: { liste: evolutions, installee: versionLancee }, surDeconnexion: (fin) => connexion(false, fin), surExpiree: () => connexion(true) }));
   };
   window.addEventListener("focus", () => void chargerRaccourcis());

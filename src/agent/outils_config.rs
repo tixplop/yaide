@@ -138,6 +138,8 @@ pub fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Option<Result<String, Str
 pub struct Interface {
     pub replis: Vec<(&'static str, bool)>,
     pub fonctions: Vec<(&'static str, bool)>,
+    /// Clé `couleur` (REQ-250), gardée telle quelle et non vérifiée : l'agent ne la lit ni ne la règle.
+    pub couleur: Option<Value>,
 }
 
 pub fn chemin_interface(projet: &Path) -> PathBuf {
@@ -173,12 +175,16 @@ pub fn lire_interface(projet: &Path) -> Result<Interface, String> {
     };
     let brut: Value = serde_json::from_slice(&octets).map_err(|e| e.to_string())?;
     let o = brut.as_object().ok_or("the content is not an object")?;
-    if let Some(k) = o.keys().find(|k| *k != "replis" && *k != "fonctions") {
+    if let Some(k) = o
+        .keys()
+        .find(|k| !["replis", "fonctions", "couleur"].contains(&k.as_str()))
+    {
         return Err(format!("unknown key {k}"));
     }
     Ok(Interface {
         replis: section(o.get("replis"), &REPLIS)?,
         fonctions: section(o.get("fonctions"), &FONCTIONS)?,
+        couleur: o.get("couleur").cloned(),
     })
 }
 
@@ -578,6 +584,9 @@ fn sauver_interface(a: &Value, ctx: &Contexte) -> Result<String, String> {
         if !v.is_empty() {
             sections.push(format!("  \"{nom}\": {{\n{}\n  }}", ecrire(connues, v)));
         }
+    }
+    if let Some(c) = &actuel.couleur {
+        sections.push(format!("  \"couleur\": {c}"));
     }
     let texte = if sections.is_empty() {
         "{}\n".to_string()
@@ -1071,6 +1080,33 @@ mod tests {
 
     fn interface(b: &Banc) -> String {
         std::fs::read_to_string(b.projet.join(".yaide/interface.json")).unwrap()
+    }
+
+    #[tokio::test]
+    async fn REQ250_AC7_couleur_non_illisible_et_gardee_par_save_interface() {
+        let b = banc("couleur250");
+        std::fs::create_dir_all(b.projet.join(".yaide")).unwrap();
+        for couleur in [r##""#2e7d32""##, "12"] {
+            let texte = format!(r#"{{"fonctions":{{"git":false}},"couleur":{couleur}}}"#);
+            std::fs::write(b.projet.join(".yaide/interface.json"), texte).unwrap();
+            let v: Value = serde_json::from_str(&ok(&b, "get_config", json!({})).await).unwrap();
+            assert_eq!(
+                v["interface"]["features"],
+                json!({"git": false}),
+                "{couleur}"
+            );
+            assert_eq!(v["unreadable"], json!([]), "{couleur}");
+        }
+        std::fs::write(
+            b.projet.join(".yaide/interface.json"),
+            r##"{"fonctions":{"git":false},"couleur":"#2e7d32"}"##,
+        )
+        .unwrap();
+        ok(&b, "save_interface", json!({"features": {"shells": false}})).await;
+        assert_eq!(
+            interface(&b),
+            "{\n  \"fonctions\": {\n    \"git\": false,\n    \"shells\": false\n  },\n  \"couleur\": \"#2e7d32\"\n}\n"
+        );
     }
 
     #[tokio::test]

@@ -1,10 +1,13 @@
 import { lireFichier } from "./api.js";
 import { lireReglages } from "./lecture-reglages.js";
+import { journaliser } from "./journal.js";
 
 const CHEMIN = ".yaide/interface.json";
 const REPLIS = ["panneau", "agent", "shells"];
 const FONCTIONS = ["recherche", "git", "shells", "agents", "claude"];
 const ILLISIBLE = { illisible: true };
+const COULEUR = /^#[0-9a-f]{6}$/i;
+let avertie = false; // l'avertissement de couleur n'est écrit qu'une fois par chargement de la page
 
 function objet(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -16,7 +19,7 @@ function booleens(v, cles) {
   return v;
 }
 
-/** Rend `{ replis, fonctions }` (replis : les seules clés présentes ; fonctions : complété à `true`) ou `{ illisible: true }`. */
+/** Rend `{ replis, fonctions, couleur? }` (`couleur` : `#rrggbb` en minuscules ; autre valeur : absente et `couleurInvalide: true` ; replis : les seules clés présentes ; fonctions : complété à `true`) ou `{ illisible: true }`. */
 export function analyser(texte) {
   let brut;
   try {
@@ -24,19 +27,27 @@ export function analyser(texte) {
   } catch {
     return ILLISIBLE;
   }
-  if (!objet(brut) || Object.keys(brut).some((k) => k !== "replis" && k !== "fonctions")) return ILLISIBLE;
+  if (!objet(brut) || Object.keys(brut).some((k) => k !== "replis" && k !== "fonctions" && k !== "couleur")) return ILLISIBLE;
   const replis = brut.replis === undefined ? {} : booleens(brut.replis, REPLIS);
   const donnees = brut.fonctions === undefined ? {} : booleens(brut.fonctions, FONCTIONS);
   if (!replis || !donnees) return ILLISIBLE;
   const fonctions = Object.fromEntries(FONCTIONS.map((f) => [f, donnees[f] ?? true]));
-  return { replis: { ...replis }, fonctions };
+  const sortie = { replis: { ...replis }, fonctions };
+  if (brut.couleur === undefined) return sortie;
+  if (typeof brut.couleur === "string" && COULEUR.test(brut.couleur)) return { ...sortie, couleur: brut.couleur.toLowerCase() };
+  return { ...sortie, couleurInvalide: true };
 }
 
 /** Lit `.yaide/interface.json`. Absent ou illisible pour le réseau : réglages vides, sans message. N'écrit jamais. */
 export async function charger() {
   const lecture = await lireFichier(CHEMIN);
   if (typeof lecture.contenu !== "string") return vide();
-  return analyser(lecture.contenu);
+  const reglages = analyser(lecture.contenu);
+  if (reglages.couleurInvalide && !avertie) {
+    avertie = true;
+    journaliser({ severite: "avertissement", message: ".yaide/interface.json : couleur ignorée, format attendu #rrggbb." });
+  }
+  return reglages;
 }
 
 function vide() {
