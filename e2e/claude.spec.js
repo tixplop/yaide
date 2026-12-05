@@ -214,3 +214,104 @@ while read l; do echo "recu $l" >> "${note}"; done`,
   yaide = await yaide.relancer();
   await verifier(3, "deux");
 });
+
+const luminance = (rgb) => {
+  const [r, g, b] = rgb.match(/\d+/g).slice(0, 3).map((v) => {
+    const c = Number(v) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contraste = (a, b) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+
+test("REQ248_AC1_AC2_AC5_AC6_parcours_209_210_theme_clair_de_claude", async ({ page }) => {
+  const dejaLance = temoin();
+  yaide = await lancerYaide({ claude: fauxClaude(`if [ -e "${dejaLance}" ]; then echo "Error: Node.js"; exit 1; fi; touch "${dejaLance}"\nexec /bin/sh`) });
+  // Chaque terminal Claude noté à son apparition : celui d'après rechargement doit naître clair.
+  await page.addInitScript(() => {
+    window.__themesNes = [];
+    new MutationObserver(() => {
+      for (const t of document.querySelectorAll(".claude > .terminal")) if (!t.__vu) { t.__vu = true; window.__themesNes.push(t.dataset.theme ?? "aucun"); }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await ligne(page, "src").click();
+  await ouvrirPourEcrire(page, "main.rs");
+  await boutonClaude(page).click();
+  const theme = page.getByRole("button", { name: "Thème clair de Claude" });
+  const zone = page.locator('.claude .terminal-zone[aria-label="Claude 1"]');
+  const couleur = (loc, prop) => loc.evaluate((e, p) => getComputedStyle(e)[p], prop);
+  const SOMBRE = "rgb(24, 24, 24)";
+  const CLAIR = "rgb(240, 240, 240)";
+
+  // AC-248-1 : sombre au départ ; un clic passe le terminal en clair, le reste et le processus ne bougent pas.
+  await expect(theme).toHaveAttribute("aria-pressed", "false");
+  expect(await couleur(zone, "backgroundColor")).toBe(SOMBRE);
+  await saisie(page).focus();
+  await page.keyboard.type("echo pid=[$$]");
+  await page.keyboard.press("Enter");
+  await expect(ecran(page)).toContainText(/pid=\[\d+\]/);
+  const pid = (await ecran(page).innerText()).match(/pid=\[(\d+)\]/)[1];
+  await theme.click();
+  await expect(theme).toHaveAttribute("aria-pressed", "true");
+  await expect(theme).toBeFocused();
+  expect(await couleur(zone, "backgroundColor")).toBe(CLAIR);
+  await expect(ecran(page)).toContainText(`pid=[${pid}]`);
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
+  expect(await couleur(arbre(page), "backgroundColor")).not.toBe(CLAIR);
+  expect(await couleur(page.locator(".cadre-etat"), "backgroundColor")).toBe(SOMBRE);
+  await saisie(page).focus();
+  await page.keyboard.type("echo meme=[$$]");
+  await page.keyboard.press("Enter");
+  await expect(ecran(page)).toContainText(`meme=[${pid}]`);
+
+  // AC-248-5 : `color-scheme` de la zone et de <html>, contraste du texte par défaut, info-bulle sombre.
+  expect(await couleur(zone.locator("xpath=.."), "colorScheme")).toBe("light");
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("dark");
+  const texte = await ecran(page).evaluate((e) => getComputedStyle(e).color);
+  expect(contraste(texte, CLAIR)).toBeGreaterThanOrEqual(4.5);
+  await theme.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  const bulle = page.getByRole("tooltip");
+  await expect(bulle).toHaveText("Thème clair de Claude");
+  expect(await couleur(bulle, "backgroundColor")).toBe("rgb(42, 42, 43)");
+
+  // AC-248-6 : seul bouton à droite des onglets, contour de focus du thème clair, nom du terminal.
+  await expect(page.locator(".onglets-droite button")).toHaveCount(1);
+  await saisie(page).focus();
+  expect(await couleur(zone, "outlineColor")).toBe("rgb(0, 95, 184)");
+  expect(await couleur(zone, "outlineWidth")).toBe("1px");
+
+  // AC-248-2 : rechargé, le terminal naît clair, sans passer par le sombre.
+  await page.reload();
+  await expect(onglet(page, "Claude 1")).toHaveAttribute("aria-selected", "true");
+  await expect(theme).toHaveAttribute("aria-pressed", "true");
+  expect(await couleur(zone, "backgroundColor")).toBe(CLAIR);
+  expect(await page.evaluate(() => window.__themesNes)).toEqual(["light"]);
+  // « Thème clair » de la barre de titre ne change pas le choix.
+  await page.getByRole("button", { name: "Thème clair", exact: true }).click();
+  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe("light");
+  await expect(theme).toHaveAttribute("aria-pressed", "true");
+  expect(await couleur(zone, "backgroundColor")).toBe(CLAIR);
+  await page.getByRole("button", { name: "Thème clair", exact: true }).click();
+
+  // AC-248-6 : « Claude 2 » s'arrête avec le code 1 : message sur le fond sombre, le bouton reste, pressé.
+  await boutonClaude(page).click();
+  const alerte = page.getByRole("alert").filter({ hasText: "Claude Code s'est arrêté (code 1). Corrigez l'erreur ci-dessous, puis relancez Claude." });
+  await expect(alerte).toBeVisible();
+  await expect(alerte.locator("xpath=ancestor-or-self::*[@data-theme='light']")).toHaveCount(0);
+  expect(await couleur(alerte, "colorScheme")).toBe("dark");
+  await expect(theme).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".onglets-droite button")).toHaveCount(1);
+  // Un clic repasse tous les terminaux en sombre.
+  await theme.click();
+  await expect(theme).toHaveAttribute("aria-pressed", "false");
+  expect(await couleur(page.locator(".claude:visible .terminal-zone"), "backgroundColor")).toBe(SOMBRE);
+  await onglet(page, "Claude 1").click();
+  expect(await couleur(zone, "backgroundColor")).toBe(SOMBRE);
+});

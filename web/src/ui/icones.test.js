@@ -36,7 +36,7 @@ test("REQ036_AC6_icone_de_14_px_dans_une_action_de_ligne_et_13_px_dans_la_fermet
   expect(css).not.toContain(".onglet-fermer svg");
 });
 
-// Exception à AC-031-2 : « Thème clair » et « Thème clair du whiteboard » gardent toutes deux `sun` (REQ-143, DEC-093) ; le test compare des noms d'icônes, `sun` y figure une fois.
+// Exception à AC-031-2 : « Thème clair », « Thème clair du whiteboard » (REQ-143), « Thème clair de Claude » (REQ-248) et « Thème clair des shells » (REQ-249) gardent toutes quatre `sun` (DEC-093) ; le test compare des noms d'icônes, `sun` y figure une fois pour les quatre.
 test("REQ031_AC2_deux_commandes_n_ont_jamais_la_meme_icone", () => {
   // Les vingt `symbole-<shape>` sont des contenus du dessin, hors de la règle (REQ-149).
   const commandes = NOMS.filter((n) => !n.startsWith("symbole-"));

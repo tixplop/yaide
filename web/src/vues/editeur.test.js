@@ -8,6 +8,7 @@ import { lire } from "../stockage.js";
 import { nomLangage } from "../ui/langages.js";
 import { choisi } from "../worktree.js";
 import { cadre } from "../ui/cadre.js";
+import { changerThemeClaude, themeClaude } from "../ui/theme.js";
 
 vi.mock("../ui/diagramme.js", () => ({
   chargerMermaid: () => Promise.resolve({ dessiner: async (t) => (t.startsWith("graph") ? { svg: "<svg/>", largeur: 1, hauteur: 1 } : null) }),
@@ -26,6 +27,7 @@ vi.mock("./claude.js", () => ({
       corps,
       focus: vi.fn(() => saisie.focus()),
       ajuster: vi.fn(),
+      definirTheme: vi.fn(),
       detruire: vi.fn(() => faux.journal.push(`detruire ${opts.id}`)),
     };
     faux.vues.push(v);
@@ -1127,6 +1129,98 @@ test("REQ018_brouillon_garde_identique_au_disque_n_est_ni_modifie_ni_en_conflit"
   expect(document.body.textContent).not.toContain("Quelle version garder ?");
   vi.doUnmock("../onglets-fichiers.js");
   vi.resetModules();
+});
+
+// ---- Thème des onglets Claude (REQ-248) ----
+
+const THEME_CLAUDE = "Thème clair de Claude";
+const boutonsTheme = () => [...document.querySelectorAll(`button[aria-label="${THEME_CLAUDE}"]`)];
+const themesVues = () => faux.vues.map((v) => v.definirTheme.mock.calls.at(-1)?.[0]);
+
+describe("thème des onglets Claude", () => {
+  beforeEach(() => document.documentElement.setAttribute("data-theme", "dark"));
+  afterEach(() => {
+    localStorage.clear();
+    document.documentElement.removeAttribute("data-theme");
+  });
+
+  test("REQ248_AC2_AC4_AC6_clic_change_tous_les_onglets_de_tous_les_groupes_sans_message_focus_gardé", () => {
+    let c = null;
+    const { e, dire } = monterClaude({ surGroupes: (arbre, courant) => c?.definirGroupes(arbre, courant) });
+    c = cadre({ principal: { groupes: e.groupes() } });
+    document.body.append(c);
+    e.ouvrirClaude({ id: "s1" });
+    e.ouvrirClaude({ id: "s2" });
+    e.deplacer("\0claude:s2", "g1", "droite");
+    expect(boutonsTheme()).toHaveLength(2);
+    for (const b of boutonsTheme()) {
+      expect(b.getAttribute("aria-pressed")).toBe("false");
+      expect(b.querySelector("svg[data-icone=sun]")).not.toBeNull();
+    }
+    const b = boutonsTheme()[0];
+    b.focus();
+    b.click();
+    expect(themeClaude()).toBe("light");
+    expect(themesVues()).toEqual(["light", "light"]);
+    expect(boutonsTheme().map((x) => x.getAttribute("aria-pressed"))).toEqual(["true", "true"]);
+    expect(document.activeElement).toBe(b);
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(dire).not.toHaveBeenCalled();
+    // Un clic dans l'autre groupe repasse les deux en sombre.
+    boutonsTheme()[1].click();
+    expect(themesVues()).toEqual(["dark", "dark"]);
+    expect(boutonsTheme().map((x) => x.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+    // Le choix est propre : « Thème clair » de la barre de titre ne le change plus.
+    document.documentElement.setAttribute("data-theme", "light");
+    document.dispatchEvent(new CustomEvent("yaide-theme", { detail: "light" }));
+    expect(themesVues()).toEqual(["dark", "dark"]);
+    expect(boutonsTheme().map((x) => x.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+    // Le choix est gardé dans le navigateur.
+    expect(localStorage.getItem("yaide-theme-claude")).toBe("dark");
+  });
+
+  test("REQ248_AC3_sans_choix_les_onglets_suivent_yaide_et_opencode_ne_change_pas", () => {
+    document.documentElement.setAttribute("data-theme", "light");
+    const { e } = monterClaude();
+    e.ouvrirClaude({ id: "s1" });
+    expect(boutonsTheme()[0].getAttribute("aria-pressed")).toBe("true");
+    document.documentElement.setAttribute("data-theme", "dark");
+    document.dispatchEvent(new CustomEvent("yaide-theme", { detail: "dark" }));
+    expect(boutonsTheme()[0].getAttribute("aria-pressed")).toBe("false");
+    expect(themesVues()).toEqual([undefined]);
+    expect(themeClaude()).toBeNull();
+    // Un onglet opencode actif : pas de bouton, et le choix ne l'atteint pas.
+    faux.oc.length = 0;
+    e.ouvrirOpencode({ sessionId: "o1" });
+    expect(boutonsTheme()).toHaveLength(0);
+    changerThemeClaude("light");
+    expect(boutonsTheme()).toHaveLength(0);
+  });
+
+  test("REQ248_AC4_nom_info_bulle_seul_a_droite_juste_apres_les_onglets_et_pas_de_bouton_sur_un_fichier", async () => {
+    const { e } = monterClaude();
+    e.ouvrir({ chemin: "README.md", contenu: "# a", version: "1" });
+    expect(boutonsTheme()).toHaveLength(0);
+    e.ouvrirClaude({ id: "s1" });
+    const droite = document.querySelector(".onglets-droite");
+    expect([...droite.querySelectorAll("button")].map((x) => x.getAttribute("aria-label"))).toEqual([THEME_CLAUDE]);
+    expect(droite.previousElementSibling.querySelector("[role=tab]")).not.toBeNull();
+    expect(boutonsTheme()[0].hasAttribute("title")).toBe(false);
+    boutonsTheme()[0].focus();
+    await vi.waitFor(() => expect(document.querySelector("[role=tooltip]")?.textContent).toBe(THEME_CLAUDE));
+    onglet("README.md").click();
+    await Promise.resolve();
+    expect(boutonsTheme()).toHaveLength(0);
+  });
+
+  test("REQ248_AC6_un_onglet_arrete_garde_le_bouton", () => {
+    const { e } = monterClaude();
+    e.ouvrirClaude({ id: "s1" });
+    faux.vues[0].surFin({ code: 1 });
+    expect(boutonsTheme()).toHaveLength(1);
+    boutonsTheme()[0].click();
+    expect(faux.vues[0].definirTheme).toHaveBeenLastCalledWith("light");
+  });
 });
 
 // ---- Onglets opencode (REQ-072) ----

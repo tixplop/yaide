@@ -43,6 +43,7 @@ export function bouton({
   nomAccessible,
   infoBulle,
   positionInfoBulle,
+  caleeInfoBulle,
   raccourci,
   touche = raccourci,
   presse,
@@ -231,7 +232,7 @@ export function bouton({
     enveloppe.append(b);
     // Menu ouvert, pas d'info-bulle : cet écouteur passe avant celui de l'info-bulle.
     if (menuContextuel) enveloppe.addEventListener("pointerenter", (ev) => b.getAttribute("aria-expanded") === "true" && ev.stopImmediatePropagation(), true);
-    bulle = creerInfoBulle({ texte: raccourci ? `${nom} (${raccourci})` : nom, ancre: b, enveloppe, position: positionInfoBulle ?? (taille === "disque" ? "dessus" : undefined) });
+    bulle = creerInfoBulle({ texte: raccourci ? `${nom} (${raccourci})` : nom, ancre: b, enveloppe, position: positionInfoBulle ?? (taille === "disque" ? "dessus" : undefined), calee: caleeInfoBulle });
     b.enveloppe = enveloppe;
   }
   // Change le texte de l'info-bulle d'un bouton à icône, sans toucher à son nom accessible.

@@ -13,7 +13,7 @@ import { lireJdiag, ecrireJdiag } from "../jdiag.js";
 import { ajouterCarte, changerCarte, ecrireJkbn, lireJkbn, supprimerCarte } from "../jkbn.js";
 import { kanban } from "../ui/kanban.js";
 import { tableau } from "../ui/tableau.js";
-import { changerThemeTableur, changerThemeWhiteboard, themeCourant, themeTableur, themeWhiteboard } from "../ui/theme.js";
+import { changerThemeClaude, changerThemeTableur, changerThemeWhiteboard, themeClaude, themeCourant, themeTableur, themeWhiteboard } from "../ui/theme.js";
 import { langagePourFichier, nomLangage } from "../ui/langages.js";
 import { menu } from "../ui/menu.js";
 import { message } from "../ui/message.js";
@@ -467,6 +467,14 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (o !== diff && o.whiteboard && !o.zone.illisible()) actionsDroite = barreWhiteboard(o);
     if (o !== diff && o.workflow && !o.zone.illisible()) actionsDroite = barreWorkflow(o);
     if (o !== diff && o.kanban && !o.zone.illisible()) actionsDroite = [barreKanban(o)];
+    // « Thème clair de Claude » (REQ-248) : seul à droite d'un onglet Claude actif, arrêté compris ; un bouton par groupe.
+    g.themeClaude = null;
+    if (o !== diff && o.claude) {
+      const th = bouton({ icone: "sun", variante: "discret", nomAccessible: "Thème clair de Claude", presse: themeClairClaude(), caleeInfoBulle: "droite" });
+      th.addEventListener("click", () => changerThemeClaude(themeClairClaude() ? "dark" : "light"));
+      g.themeClaude = th;
+      actionsDroite = [th.enveloppe];
+    }
     const ongl = onglets({
       onglets: ongletsDe(g).map((x) => x === diff ? { id: DIFF, libelle: diff.nomDonne ?? nomDiffOrigine(), titre: diff.chemin, fermable: true } : x.workflow ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "waypoints", titre: `Workflow ${x.chemin}`, modifie: x.modifie, fermable: true } : x.claude ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "asterisk", titre: `Claude Code dans ${cheminProjet}`, fermable: true } : x.conversationAgent ? { id: x.chemin, ...noms.get(x), titre: `Agent dans ${cheminProjet}`, fermable: true } : x.opencode ? ongletOpencode(x, noms.get(x).libelle) : ({
         id: x.chemin,
@@ -910,6 +918,15 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   };
   document.addEventListener("yaide-theme", suivreThemeTableur);
   document.addEventListener("yaide-theme-tableur", suivreThemeTableur);
+
+  const themeClairClaude = () => (themeClaude() ?? themeCourant()) === "light";
+  // Le thème des onglets Claude (REQ-248) : un seul choix pour tous, dans tous les groupes ; les terminaux et les boutons suivent.
+  const suivreThemeClaude = () => {
+    for (const o of liste) if (o.claude) o.vue.definirTheme(themeClaude() ?? undefined);
+    for (const g of groupes.values()) g.themeClaude?.setAttribute("aria-pressed", String(themeClairClaude()));
+  };
+  document.addEventListener("yaide-theme", suivreThemeClaude);
+  document.addEventListener("yaide-theme-claude", suivreThemeClaude);
 
   const themeClairWhiteboard = () => (themeWhiteboard() ?? themeCourant()) === "light";
 
@@ -2533,6 +2550,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       document.removeEventListener("keydown", surTouche);
       document.removeEventListener("yaide-theme", suivreThemeTableur);
       document.removeEventListener("yaide-theme-tableur", suivreThemeTableur);
+      document.removeEventListener("yaide-theme", suivreThemeClaude);
+      document.removeEventListener("yaide-theme-claude", suivreThemeClaude);
       for (const ev of finsPression) document.removeEventListener(ev, finPression);
       for (const o of liste) {
         if (o.lsp) lsp.fermer(o.lsp);

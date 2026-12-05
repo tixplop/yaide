@@ -1,5 +1,6 @@
 import { listeShells } from "../api.js";
 import { message } from "../ui/message.js";
+import { themeClaude } from "../ui/theme.js";
 import { terminal } from "../ui/terminal.js";
 import { PAUSE_REPRISE, brancherFlux, fluxVers } from "./shells.js";
 
@@ -19,6 +20,7 @@ export function vueClaude({ id, nom, surFin }) {
     flux: s.flux,
     nom,
     connecte: false,
+    theme: themeClaude() ?? undefined,
     surTaille: (c, l) => s.ws?.readyState === 1 && s.ws.send(`taille ${c} ${l}`),
   });
   corps.append(term);
@@ -80,6 +82,8 @@ export function vueClaude({ id, nom, surFin }) {
     corps,
     focus: () => term.focus(),
     ajuster: () => term.ajuster(),
+    /** Thème propre des onglets Claude (REQ-248) : `"light"`, `"dark"`, ou `undefined` pour suivre Yaide. */
+    definirTheme: (t) => term.definirTheme(t),
     detruire() {
       detruit = true;
       if (s.ws) s.ws.onclose = null;
