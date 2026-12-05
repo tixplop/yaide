@@ -176,7 +176,7 @@ test("REQ035_AC11_info_bulles_a_droite_et_bouton_desactive_sans_arret_de_Tab", a
   expect(await zoneDuFocus(page)).toBe("panneau");
 });
 
-test("REQ033_AC1_AC8_AC11_AC12_fonds_des_zones_icones_des_commandes_et_arbre_relus_au_style_calcule_dans_les_deux_themes", async ({ page }) => {
+test("REQ033_AC1_AC8_AC11_AC12_REQ247_AC1_AC3_AC5_fonds_des_zones_icones_des_commandes_et_arbre_relus_au_style_calcule_dans_les_deux_themes", async ({ page }) => {
   await relancerSur(page, depotStatuts(), true);
   await ouvrirPourEcrire(page, "README.md");
   await expect(page.getByRole("button", { name: "Aperçu", exact: true })).toBeVisible();
@@ -186,7 +186,7 @@ test("REQ033_AC1_AC8_AC11_AC12_fonds_des_zones_icones_des_commandes_et_arbre_rel
   const fond = (selecteur) => lire(page.locator(selecteur).first(), "backgroundColor");
   const verifier = async (theme) => {
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    const t = await resoudre(page, ["--bg-000", "--bg-100", "--bg-200", "--ink", "--ink-muted", "--ink-faint", "--git-ignored"]);
+    const t = await resoudre(page, ["--bg-000", "--bg-100", "--bg-200", "--ink", "--ink-muted", "--ink-faint", "--git-ignored", "--icone-jaune", "--icone-sarcelle", "--icone-orange", "--icone-rose", "--icone-vert", "--icone-violet"]);
     const p = (x) => `${theme} : ${x}`;
     expect(await fond(".cadre-rail"), p("rail")).toBe(t["--bg-000"]);
     expect(await fond(".cadre-barre"), p("barre de titre")).toBe(t["--bg-000"]);
@@ -203,14 +203,24 @@ test("REQ033_AC1_AC8_AC11_AC12_fonds_des_zones_icones_des_commandes_et_arbre_rel
       [pied("Nouveau dossier"), "--ink-muted"],
       [pied("Supprimer"), "--ink-muted"], // README.md est sélectionné
       [pied("Renommer"), "--ink-muted"],
-      [ailleurs("Nouveau shell"), "--ink-faint"], // les commandes du rail sont au repos comme ses onglets
-      [ailleurs("Réduire le shell"), "--ink-faint"],
-      [ailleurs("Fermer le shell"), "--ink-faint"],
+      [ailleurs("Nouveau shell"), "--icone-vert"], // REQ-247 : les commandes du rail ont leur teinte au repos
+      [ailleurs("Réduire le shell"), "--icone-vert"],
+      [ailleurs("Fermer le shell"), "--icone-vert"],
+      [page.getByRole("tab", { name: "Git", exact: true }), "--icone-orange"],
+      [ailleurs("Agent"), "--icone-violet"], // rail droit
+      [ailleurs("Agents"), "--icone-violet"],
+      [page.getByRole("tab", { name: "Problèmes", exact: true }), "--icone-rose"],
+      [ailleurs("Workflows"), "--icone-jaune"],
+      [ailleurs("Base de connaissance"), "--icone-jaune"],
+      [ailleurs("Serveurs MCP"), "--icone-jaune"],
+      [ailleurs("Shells réduits"), "--icone-vert"],
+      [page.locator(".ya-status-branche svg"), "--icone-orange"], // barre d'état
+      [ailleurs("Logs : rien à signaler"), "--icone-vert"],
       [ailleurs("Déconnexion"), "--ink-muted"],
       [ailleurs("Arrêter Yaide"), "--ink-muted"], // AC-162-11 : même couleur que « Déconnexion »
       [ailleurs("Aperçu"), "--ink-muted"],
       [ailleurs("Fermer README.md"), "--ink-muted"],
-      [page.getByRole("tab", { name: "Recherche", exact: true }), "--ink-faint"], // rail au repos
+      [page.getByRole("tab", { name: "Recherche", exact: true }), "--icone-sarcelle"], // rail au repos
     ];
     for (const [loc, token] of icones) expect(await lire(loc), p(token)).toBe(t[token]);
     // Arborescence : dossier, fichier, élément ignoré par git.

@@ -108,6 +108,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
 
   const boutonNouveau = bouton({
     icone: "terminal",
+    teinte: "vert",
     variante: "discret",
     nomAccessible: "Nouveau shell",
     positionInfoBulle: "droite",
@@ -119,9 +120,9 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
         ancrage: "rail-gauche",
       }),
   });
-  const boutonReduire = bouton({ icone: "minimize-2", variante: "discret", nomAccessible: "Réduire le shell", positionInfoBulle: "droite", desactive: true });
-  const boutonReduits = bouton({ icone: "layers", variante: "discret", nomAccessible: "Shells réduits", positionInfoBulle: "droite", desactive: true, ouvreMenu: true });
-  const boutonFermer = bouton({ icone: "square-x", variante: "discret", nomAccessible: "Fermer le shell", positionInfoBulle: "droite", desactive: true });
+  const boutonReduire = bouton({ icone: "minimize-2", teinte: "vert", variante: "discret", nomAccessible: "Réduire le shell", positionInfoBulle: "droite", desactive: true });
+  const boutonReduits = bouton({ icone: "layers", teinte: "vert", variante: "discret", nomAccessible: "Shells réduits", positionInfoBulle: "droite", desactive: true, ouvreMenu: true });
+  const boutonFermer = bouton({ icone: "square-x", teinte: "vert", variante: "discret", nomAccessible: "Fermer le shell", positionInfoBulle: "droite", desactive: true });
   const boutonRepli = bouton({ icone: "panel-bottom-close", nomAccessible: "Replier les shells", desactive: true });
   racine.repli = boutonRepli;
   boutonRepli.addEventListener("click", () => basculerRepli());

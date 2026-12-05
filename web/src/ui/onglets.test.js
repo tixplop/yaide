@@ -235,7 +235,7 @@ test("REQ036_AC7_presentations_fichiers_shells_rail", () => {
   // Le filet du rail est celui du cadre (un seul).
   expect(regle(".ya-activity")).not.toContain("border");
   expect(regle(".ya-activity .onglet")).toContain("height: var(--size-activity)");
-  expect(regle(".ya-activity .onglet")).toContain("color: var(--ink-faint)");
+  expect(regle(".ya-activity .onglet")).toContain("color: var(--teinte)");
   expect(regle(".ya-activity .onglet[aria-selected=\"true\"]")).toContain("inset var(--trait-fort) 0 0 var(--accent-fg)");
 });
 
@@ -934,4 +934,34 @@ test("REQ229_AC5_le_compteur_du_rail_peut_etre_neutre_aria_hidden_et_absent_a_ze
   expect(tab(r, 0).querySelector(".ya-badge").classList.contains("ya-badge-accent")).toBe(true);
   r.definirCompteur("p", 0);
   expect(tab(r, 1).querySelector(".ya-badge")).toBeNull();
+});
+
+test("REQ247_AC2_AC6_AC7_onglet_du_rail_a_sa_teinte_et_un_etat_distinct_au_repos_au_survol_et_actif", () => {
+  const r = onglets({
+    presentation: "rail",
+    actif: "r",
+    onglets: [
+      { id: "f", icone: "files", nomAccessible: "Fichiers", teinte: "jaune" },
+      { id: "r", icone: "search", nomAccessible: "Recherche", teinte: "sarcelle" },
+    ],
+  });
+  expect([...r.querySelectorAll("[role=tab]")].map((t) => t.dataset.teinte)).toEqual(["jaune", "sarcelle"]);
+  expect(() => onglets({ presentation: "rail", actif: "f", onglets: [{ id: "f", icone: "files", nomAccessible: "F", teinte: "bleu" }] })).toThrow(/teinte/);
+  // Une seule règle par teinte, qui pose les deux variables ; chaque état n'écrit que ces variables.
+  for (const t of ["jaune", "sarcelle", "orange", "rose", "vert", "violet"]) {
+    expect(regle(`[data-teinte="${t}"]`)).toContain(`--teinte: var(--icone-${t})`);
+    expect(regle(`[data-teinte="${t}"]`)).toContain(`--teinte-vif: var(--icone-${t}-vif)`);
+  }
+  expect(regle(".ya-activity .onglet:hover")).toContain("background: var(--bg-400)");
+  expect(regle(".ya-activity .onglet:hover")).toContain("color: var(--teinte-vif)");
+  const actif = regle('.ya-activity .onglet[aria-selected="true"]');
+  expect(actif).toContain("color: var(--teinte-vif)");
+  expect(actif).toContain("inset var(--trait-fort) 0 0 var(--accent-fg)");
+  expect(actif).not.toContain("background");
+  expect(r.querySelector('[aria-selected="true"]').getAttribute("aria-selected")).toBe("true");
+  // forced-colors : icône en couleur système, filet gardé.
+  const forces = readFileSync("web/src/ui/composants.css", "utf8").match(/@media \(forced-colors: active\) \{[^@]*--teinte: CanvasText[^@]*\}/)?.[0] ?? "";
+  expect(forces).toContain("--teinte-vif: CanvasText");
+  expect(forces).toContain(".ya-activity .onglet[aria-selected=\"true\"]");
+  expect(forces).toMatch(/\.ya-activity \.onglet\[aria-selected="true"\] \{[^}]*border-left: var\(--trait-fort\) solid Highlight/);
 });

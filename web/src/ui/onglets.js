@@ -5,6 +5,7 @@ import { icone } from "./icones.js";
 import { infoBulle } from "./info-bulle.js";
 
 const ORIENTATIONS = ["horizontale", "verticale"];
+const TEINTES = ["jaune", "sarcelle", "orange", "rose", "vert", "violet"];
 const PRESENTATIONS = { fichiers: "ya-tabs", shells: "ya-term-tabs", rail: "ya-activity", sections: "ya-sections" };
 export const TYPE_SHELL = "application/x-yaide-shell";
 let compteurSections = 0;
@@ -21,6 +22,7 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
   for (const o of liste) {
     if (!o.libelle && !o.icone) throw new Error("onglets : libelle requis");
     if (!o.libelle && !o.nomAccessible) throw new Error("onglets : nomAccessible requis avec une icône");
+    if (o.teinte !== undefined && !TEINTES.includes(o.teinte)) throw new Error(`onglets : teinte inconnue « ${o.teinte} »`);
     if (o.statut !== undefined && !(o.statut in STATUTS)) throw new Error(`onglets : statut inconnu « ${o.statut} »`);
     if (o.numero !== undefined && !Number.isInteger(o.numero)) throw new Error("onglets : numero entier requis");
     if (o.compteur !== undefined && (!Number.isInteger(o.compteur) || o.compteur < 0)) throw new Error("onglets : compteur entier positif ou nul requis");
@@ -61,6 +63,7 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
     const t = document.createElement("button");
     t.type = "button";
     t.className = "onglet";
+    if (rail && o.teinte) t.dataset.teinte = o.teinte;
     t.setAttribute("role", "tab");
     const iconeSeule = o.icone && (rail || !o.libelle);
     if (iconeSeule) t.append(icone(o.icone));

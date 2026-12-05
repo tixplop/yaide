@@ -1370,3 +1370,19 @@ test("REQ200_AC7_barre_survolee_masque_les_guides_et_la_marque_n_est_pas_un_aper
   expect(css).toMatch(/\.ya-depot \[data-depot\]:not\(\.ya-insertion\)\s*{/);
   expect(regle(".ya-insertion")).toContain("pointer-events: none");
 });
+
+test("REQ247_AC3_AC6_AC7_branche_lien_et_logs_de_la_barre_d_etat_ont_leur_teinte", () => {
+  expect(regle(".ya-status-branche svg")).toContain("color: var(--icone-orange)");
+  expect(regle(".ya-status-lien svg")).toContain("color: var(--icone-sarcelle)");
+  expect(regle('.ya-logs[data-etat="rien"]')).toContain("color: var(--icone-vert)");
+  expect(regle('.ya-logs[data-etat="rien"]:hover')).toContain("color: var(--icone-vert-vif)");
+  // Avertissements et erreurs gardent leur couleur.
+  expect(regle('.ya-logs[data-etat="avertissements"]')).toContain("color: var(--warning)");
+  expect(regle('.ya-logs[data-etat="erreurs"]')).toContain("color: var(--danger)");
+  const forces = readFileSync("web/src/ui/composants.css", "utf8").match(/@media \(forced-colors: active\) \{[^@]*--teinte: CanvasText[^@]*\}/)?.[0] ?? "";
+  expect(forces).toContain(".ya-status-branche svg");
+  expect(forces).toContain(".ya-status-lien svg");
+  expect(forces).toContain('.ya-logs[data-etat="rien"]');
+  expect(forces).toMatch(/\.ya-activity \.onglet\[aria-selected="true"\] \{[^}]*border-left: var\(--trait-fort\) solid/);
+  expect(forces).toMatch(/\.cadre-rail-droit \.ya-icon-btn\[data-actif\] \{[^}]*border-right: var\(--trait-fort\) solid/);
+});

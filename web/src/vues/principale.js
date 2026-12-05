@@ -38,11 +38,11 @@ import { commandesEnvironnements, environnementParDefaut, vueShells } from "./sh
 import { menuDuRail } from "../ui/menu.js";
 
 const PANNEAUX = [
-  { id: "fichiers", icone: "files", raccourci: "F", nomAccessible: "Fichiers", touche: "f", titre: "Fichiers" },
-  { id: "recherche", icone: "search", raccourci: "R", nomAccessible: "Recherche", touche: "r", titre: "Recherche" },
-  { id: "git", icone: "branch", raccourci: "G", nomAccessible: "Git", touche: "g", titre: "Git" },
+  { id: "fichiers", icone: "files", teinte: "jaune", raccourci: "F", nomAccessible: "Fichiers", touche: "f", titre: "Fichiers" },
+  { id: "recherche", icone: "search", teinte: "sarcelle", raccourci: "R", nomAccessible: "Recherche", touche: "r", titre: "Recherche" },
+  { id: "git", icone: "branch", teinte: "orange", raccourci: "G", nomAccessible: "Git", touche: "g", titre: "Git" },
   // Lié à aucune fonction de REQ-070 : toujours là (REQ-229). Son compteur est neutre.
-  { id: "problemes", icone: "triangle-alert", raccourci: "P", nomAccessible: "Problèmes", touche: "p", titre: "Problèmes", compteurNeutre: true },
+  { id: "problemes", icone: "triangle-alert", teinte: "rose", raccourci: "P", nomAccessible: "Problèmes", touche: "p", titre: "Problèmes", compteurNeutre: true },
 ];
 
 function nomDuDossier(chemin) {
@@ -80,11 +80,12 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   // Le panneau replié laisse la place à l'éditeur ; la vue et les tailles restent en mémoire.
   let agentConserve; // repli de l'agent gardé, que l'on n'écrase pas quand les agents sont désactivés
   const gardeReplis = () => ({ panneau: panneauReplie, agent: avec.agents ? agentReplie : agentConserve });
-  const boutonAgent = bouton({ icone: "bot", nomAccessible: "Agent", infoBulle: "Nouvelle session Agent", raccourci: "A", positionInfoBulle: "gauche" });
-  const boutonAgents = bouton({ icone: "users", nomAccessible: "Agents", positionInfoBulle: "gauche", actif: false });
+  const boutonAgent = bouton({ icone: "bot", teinte: "violet", nomAccessible: "Agent", infoBulle: "Nouvelle session Agent", raccourci: "A", positionInfoBulle: "gauche" });
+  const boutonAgents = bouton({ icone: "users", teinte: "violet", nomAccessible: "Agents", positionInfoBulle: "gauche", actif: false });
   const repliAgent = bouton({ icone: "panel-right-close", nomAccessible: "Replier l'agent", positionInfoBulle: "gauche" });
   const boutonClaude = bouton({
     icone: "asterisk",
+    teinte: "orange",
     nomAccessible: "Claude",
     infoBulle: "Nouvelle session Claude",
     positionInfoBulle: "gauche",
@@ -106,6 +107,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   }
   const boutonOpencode = bouton({
     icone: "code-xml",
+    teinte: "orange",
     nomAccessible: "opencode",
     infoBulle: "Nouvelle session opencode",
     positionInfoBulle: "gauche",
@@ -137,7 +139,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     if (r.erreur !== undefined || id === undefined) return dire({ texte: `Impossible d'ouvrir une session opencode : ${String(r.erreur ?? "réponse illisible").replace(/\.$/, "")}.`, variante: "alerte" });
     editeur.ouvrirOpencode({ sessionId: id, environnement });
   }
-  const boutonSessions = bouton({ icone: "messages-square", nomAccessible: "Sessions opencode", positionInfoBulle: "gauche" });
+  const boutonSessions = bouton({ icone: "messages-square", teinte: "orange", nomAccessible: "Sessions opencode", positionInfoBulle: "gauche" });
   boutonSessions.setAttribute("aria-haspopup", "dialog");
   const sessions = vueSessionsOpencode({
     chemin,
@@ -145,11 +147,11 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     surChoix: async ({ id, titre }) => editeur.ouvrirOpencode({ sessionId: id, titre, environnement: await environnementParDefaut() }),
   });
   boutonSessions.addEventListener("click", () => sessions.ouvrir());
-  const boutonMcp = avec.agents ? bouton({ icone: "server", nomAccessible: "Serveurs MCP", positionInfoBulle: "gauche", ouvreDialogue: true }) : null;
+  const boutonMcp = avec.agents ? bouton({ icone: "server", teinte: "jaune", nomAccessible: "Serveurs MCP", positionInfoBulle: "gauche", ouvreDialogue: true }) : null;
   const serveursMcp = avec.agents ? vueServeursMcp({ surEtat: (ouvert) => boutonMcp.definirOuvert(ouvert) }) : null;
   boutonMcp?.addEventListener("click", () => serveursMcp.ouvrir());
   // « Workflows » : ni aria-expanded ni aria-pressed ; `data-ouvert` porte le fond tant que le dialogue est ouvert (V-016).
-  const boutonWorkflows = avec.agents ? bouton({ icone: "waypoints", nomAccessible: "Workflows", positionInfoBulle: "gauche", ouvreDialogue: true }) : null;
+  const boutonWorkflows = avec.agents ? bouton({ icone: "waypoints", teinte: "jaune", nomAccessible: "Workflows", positionInfoBulle: "gauche", ouvreDialogue: true }) : null;
   const dialogueWorkflows = avec.agents
     ? vueWorkflows({
         surEtat: (ouvert) => boutonWorkflows.toggleAttribute("data-ouvert", ouvert),
@@ -159,7 +161,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
       })
     : null;
   boutonWorkflows?.addEventListener("click", () => dialogueWorkflows.ouvrir());
-  const boutonBase = avec.agents ? bouton({ icone: "book-open", nomAccessible: "Base de connaissance", positionInfoBulle: "gauche", ouvreDialogue: true }) : null;
+  const boutonBase = avec.agents ? bouton({ icone: "book-open", teinte: "jaune", nomAccessible: "Base de connaissance", positionInfoBulle: "gauche", ouvreDialogue: true }) : null;
   const baseConnaissance = avec.agents ? vueConnaissance({ surEtat: (ouvert) => boutonBase.definirOuvert(ouvert), ouvrirFichier: (ref, avant) => editeur.ouvrirCitee(ref, avant) }) : null;
   boutonBase?.addEventListener("click", () => baseConnaissance.ouvrir());
   boutonAgent.addEventListener("click", () => ouvrirConversation());
@@ -456,7 +458,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   const majRail = () => rail.definirCompteur("git", nombre);
   const rail = onglets({
     orientation: "verticale",
-    onglets: panneaux.map(({ id, icone, nomAccessible, raccourci, compteurNeutre }) => ({ id, icone, nomAccessible, raccourci, compteurNeutre })),
+    onglets: panneaux.map(({ id, icone, teinte, nomAccessible, raccourci, compteurNeutre }) => ({ id, icone, teinte, nomAccessible, raccourci, compteurNeutre })),
     actif: "fichiers",
     surChoix: afficherPanneau,
   });

@@ -281,7 +281,7 @@ test("REQ040_AC21_poserFocus_donne_le_focus_et_un_contour_retire_au_blur", () =>
 test("REQ040_AC13_compteur_du_rail_a_les_dimensions_de_celui_du_rail_d_onglets_et_menu_ouvert_en_ink", () => {
   expect(regle(".cadre-rail-commandes .ya-badge")).toContain("height: 14px");
   expect(regle(".cadre-rail-commandes .ya-badge")).toContain("font-size: 9.5px");
-  expect(regle('.cadre-rail-commandes .ya-icon-btn[aria-expanded="true"]')).toContain("color: var(--ink)");
+  expect(regle('.cadre-rail-commandes .ya-icon-btn[aria-expanded="true"]')).toContain("color: var(--teinte-vif)");
 });
 
 test("REQ046_AC17_definirCommande_change_nom_icone_et_info_bulle_sans_aria_pressed", () => {
@@ -323,7 +323,7 @@ test("REQ059_AC1_commande_du_rail_droit_actif_sans_aria_pressed_ni_expanded", ()
 
 test("REQ059_AC1_filet_de_2_px_accent_sur_le_bord_droit_de_la_commande_deplie", () => {
   const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
-  expect(css).toMatch(/\.cadre-rail-droit \.ya-icon-btn\[data-actif\]\s*\{[^}]*color: var\(--ink\)[^}]*inset calc\(-1 \* var\(--trait-fort\)\) 0 0 var\(--accent-fg\)/);
+  expect(css).toMatch(/\.cadre-rail-droit \.ya-icon-btn\[data-actif\]\s*\{[^}]*color: var\(--teinte-vif\)[^}]*inset calc\(-1 \* var\(--trait-fort\)\) 0 0 var\(--accent-fg\)/);
 });
 
 test("REQ059_AC13_commande_actif_et_filet", () => {
@@ -337,7 +337,7 @@ test("REQ059_AC13_commande_actif_et_filet", () => {
   expect(a.hasAttribute("data-actif")).toBe(false);
   expect(a.hasAttribute("aria-pressed") || a.hasAttribute("aria-expanded")).toBe(false);
   const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
-  expect(css).toMatch(/\.cadre-rail-droit \.ya-icon-btn\[data-actif\]\s*\{[^}]*color: var\(--ink\)[^}]*inset calc\(-1 \* var\(--trait-fort\)\) 0 0 var\(--accent-fg\)/);
+  expect(css).toMatch(/\.cadre-rail-droit \.ya-icon-btn\[data-actif\]\s*\{[^}]*color: var\(--teinte-vif\)[^}]*inset calc\(-1 \* var\(--trait-fort\)\) 0 0 var\(--accent-fg\)/);
 });
 
 test("REQ059_AC1_info_bulle_a_gauche_pour_le_rail_droit", () => {
@@ -382,7 +382,7 @@ test("REQ059_AC13_claude_jamais_de_filet", () => {
   expect(b.definirDeplie).toBeUndefined();
   // Le filet vient de `data-actif` seul, et ce bouton ne le reçoit que si l'appelant le demande.
   const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
-  expect(css).toMatch(/\.cadre-rail-droit \.ya-icon-btn\s*\{[^}]*color: var\(--ink-faint\)/);
+  expect(css).toMatch(/\.cadre-rail-droit \.ya-icon-btn\s*\{[^}]*color: var\(--teinte\)/);
 });
 
 test("REQ072_AC17_commande_opencode_nom_info_bulle_sans_raccourci_ni_filet", () => {
@@ -481,7 +481,7 @@ test("REQ096_AC12_commande_serveurs_mcp_dialogue_info_bulle_gauche_sans_raccourc
     vi.useRealTimers();
   }
   const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
-  expect(css).toMatch(/\.cadre-rail-droit \.ya-icon-btn\[aria-expanded="true"\][^{]*\{[^}]*background: var\(--bg-400\);\s*color: var\(--ink\)/);
+  expect(css).toMatch(/\.cadre-rail-droit \.ya-icon-btn\[aria-expanded="true"\][^{]*\{[^}]*background: var\(--bg-400\);\s*color: var\(--teinte-vif\)/);
 });
 
 test("REQ117_AC13_bouton_pastilles_trois_ronds_masques_avant_le_libelle", () => {
@@ -670,7 +670,7 @@ test("REQ183_AC7_menuContextuel_aria_haspopup_menu_et_aria_expanded_sans_infobul
     vi.useRealTimers();
   }
   const css = readFileSync("web/src/ui/composants.css", "utf8");
-  expect(css).toMatch(/\.cadre-rail-commandes \.ya-icon-btn\[aria-expanded="true"\][^{]*\{ background: var\(--bg-400\); color: var\(--ink\); \}/);
+  expect(css).toMatch(/\.cadre-rail-commandes \.ya-icon-btn\[aria-expanded="true"\][^{]*\{ background: var\(--bg-400\); color: var\(--teinte-vif\); \}/);
 });
 
 test("REQ184_AC8_menuContextuel_bouton_en_cours_n_ouvre_rien_mais_bloque_le_menu_du_navigateur", () => {
@@ -758,7 +758,7 @@ test("REQ187_AC6_bouton_logs_sans_aria_pressed_ni_expanded_et_regles_de_forme", 
   expect(b.querySelector("svg").getAttribute("width")).toBe("14");
   const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
   expect(css).toMatch(/\.ya-icon-btn-ligne\s*\{[^}]*width: 20px/);
-  expect(css).toMatch(/\.ya-logs\[data-etat="rien"\]\s*\{[^}]*color: var\(--ink-muted\)/);
+  expect(css).toMatch(/\.ya-logs\[data-etat="rien"\]\s*\{[^}]*color: var\(--icone-vert\)/);
   expect(css).toMatch(/\.ya-logs\[data-etat="avertissements"\][^{]*\{[^}]*color: var\(--warning\)/);
   expect(css).toMatch(/\.ya-logs\[data-etat="erreurs"\][^{]*\{[^}]*color: var\(--danger\)/);
 });
@@ -891,4 +891,25 @@ test("REQ241_AC8_AC12_style_de_la_version_par_tokens_etats_et_contrastes_dans_le
   expect(regle(".ya-version.ya-focus-garde")).toContain("outline: 2px solid var(--accent-fg)");
   for (const r of rapports([["ink-muted", "bg-000"], ["ink", "bg-400"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(4.5);
   for (const r of rapports([["accent-fg", "bg-000"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(3);
+});
+
+test("REQ247_AC2_AC6_commande_du_rail_a_sa_teinte_survol_ouvert_actif_et_desactive", () => {
+  const b = bouton({ icone: "terminal", variante: "discret", nomAccessible: "Nouveau shell", teinte: "vert" });
+  expect(b.dataset.teinte).toBe("vert");
+  expect(() => bouton({ icone: "terminal", nomAccessible: "X", teinte: "bleu" })).toThrow(/teinte/);
+  expect(bouton({ icone: "terminal", nomAccessible: "X" }).hasAttribute("data-teinte")).toBe(false);
+  for (const rail of [".cadre-rail-commandes", ".cadre-rail-droit"]) {
+    expect(regle(`${rail} .ya-icon-btn`)).toContain("color: var(--teinte)");
+    expect(regle(`${rail} .ya-icon-btn:hover`)).toContain("background: var(--bg-400)");
+    expect(regle(`${rail} .ya-icon-btn:hover`)).toContain("color: var(--teinte-vif)");
+    expect(regle(`${rail} .ya-icon-btn[aria-expanded="true"]`)).toContain("background: var(--bg-400)");
+    expect(regle(`${rail} .ya-icon-btn[aria-expanded="true"]`)).toContain("color: var(--teinte-vif)");
+  }
+  expect(regle(".cadre-rail-droit .ya-icon-btn[data-actif]")).toContain("color: var(--teinte-vif)");
+  expect(regle(".cadre-rail-droit .ya-icon-btn[data-ouvert]")).toContain("color: var(--teinte-vif)");
+  expect(regle(".cadre-rail-droit .ya-icon-btn[data-ouvert]")).toContain("background: var(--bg-400)");
+  // Désactivé : la teinte du repos, à .45.
+  expect(regle(".ya-btn[disabled]")).toContain("opacity: .45");
+  const forces = readFileSync("web/src/ui/composants.css", "utf8").match(/@media \(forced-colors: active\) \{[^@]*--teinte: CanvasText[^@]*\}/)?.[0] ?? "";
+  expect(forces).toMatch(/\.cadre-rail-droit \.ya-icon-btn\[data-actif\] \{[^}]*border-right: var\(--trait-fort\) solid Highlight/);
 });

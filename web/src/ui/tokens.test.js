@@ -249,7 +249,7 @@ test("REQ033_AC6_contrastes_du_texte_sur_les_fonds_dans_les_deux_themes", () => 
   }
 });
 
-test("REQ033_AC6_contrastes_des_paires_de_texte_a_alpha_et_melanges", () => {
+test("REQ033_AC6_AC15_contrastes_des_paires_de_texte_a_alpha_et_melanges", () => {
   const msg = ["--msg-info", "--msg-succes", "--msg-alerte", "--msg-erreur"];
   THEMES.forEach((theme, k) => {
     const verifie = (texte, fond, sous, attendu) => {
@@ -1086,4 +1086,27 @@ test("REQ234_AC10_contrastes_du_champ_raccourci_dans_les_deux_themes", () => {
       egalA(r, mesures[i], nom);
     });
   }
+});
+
+// AC-247-4 : valeurs de design-system.md, contraste d'icône d'au moins 3:1 au repos (sur --bg-000) et au survol (sur --bg-400).
+const TEINTES = {
+  jaune: [["#c9a64a", "#e6c35c"], ["#957500", "#755c00"]],
+  sarcelle: [["#3fb0a0", "#62d4c2"], ["#16867a", "#0a685d"]],
+  orange: [["#d98545", "#f29c5c"], ["#b65c1c", "#924510"]],
+  rose: [["#d97aa8", "#f39ac4"], ["#c2477f", "#9e2a62"]],
+  vert: [["#6fb26f", "#8fd18f"], ["#3b873b", "#266b26"]],
+  violet: [["#a88be0", "#c3a7f7"], ["#8a5ccb", "#6a3dae"]],
+};
+
+test("REQ247_AC4_chaque_teinte_d_icone_a_sa_valeur_et_au_moins_3_pour_1_sur_son_fond_dans_les_deux_themes", () => {
+  THEMES.forEach((theme, i) => {
+    for (const [nom, valeurs] of Object.entries(TEINTES)) {
+      const [repos, vif] = valeurs[i];
+      expect(jeton(theme, `--icone-${nom}`), `--icone-${nom} (${theme})`).toEqual(couleur(theme, repos));
+      expect(jeton(theme, `--icone-${nom}-vif`), `--icone-${nom}-vif (${theme})`).toEqual(couleur(theme, vif));
+      expect(ratio(theme, `--icone-${nom}`, "--bg-000", null), `--icone-${nom} sur --bg-000 (${theme})`).toBeGreaterThanOrEqual(3);
+      expect(ratio(theme, `--icone-${nom}-vif`, "--bg-000", null), `--icone-${nom}-vif sur --bg-000 (${theme})`).toBeGreaterThanOrEqual(3);
+      expect(ratio(theme, `--icone-${nom}-vif`, "--bg-400", null), `--icone-${nom}-vif sur --bg-400 (${theme})`).toBeGreaterThanOrEqual(3);
+    }
+  });
 });

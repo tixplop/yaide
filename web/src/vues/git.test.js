@@ -378,7 +378,7 @@ test("REQ031_AC1_AC5_commit_garde_son_texte_pull_et_push_sont_des_icones_avec_le
   }
 });
 
-test("REQ033_AC2_AC9_chaque_lettre_de_statut_a_sa_classe_et_une_seule_lettre_est_affichee", async () => {
+test("REQ033_AC2_AC9_AC7_chaque_lettre_de_statut_a_sa_classe_et_une_seule_lettre_est_affichee", async () => {
   const lettres = ["M", "U", "D", "R", "C", "A"];
   const etat = { ...ETAT, changements: lettres.map((lettre) => ({ chemin: `${lettre}.txt`, statut: "x", indexe: lettre === "A", lettre })) };
   const { vue } = await monter({ "/api/git/etat": etat });

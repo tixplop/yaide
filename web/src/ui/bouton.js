@@ -4,6 +4,7 @@ import { infoBulle as creerInfoBulle } from "./info-bulle.js";
 
 const VARIANTES = ["principal", "secondaire", "discret", "danger", "version"];
 const TAILLES = ["normale", "ligne", "onglet", "barre", "disque"];
+const TEINTES = ["jaune", "sarcelle", "orange", "rose", "vert", "violet"];
 
 // Bouton « Logs » de la barre d'état (REQ-187) : une icône, un nom et une info-bulle par état.
 const ETATS_LOGS = {
@@ -58,7 +59,9 @@ export function bouton({
   menuContextuel,
   etat,
   zone = false,
+  teinte,
 }) {
+  if (teinte !== undefined && !TEINTES.includes(teinte)) throw new Error(`bouton : teinte inconnue « ${teinte} »`);
   if (etat !== undefined) {
     if (!Object.hasOwn(ETATS_LOGS, etat)) throw new Error(`bouton : état inconnu « ${etat} »`);
     if (libelle || icone) throw new Error("bouton : etat ne se combine ni avec libelle ni avec icone");
@@ -103,6 +106,7 @@ export function bouton({
   if (touche) b.setAttribute("aria-keyshortcuts", touche);
   if (presse !== undefined) b.setAttribute("aria-pressed", String(Boolean(presse)));
   b.disabled = desactive;
+  if (teinte) b.dataset.teinte = teinte;
 
   if (ouvreMenu) {
     b.setAttribute("aria-haspopup", "menu");

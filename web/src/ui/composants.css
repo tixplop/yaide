@@ -19,8 +19,8 @@
 .ya-icon-btn-onglet { width: 18px; height: 18px; }
 .ya-icon-btn-ligne svg { width: 14px; height: 14px; }
 .ya-icon-btn-onglet svg { width: 13px; height: 13px; }
-.ya-logs[data-etat="rien"] { color: var(--ink-muted); }
-.ya-logs[data-etat="rien"]:hover { color: var(--ink); }
+.ya-logs[data-etat="rien"] { color: var(--icone-vert); }
+.ya-logs[data-etat="rien"]:hover { color: var(--icone-vert-vif); }
 .ya-logs[data-etat="avertissements"], .ya-logs[data-etat="avertissements"]:hover { color: var(--warning); }
 .ya-logs[data-etat="erreurs"], .ya-logs[data-etat="erreurs"]:hover { color: var(--danger); }
 svg .icone-plein { fill: currentColor; stroke: currentColor; }
@@ -249,9 +249,16 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-insertion-shells { height: 22px; margin-left: 0; }
 :has(> .ya-term-tabs) { position: relative; }
 .ya-activity { flex-direction: column; width: var(--size-activity); background: var(--bg-000); }
-.ya-activity .onglet { position: relative; flex: 1 1 auto; justify-content: center; height: var(--size-activity); padding: 0; color: var(--ink-faint); }
-.ya-activity .onglet:hover { color: var(--ink); }
-.ya-activity .onglet[aria-selected="true"] { color: var(--ink); box-shadow: inset var(--trait-fort) 0 0 var(--accent-fg); }
+/* REQ-247 : une règle par teinte ; repos `--teinte`, survol, actif, menu ou dialogue ouvert `--teinte-vif`. */
+[data-teinte="jaune"] { --teinte: var(--icone-jaune); --teinte-vif: var(--icone-jaune-vif); }
+[data-teinte="sarcelle"] { --teinte: var(--icone-sarcelle); --teinte-vif: var(--icone-sarcelle-vif); }
+[data-teinte="orange"] { --teinte: var(--icone-orange); --teinte-vif: var(--icone-orange-vif); }
+[data-teinte="rose"] { --teinte: var(--icone-rose); --teinte-vif: var(--icone-rose-vif); }
+[data-teinte="vert"] { --teinte: var(--icone-vert); --teinte-vif: var(--icone-vert-vif); }
+[data-teinte="violet"] { --teinte: var(--icone-violet); --teinte-vif: var(--icone-violet-vif); }
+.ya-activity .onglet { position: relative; flex: 1 1 auto; justify-content: center; height: var(--size-activity); padding: 0; color: var(--teinte); }
+.ya-activity .onglet:hover { background: var(--bg-400); color: var(--teinte-vif); }
+.ya-activity .onglet[aria-selected="true"] { color: var(--teinte-vif); box-shadow: inset var(--trait-fort) 0 0 var(--accent-fg); }
 .ya-activity .onglet svg { width: var(--taille-icone-rail); height: var(--taille-icone-rail); }
 .ya-activity .ya-badge { position: absolute; right: 6px; bottom: 6px; height: 14px; min-width: 14px; font-size: 9.5px; line-height: 14px; }
 
@@ -496,19 +503,19 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .cadre-rail-onglets { flex: 1 1 auto; min-height: 0; }
 .cadre-rail-commandes { flex: 0 0 auto; display: flex; flex-direction: column; }
 .cadre-rail-commandes .bouton-enveloppe { display: flex; }
-.cadre-rail-commandes .ya-icon-btn { width: var(--size-activity); height: var(--size-activity); border-radius: 0; color: var(--ink-faint); }
-.cadre-rail-commandes .ya-icon-btn:hover { color: var(--ink); background: transparent; }
+.cadre-rail-commandes .ya-icon-btn { width: var(--size-activity); height: var(--size-activity); border-radius: 0; color: var(--teinte); }
+.cadre-rail-commandes .ya-icon-btn:hover { color: var(--teinte-vif); background: var(--bg-400); }
 .cadre-rail-commandes .ya-icon-btn { position: relative; }
-.cadre-rail-commandes .ya-icon-btn[aria-expanded="true"], .cadre-rail-commandes .ya-icon-btn[aria-expanded="true"]:hover { background: var(--bg-400); color: var(--ink); }
+.cadre-rail-commandes .ya-icon-btn[aria-expanded="true"], .cadre-rail-commandes .ya-icon-btn[aria-expanded="true"]:hover { background: var(--bg-400); color: var(--teinte-vif); }
 .cadre-rail-commandes .ya-icon-btn.ya-focus-garde { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
 .cadre-rail-commandes .ya-badge { position: absolute; right: 6px; bottom: 6px; height: 14px; min-width: 14px; font-size: 9.5px; line-height: 14px; }
 .cadre-rail-commandes .ya-icon-btn svg { width: var(--taille-icone-rail); height: var(--taille-icone-rail); }
 .cadre-rail-droit { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--bg-000); }
 .cadre-rail-droit::after { content: ""; position: absolute; top: 0; left: 0; bottom: 0; width: var(--trait); background: var(--line); pointer-events: none; }
 .cadre-rail-droit .bouton-enveloppe { display: flex; }
-.cadre-rail-droit .ya-icon-btn { position: relative; width: var(--size-activity); height: var(--size-activity); border-radius: 0; color: var(--ink-faint); }
-.cadre-rail-droit .ya-icon-btn:hover { color: var(--ink); background: transparent; }
-.cadre-rail-droit .ya-icon-btn[data-actif] { color: var(--ink); box-shadow: inset calc(-1 * var(--trait-fort)) 0 0 var(--accent-fg); }
+.cadre-rail-droit .ya-icon-btn { position: relative; width: var(--size-activity); height: var(--size-activity); border-radius: 0; color: var(--teinte); }
+.cadre-rail-droit .ya-icon-btn:hover { color: var(--teinte-vif); background: var(--bg-400); }
+.cadre-rail-droit .ya-icon-btn[data-actif] { color: var(--teinte-vif); box-shadow: inset calc(-1 * var(--trait-fort)) 0 0 var(--accent-fg); }
 .cadre-rail-droit .ya-icon-btn.ya-focus-garde { outline: var(--trait-fort) solid var(--accent-fg); outline-offset: calc(-1 * var(--trait-fort)); }
 /* « Claude » : 8 px de vide au-dessus quand il suit une autre commande ; seul, il est tout en haut. */
 .cadre-rail-droit .bouton-enveloppe:nth-child(n+3) { margin-top: var(--space-2); }
@@ -517,7 +524,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .cadre-rail-droit .ya-icon-btn svg { width: var(--taille-icone-rail); height: var(--taille-icone-rail); }
 /* « Serveurs MCP » au pied du rail droit : son bas est celui du rail ; ouvert, fond `--bg-400` et icône `--ink`. */
 .cadre-rail-droit .cadre-rail-pied { margin-top: auto; display: flex; flex-direction: column; }
-.cadre-rail-droit .ya-icon-btn[data-ouvert], .cadre-rail-droit .ya-icon-btn[data-ouvert]:hover, .cadre-rail-droit .ya-icon-btn[aria-expanded="true"], .cadre-rail-droit .ya-icon-btn[aria-expanded="true"]:hover { background: var(--bg-400); color: var(--ink); }
+.cadre-rail-droit .ya-icon-btn[data-ouvert], .cadre-rail-droit .ya-icon-btn[data-ouvert]:hover, .cadre-rail-droit .ya-icon-btn[aria-expanded="true"], .cadre-rail-droit .ya-icon-btn[aria-expanded="true"]:hover { background: var(--bg-400); color: var(--teinte-vif); }
 .cadre-panneau, .cadre-agent { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; background: var(--bg-100); }
 .ya-panel-head { flex: none; box-sizing: border-box; height: var(--size-tab); display: flex; align-items: center; padding: 0 var(--space-1) 0 var(--space-3); }
 .ya-panel-title { margin: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; font-weight: var(--graisse-forte); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
@@ -594,10 +601,11 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-status .ya-logs svg { width: 14px; height: 14px; }
 .ya-status > .ya-status-espace { flex: 1; padding: 0; }
 .ya-status > .bouton-enveloppe { flex: none; padding: 0; height: auto; margin-inline-start: 3px; }
+.ya-status-branche svg { color: var(--icone-orange); }
 .ya-status-branche { min-width: 0; max-width: 40%; flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; }
 .ya-status > .ya-status-lien { display: block; height: 20px; line-height: 20px; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ya-status > .ya-status-lien[hidden] { display: none; }
-.ya-status-lien svg { display: inline-block; vertical-align: middle; margin-right: 5px; }
+.ya-status-lien svg { color: var(--icone-sarcelle); display: inline-block; vertical-align: middle; margin-right: 5px; }
 .ya-status-geste { color: var(--ink); }
 .ya-status-lien:not([hidden]) + .ya-status-espace { display: none; }
 .ya-status-nom { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1618,3 +1626,10 @@ body { margin: 0; }
 /* Image `![[nom]]` d'un document markdown (REQ-175). */
 .cm-hybride .ya-image-md { cursor: text; }
 .ya-image-md { display: inline-block; vertical-align: text-bottom; max-width: 100%; height: auto; border: 0; background: var(--apercu-page); }
+@media (forced-colors: active) {
+  /* REQ-247 : icônes des rails et de la barre d'état en couleur système ; le filet de l'onglet actif reste, en bordure (box-shadow et dégradé sont retirés). */
+  [data-teinte] { --teinte: CanvasText; --teinte-vif: CanvasText; }
+  .ya-status-branche svg, .ya-status-lien svg, .ya-logs[data-etat="rien"], .ya-logs[data-etat="rien"]:hover { color: CanvasText; }
+  .ya-activity .onglet[aria-selected="true"] { box-shadow: none; border-left: var(--trait-fort) solid Highlight; padding-right: var(--trait-fort); }
+  .cadre-rail-droit .ya-icon-btn[data-actif] { box-shadow: none; border-right: var(--trait-fort) solid Highlight; padding-left: var(--trait-fort); }
+}

@@ -130,3 +130,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-597 : On ajuste un lien coudé ou courbe en glissant les poignées de ses segments, et les liens coudés n'ont plus de petites marches.
 - T-598 : Ce que Claude Code copie (commande /copy, sélection en plein écran) arrive dans le presse-papiers de votre navigateur.
 - T-600 : « Router les liens » et « Réorganiser les boîtes » n'agissent que sur les objets choisis, sans choix sur tout le whiteboard.
+- T-602 : Les icônes des rails et de la barre d'état ont chacune leur couleur, pour trouver un bouton d'un coup d'œil.

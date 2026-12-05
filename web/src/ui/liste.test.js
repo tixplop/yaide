@@ -441,7 +441,7 @@ test("REQ039_AC8_couleurs_des_lettres_et_ligne_D_barree", () => {
   expect(regle(".ya-tree .liste-statut")).toContain("font-family: var(--font-mono)");
 });
 
-test("C006_contraste_ligne_D_selectionnee_ignoree_survolee_et_marque_sur_bg_100", () => {
+test("REQ033_AC13_C006_contraste_ligne_D_selectionnee_ignoree_survolee_et_marque_sur_bg_100", () => {
   expect(regle('.liste-statut-D[aria-selected="true"]')).toContain("color: var(--ink)");
   expect(regle(".liste-statut-D:focus-visible")).toContain("color: var(--ink)");
   expect(regle(".liste-statut-D .liste-libelle")).toContain("line-through");
