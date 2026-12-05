@@ -33,6 +33,7 @@ import { vueRecherche } from "./recherche.js";
 import { statutsDe } from "../statuts.js";
 import { suivreVersion } from "../version.js";
 import { vueEvolutions } from "./evolutions.js";
+import { vueApropos } from "./apropos.js";
 import { abonner as abonnerWorktree, dansWorktree } from "../worktree.js";
 import { mettreAJourApresSauvegarde } from "./ajout-connaissance.js";
 import { commandesEnvironnements, environnementParDefaut, vueShells } from "./shells.js";
@@ -53,7 +54,7 @@ function nomDuDossier(chemin) {
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 
 /** V-002. `surDeconnexion` est appelé une fois la session fermée, `surExpiree` si elle expire. */
-export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnexion, reglages = {}, couleursIllisibles = false, evolutions = { liste: [], installee: undefined } }) {
+export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnexion, reglages = {}, couleursIllisibles = false, evolutions = { liste: [], installee: undefined }, couleur = couleurCalculee(chemin) }) {
   const imposes = reglages.replis ?? {};
   // Une fonction désactivée n'est pas créée : ni vue, ni minuteur, ni requête.
   const avec = { recherche: true, git: true, shells: true, agents: true, claude: true, ...reglages.fonctions };
@@ -272,6 +273,8 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   barre.surMaj = () => suiviVersion?.installer();
   // Version de la barre d'état : un bouton qui ouvre « Évolutions de Yaide » (REQ-241), sans requête.
   barre.surVersion = (declencheur) => vueEvolutions({ liste: evolutions.liste, installee: evolutions.installee ?? barre.version }).ouvrir(declencheur);
+  // « À propos de Yaide » (REQ-251) : même version que la barre d'état, sans requête.
+  const surAPropos = (declencheur) => vueApropos({ version: evolutions.installee ?? barre.version, chemin, fond: couleur }).ouvrir(declencheur);
   // Bouton « Logs » (REQ-187) : l'icône suit la ligne la plus grave, sans annonce ; une ligne de la page change l'icône aussitôt.
   barre.logs = gravite();
   const arreterJournal = suivreJournal(() => {
@@ -477,7 +480,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   const choisies = {};
   let detruite = false;
   racine = cadre({
-    barreTitre: { projet: nomDuDossier(chemin), chemin, surOuvrir: () => ouverture.ouvrir(), actions: [boutonGuide.enveloppe, boutonPanneau.enveloppe, avec.shells ? shells.repli.enveloppe : null, theme.enveloppe, sortir.enveloppe, boutonArret.enveloppe].filter(Boolean) },
+    barreTitre: { projet: nomDuDossier(chemin), chemin, surOuvrir: () => ouverture.ouvrir(), fond: couleur, surAPropos, actions: [boutonGuide.enveloppe, boutonPanneau.enveloppe, avec.shells ? shells.repli.enveloppe : null, theme.enveloppe, sortir.enveloppe, boutonArret.enveloppe].filter(Boolean) },
     rail: { onglets: rail, commandes: avec.shells ? shells.commandes : [] },
     panneau: { titre: "Fichiers", repli: repliEntete.enveloppe, entete: fichiers.entete, corps: [fichiers.corps, recherche?.corps, git.corps, problemes.corps].filter(Boolean) },
     agent: { titre: "Agents", repli: repliAgent.enveloppe, corps: avec.agents ? [agents.corps] : [] },

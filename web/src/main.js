@@ -29,8 +29,9 @@ async function demarrer(app) {
   };
   const principale = async () => {
     const [reglages, couleurs] = await Promise.all([charger(), chargerCouleurs(), chargerRaccourcis()]);
-    poserIcone(reglages.couleur ?? couleurCalculee(projet.chemin));
-    montrer(vuePrincipale({ chemin: projet.chemin, reglages, couleursIllisibles: couleurs.illisible, evolutions: { liste: evolutions, installee: versionLancee }, surDeconnexion: (fin) => connexion(false, fin), surExpiree: () => connexion(true) }));
+    const couleur = reglages.couleur ?? couleurCalculee(projet.chemin);
+    poserIcone(couleur);
+    montrer(vuePrincipale({ chemin: projet.chemin, reglages, couleur, couleursIllisibles: couleurs.illisible, evolutions: { liste: evolutions, installee: versionLancee }, surDeconnexion: (fin) => connexion(false, fin), surExpiree: () => connexion(true) }));
   };
   window.addEventListener("focus", () => void chargerRaccourcis());
   if (await sessionValide()) principale();

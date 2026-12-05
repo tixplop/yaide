@@ -2421,3 +2421,16 @@ test("REQ202_AC4_session_rouverte_par_Sessions_opencode_passe_par_le_serveur_de_
   await vi.waitFor(() => expect(ongletsOc(vue)).toHaveLength(1));
   await vi.waitFor(() => expect(appels).toContain("FLUX /api/opencode/env/prod/api/event"));
 });
+
+test("REQ250_AC11_symbole_de_la_barre_de_titre_a_la_couleur_calculee_ou_donnee_glyphe_blanc", () => {
+  const fond = (options) => {
+    const { vue } = monter(options);
+    const svg = vue.querySelector("header [aria-label='À propos de Yaide'] svg");
+    expect([svg.getAttribute("viewBox"), svg.getAttribute("width"), svg.querySelector("rect").getAttribute("rx")]).toEqual(["0 0 64 64", "18", "14"]);
+    expect(svg.querySelector("path").getAttribute("stroke")).toBe("#ffffff");
+    expect(svg.querySelector("circle").getAttribute("fill")).toBe("#ffffff");
+    return svg.querySelector("rect").getAttribute("fill");
+  };
+  expect(fond({ chemin: "/home/marie/code/boutique" })).toBe("#1f9391");
+  expect(fond({ couleur: "#2e7d32" })).toBe("#2e7d32");
+});
