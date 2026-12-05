@@ -6,7 +6,7 @@ const CHEMIN = ".yaide/interface.json";
 const REPLIS = ["panneau", "agent", "shells"];
 const FONCTIONS = ["recherche", "git", "shells", "agents", "claude"];
 const ILLISIBLE = { illisible: true };
-const COULEUR = /^#[0-9a-f]{6}$/i;
+export const COULEUR = /^#[0-9a-f]{6}$/i;
 let avertie = false; // l'avertissement de couleur n'est écrit qu'une fois par chargement de la page
 
 function objet(v) {
@@ -54,13 +54,14 @@ function vide() {
   return analyser("{}");
 }
 
-/** Texte du fichier : seules les fonctions à `false` et les replis présents ; une partie vide est omise. */
-export function serialiser({ replis, fonctions }) {
+/** Texte du fichier : seules les fonctions à `false` et les replis présents, puis la couleur en minuscules si elle n'est pas vide ; une partie vide est omise. */
+export function serialiser({ replis, fonctions, couleur }) {
   const sortie = {};
   const r = Object.fromEntries(REPLIS.filter((c) => typeof replis?.[c] === "boolean").map((c) => [c, replis[c]]));
   const f = Object.fromEntries(FONCTIONS.filter((c) => fonctions?.[c] === false).map((c) => [c, false]));
   if (Object.keys(r).length) sortie.replis = r;
   if (Object.keys(f).length) sortie.fonctions = f;
+  if (couleur) sortie.couleur = couleur.toLowerCase();
   return JSON.stringify(sortie, null, 2) + "\n";
 }
 

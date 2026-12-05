@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { lancerRelais } from "./relais.js";
+import { couleurCalculee, svgIcone } from "../web/src/icone-onglet.js";
 import { depotExemple, lancerYaide, gardeContient, nomLigne, ouvrirYaide, avancer, fauxGithub, ouvrirPourEcrire } from "./aides.js";
 
 let yaide;
@@ -19,6 +20,8 @@ test("REQ069_AC2_AC4_AC7_replis_imposes_au_rechargement", async ({ page }) => {
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await expect(panneau).toBeHidden();
   await expect(entete.getByRole("button", { name: "Déplier le panneau", exact: true })).toBeVisible();
+  // La restauration des replis finit en posant le focus sur « Ouvrir un fichier » : avant, elle referait le repli imposé sur un clic trop tôt.
+  await expect(page.locator(".editeur-code button").first()).toBeFocused();
 
   // AC-069-5 : déplié à la main, de nouveau replié au rechargement.
   await entete.getByRole("button", { name: "Déplier le panneau", exact: true }).click();
@@ -334,8 +337,17 @@ test("REQ070_AC12_AC15_chaque_fonction_desactivee_seule_rails_entiers_et_ouvertu
 
 const dialoguePrefs = (page) => page.getByRole("dialog", { name: "Configuration" });
 const SAVED = "Préférences enregistrées. Rechargez la page pour les appliquer.";
+const REFUS = "Saisissez une couleur au format #rrggbb, ou laissez le champ vide.";
 
-test("REQ071_parcours_34_regler_sans_json", async ({ page }) => {
+/** Le SVG de `link[rel="icon"]` et son fond. */
+async function icone(page) {
+  const href = await page.locator('link[rel="icon"]').getAttribute("href");
+  const svg = decodeURIComponent(href.slice(href.indexOf(",") + 1));
+  return { svg, fond: svg.match(/<rect[^>]* fill="([^"]+)"/)[1] };
+}
+const cheminProjet = (page) => page.evaluate(() => fetch("/api/info").then((r) => r.json())).then((i) => i.chemin);
+
+test("REQ071_AC5_AC19_AC21_REQ250_AC3_AC4_AC6_parcours_34_regler_sans_json", async ({ page }) => {
   const dossier = depotExemple();
   fs.mkdirSync(path.join(dossier, ".yaide"));
   const fichier = path.join(dossier, ".yaide", "interface.json");
@@ -343,9 +355,45 @@ test("REQ071_parcours_34_regler_sans_json", async ({ page }) => {
   yaide = await lancerYaide({ dossier });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(yaide.origine + "/");
+  // P-211, AC-250-6 : avant la connexion, l'icône garde le bleu.
+  expect((await icone(page)).fond).toBe("#0078d4");
   await page.getByLabel("Mot de passe").fill("mdp");
   await page.keyboard.press("Enter");
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
+
+  // P-211, AC-250-3 : sans couleur dans le fichier, l'icône prend la couleur calculée du chemin, avec le même glyphe.
+  const chemin = await cheminProjet(page);
+  const calculee = couleurCalculee(chemin);
+  expect(calculee).not.toBe("#0078d4");
+  expect((await icone(page)).svg).toBe(svgIcone(calculee));
+  // Deux instances, deux dossiers aux teintes différentes : deux fonds différents.
+  let seconde;
+  try {
+    // Le chemin que rend /api/info (normalisé) fait foi : on relance jusqu'à une teinte différente.
+    for (;;) {
+      seconde = await lancerYaide({ dossier: depotExemple() });
+      const lu = await (await page.request.get(seconde.origine + "/api/info", { ignoreHTTPSErrors: true })).json();
+      if (couleurCalculee(lu.chemin) !== calculee) break;
+      await seconde.arreter();
+    }
+    const page2 = await page.context().newPage();
+    await page2.goto(seconde.origine + "/");
+    await page2.getByLabel("Mot de passe").fill("mdp");
+    await page2.keyboard.press("Enter");
+    await page2.getByRole("treeitem", { name: nomLigne("src") }).click();
+    const fond2 = (await icone(page2)).fond;
+    expect(fond2).toBe(couleurCalculee(await cheminProjet(page2)));
+    expect(fond2).not.toBe(calculee);
+    await page2.close();
+  } finally {
+    await seconde?.arreter();
+  }
+  // Arrêtée puis relancée sur le même dossier : la même icône.
+  yaide = await yaide.relancer();
+  await page.goto(yaide.origine + "/"); // la session survit au redémarrage
+  await page.getByRole("treeitem", { name: nomLigne("src") }).click();
+  expect((await icone(page)).svg).toBe(svgIcone(calculee));
+
   await ouvrirPourEcrire(page, "main.rs");
   await expect(page.getByRole("textbox", { name: "Éditeur main.rs" })).toBeFocused();
   await expect(page.locator(".cadre-rail-droit")).toHaveCount(0);
@@ -369,6 +417,14 @@ test("REQ071_parcours_34_regler_sans_json", async ({ page }) => {
     await expect(dlg.getByRole("checkbox", { name: nom, exact: true })).toBeChecked({ checked: coche });
   }
 
+  // P-211 étape 2, AC-071-21 : champ vide, texte indicatif « calculée », pastille et aide sur la couleur calculée ; il est dans la partie visible à 1280 × 800.
+  const champ = dlg.getByLabel("Couleur de l'onglet", { exact: true });
+  await expect(champ).toHaveValue("");
+  await expect(champ).toHaveAttribute("placeholder", "calculée");
+  await expect(dlg.getByLabel("Choisir : Couleur de l'onglet")).toHaveValue(calculee);
+  await expect(dlg.getByText(`Le fond de l'icône de l'onglet, pour reconnaître ce projet. Vide : la couleur calculée, ${calculee}.`)).toBeVisible();
+  await expect(champ).toBeInViewport({ ratio: 1 });
+
   // 3. Replié, puis Shells et Agents cochées au clavier.
   await dlg.getByLabel("Panneau de gauche").selectOption("Replié");
   await dlg.getByRole("checkbox", { name: "Shells", exact: true }).focus();
@@ -378,11 +434,15 @@ test("REQ071_parcours_34_regler_sans_json", async ({ page }) => {
   await expect(dlg.getByRole("checkbox", { name: "Shells", exact: true })).toBeChecked();
   await expect(dlg.getByRole("checkbox", { name: "Agents", exact: true })).toBeChecked();
 
+  // P-211 étape 3 : couleur choisie en majuscules.
+  await champ.fill("#2E7D32");
+
   // 4. Enregistrer : le fichier, le message, le focus ; l'interface ne change pas.
   await dlg.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(dlg.getByRole("status")).toHaveText(SAVED);
   await expect(dlg.getByRole("button", { name: "Enregistrer", exact: true })).toBeFocused();
-  expect(fs.readFileSync(fichier, "utf8")).toBe('{\n  "replis": {\n    "panneau": true\n  }\n}\n');
+  expect(fs.readFileSync(fichier, "utf8")).toBe('{\n  "replis": {\n    "panneau": true\n  },\n  "couleur": "#2e7d32"\n}\n');
+  expect((await icone(page)).svg).toBe(svgIcone(calculee)); // l'icône ne change qu'au rechargement
   await expect(page.locator("aside.cadre-panneau")).toBeVisible();
   await expect(page.locator(".cadre-rail-droit")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Nouveau shell" })).toHaveCount(0);
@@ -394,9 +454,17 @@ test("REQ071_parcours_34_regler_sans_json", async ({ page }) => {
   // Rechargement (AC-071-5, AC-071-8) : l'interface suit le fichier. Prouvé par les parcours gardés de ce fichier :
   // panneau replié par le fichier (REQ069_AC2_AC4_AC7), boutons Agent et Agents revenus (parcours 33, étape 3),
   // zone des shells revenue (parcours 32, étape 7) ; et par principale.test.js REQ070_AC5_AC19_REQ071_AC1_AC8.
+  // P-211 étape 4, AC-071-19, AC-250-4 : au rechargement, le fond de l'icône est la couleur du fichier, le même glyphe.
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Déconnexion" })).toBeVisible();
+  expect((await icone(page)).svg).toBe(svgIcone("#2e7d32"));
+  // AC-250-6 : après la déconnexion, l'écran de connexion garde le bleu malgré la couleur du fichier.
+  await page.getByRole("button", { name: "Déconnexion" }).click();
+  await expect(page.getByLabel("Mot de passe")).toBeVisible();
+  expect((await icone(page)).fond).toBe("#0078d4");
 });
 
-test("REQ071_parcours_35_illisible_puis_coupure_a_800_par_480", async ({ page }) => {
+test("REQ071_AC16_AC21_parcours_35_illisible_puis_coupure_a_800_par_480", async ({ page }) => {
   await page.clock.install();
   const dossier = depotExemple();
   fs.mkdirSync(path.join(dossier, ".yaide"));
@@ -420,6 +488,20 @@ test("REQ071_parcours_35_illisible_puis_coupure_a_800_par_480", async ({ page })
     await expect(dlg.getByLabel("Panneau de gauche")).toBeFocused();
     await expect(dlg.getByRole("checkbox", { checked: true })).toHaveCount(5);
 
+    // P-212 : couleur refusée, rien n'écrit ; le message est sous le champ, dans la partie visible à 800 × 480, le focus reste sur « Enregistrer ».
+    const couleur = dlg.getByLabel("Couleur de l'onglet", { exact: true });
+    await couleur.fill("vert");
+    await dlg.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    const refusCouleur = dlg.getByRole("alert").filter({ hasText: REFUS });
+    await expect(refusCouleur).toHaveText(REFUS);
+    await expect(refusCouleur).toBeInViewport({ ratio: 1 });
+    await expect(couleur).toBeInViewport({ ratio: 1 });
+    await expect(couleur).toHaveAttribute("aria-invalid", "true");
+    await expect(dlg.getByRole("button", { name: "Enregistrer", exact: true })).toBeFocused();
+    expect(fs.readFileSync(fichier, "utf8")).toBe(illisible);
+    await couleur.fill("");
+    await expect(refusCouleur).toHaveCount(0);
+
     // 3. Git décochée, coupure, Enregistrer : message visible sans défiler, fichier inchangé.
     await dlg.getByRole("checkbox", { name: "Git", exact: true }).uncheck();
     relais.couper();
@@ -428,6 +510,9 @@ test("REQ071_parcours_35_illisible_puis_coupure_a_800_par_480", async ({ page })
     const refus = dlg.getByRole("alert").filter({ hasText: "Connexion perdue. Réessayez au retour." });
     await expect(refus).toBeVisible();
     await expect(refus).toBeInViewport({ ratio: 1 });
+    // AC-071-16 : le message est sous le champ « Couleur de l'onglet », qui reste visible.
+    await expect(couleur).toBeInViewport({ ratio: 1 });
+    expect((await couleur.boundingBox()).y).toBeLessThan((await refus.boundingBox()).y);
     await expect(dlg.getByRole("alert").filter({ hasText: "est illisible" })).toBeVisible();
     await expect(dlg.getByRole("checkbox", { name: "Git", exact: true })).not.toBeChecked();
     expect(fs.readFileSync(fichier, "utf8")).toBe(illisible);

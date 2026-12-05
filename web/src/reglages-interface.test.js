@@ -65,6 +65,13 @@ test("REQ071_AC3_AC4_serialiser_fichier_minimal_indente", () => {
   expect(serialiser({ replis: {}, fonctions: { ...TOUT, git: false } })).toBe('{\n  "fonctions": {\n    "git": false\n  }\n}\n');
 });
 
+test("REQ071_AC19_serialiser_couleur_apres_fonctions_absente_si_vide", () => {
+  expect(serialiser({ replis: {}, fonctions: { ...TOUT, shells: false }, couleur: "#2E7D32" })).toBe(
+    '{\n  "fonctions": {\n    "shells": false\n  },\n  "couleur": "#2e7d32"\n}\n',
+  );
+  expect(serialiser({ replis: {}, fonctions: TOUT, couleur: "" })).toBe("{}\n");
+});
+
 test("REQ071_lire_distingue_absent_illisible_coupure_et_autre_erreur", async () => {
   const repondre = (reponse) =>
     vi.stubGlobal("fetch", vi.fn(async () => {

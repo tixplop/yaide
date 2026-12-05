@@ -53,7 +53,7 @@ const cocher = (c) => c.click();
 const OK = "Préférences enregistrées. Rechargez la page pour les appliquer.";
 
 async function ouvrir(options = {}) {
-  const p = ouvrirConfiguration(options);
+  const p = ouvrirConfiguration({ couleurParDefaut: "#1f9391", ...options });
   await attendre();
   await attendre();
   return p;
@@ -128,6 +128,8 @@ test("REQ071_AC9_AC16_coupure_a_l_enregistrement_saisie_gardee", async () => {
   expect(document.activeElement).toBe(bouton("Enregistrer"));
   expect(bouton("Enregistrer").disabled).toBe(false);
   expect(bouton("Fermer").disabled).toBe(false);
+  expect(champCouleur().disabled).toBe(false);
+  expect(pastille().disabled).toBe(false);
 });
 
 test("REQ071_AC9_echec_serveur_dit_la_raison", async () => {
@@ -155,7 +157,7 @@ test("REQ071_AC17_coupure_a_l_ouverture", async () => {
 
 test("REQ071_AC10_AC12_AC13_role_nom_ordre_et_focus", async () => {
   faux();
-  const p = ouvrirConfiguration();
+  const p = ouvrirConfiguration({ couleurParDefaut: "#1f9391" });
   const d = dlg();
   expect(d.textContent).toContain("Chargement…");
   expect(bouton("Enregistrer").disabled).toBe(true);
@@ -166,7 +168,8 @@ test("REQ071_AC10_AC12_AC13_role_nom_ordre_et_focus", async () => {
   expect(d.querySelector("h2").textContent).toBe("Configuration");
   expect(document.getElementById(d.querySelector("[role=tabpanel]").getAttribute("aria-describedby")).textContent).toBe("Dans .yaide/interface.json. Appliquées au prochain chargement de la page.");
   const fieldsets = d.querySelectorAll("[role=tabpanel]:not([hidden]) fieldset");
-  expect([...fieldsets].map((f) => f.querySelector("legend").textContent)).toEqual(["À l'ouverture de la page", "Fonctions"]);
+  expect([...fieldsets].map((f) => f.querySelector("legend").textContent)).toEqual(["À l'ouverture de la page", "Fonctions", "Onglet du navigateur"]);
+  expect([...fieldsets[2].querySelectorAll("input[type=text]")].map((i) => i.labels[0].textContent)).toEqual(["Couleur de l'onglet"]);
   expect([...fieldsets[0].querySelectorAll("select")].map((s) => s.labels[0].textContent)).toEqual(["Panneau de gauche", "Zone des shells", "Colonne de l'agent"]);
   for (const s of fieldsets[0].querySelectorAll("select")) expect([...s.options].map((o) => o.textContent)).toEqual(["Comme la dernière fois", "Déplié", "Replié"]);
   expect([...fieldsets[1].querySelectorAll("input")].map((i) => i.labels[0].textContent)).toEqual(["Recherche", "Git", "Shells", "Agents", "Claude"]);
@@ -174,6 +177,11 @@ test("REQ071_AC10_AC12_AC13_role_nom_ordre_et_focus", async () => {
   expect([...d.querySelectorAll(".dialogue-actions button")].map((b) => b.textContent)).toEqual(["Fermer", "Enregistrer"]);
   expect(d.querySelectorAll(":disabled")).toHaveLength(0);
   expect(document.activeElement).toBe(select("Panneau de gauche"));
+  // REQ071_AC12 : l'ordre de Tab suit l'ordre affiché, le champ de couleur après « Claude » puis « Fermer ».
+  const tabulables = [...d.querySelectorAll("[role=tabpanel]:not([hidden]) :is(select, input, button), .dialogue-actions button")].filter((e) => e.tabIndex >= 0);
+  expect(tabulables.map((e) => e.labels?.[0]?.textContent ?? e.textContent)).toEqual([
+    "Panneau de gauche", "Zone des shells", "Colonne de l'agent", "Recherche", "Git", "Shells", "Agents", "Claude", "Couleur de l'onglet", "Fermer", "Enregistrer",
+  ]);
   // Entrée n'enregistre pas.
   const entree = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
   caseA("Git").dispatchEvent(entree);
@@ -198,6 +206,8 @@ test("REQ071_AC3_enregistre_le_fichier_minimal_pendant_l_ecriture_boutons_gardes
   await attendre();
   expect(bouton("Enregistrement…").disabled).toBe(true);
   expect(bouton("Fermer").disabled).toBe(true);
+  expect(champCouleur().disabled).toBe(true);
+  expect(pastille().disabled).toBe(true);
   expect(etat.ecritures).toEqual(['{\n  "replis": {\n    "panneau": true\n  },\n  "fonctions": {\n    "shells": false\n  }\n}\n']);
   fin();
   await attendre();
@@ -276,4 +286,87 @@ test("REQ116_AC5_echap_ferme", async () => {
   dlg().dispatchEvent(new Event("cancel", { cancelable: true }));
   expect(surFermeture).toHaveBeenCalledTimes(1);
   expect(document.querySelector("dialog")).toBeNull();
+});
+
+const champCouleur = () => [...dlg().querySelectorAll("input[type=text]")].find((i) => i.labels[0]?.textContent === "Couleur de l'onglet");
+const pastille = () => dlg().querySelector("input[type=color]");
+const REFUS = "Saisissez une couleur au format #rrggbb, ou laissez le champ vide.";
+const taper = (c, v) => {
+  c.value = v;
+  c.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
+test("REQ071_AC18_couleur_lue_en_minuscules_ou_vide_sans_message", async () => {
+  faux({ lecture: '{ "couleur": "#2E7D32" }' });
+  await ouvrir();
+  expect(champCouleur().value).toBe("#2e7d32");
+  expect(pastille().value).toBe("#2e7d32");
+  document.body.replaceChildren();
+  faux({ lecture: '{ "couleur": "vert", "fonctions": { "git": false } }' });
+  await ouvrir();
+  expect(champCouleur().value).toBe("");
+  expect(caseA("Git").checked).toBe(false);
+  expect(dlg().querySelector("[role=alert]")).toBeNull();
+});
+
+test("REQ071_AC19_enregistre_la_couleur_en_minuscules_apres_fonctions_et_la_retire_si_videe", async () => {
+  const etat = faux();
+  await ouvrir();
+  caseA("Shells").click();
+  taper(champCouleur(), "#2E7D32");
+  bouton("Enregistrer").click();
+  await attendre();
+  await attendre();
+  expect(etat.ecritures).toEqual(['{\n  "fonctions": {\n    "shells": false\n  },\n  "couleur": "#2e7d32"\n}\n']);
+  taper(champCouleur(), "");
+  bouton("Enregistrer").click();
+  await attendre();
+  await attendre();
+  expect(etat.ecritures[1]).toBe('{\n  "fonctions": {\n    "shells": false\n  }\n}\n');
+});
+
+test("REQ071_AC20_AC21_refus_sans_ecriture_message_alerte_focus_et_depart_a_la_frappe", async () => {
+  const etat = faux({ lecture: '{ "couleur": "#2e7d32" }' });
+  await ouvrir({ couleurParDefaut: "#1f9391" });
+  for (const mauvaise of ["vert", "#2e7d3", "#2e7"]) {
+    taper(champCouleur(), mauvaise);
+    expect(pastille().classList.contains("vide")).toBe(true);
+    bouton("Enregistrer").focus();
+    bouton("Enregistrer").click();
+    await attendre();
+    expect(etat.ecritures).toEqual([]);
+    const c = champCouleur();
+    expect(c.value).toBe(mauvaise);
+    expect(c.getAttribute("aria-invalid")).toBe("true");
+    const alerte = dlg().querySelector("[role=alert]");
+    expect(alerte.textContent).toBe(REFUS);
+    expect(c.getAttribute("aria-describedby").split(" ")[0]).toBe(alerte.id);
+    expect(document.activeElement).toBe(bouton("Enregistrer"));
+    expect(dlg().querySelector("[role=status]")).toBeNull();
+    taper(champCouleur(), mauvaise + "0");
+    expect(dlg().querySelector("[role=alert]")).toBeNull();
+    expect(champCouleur().hasAttribute("aria-invalid")).toBe(false);
+  }
+  // Un refus n'est pas un succès : une couleur valide s'enregistre ensuite.
+  taper(champCouleur(), "#2e7d33");
+  bouton("Enregistrer").click();
+  await attendre();
+  await attendre();
+  expect(etat.ecritures).toEqual(['{\n  "couleur": "#2e7d33"\n}\n']);
+});
+
+test("REQ071_AC21_champ_etiquette_pastille_hors_tab_aide_et_couleur_calculee", async () => {
+  faux();
+  await ouvrir({ couleurParDefaut: "#1f9391" });
+  const c = champCouleur();
+  expect(c.type).toBe("text");
+  expect(c.value).toBe("");
+  expect(c.placeholder).toBe("calculée");
+  expect(pastille().value).toBe("#1f9391");
+  expect(pastille().classList.contains("vide")).toBe(false);
+  expect(pastille().tabIndex).toBe(-1);
+  expect(pastille().getAttribute("aria-label")).toBe("Choisir : Couleur de l'onglet");
+  expect(document.getElementById(c.getAttribute("aria-describedby")).textContent).toBe("Le fond de l'icône de l'onglet, pour reconnaître ce projet. Vide : la couleur calculée, #1f9391.");
+  taper(c, "#2e7");
+  expect(pastille().classList.contains("vide")).toBe(true);
 });

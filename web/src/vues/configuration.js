@@ -1,5 +1,5 @@
 import { ecrireFichier } from "../api.js";
-import { lire, serialiser } from "../reglages-interface.js";
+import { COULEUR, lire, serialiser } from "../reglages-interface.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
 import { amenerDansLaVue, dialogue, groupe } from "../ui/dialogue.js";
@@ -37,10 +37,11 @@ const SECTIONS = [
 /**
  * V-011 : dialogue « Configuration », sections « Interface » (`.yaide/interface.json`, sans écrire de JSON ;
  * n'applique rien à l'interface) et « Couleurs markdown » (`.yaide/markdown.json`, appliqué dès l'enregistrement ; `surCouleursEnregistrees` le suit).
+ * `couleurParDefaut` (requis) : la couleur calculée du projet (`#rrggbb`), celle de l'icône de l'onglet quand le champ est vide.
  * `surFermeture` est appelé à la fermeture (Fermer, Échap) ; le focus est alors à l'appelant.
  * Rend `{ fermer, element }`.
  */
-export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregistrees = () => {} } = {}) {
+export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregistrees = () => {}, couleurParDefaut } = {}) {
   let ferme = false;
   let enCours = false;
   let enCoursC = false;
@@ -48,6 +49,8 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
   let charge = false;
   const replis = {};
   const fonctions = Object.fromEntries(FONCTIONS.map(([c]) => [c, true]));
+  let couleur = "";
+  let champCouleur = null;
   let premier = null;
 
   let section = "interface";
@@ -94,12 +97,34 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
   }
   const retirerResultat = () => zoneResultat.replaceChildren();
 
+  // « Couleur de l'onglet » (REQ-250) ; `erreur` : le champ refusé est refait avec son message.
+  function nouveauChampCouleur(erreur) {
+    const c = champ({
+      libelle: "Couleur de l'onglet",
+      type: "codeCouleur",
+      presentation: "normale",
+      courtAccepte: false,
+      parDefaut: couleurParDefaut,
+      indication: "calculée",
+      aide: `Le fond de l'icône de l'onglet, pour reconnaître ce projet. Vide : la couleur calculée, ${couleurParDefaut}.`,
+      valeur: couleur,
+      erreur,
+    });
+    c.querySelector("input[type=text]").addEventListener("input", (e) => {
+      couleur = e.target.value;
+      retirerResultat();
+    });
+    return c;
+  }
+
   function dessiner(lu) {
     if (lu.illisible) zoneAlerte.replaceChildren(message({ texte: `${CHEMIN} est illisible. « Enregistrer » le remplacera par ces réglages.`, variante: "alerte" }));
     else {
       Object.assign(replis, lu.replis);
       Object.assign(fonctions, lu.fonctions);
+      couleur = lu.couleur ?? "";
     }
+    champCouleur = nouveauChampCouleur();
     const choix = REPLIS.map(([cle, libelle]) => {
       const valeur = CHOIX.find(([, v]) => v === replis[cle])[0];
       const c = champ({ libelle, type: "liste", options: CHOIX.map((o) => o[0]), valeur });
@@ -125,6 +150,7 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
     chargement.replaceWith(
       groupe({ legende: "À l'ouverture de la page", champs: choix }),
       groupe({ legende: "Fonctions", champs: cases, enLigne: true, aide: "Une fonction décochée disparaît de l'interface. Rien n'est effacé." }),
+      groupe({ legende: "Onglet du navigateur", champs: [champCouleur] }),
       zoneResultat,
     );
     charge = true;
@@ -158,14 +184,26 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
 
   async function enregistrer() {
     if (!charge || enCours || ferme) return;
+    if (couleur !== "" && !COULEUR.test(couleur)) {
+      retirerResultat();
+      const refuse = nouveauChampCouleur("Saisissez une couleur au format #rrggbb, ou laissez le champ vide.");
+      champCouleur.replaceWith(refuse);
+      champCouleur = refuse;
+      amenerDansLaVue(refuse);
+      enregistrerB.focus();
+      return;
+    }
     enCours = true;
     const avecFocus = document.activeElement === enregistrerB;
     enregistrerB = nouveauBouton(true);
     majActions();
     fermerB.disabled = true;
-    const r = await ecrireFichier(CHEMIN, serialiser({ replis, fonctions }));
+    const saisiesCouleur = champCouleur.querySelectorAll("input");
+    for (const i of saisiesCouleur) i.disabled = true;
+    const r = await ecrireFichier(CHEMIN, serialiser({ replis, fonctions, couleur }));
     enCours = false;
     if (ferme) return;
+    for (const i of saisiesCouleur) i.disabled = false;
     enregistrerB = nouveauBouton(false);
     majActions();
     fermerB.disabled = enCoursC;

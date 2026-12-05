@@ -25,6 +25,7 @@ import { vueGit } from "./git.js";
 import { vueOuverture } from "./ouverture.js";
 import { exporterEnPdf } from "../export-pdf-page.js";
 import { ouvrirConfiguration } from "./configuration.js";
+import { couleurCalculee } from "../icone-onglet.js";
 import { ouvrirProfils } from "./profils.js";
 import { ouvrirProviders } from "./providers.js";
 import { vueProblemes } from "./problemes.js";
@@ -388,6 +389,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
       if (id === "organiser-imports") return editeur.organiserImports();
       if (id === "configuration") {
         panneauConfig = ouvrirConfiguration({
+          couleurParDefaut: couleurCalculee(chemin),
           surFermeture: () => { panneauConfig = null; avant?.focus?.({ preventScroll: true }); },
           surCouleursEnregistrees: () => retirer("illisible:.yaide/markdown.json"),
         });
