@@ -1058,3 +1058,8 @@ test("REQ253_AC11_dialogue_choix_liste_rouvrir_apres_un_choix_rend_la_ligne_choi
   expect(document.activeElement).toBe(l);
   d.fermer();
 });
+
+test("REQ256_listeElements_libelle_par_defaut_et_option", () => {
+  expect(listeElements([{ nom: "a", chemin: "a" }]).getAttribute("aria-label")).toBe("Éléments à supprimer");
+  expect(listeElements([{ nom: "a", chemin: "a" }], "Agents à supprimer").getAttribute("aria-label")).toBe("Agents à supprimer");
+});

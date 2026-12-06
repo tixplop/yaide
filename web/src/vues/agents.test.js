@@ -27,10 +27,15 @@ const RELECTEUR = { dossier: "relecteur", nom: "Relecteur", avatar: "🦉", coul
 const TESTEUR = { dossier: "testeur", nom: "Testeur", avatar: "", couleur: "orange" };
 
 /** Fausse `api` : l'état est tenu ici, comme le ferait le serveur. */
-function fausseApi(initiaux = [], { erreurs = [], profils = PROFILS } = {}) {
+function fausseApi(initiaux = [], { erreurs = [], profils = PROFILS, refus = {} } = {}) {
   const etat = { agents: structuredClone(initiaux), erreurs, profils, envoyes: [] };
   return {
     etat,
+    supprimerAgent: vi.fn(async (dossier) => {
+      if (refus[dossier]) return refus[dossier];
+      etat.agents = etat.agents.filter((a) => a.dossier !== dossier);
+      return {};
+    }),
     listerAgents: vi.fn(async () => ({ agents: structuredClone(etat.agents), erreurs: etat.erreurs })),
     reglagesAgent: vi.fn(async () => ({ providers: [], profils: structuredClone(etat.profils), erreur: null })),
     enregistrerAgent: vi.fn(async (saisie) => {
@@ -880,4 +885,175 @@ test("REQ253_AC14_echec_de_la_liste_message_annuler_reouverture_redemande_puis_s
   t.dialogue().dispatchEvent(new Event("cancel", { cancelable: true }));
   await t.ouvrirDialogue(b);
   expect(t.api.templatesAgents).toHaveBeenCalledTimes(3);
+});
+
+// ---- REQ-256 : suppression ----
+
+const ARCHITECTE = { dossier: "architecte", nom: "Architecte", avatar: "", couleur: "violet" };
+const supprimerListe = (c) => [...c.querySelectorAll(".ya-agents-pied button")].find((b) => b.textContent === "Supprimer");
+const dlgSup = () => document.querySelector("dialog");
+const btnDlg = (nom) => [...dlgSup().querySelectorAll(".dialogue-actions button")].find((b) => b.textContent === nom);
+
+test("REQ256_AC1_AC9_supprimer_n_existe_que_si_une_case_est_cochee", async () => {
+  const { c, cases } = await ouvrir([RELECTEUR, TESTEUR]);
+  expect(supprimerListe(c)).toBeUndefined();
+  cases()[0].click();
+  const b = supprimerListe(c);
+  expect(b.classList.contains("ya-btn-danger")).toBe(true);
+  const boutons = [...c.querySelectorAll(".ya-agents-pied button")];
+  expect(boutons.map((x) => x.textContent)).toEqual(["Démarrer une conversation", "Supprimer"]);
+  cases()[0].click();
+  expect(supprimerListe(c)).toBeUndefined();
+  expect([...c.querySelectorAll("button")].filter((x) => x.textContent === "Supprimer")).toHaveLength(0);
+});
+
+test("REQ256_AC7_dialogue_un_agent_puis_deux", async () => {
+  const { c, cases } = await ouvrir([RELECTEUR, TESTEUR]);
+  cases()[0].click();
+  supprimerListe(c).click();
+  const d = dlgSup();
+  expect(d.querySelector(".dialogue-titre").textContent).toBe("Supprimer Relecteur ?");
+  expect(d.querySelector("ul")).toBeNull();
+  const phrase = d.querySelector(".dialogue-contenu p");
+  expect(phrase.textContent).toBe("Son dossier, avec ses fichiers, sa mémoire et ses skills, sera effacé. Cette action est définitive.");
+  expect(d.getAttribute("aria-labelledby")).toBe(d.querySelector(".dialogue-titre").id);
+  expect(d.getAttribute("aria-describedby")).toBe(phrase.id);
+  expect([...d.querySelectorAll(".dialogue-actions button")].map((b) => b.textContent)).toEqual(["Annuler", "Supprimer"]);
+  expect(btnDlg("Supprimer").classList.contains("ya-btn-danger")).toBe(true);
+  expect(document.activeElement).toBe(btnDlg("Annuler"));
+  btnDlg("Annuler").click();
+
+  cases()[1].click();
+  supprimerListe(c).click();
+  const d2 = dlgSup();
+  expect(d2.querySelector(".dialogue-titre").textContent).toBe("Supprimer 2 agents ?");
+  const ul = d2.querySelector('ul[aria-label="Agents à supprimer"]');
+  expect([...ul.children].map((x) => x.textContent)).toEqual(["Relecteur", "Testeur"]);
+  const phrase2 = d2.querySelector(".dialogue-contenu p");
+  expect(phrase2.textContent).toBe("Le dossier de chaque agent, avec ses fichiers, sa mémoire et ses skills, sera effacé. Cette action est définitive.");
+  expect(d2.getAttribute("aria-describedby")).toBe(phrase2.id);
+  expect(document.activeElement).toBe(btnDlg("Annuler"));
+});
+
+test("REQ256_AC3_AC8_annuler_et_echap_ne_changent_rien_focus_sur_supprimer", async () => {
+  const { c, cases, api } = await ouvrir([RELECTEUR, TESTEUR]);
+  cases()[0].click();
+  cases()[1].click();
+  supprimerListe(c).click();
+  btnDlg("Annuler").click();
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(api.supprimerAgent).not.toHaveBeenCalled();
+  expect(cases().map((x) => x.checked)).toEqual([true, true]);
+  expect(document.activeElement).toBe(supprimerListe(c));
+  supprimerListe(c).click();
+  dlgSup().dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(api.supprimerAgent).not.toHaveBeenCalled();
+  expect(cases().map((x) => x.checked)).toEqual([true, true]);
+  expect(document.activeElement).toBe(supprimerListe(c));
+  // Tab : « Démarrer une conversation » puis « Supprimer » dans le DOM.
+  const pied = [...c.querySelectorAll(".ya-agents-pied button")];
+  expect(pied.map((b) => b.textContent)).toEqual(["Démarrer une conversation", "Supprimer"]);
+});
+
+test("REQ256_AC8_AC10_succes_dialogue_ferme_sans_message_focus_sur_la_premiere_case", async () => {
+  const { c, cases, api } = await ouvrir([ARCHITECTE, RELECTEUR, TESTEUR]);
+  cases()[1].click();
+  cases()[2].click();
+  supprimerListe(c).click();
+  let fin;
+  const reelle = api.supprimerAgent.getMockImplementation();
+  api.supprimerAgent.mockImplementationOnce((d) => new Promise((r) => (fin = () => r(reelle(d)))));
+  btnDlg("Supprimer").click();
+  expect(btnDlg("Annuler").disabled).toBe(true);
+  expect(btnDlg("Suppression…").disabled).toBe(true);
+  fin();
+  await attendre();
+  await attendre();
+  expect(api.supprimerAgent.mock.calls.map((x) => x[0])).toEqual(["relecteur", "testeur"]);
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(document.querySelector('[role="alert"], [role="status"]')).toBeNull();
+  expect(cases().map((x) => x.labels[0].textContent)).toEqual(["AArchitecte"]);
+  expect(cases()[0].checked).toBe(false);
+  expect(supprimerListe(c)).toBeUndefined();
+  expect(document.activeElement).toBe(cases()[0]);
+  // Tous supprimés : le focus va sur « Nouvel agent » de « Aucun agent. ».
+  cases()[0].click();
+  supprimerListe(c).click();
+  btnDlg("Supprimer").click();
+  await attendre();
+  await attendre();
+  expect(c.textContent).toContain("Aucun agent.");
+  expect(document.activeElement).toBe([...c.querySelectorAll("button")].find((b) => b.textContent === "Nouvel agent"));
+});
+
+test("REQ256_AC5_AC10_refus_arret_message_et_liste_relue", async () => {
+  const { c, cases, api } = await ouvrir([ARCHITECTE, RELECTEUR, TESTEUR], { refus: { relecteur: { cause: "erreur", message: "droits insuffisants." } } });
+  cases()[1].click();
+  cases()[2].click();
+  supprimerListe(c).click();
+  btnDlg("Supprimer").click();
+  await attendre();
+  await attendre();
+  expect(api.supprimerAgent.mock.calls.map((x) => x[0])).toEqual(["relecteur"]);
+  const d = dlgSup();
+  const alerte = d.querySelector('[role="alert"]');
+  expect(alerte.textContent).toBe("Relecteur : droits insuffisants.");
+  const enfants = [...d.children].map((e) => e.className);
+  expect(enfants.indexOf("dialogue-resultat")).toBe(enfants.indexOf("dialogue-contenu") + 1);
+  expect(enfants.indexOf("dialogue-actions")).toBe(enfants.indexOf("dialogue-resultat") + 1);
+  expect(document.activeElement).toBe(btnDlg("Supprimer"));
+  expect(btnDlg("Supprimer").disabled).toBe(false);
+  expect(btnDlg("Supprimer").textContent).toBe("Supprimer");
+  expect(cases().map((x) => x.checked)).toEqual([false, true, true]);
+  btnDlg("Annuler").click();
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(api.supprimerAgent).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(supprimerListe(c));
+});
+
+test("REQ256_AC5_AC10_suppression_partielle_puis_refus_la_liste_est_relue", async () => {
+  const { c, cases, api } = await ouvrir([ARCHITECTE, RELECTEUR, TESTEUR], { refus: { testeur: { cause: "erreur", message: "droits insuffisants." } } });
+  cases()[1].click();
+  cases()[2].click();
+  supprimerListe(c).click();
+  btnDlg("Supprimer").click();
+  await attendre();
+  await attendre();
+  expect(api.supprimerAgent.mock.calls.map((x) => x[0])).toEqual(["relecteur", "testeur"]);
+  const d = dlgSup();
+  expect(d.querySelector(".dialogue-titre").textContent).toBe("Supprimer Testeur ?");
+  expect(d.querySelector("ul")).toBeNull();
+  expect(d.querySelector('[role="alert"]').textContent).toBe("Testeur : droits insuffisants.");
+  expect(cases().map((x) => x.labels[0].textContent)).toEqual(["AArchitecte", "TTesteur"]);
+  expect(cases().map((x) => x.checked)).toEqual([false, true]);
+});
+
+test("REQ256_AC10_coupure_message_connexion_perdue", async () => {
+  const { c, cases } = await ouvrir([RELECTEUR], { refus: { relecteur: { coupure: true } } });
+  cases()[0].click();
+  supprimerListe(c).click();
+  btnDlg("Supprimer").click();
+  await attendre();
+  await attendre();
+  expect(dlgSup().querySelector('[role="alert"]').textContent).toBe("Connexion perdue. Réessayez au retour.");
+  expect(document.activeElement).toBe(btnDlg("Supprimer"));
+  expect(cases()[0].checked).toBe(true);
+});
+
+test("REQ256_AC8_annuler_apres_suppression_partielle_et_relecture_en_coupure", async () => {
+  const { c, cases, api } = await ouvrir([RELECTEUR, TESTEUR], { refus: { testeur: { cause: "erreur", message: "droits insuffisants." } } });
+  cases()[0].click();
+  cases()[1].click();
+  supprimerListe(c).click();
+  // La relecture après la suppression de Relecteur échoue : la liste est vide, sans « Supprimer ».
+  api.listerAgents.mockImplementationOnce(async () => ({ coupure: true }));
+  btnDlg("Supprimer").click();
+  await attendre();
+  await attendre();
+  expect(dlgSup().querySelector('[role="alert"]').textContent).toBe("Testeur : droits insuffisants.");
+  expect(supprimerListe(c)).toBeUndefined();
+  btnDlg("Annuler").click();
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(document.activeElement).toBe([...c.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Nouvel agent"));
 });

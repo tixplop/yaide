@@ -1,7 +1,7 @@
 import { copierChemin, copierVersWindows, creerChemin, ecrireFichier, gitIndexer, importerChemin, lireConnaissance, lireFichier, listerDossier, renommerChemin, supprimerChemin } from "../api.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
-import { dialogue, listeElements } from "../ui/dialogue.js";
+import { confirmerSuppression, dialogue, listeElements } from "../ui/dialogue.js";
 import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
 import { menu } from "../ui/menu.js";
@@ -1000,67 +1000,52 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
       const elements = restantes.map((c) => ({ nom: `${nomDe(c)}${dossierQuand(c) ? "/" : ""}`, chemin: worktree.dansWorktree(c) }));
       return { titre: `Supprimer ${restantes.length} éléments ?`, contenu: [listeElements(elements), phrase] };
     };
-    const annuler = bouton({ libelle: "Annuler" });
-    const ok = bouton({ libelle: "Supprimer", variante: "danger" });
-    const depart = texteDe();
-    const dlg = dialogue({ titre: depart.titre, contenu: depart.contenu, actions: [annuler, ok], focusInitial: annuler, surAnnuler: abandonner });
-    function abandonner() {
-      dlg.fermer({ rendreFocus: false });
-      // La ligne d'origine a pu être redessinée ou supprimée pendant le dialogue.
-      const cible = (ligneOrigine !== undefined && ligneDe(ligneOrigine)) || (origine?.isConnected && origine) || zoneArbre.querySelector("[role=treeitem][tabindex='0']") || bFichier;
-      cible.focus({ preventScroll: true });
-    }
-    annuler.addEventListener("click", abandonner);
-    ok.addEventListener("click", async () => {
-      dlg.definirResultat();
-      dlg.enCours(true, "Suppression…");
-      const avant = [...zoneArbre.querySelectorAll("[data-chemin]")].map((e) => e.dataset.chemin);
-      const faits = [];
-      let refus = null;
-      for (const chemin of [...restantes]) {
+    let avant = [];
+    const faits = [];
+    const parti = (id) => faits.some((p) => id === p || id.startsWith(`${p}/`));
+    confirmerSuppression({
+      elements: restantes,
+      texteDe: (restants) => {
+        restantes = restants;
+        return texteDe();
+      },
+      supprimer: supprimerChemin,
+      detruit: () => detruit,
+      surDebut: () => {
+        avant = [...zoneArbre.querySelectorAll("[data-chemin]")].map((e) => e.dataset.chemin);
+      },
+      surFait: (chemin) => {
         const dossier = dossierQuand(chemin);
-        const r = await supprimerChemin(chemin);
-        if (detruit) return;
-        if (r.coupure || r.cause) {
-          refus = { chemin, r };
-          break;
-        }
         faits.push(chemin);
-        restantes = restantes.filter((c) => c !== chemin);
         for (const o of [...ouverts]) if (o === chemin || o.startsWith(`${chemin}/`)) ouverts.delete(o);
         surSupprime({ chemin, dossier });
-      }
-      const parti = (id) => faits.some((p) => id === p || id.startsWith(`${p}/`));
-      if (faits.length > 0) {
+      },
+      apresLot: async () => {
         selection = selection.filter((c) => !parti(c));
         if (derniere !== null && parti(derniere)) derniere = null;
         if (ancre !== null && parti(ancre)) ancre = null;
         majBoutons();
         await rafraichir();
-        if (detruit) return;
-      }
-      dlg.enCours(false, "Suppression…");
-      if (refus) {
-        const { titre, contenu } = texteDe();
-        dlg.refaire({ titre, contenu });
-        const texte = refus.r.coupure || !plusieursAuDepart ? texteErreur(refus.r) : `${worktree.dansWorktree(refus.chemin)} : ${raisonDe(refus.r)}.`;
-        dlg.definirResultat(message({ texte, variante: "erreur" }));
-        ok.focus();
-        return;
-      }
-      dlg.fermer({ rendreFocus: false });
-      // La ligne qui suivait la dernière supprimée, sinon celle qui précédait la première, sinon « Nouveau fichier ».
-      const rang = avant.map((id, i) => (parti(id) ? i : -1)).filter((i) => i >= 0);
-      const reste = (i) => !parti(avant[i]) && ligneDe(avant[i]);
-      let cible = null;
-      if (rang.length === 0) return bFichier.focus();
-      for (let i = Math.max(...rang) + 1; i < avant.length && cible === null; i++) if (reste(i)) cible = avant[i];
-      for (let i = Math.min(...rang) - 1; i >= 0 && cible === null; i--) if (reste(i)) cible = avant[i];
-      if (cible === null) return bFichier.focus();
-      choisir(cible);
-      afficher(true);
+      },
+      texteRefus: (chemin, r) => (r.coupure || !plusieursAuDepart ? texteErreur(r) : `${worktree.dansWorktree(chemin)} : ${raisonDe(r)}.`),
+      surAbandon: () => {
+        // La ligne d'origine a pu être redessinée ou supprimée pendant le dialogue.
+        const cible = (ligneOrigine !== undefined && ligneDe(ligneOrigine)) || (origine?.isConnected && origine) || zoneArbre.querySelector("[role=treeitem][tabindex='0']") || bFichier;
+        cible.focus({ preventScroll: true });
+      },
+      surFin: () => {
+        // La ligne qui suivait la dernière supprimée, sinon celle qui précédait la première, sinon « Nouveau fichier ».
+        const rang = avant.map((id, i) => (parti(id) ? i : -1)).filter((i) => i >= 0);
+        const reste = (i) => !parti(avant[i]) && ligneDe(avant[i]);
+        let cible = null;
+        if (rang.length === 0) return bFichier.focus();
+        for (let i = Math.max(...rang) + 1; i < avant.length && cible === null; i++) if (reste(i)) cible = avant[i];
+        for (let i = Math.min(...rang) - 1; i >= 0 && cible === null; i--) if (reste(i)) cible = avant[i];
+        if (cible === null) return bFichier.focus();
+        choisir(cible);
+        afficher(true);
+      },
     });
-    dlg.ouvrir();
   }
 
   // ---- Worktree (REQ-086) ----

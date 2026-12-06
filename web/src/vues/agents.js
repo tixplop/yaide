@@ -2,7 +2,7 @@ import * as apiReelle from "../api.js";
 import { COULEURS, avatar, compterCaracteres } from "../ui/avatar.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
-import { dialogueChoixListe } from "../ui/dialogue.js";
+import { confirmerSuppression, dialogueChoixListe, listeElements } from "../ui/dialogue.js";
 import { estKanban } from "../onglets-fichiers.js";
 import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
@@ -101,6 +101,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
   let fiche = null;
   let detruite = false;
   let compteurDeclencheurs = 0;
+  let listeRefs = null; // les éléments de la liste affichée
   let templates = null; // la liste des templates, gardée pour la page après un succès (REQ-253)
 
   // ---------- Liste ----------
@@ -128,7 +129,8 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
   }
 
   function dessinerListe(illisibles, lecture) {
-    const refs = { modifier: new Map(), cases: [] };
+    const refs = { modifier: new Map(), cases: [], supprimer: null };
+    listeRefs = refs;
     const barre = document.createElement("div");
     barre.className = "ya-agents-barre";
     const total = document.createElement("div");
@@ -167,10 +169,19 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
     const demarrer = bouton({ libelle: "Démarrer une conversation", variante: "principal" });
     demarrer.addEventListener("click", () => surDemarrer(agents.filter((a) => coches.has(a.dossier))));
     pied.append(aide, demarrer);
+    // « Supprimer » (REQ-256) n'existe que si une case est cochée.
     const majPied = () => {
       const n = coches.size;
       aide.textContent = n === 0 ? "Cochez un ou plusieurs agents." : n === 1 ? "1 agent coché." : `${n} agents cochés.`;
       demarrer.disabled = n === 0;
+      if (n === 0) {
+        refs.supprimer?.remove();
+        refs.supprimer = null;
+      } else if (!refs.supprimer) {
+        refs.supprimer = bouton({ libelle: "Supprimer", variante: "danger" });
+        refs.supprimer.addEventListener("click", ouvrirSuppression);
+        pied.append(refs.supprimer);
+      }
     };
     majPied();
 
@@ -191,6 +202,30 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
     }
     corps.replaceChildren(barre, liste, pied);
     return refs;
+  }
+
+  /** REQ-256 : supprime les agents cochés, un à un, dans l'ordre de la liste. */
+  function ouvrirSuppression() {
+    const texteDe = (restants) => {
+      const phrase = document.createElement("p");
+      if (restants.length === 1) {
+        phrase.textContent = "Son dossier, avec ses fichiers, sa mémoire et ses skills, sera effacé. Cette action est définitive.";
+        return { titre: `Supprimer ${restants[0].nom} ?`, contenu: [phrase] };
+      }
+      phrase.textContent = "Le dossier de chaque agent, avec ses fichiers, sa mémoire et ses skills, sera effacé. Cette action est définitive.";
+      const noms = restants.map((a) => ({ nom: a.nom, chemin: a.nom }));
+      return { titre: `Supprimer ${restants.length} agents ?`, contenu: [listeElements(noms, "Agents à supprimer"), phrase] };
+    };
+    confirmerSuppression({
+      elements: agents.filter((a) => coches.has(a.dossier)),
+      texteDe,
+      supprimer: (a) => api.supprimerAgent(a.dossier),
+      detruit: () => detruite,
+      apresLot: () => charger(() => {}),
+      texteRefus: (a, r) => (r.coupure ? TEXTE_COUPURE : `${a.nom} : ${sansPoint(r.message)}.`),
+      surAbandon: () => (listeRefs.supprimer ? listeRefs.supprimer.focus() : focusInitial(listeRefs)),
+      surFin: () => focusInitial(listeRefs),
+    });
   }
 
   const focusInitial = (refs) => (refs.cases[0] ?? refs.aucun ?? refs.nouveau).focus();

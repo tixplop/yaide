@@ -236,10 +236,10 @@ export function zoneVersions(versions) {
 
 // C-007 « Confirmation sur plusieurs objets » (REQ-010) : `ul` des noms, sans puces, chemin entier en `title`.
 // `elements` : [{ nom, chemin }] ; au-delà de 10 noms, la liste défile et prend `tabindex="0"`.
-export function listeElements(elements) {
+export function listeElements(elements, libelle = "Éléments à supprimer") {
   const ul = document.createElement("ul");
   ul.className = "ya-a-supprimer";
-  ul.setAttribute("aria-label", "Éléments à supprimer");
+  ul.setAttribute("aria-label", libelle);
   for (const { nom, chemin } of elements) {
     const li = document.createElement("li");
     li.textContent = nom;
@@ -248,6 +248,66 @@ export function listeElements(elements) {
   }
   if (elements.length > 10) ul.tabIndex = 0;
   return ul;
+}
+
+/**
+ * C-007 « Confirmation sur plusieurs objets » (REQ-010, REQ-256) : le dialogue de suppression d'une vue, qui supprime un objet à la fois.
+ * `elements` : les objets, dans l'ordre ; `texteDe(restants)` : `{ titre, contenu }` (la phrase en dernier, elle décrit le dialogue) ;
+ * `supprimer(objet)` : `{}`, `{ cause, message }` ou `{ coupure: true }` ; `surFait(objet)` après chaque suppression ;
+ * `surDebut()` au clic ; `apresLot(faits)` quand au moins un est supprimé (relire la vue, sans focus) ; `texteRefus(objet, reponse)` ;
+ * `surAbandon()` après « Annuler » ou Échap ; `surFin(faits)` après la fermeture, tout supprimé ; `detruit()` : la vue est partie.
+ * Au premier refus : arrêt, dialogue refait avec les restants, message en `role="alert"`, focus sur « Supprimer ».
+ */
+export function confirmerSuppression({ elements, texteDe, supprimer, surFait = () => {}, surDebut = () => {}, apresLot = async () => {}, texteRefus, surAbandon, surFin, detruit = () => false }) {
+  let restantes = [...elements];
+  const annuler = bouton({ libelle: "Annuler" });
+  const ok = bouton({ libelle: "Supprimer", variante: "danger" });
+  const relier = ({ titre, contenu }) => {
+    const phrase = contenu.at(-1);
+    phrase.id ||= `suppression-${++compteur}-phrase`;
+    dlg.element.setAttribute("aria-describedby", phrase.id);
+    return { titre, contenu };
+  };
+  const depart = texteDe(restantes);
+  const dlg = dialogue({ titre: depart.titre, contenu: depart.contenu, actions: [annuler, ok], focusInitial: annuler, surAnnuler: abandonner });
+  relier(depart);
+  function abandonner() {
+    dlg.fermer({ rendreFocus: false });
+    surAbandon();
+  }
+  annuler.addEventListener("click", abandonner);
+  ok.addEventListener("click", async () => {
+    dlg.definirResultat();
+    dlg.enCours(true, "Suppression…");
+    surDebut();
+    const faits = [];
+    let refus = null;
+    for (const objet of [...restantes]) {
+      const r = await supprimer(objet);
+      if (detruit()) return;
+      if (r.coupure || r.cause) {
+        refus = { objet, r };
+        break;
+      }
+      faits.push(objet);
+      restantes = restantes.filter((o) => o !== objet);
+      surFait(objet);
+    }
+    if (faits.length > 0) {
+      await apresLot(faits);
+      if (detruit()) return;
+    }
+    dlg.enCours(false, "Suppression…");
+    if (refus) {
+      dlg.refaire(relier(texteDe(restantes)));
+      dlg.definirResultat(message({ texte: texteRefus(refus.objet, refus.r), variante: "erreur" }));
+      ok.focus();
+      return;
+    }
+    dlg.fermer({ rendreFocus: false });
+    surFin(faits);
+  });
+  dlg.ouvrir();
 }
 
 // Groupe de champs d'un C-007 sans liste : <fieldset> et <legend>, aide reliée par aria-describedby.

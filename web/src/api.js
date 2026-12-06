@@ -481,6 +481,9 @@ export async function listerAgents() {
   return erreurServeur(r);
 }
 
+/** Supprime le dossier d'un agent (REQ-256). Rend `{}`, `{ cause, message }` ou `{ coupure: true }`. */
+export const supprimerAgent = (dossier) => action(`/api/agents/${q(dossier)}`, { method: "DELETE" });
+
 /**
  * `saisie` : `{ dossier?, nom, avatar, couleur, profil?, template? }` (sans `dossier` : création ; `template` : id d'un template, REQ-253).
  * Rend l'agent enregistré, `{ cause: "invalide", message, champs }` (400), `{ cause, message }` ou `{ coupure: true }`.
