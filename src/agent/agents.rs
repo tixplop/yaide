@@ -234,6 +234,14 @@ impl Agents {
                 Some(d.to_string())
             }
         };
+        // `template` : seulement à la création.
+        let template = match chaine("template") {
+            None => None,
+            Some(id) => match super::templates::trouver(id) {
+                Some(t) if existant.is_none() => Some(t),
+                _ => return Err(Erreur::Champs(vec!["template"])),
+            },
+        };
         let nom = chaine("nom").unwrap_or("").trim().to_string();
         let avatar = chaine("avatar").unwrap_or("").trim().to_string();
         let couleur = chaine("couleur").unwrap_or("").to_string();
@@ -299,10 +307,11 @@ impl Agents {
         let chemin = self.dossier.join(&dossier);
         std::fs::create_dir_all(&chemin).map_err(|e| Erreur::Systeme(e.to_string()))?;
         config::ecrire_atomique(&chemin.join("agent.json"), &octets).map_err(Erreur::Systeme)?;
-        for md in ["AGENTS.md", "PERSONA.md"] {
+        let textes = template.map_or(("", ""), |t| (t.instructions, t.persona));
+        for (md, texte) in [("AGENTS.md", textes.0), ("PERSONA.md", textes.1)] {
             let f = chemin.join(md);
             if !f.exists() {
-                std::fs::write(&f, b"").map_err(|e| Erreur::Systeme(e.to_string()))?;
+                std::fs::write(&f, texte).map_err(|e| Erreur::Systeme(e.to_string()))?;
             }
         }
         agent.dossier = dossier;

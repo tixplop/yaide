@@ -2397,3 +2397,134 @@ fn REQ085_AC9_un_tour_en_flux_donne_le_meme_journal_la_meme_requete_et_les_memes
         json!({"include_usage": true})
     );
 }
+
+fn tous_les_fichiers(d: &Path) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        v.push(e.path());
+        if e.path().is_dir() {
+            v.extend(tous_les_fichiers(&e.path()));
+        }
+    }
+    v
+}
+
+#[test]
+fn REQ252_AC4_route_des_templates_sans_instructions_ni_ecriture() {
+    let racine = preparer("tpl1");
+    let s = demarrer(&racine, "p");
+    let avant = tous_les_fichiers(&racine).len();
+    let r = s.appel("GET", "/api/agents/templates", &Value::Null);
+    assert_eq!(r.code, 200, "{}", r.corps);
+    let l = r.json();
+    let l = l.as_array().unwrap();
+    assert_eq!(l.len(), 24);
+    assert_eq!(l[0]["id"], "architecte-logiciel");
+    assert_eq!(l[0]["categorie"], "Logiciel");
+    assert_eq!(l[16]["id"], "comptable");
+    assert_eq!(l[23]["nom"], "Acheteur");
+    for t in l {
+        let mut cles: Vec<_> = t.as_object().unwrap().keys().cloned().collect();
+        cles.sort();
+        assert_eq!(
+            cles,
+            ["avatar", "categorie", "couleur", "description", "id", "nom"]
+        );
+    }
+    let sans = requete(
+        s.port,
+        "GET",
+        "/api/agents/templates",
+        "",
+        &format!("https://127.0.0.1:{}", s.port),
+        b"",
+    );
+    assert_eq!(sans.code, 401);
+    assert!(!s.yaide().exists());
+    assert_eq!(tous_les_fichiers(&racine).len(), avant);
+}
+
+fn lire(d: &Path, f: &str) -> String {
+    std::fs::read_to_string(d.join(f)).unwrap()
+}
+
+#[test]
+fn REQ253_AC4_AC5_AC6_creation_par_template_et_refus() {
+    let racine = preparer("tpl2");
+    let s = demarrer(&racine, "p");
+    let t = agent_templates_comptable();
+    let r = s.appel(
+        "PUT",
+        "/api/agent/agents",
+        &json!({ "template": "comptable", "nom": "Comptable", "avatar": "🧮", "couleur": "vert" }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    assert_eq!(r.json()["dossier"], "comptable");
+    let d = s.yaide().join("agents/comptable");
+    let fiche: Value = serde_json::from_str(&lire(&d, "agent.json")).unwrap();
+    assert_eq!(
+        fiche,
+        json!({ "nom": "Comptable", "avatar": "🧮", "couleur": "vert" })
+    );
+    assert_eq!(lire(&d, "AGENTS.md"), t.0);
+    assert_eq!(lire(&d, "PERSONA.md"), t.1);
+    assert!(t.0.starts_with("# Comptable\n") && !t.1.is_empty());
+    // Nom déjà pris : refus, rien d'écrit.
+    let r = s.appel(
+        "PUT",
+        "/api/agent/agents",
+        &json!({ "template": "comptable", "nom": "Comptable", "couleur": "vert" }),
+    );
+    assert_eq!(r.code, 400);
+    assert_eq!(r.json(), json!({ "erreurs": [{ "champ": "nom" }] }));
+    assert_eq!(
+        std::fs::read_dir(s.yaide().join("agents")).unwrap().count(),
+        1
+    );
+    // Autre nom et autre couleur.
+    let r = s.appel(
+        "PUT",
+        "/api/agent/agents",
+        &json!({ "template": "comptable", "nom": "Compta perso", "couleur": "gris" }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    let d = s.yaide().join("agents/compta-perso");
+    let fiche: Value = serde_json::from_str(&lire(&d, "agent.json")).unwrap();
+    assert_eq!(fiche["nom"], "Compta perso");
+    assert_eq!(fiche["couleur"], "gris");
+    assert_eq!(lire(&d, "AGENTS.md"), t.0);
+    assert_eq!(lire(&d, "PERSONA.md"), t.1);
+}
+
+fn agent_templates_comptable() -> (String, String) {
+    let d = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/agent/templates/comptable");
+    (lire(&d, "AGENTS.md"), lire(&d, "PERSONA.md"))
+}
+
+#[test]
+fn REQ253_template_inconnu_ou_avec_dossier_refuse_sans_rien_ecrire() {
+    let racine = preparer("tpl3");
+    let s = demarrer(&racine, "p");
+    let r = s.appel(
+        "PUT",
+        "/api/agent/agents",
+        &json!({ "template": "inconnu", "nom": "X", "couleur": "vert" }),
+    );
+    assert_eq!(r.code, 400);
+    assert_eq!(r.json(), json!({ "erreurs": [{ "champ": "template" }] }));
+    assert!(!s.yaide().exists());
+    let r = s.appel(
+        "PUT",
+        "/api/agent/agents",
+        &json!({ "nom": "Relecteur", "couleur": "vert" }),
+    );
+    assert_eq!(r.code, 200);
+    let r = s.appel(
+        "PUT",
+        "/api/agent/agents",
+        &json!({ "dossier": "relecteur", "template": "comptable", "nom": "Relecteur", "couleur": "vert" }),
+    );
+    assert_eq!(r.code, 400);
+    assert_eq!(r.json(), json!({ "erreurs": [{ "champ": "template" }] }));
+    assert_eq!(lire(&s.yaide().join("agents/relecteur"), "AGENTS.md"), "");
+}

@@ -2600,6 +2600,19 @@ async fn agents_liste(State(etat): State<Partage>) -> Response {
     )
 }
 
+async fn agents_templates() -> Response {
+    let liste: Vec<_> = crate::agent::templates::TEMPLATES
+        .iter()
+        .map(|t| {
+            serde_json::json!({
+                "id": t.id, "nom": t.nom, "categorie": t.categorie,
+                "description": t.description, "avatar": t.avatar, "couleur": t.couleur,
+            })
+        })
+        .collect();
+    json_rep(StatusCode::OK, serde_json::Value::Array(liste))
+}
+
 async fn agents_enregistrer(State(etat): State<Partage>, corps: Bytes) -> Response {
     let Some(v) = corps_json(&corps) else {
         return corps_invalide();
@@ -2957,6 +2970,7 @@ pub async fn servir(
             "/api/agent/agents",
             get(agents_liste).put(agents_enregistrer),
         )
+        .route("/api/agents/templates", get(agents_templates))
         .route("/api/workflows", get(workflows_liste).post(workflows_creer))
         .route(
             "/api/workflows/{fichier}",
