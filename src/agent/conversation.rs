@@ -208,7 +208,7 @@ pub fn titre(texte: &str) -> String {
 
 /// Les messages du provider d'une conversation sans agent personnalisé.
 fn messages(entrees: &[Entree]) -> Vec<Message> {
-    messages_pour(entrees, None, &[])
+    messages_pour(entrees, None, &[], &[])
 }
 
 /// Réunit les messages consécutifs de l'utilisateur seulement avec des agents (`reunir`).
@@ -225,14 +225,30 @@ fn ajouter_utilisateur(sortie: &mut Vec<Message>, texte: String, reunir: bool) {
 /// Les messages du provider pour l'agent `moi` (`None` : sans agent), déduits du journal :
 /// `fin` et `message` ne partent pas. Les réponses des autres agents partent en message de
 /// l'utilisateur précédé de leur nom (`noms` : dossier, nom) ; leurs appels ne partent pas.
-fn messages_pour(entrees: &[Entree], moi: Option<&str>, noms: &[(String, String)]) -> Vec<Message> {
+/// Un message dont le premier mot est `/<skill>` d'un des `skills` de `moi` (dossiers) reçoit la
+/// ligne d'invocation (REQ-258).
+fn messages_pour(
+    entrees: &[Entree],
+    moi: Option<&str>,
+    noms: &[(String, String)],
+    skills: &[String],
+) -> Vec<Message> {
     let mien = |auteur: &Option<String>| auteur.as_deref() == moi;
     let mut sortie = Vec::new();
     let mut i = 0;
     while i < entrees.len() {
         match &entrees[i] {
             Entree::Utilisateur { texte } => {
-                ajouter_utilisateur(&mut sortie, texte.clone(), moi.is_some());
+                let mut texte = texte.clone();
+                let premier = texte.split_whitespace().next().unwrap_or("");
+                if let (Some(d), Some(skill)) = (moi, premier.strip_prefix('/')) {
+                    if texte.starts_with('/') && skills.iter().any(|s| s == skill) {
+                        texte.push_str(&format!(
+                            "\n\nThe user invokes your skill {skill}: read .yaide/agents/{d}/skills/{skill}/SKILL.md and follow it for this message."
+                        ));
+                    }
+                }
+                ajouter_utilisateur(&mut sortie, texte, moi.is_some());
                 i += 1;
             }
             Entree::Agent { texte, auteur, .. } if !mien(auteur) => {
@@ -570,6 +586,28 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
         t
     }
 
+    /// Les skills d'un agent (REQ-255, REQ-258) : sous-dossiers de `skills/` qui ont un
+    /// `SKILL.md`, par ordre alphabétique, avec `name:` et `description:` de son en-tête.
+    /// Relus à chaque appel : (sous-dossier, name, description).
+    pub fn skills_de(&self, dossier: &str) -> Vec<(String, Option<String>, Option<String>)> {
+        let base = self.projet.join(format!(".yaide/agents/{dossier}/skills"));
+        let mut noms: Vec<String> = std::fs::read_dir(&base)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().join("SKILL.md").is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        noms.sort();
+        noms.into_iter()
+            .map(|d| {
+                let texte = Self::lire_texte(base.join(&d).join("SKILL.md")).unwrap_or_default();
+                let (nom, description) = entete_skill(&texte);
+                (d, nom, description)
+            })
+            .collect()
+    }
+
     /// Partie des instructions sur les skills de l'agent (REQ-255) : consignes fixes, puis une
     /// ligne par sous-dossier de `skills/` qui a un `SKILL.md`. Seuls `name:` et `description:`
     /// de l'en-tête sont lus ; rien n'est créé sur le disque.
@@ -579,23 +617,13 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
             "\n\nYour skills folder: {rel}/.\n\
              A skill is a subfolder of it that holds a SKILL.md: a header of `---`, `name: <name>`, `description: <one line>`, `---`, then the method. Before a task that one of your skills covers, read its SKILL.md. When you work out a method that can be reused, or when the user asks, create or improve a skill in this folder with your file tools, in this format. Your skills are yours alone: do not use or modify the skills of another agent.\n\n"
         );
-        let mut noms: Vec<String> = std::fs::read_dir(self.projet.join(&rel))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.path().join("SKILL.md").is_file())
-            .filter_map(|e| e.file_name().into_string().ok())
-            .collect();
-        noms.sort();
-        if noms.is_empty() {
+        let skills = self.skills_de(dossier);
+        if skills.is_empty() {
             t.push_str("You have no skills yet.");
         }
-        let lignes: Vec<String> = noms
-            .iter()
-            .map(|d| {
-                let texte = Self::lire_texte(self.projet.join(&rel).join(d).join("SKILL.md"))
-                    .unwrap_or_default();
-                let (nom, description) = entete_skill(&texte);
+        let lignes: Vec<String> = skills
+            .into_iter()
+            .map(|(d, nom, description)| {
                 format!(
                     "- {}: {} ({rel}/{d}/SKILL.md)",
                     nom.unwrap_or_else(|| d.clone()),
@@ -1325,10 +1353,12 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
                             .map(|a| (a.dossier.clone(), a.nom.clone()))
                             .collect();
                         let a = c.agents.iter().find(|a| a.dossier == *d);
+                        let skills: Vec<String> =
+                            self.skills_de(d).into_iter().map(|(d, _, _)| d).collect();
                         (
                             a.and_then(|a| self.profil_agent(a.profil.as_deref())),
                             a.map(|a| a.instructions.clone()).unwrap_or_default(),
-                            messages_pour(&c.entrees, Some(d), &noms),
+                            messages_pour(&c.entrees, Some(d), &noms, &skills),
                         )
                     }
                 }
@@ -2818,7 +2848,7 @@ mod tests {
         };
         let entrees = vec![u("un"), u("deux"), a("rep", "a"), a("", "a"), u("trois")];
         let noms = vec![("a".to_string(), "Alice".to_string())];
-        let m = messages_pour(&entrees, Some("b"), &noms);
+        let m = messages_pour(&entrees, Some("b"), &noms, &[]);
         assert_eq!(m.len(), 1);
         assert!(
             matches!(&m[0], Message::Utilisateur(t) if t == "un\n\ndeux\n\n[Alice] rep\n\ntrois")
@@ -2828,7 +2858,7 @@ mod tests {
         assert_eq!(sans.len(), 2);
         // pour Alice : ses réponses restent les siennes
         // (une réponse vide ne donne plus de message vide)
-        let m = messages_pour(&entrees, Some("a"), &noms);
+        let m = messages_pour(&entrees, Some("a"), &noms, &[]);
         assert_eq!(m.len(), 3);
     }
 
@@ -2854,12 +2884,12 @@ mod tests {
             },
         ];
         let noms = vec![("r".to_string(), "Relecteur".to_string())];
-        let pour_testeur = messages_pour(&entrees, Some("t"), &noms);
+        let pour_testeur = messages_pour(&entrees, Some("t"), &noms, &[]);
         assert_eq!(pour_testeur.len(), 1);
         assert!(
             matches!(&pour_testeur[0], Message::Utilisateur(t) if t == "q\n\n[Relecteur] avis")
         );
-        let pour_relecteur = messages_pour(&entrees, Some("r"), &noms);
+        let pour_relecteur = messages_pour(&entrees, Some("r"), &noms, &[]);
         assert!(matches!(&pour_relecteur[1],
             Message::Agent { blocs, .. } if *blocs == vec![bloc]));
     }
@@ -2883,6 +2913,34 @@ mod tests {
     }
 
     #[test]
+    fn REQ258_AC5_AC7_ligne_d_invocation_selon_le_premier_mot() {
+        let ligne = "The user invokes your skill revue-pr: read .yaide/agents/r/skills/revue-pr/SKILL.md and follow it for this message.";
+        let skills = vec!["revue-pr".to_string()];
+        let texte_pour = |t: &str, moi: Option<&str>, sk: &[String]| {
+            let e = vec![Entree::Utilisateur { texte: t.into() }];
+            match messages_pour(&e, moi, &[], sk).remove(0) {
+                Message::Utilisateur(x) => x,
+                _ => panic!("message attendu"),
+            }
+        };
+        for t in ["/inconnu x", "voir /revue-pr", " /revue-pr", "/revue-prx"] {
+            assert_eq!(texte_pour(t, Some("r"), &skills), t, "{t}");
+        }
+        assert_eq!(
+            texte_pour("/revue-pr", Some("r"), &skills),
+            format!("/revue-pr\n\n{ligne}")
+        );
+        assert_eq!(
+            texte_pour("/revue-pr HEAD~1", Some("r"), &skills),
+            format!("/revue-pr HEAD~1\n\n{ligne}")
+        );
+        // Sans agent : tel quel.
+        assert_eq!(texte_pour("/revue-pr", None, &[]), "/revue-pr");
+        // Agent sans ce skill : tel quel.
+        assert_eq!(texte_pour("/revue-pr", Some("t"), &[]), "/revue-pr");
+    }
+
+    #[test]
     fn REQ085_AC6_une_entree_avec_seulement_du_raisonnement_ne_donne_aucun_message() {
         let entrees = vec![
             Entree::Utilisateur { texte: "q".into() },
@@ -2893,7 +2951,7 @@ mod tests {
                 blocs: Vec::new(),
             },
         ];
-        let m = messages_pour(&entrees, None, &[]);
+        let m = messages_pour(&entrees, None, &[], &[]);
         assert_eq!(m.len(), 1);
         assert!(matches!(&m[0], Message::Utilisateur(_)));
     }

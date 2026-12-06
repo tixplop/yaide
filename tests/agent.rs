@@ -2632,3 +2632,169 @@ fn REQ256_AC5_effacement_interrompu_remet_le_dossier_en_place() {
         assert_eq!(noms, ["relecteur"]);
     }
 }
+
+// ---- REQ-258 : skills des agents par « / » (DEC-157) ----
+
+fn skill_avec(s: &Serveur, agent: &str, skill: &str, entete: &str) {
+    let d = s.yaide().join(format!("agents/{agent}/skills/{skill}"));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("SKILL.md"), entete).unwrap();
+}
+
+fn deux_agents(s: &Serveur, p: &str) {
+    for (nom, couleur) in [("Relecteur", "vert"), ("Testeur", "orange")] {
+        let r = s.appel(
+            "PUT",
+            "/api/agent/agents",
+            &json!({ "nom": nom, "couleur": couleur, "profil": p }),
+        );
+        assert_eq!(r.code, 200, "{}", r.corps);
+    }
+}
+
+const INVOQUE: &str = "The user invokes your skill";
+
+#[test]
+fn REQ258_AC3_AC4_AC6_invocation_dans_la_requete_des_agents_qui_ont_le_skill() {
+    let (adresse, recues) = faux_provider(vec![
+        rep_texte("a"),
+        rep_texte("b"),
+        rep_texte("c"),
+        rep_texte("d"),
+        rep_texte("e"),
+        rep_texte("f"),
+        rep_texte("g"),
+        rep_texte("h"),
+    ]);
+    let s = lancer("ac258-3");
+    let p = configurer(&s, "openai", &adresse);
+    deux_agents(&s, &p);
+    skill_avec(&s, "relecteur", "audit", "---\nname: audit\n---\n");
+    skill_avec(
+        &s,
+        "relecteur",
+        "revue-pr",
+        "---\ndescription: Revoir\n---\n",
+    );
+    skill_avec(&s, "testeur", "tests-e2e", "---\n---\n");
+    skill_avec(&s, "testeur", "audit", "---\n---\n");
+    let r = s.appel(
+        "POST",
+        "/api/agent/messages",
+        &json!({ "agents": ["relecteur", "testeur"], "texte": "/revue-pr HEAD~1" }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    let id = r.json()["conversation"].as_str().unwrap().to_string();
+    let v = attendre_fin(&s, &id);
+    let chats = requetes_de_chat(&recues);
+    assert_eq!(chats.len(), 2);
+    let ligne = "The user invokes your skill revue-pr: read .yaide/agents/relecteur/skills/revue-pr/SKILL.md and follow it for this message.";
+    let relecteur = chats[0]["messages"].to_string();
+    assert!(
+        relecteur.contains(&format!("/revue-pr HEAD~1\\n\\n{ligne}")),
+        "{relecteur}"
+    );
+    assert!(!requete_contient(&chats[1], INVOQUE));
+    assert!(requete_contient(&chats[1], "/revue-pr HEAD~1"));
+    let reponses: Vec<_> = v["entrees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "agent")
+        .map(|e| (e["auteur"].as_str().unwrap(), e["texte"].as_str().unwrap()))
+        .collect();
+    assert_eq!(reponses, [("relecteur", "a"), ("testeur", "b")]);
+    // Second message ordinaire : la ligne reste après le premier message, pas après le second.
+    let suite = |s: &Serveur, texte: &str| {
+        let r = s.appel(
+            "POST",
+            "/api/agent/messages",
+            &json!({ "conversation": id, "profil": p, "texte": texte }),
+        );
+        assert_eq!(r.code, 200, "{}", r.corps);
+        attendre_fin(s, &id);
+    };
+    let verifier = |recues: &Recues, avant: usize| {
+        let chats = requetes_de_chat(recues);
+        assert_eq!(chats.len(), avant + 2);
+        let m = chats[avant]["messages"].to_string();
+        assert!(m.contains(&format!("/revue-pr HEAD~1\\n\\n{ligne}")), "{m}");
+        assert!(m.contains("merci"));
+        assert!(!m.contains(&format!("merci\\n\\n{INVOQUE}")));
+        assert_eq!(m.matches(INVOQUE).count(), 1);
+    };
+    suite(&s, "merci");
+    verifier(&recues, 2);
+    let s = redemarrer(s);
+    suite(&s, "encore");
+    let chats = requetes_de_chat(&recues);
+    let m = chats[4]["messages"].to_string();
+    assert!(m.contains(&format!("/revue-pr HEAD~1\\n\\n{ligne}")), "{m}");
+    assert!(!m.contains(&format!("encore\\n\\n{INVOQUE}")));
+    // AC-258-4 : /audit, chacun son chemin.
+    suite(&s, "/audit");
+    let chats = requetes_de_chat(&recues);
+    let n = chats.len();
+    for (c, agent) in chats[n - 2..].iter().zip(["relecteur", "testeur"]) {
+        assert!(
+            requete_contient(
+                c,
+                &format!("/audit\\n\\n{INVOQUE} audit: read .yaide/agents/{agent}/skills/audit/SKILL.md and follow it for this message.")
+            ),
+            "{agent}"
+        );
+    }
+}
+
+#[test]
+fn REQ258_AC1_AC8_route_des_skills_des_agents() {
+    let s = lancer("ac258-1");
+    let p = configurer(&s, "openai", "http://127.0.0.1:1");
+    deux_agents(&s, &p);
+    skill_avec(
+        &s,
+        "relecteur",
+        "revue-pr",
+        "---\nname: x\ndescription: Revoir une PR\n---\n",
+    );
+    skill_avec(&s, "relecteur", "audit", "pas d'en-tête");
+    skill_avec(&s, "testeur", "tests-e2e", "---\ndescription: Tests\n---\n");
+    std::fs::create_dir_all(s.yaide().join("agents/testeur/skills/vide")).unwrap();
+    let lire = |q: &str| {
+        s.appel(
+            "GET",
+            &format!("/api/agent/skills?agents={q}"),
+            &Value::Null,
+        )
+    };
+    let r = lire("relecteur,testeur");
+    assert_eq!(r.code, 200, "{}", r.corps);
+    assert_eq!(
+        r.json(),
+        json!([
+            { "agent": "relecteur", "nom": "Relecteur", "skill": "audit", "description": null },
+            { "agent": "relecteur", "nom": "Relecteur", "skill": "revue-pr", "description": "Revoir une PR" },
+            { "agent": "testeur", "nom": "Testeur", "skill": "tests-e2e", "description": "Tests" },
+        ])
+    );
+    let r = lire("testeur,relecteur");
+    assert_eq!(r.json()[0]["agent"], "testeur");
+    // Agent sans skill : rien.
+    std::fs::remove_dir_all(s.yaide().join("agents/testeur/skills")).unwrap();
+    assert_eq!(lire("testeur").json(), json!([]));
+    // Skill créé entre deux appels.
+    skill_avec(&s, "testeur", "nouveau", "---\n---\n");
+    assert_eq!(lire("testeur").json()[0]["skill"], "nouveau");
+    // Dossier inconnu : 400 ; sans session : 401.
+    assert_eq!(lire("inconnu").code, 400);
+    let origine = format!("https://127.0.0.1:{}", s.port);
+    let r = requete(
+        s.port,
+        "GET",
+        "/api/agent/skills?agents=testeur",
+        "",
+        &origine,
+        b"",
+    );
+    assert_eq!(r.code, 401);
+}

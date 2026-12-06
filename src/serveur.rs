@@ -2600,6 +2600,25 @@ async fn agents_liste(State(etat): State<Partage>) -> Response {
     )
 }
 
+/// Skills des agents demandés (`?agents=a,b`), dans l'ordre demandé (REQ-258).
+async fn agents_skills(State(etat): State<Partage>, Query(q): Requete) -> Response {
+    let mut liste = Vec::new();
+    for d in q.get("agents").map_or("", String::as_str).split(',') {
+        if d.is_empty() {
+            continue;
+        }
+        let Some(a) = etat.agents.lire(d) else {
+            return texte(StatusCode::BAD_REQUEST, "Agent inconnu.");
+        };
+        for (skill, _, description) in etat.agent.skills_de(&a.dossier) {
+            liste.push(serde_json::json!({
+                "agent": a.dossier, "nom": a.nom, "skill": skill, "description": description
+            }));
+        }
+    }
+    json_rep(StatusCode::OK, serde_json::Value::Array(liste))
+}
+
 async fn agents_supprimer(
     State(etat): State<Partage>,
     axum::extract::Path(dossier): axum::extract::Path<String>,
@@ -2990,6 +3009,7 @@ pub async fn servir(
             "/api/agent/agents",
             get(agents_liste).put(agents_enregistrer),
         )
+        .route("/api/agent/skills", get(agents_skills))
         .route("/api/agents/templates", get(agents_templates))
         .route("/api/agents/{dossier}", delete(agents_supprimer))
         .route("/api/workflows", get(workflows_liste).post(workflows_creer))
