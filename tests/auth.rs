@@ -197,6 +197,29 @@ fn req004_ac5_info_publique_nom_et_chemin() {
 }
 
 #[test]
+fn req250_ac3_info_rend_le_meme_chemin_apres_relance_sur_le_meme_dossier() {
+    let d = dossier("i3");
+    let cfg = d.join("cfg");
+    passwd(&cfg, "mdp\n");
+    let avant = {
+        let s = lancer(&cfg, &d);
+        requete(s.port, "GET", "/api/info", "", &[])
+            .corps()
+            .to_string()
+    };
+    let s2 = lancer(&cfg, &d);
+    let apres = requete(s2.port, "GET", "/api/info", "", &[])
+        .corps()
+        .to_string();
+    let chemin = d.canonicalize().unwrap().display().to_string();
+    assert!(
+        avant.contains(&format!("\"chemin\":\"{chemin}\"")),
+        "{avant}"
+    );
+    assert_eq!(avant, apres);
+}
+
+#[test]
 fn req004_ac9_champ_vide_refuse_sans_compter_un_echec() {
     let (_, _, s) = prete("a9");
     for _ in 0..4 {

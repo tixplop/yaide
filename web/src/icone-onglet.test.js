@@ -53,3 +53,12 @@ test("REQ250_AC6_poserIcone_sans_fond_donne_le_bleu_de_connexion", () => {
   const href = document.querySelector('link[rel="icon"]').getAttribute("href");
   expect(decodeURIComponent(href.split(",")[1])).toBe(svgIcone("#0078d4"));
 });
+
+test("REQ250_AC3_meme_chemin_meme_icone_deux_teintes_deux_fonds", () => {
+  const boutique = couleurCalculee("/home/marie/code/boutique");
+  const api = couleurCalculee("/home/marie/code/api-boutique");
+  expect(svgIcone(couleurCalculee("/home/marie/code/boutique"))).toBe(svgIcone(boutique));
+  expect(api).not.toBe(boutique);
+  expect(svgIcone(boutique)).toContain('fill="#1f9391"');
+  expect(svgIcone(api)).toContain('fill="#93461f"');
+});

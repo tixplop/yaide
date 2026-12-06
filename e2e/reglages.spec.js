@@ -366,33 +366,6 @@ test("REQ071_AC5_AC19_AC21_REQ250_AC3_AC4_AC6_parcours_34_regler_sans_json", asy
   const calculee = couleurCalculee(chemin);
   expect(calculee).not.toBe("#0078d4");
   expect((await icone(page)).svg).toBe(svgIcone(calculee));
-  // Deux instances, deux dossiers aux teintes différentes : deux fonds différents.
-  let seconde;
-  try {
-    // Le chemin que rend /api/info (normalisé) fait foi : on relance jusqu'à une teinte différente.
-    for (;;) {
-      seconde = await lancerYaide({ dossier: depotExemple() });
-      const lu = await (await page.request.get(seconde.origine + "/api/info", { ignoreHTTPSErrors: true })).json();
-      if (couleurCalculee(lu.chemin) !== calculee) break;
-      await seconde.arreter();
-    }
-    const page2 = await page.context().newPage();
-    await page2.goto(seconde.origine + "/");
-    await page2.getByLabel("Mot de passe").fill("mdp");
-    await page2.keyboard.press("Enter");
-    await page2.getByRole("treeitem", { name: nomLigne("src") }).click();
-    const fond2 = (await icone(page2)).fond;
-    expect(fond2).toBe(couleurCalculee(await cheminProjet(page2)));
-    expect(fond2).not.toBe(calculee);
-    await page2.close();
-  } finally {
-    await seconde?.arreter();
-  }
-  // Arrêtée puis relancée sur le même dossier : la même icône.
-  yaide = await yaide.relancer();
-  await page.goto(yaide.origine + "/"); // la session survit au redémarrage
-  await page.getByRole("treeitem", { name: nomLigne("src") }).click();
-  expect((await icone(page)).svg).toBe(svgIcone(calculee));
 
   await ouvrirPourEcrire(page, "main.rs");
   await expect(page.getByRole("textbox", { name: "Éditeur main.rs" })).toBeFocused();
