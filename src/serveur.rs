@@ -2600,6 +2600,20 @@ async fn agents_liste(State(etat): State<Partage>) -> Response {
     )
 }
 
+async fn agents_supprimer(
+    State(etat): State<Partage>,
+    axum::extract::Path(dossier): axum::extract::Path<String>,
+) -> Response {
+    let agents = etat.agents.clone();
+    let r = tokio::task::spawn_blocking(move || agents.supprimer(&dossier))
+        .await
+        .unwrap_or_else(|e| Err(fichiers::Erreur::Autre(e.to_string())));
+    match r {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => erreur_fichier(e),
+    }
+}
+
 async fn agents_templates() -> Response {
     let liste: Vec<_> = crate::agent::templates::TEMPLATES
         .iter()
@@ -2971,6 +2985,7 @@ pub async fn servir(
             get(agents_liste).put(agents_enregistrer),
         )
         .route("/api/agents/templates", get(agents_templates))
+        .route("/api/agents/{dossier}", delete(agents_supprimer))
         .route("/api/workflows", get(workflows_liste).post(workflows_creer))
         .route(
             "/api/workflows/{fichier}",

@@ -2528,3 +2528,107 @@ fn REQ253_template_inconnu_ou_avec_dossier_refuse_sans_rien_ecrire() {
     assert_eq!(r.json(), json!({ "erreurs": [{ "champ": "template" }] }));
     assert_eq!(lire(&s.yaide().join("agents/relecteur"), "AGENTS.md"), "");
 }
+
+fn creer_agent(s: &Serveur, nom: &str) {
+    let r = s.appel(
+        "PUT",
+        "/api/agent/agents",
+        &json!({ "nom": nom, "couleur": "vert" }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    let dossier = s.yaide().join("agents").join(nom.to_lowercase());
+    std::fs::write(dossier.join("MEMOIRE.md"), "mémoire").unwrap();
+    std::fs::create_dir_all(dossier.join("skills")).unwrap();
+    std::fs::write(dossier.join("skills/un.md"), "skill").unwrap();
+}
+
+fn dossiers_agents(s: &Serveur) -> Vec<String> {
+    let l = s.appel("GET", "/api/agent/agents", &Value::Null).json();
+    l["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["dossier"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn REQ256_AC4_inconnu_404_invalide_400_sans_session_401_rien_efface() {
+    let s = lancer("ag-sup4");
+    creer_agent(&s, "Relecteur");
+    let dossier = s.yaide().join("agents/relecteur");
+    assert_eq!(
+        s.appel("DELETE", "/api/agents/inconnu", &Value::Null).code,
+        404
+    );
+    assert_eq!(
+        s.appel("DELETE", "/api/agents/..%2Fx", &Value::Null).code,
+        400
+    );
+    let origine = format!("https://127.0.0.1:{}", s.port);
+    let r = requete(s.port, "DELETE", "/api/agents/relecteur", "", &origine, b"");
+    assert_eq!(r.code, 401);
+    assert!(dossier.join("agent.json").is_file());
+    assert!(dossier.join("MEMOIRE.md").is_file());
+    assert_eq!(dossiers_agents(&s), ["relecteur"]);
+}
+
+#[test]
+fn REQ256_AC2_supprime_le_dossier_entier_et_laisse_les_autres() {
+    let s = lancer("ag-sup2");
+    creer_agent(&s, "Relecteur");
+    creer_agent(&s, "Testeur");
+    creer_agent(&s, "Autre");
+    let r = s.appel("DELETE", "/api/agents/relecteur", &Value::Null);
+    assert!((200..300).contains(&r.code), "{}", r.corps);
+    let r = s.appel("DELETE", "/api/agents/testeur", &Value::Null);
+    assert!((200..300).contains(&r.code), "{}", r.corps);
+    assert!(!s.yaide().join("agents/relecteur").exists());
+    assert!(!s.yaide().join("agents/testeur").exists());
+    assert_eq!(dossiers_agents(&s), ["autre"]);
+    assert!(s.yaide().join("agents/autre/skills/un.md").is_file());
+    assert_eq!(
+        s.appel("DELETE", "/api/agents/relecteur", &Value::Null)
+            .code,
+        404
+    );
+}
+
+#[test]
+fn REQ256_AC5_droits_insuffisants_refus_au_format_des_erreurs_de_fichiers() {
+    let s = lancer("ag-sup5");
+    creer_agent(&s, "Relecteur");
+    let agents = s.yaide().join("agents");
+    std::fs::set_permissions(&agents, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let r = s.appel("DELETE", "/api/agents/relecteur", &Value::Null);
+    std::fs::set_permissions(&agents, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Root passe outre les droits : le test ne vaut que pour un utilisateur ordinaire.
+    if unsafe { libc::geteuid() } != 0 {
+        assert_eq!(r.code, 403, "{}", r.corps);
+        assert!(r.corps.contains("\"cause\":\"droits\""), "{}", r.corps);
+        assert!(r.corps.contains("droits insuffisants"), "{}", r.corps);
+        assert!(agents.join("relecteur/agent.json").is_file());
+        assert!(agents.join("relecteur/MEMOIRE.md").is_file());
+    }
+}
+
+#[test]
+fn REQ256_AC5_effacement_interrompu_remet_le_dossier_en_place() {
+    let s = lancer("ag-sup5b");
+    creer_agent(&s, "Relecteur");
+    let agents = s.yaide().join("agents");
+    let skills = agents.join("relecteur/skills");
+    std::fs::set_permissions(&skills, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let r = s.appel("DELETE", "/api/agents/relecteur", &Value::Null);
+    std::fs::set_permissions(&skills, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Root passe outre les droits : le test ne vaut que pour un utilisateur ordinaire.
+    if unsafe { libc::geteuid() } != 0 {
+        assert_eq!(r.code, 403, "{}", r.corps);
+        assert!(skills.join("un.md").is_file());
+        let noms: Vec<String> = std::fs::read_dir(&agents)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(noms, ["relecteur"]);
+    }
+}

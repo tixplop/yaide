@@ -220,6 +220,28 @@ impl Agents {
         self.verrou.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Efface le dossier entier d'un agent, sans corbeille (REQ-256). Ne touche pas aux conversations.
+    pub fn supprimer(&self, dossier: &str) -> Result<(), crate::fichiers::Erreur> {
+        use crate::fichiers::Erreur;
+        let _g = self.verrouiller();
+        if dossier.is_empty() || dossier.contains(['/', '\\']) || dossier.contains("..") {
+            return Err(Erreur::Invalide("Dossier d'agent invalide."));
+        }
+        let chemin = self.dossier.join(dossier);
+        if !chemin.is_dir() {
+            return Err(Erreur::Introuvable);
+        }
+        // Le renommage échoue avant tout effacement si le parent est protégé en écriture.
+        let a_effacer = self.dossier.join(format!(".supprime-{dossier}"));
+        std::fs::rename(&chemin, &a_effacer).map_err(Erreur::from)?;
+        if let Err(e) = std::fs::remove_dir_all(&a_effacer) {
+            // Remet le dossier en place : il ne doit pas rester sous un nom caché.
+            let _ = std::fs::rename(&a_effacer, &chemin);
+            return Err(Erreur::from(e));
+        }
+        Ok(())
+    }
+
     /// Sans `dossier` : création. Avec : modification de `agent.json` seul.
     pub fn enregistrer(&self, saisie: &Value) -> Result<Agent, Erreur> {
         let _g = self.verrouiller();
