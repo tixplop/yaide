@@ -2107,3 +2107,96 @@ test("REQ234_AC9_ligne_en_attente_le_champ_prend_la_place_du_raccourci_puis_le_r
   expect(() => l.attente("inconnue", null)).toThrow(/inconnue/);
   expect(regle(".ya-objet-raccourci-ligne")).toContain("grid-template-columns: minmax(0, 1fr) var(--largeur-raccourci) 152px");
 });
+
+// C-006 « Ligne de template » (REQ-253).
+const tpl = [
+  { id: "arch", libelle: "Architecte", description: "Conçoit les systèmes.", avatar: "🏛", couleur: "violet", groupe: "Logiciel" },
+  { id: "dev", libelle: "Développeur", description: "Écrit le code.", couleur: "vert", groupe: "Logiciel" },
+  { id: "compta", libelle: "Comptable", description: "Tient les comptes.", avatar: "💰", couleur: "orange", groupe: "Entreprise" },
+  { id: "jur", libelle: "Juriste", description: "Relit les contrats.", couleur: "gris", groupe: "Entreprise" },
+];
+const noms = (l) => items(l).map((o) => o.querySelector(".liste-libelle").textContent);
+const monterTpl = (opts) => {
+  const l = liste({ template: true, lignes: tpl, ...opts });
+  document.body.append(l);
+  return l;
+};
+
+test("REQ253_AC10_ligne_de_template_roles_noms_et_courante_par_defaut", () => {
+  const l = monterTpl();
+  expect(l.getAttribute("role")).toBe("listbox");
+  expect(l.tabIndex).toBe(0);
+  const groupes = [...l.querySelectorAll('[role="group"]')];
+  expect(groupes.map((g) => document.getElementById(g.getAttribute("aria-labelledby")).textContent)).toEqual(["Logiciel", "Entreprise"]);
+  expect(groupes.map((g) => document.getElementById(g.getAttribute("aria-labelledby")).getAttribute("role"))).toEqual(["presentation", "presentation"]);
+  expect(groupes.map((g) => noms(g))).toEqual([["Architecte", "Développeur"], ["Comptable", "Juriste"]]);
+  const o = items(l)[0];
+  expect(document.getElementById(o.getAttribute("aria-labelledby")).textContent).toBe("Architecte");
+  expect(document.getElementById(o.getAttribute("aria-describedby")).textContent).toBe("Conçoit les systèmes.");
+  expect(o.querySelector(".ya-avatar").textContent).toBe("🏛");
+  expect(items(l)[1].querySelector(".ya-avatar").textContent).toBe("D");
+  expect(items(l).map((x) => x.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false"]);
+  expect(l.getAttribute("aria-activedescendant")).toBe(o.id);
+  l.remove();
+});
+
+test("REQ253_AC10_ligne_de_template_courante_donnee", () => {
+  const l = monterTpl({ selection: "compta" });
+  expect(items(l).map((x) => x.getAttribute("aria-selected"))).toEqual(["false", "false", "true", "false"]);
+  expect(l.getAttribute("aria-activedescendant")).toBe(items(l)[2].id);
+});
+
+test("REQ253_AC11_ligne_de_template_clavier_sans_boucle_et_scrollIntoView", () => {
+  const l = monterTpl();
+  const defil = vi.fn();
+  for (const o of items(l)) o.scrollIntoView = defil;
+  const courante = () => items(l).findIndex((x) => x.getAttribute("aria-selected") === "true");
+  touche(l, "ArrowUp");
+  expect(courante()).toBe(0);
+  touche(l, "ArrowDown");
+  touche(l, "ArrowDown");
+  expect(courante()).toBe(2);
+  expect(defil).toHaveBeenLastCalledWith({ block: "nearest" });
+  expect(defil.mock.contexts.at(-1)).toBe(items(l)[2]);
+  touche(l, "End");
+  expect(courante()).toBe(3);
+  touche(l, "ArrowDown");
+  expect(courante()).toBe(3);
+  expect(l.getAttribute("aria-activedescendant")).toBe(items(l)[3].id);
+  touche(l, "ArrowUp");
+  expect(courante()).toBe(2);
+  touche(l, "Home");
+  expect(courante()).toBe(0);
+});
+
+test("REQ253_AC9_ligne_de_template_clic_et_entree_choisissent", () => {
+  const surActiver = vi.fn();
+  const l = monterTpl({ surActiver });
+  items(l)[3].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  expect(surActiver).toHaveBeenLastCalledWith("jur");
+  touche(l, "ArrowUp");
+  touche(l, "Enter");
+  expect(surActiver).toHaveBeenLastCalledWith("compta");
+  expect(surActiver).toHaveBeenCalledTimes(2);
+});
+
+test("REQ253_AC10_ligne_de_template_refuse_une_ligne_incomplete", () => {
+  expect(() => liste({ template: true, lignes: [{ id: "a", libelle: "A", groupe: "G" }] })).toThrow(/description/);
+  expect(() => liste({ template: true, lignes: [{ id: "a", libelle: "A", description: "d" }] })).toThrow(/groupe/);
+  expect(() => liste({ template: true, variante: "arbre", lignes: tpl })).toThrow(/template/);
+});
+
+test("REQ253_AC9_ligne_de_template_style_et_contrastes", async () => {
+  const { rapports } = await import("./aide-contraste.js");
+  expect(regle(".ya-tpl")).toContain("overflow-y: auto");
+  expect(regle(".ya-tpl")).toContain("border: 1px solid var(--line-strong)");
+  expect(regle(".ya-tpl-groupe-titre")).toContain("text-transform: uppercase");
+  expect(regle(".ya-tpl-groupe-titre")).toContain("color: var(--ink-muted)");
+  expect(regle(".ya-tpl .liste-ligne:hover")).toContain("background: var(--bg-400)");
+  expect(regle(".liste:focus-within .liste-ligne[aria-selected=\"true\"]")).toContain("background: var(--list-focus)");
+  expect(regle(".liste-ligne[aria-selected=\"true\"]")).toContain("background: var(--bg-400)");
+  expect(regle(".ya-tpl .liste-ligne").includes("display: grid")).toBe(true);
+  expect(regle(".liste-libelle")).toContain("text-overflow: ellipsis");
+  for (const r of rapports([["ink", "bg-300"], ["ink", "bg-400"], ["ink", "list-focus"], ["ink-muted", "bg-300"], ["ink-muted", "bg-400"], ["ink-muted", "list-focus"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(4.5);
+  for (const r of rapports([["accent-fg", "list-focus"], ["line-strong", "bg-300"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(3);
+});

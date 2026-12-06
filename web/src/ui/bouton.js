@@ -61,6 +61,7 @@ export function bouton({
   etat,
   zone = false,
   teinte,
+  long = false,
 }) {
   if (teinte !== undefined && !TEINTES.includes(teinte)) throw new Error(`bouton : teinte inconnue « ${teinte} »`);
   if (etat !== undefined) {
@@ -83,6 +84,7 @@ export function bouton({
   if (taille === "disque" && (!icone || libelle || variante !== "secondaire" || desactive)) throw new Error("bouton : la taille disque demande une icône secondaire, sans libellé, jamais désactivée");
   if (taille === "disque" && positionInfoBulle !== undefined && !["dessus", "droite"].includes(positionInfoBulle)) throw new Error("bouton : la taille disque place son info-bulle dessus ou à droite");
   if (taille === "barre" && (!libelle || icone || variante !== "secondaire")) throw new Error("bouton : la taille barre demande un libellé secondaire, sans icône");
+  if (long && (!libelle || icone || variante !== "secondaire" || taille !== "normale")) throw new Error("bouton : long demande un libellé secondaire, sans icône ni taille");
   if (pastilles && (!libelle || icone || variante !== "secondaire" || pastilles.length !== 3)) throw new Error("bouton : pastilles demande un libellé secondaire, sans icône, et trois couleurs");
   const b = document.createElement("button");
   b.type = submit ? "submit" : "button";
@@ -96,6 +98,8 @@ export function bouton({
   if (variante === "danger") b.classList.add("ya-btn-danger");
   // Bouton de zone (« Ajouter une carte », REQ-213) : un discret qui a un libellé et une icône.
   if (zone) b.classList.add("ya-btn-discret");
+  // Libellé long (REQ-253) : passe à la ligne au lieu de déborder.
+  if (long) b.classList.add("long");
   if (taille === "barre") b.classList.add("ya-btn-barre");
   if (aIcone && taille !== "normale") b.classList.add(`ya-icon-btn-${taille}`);
   if (taille === "disque") {

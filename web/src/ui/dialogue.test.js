@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { beforeAll, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { bouton } from "./bouton.js";
-import { amenerDansLaVue, contenuApropos, dialogue, dialogueChoix, groupe, ligneAdresse, listeElements, zoneVersions } from "./dialogue.js";
+import { amenerDansLaVue, contenuApropos, dialogue, dialogueChoix, dialogueChoixListe, groupe, ligneAdresse, listeElements, zoneVersions } from "./dialogue.js";
 import { champ } from "./champ.js";
 import { message } from "./message.js";
 import { indication } from "./indication.js";
@@ -925,4 +925,135 @@ test("REQ251_AC4_apropos_refuse_une_autre_position_ou_plusieurs_actions", () => 
   const phrase = document.createElement("p");
   expect(() => dialogue({ titre: "t", apropos: phrase, actions: [f], focusInitial: f, surAnnuler() {} })).toThrow(/apropos/);
   expect(() => dialogue({ titre: "t", position: "milieu", apropos: phrase, actions: [f, bouton({ libelle: "x" })], focusInitial: f, surAnnuler() {} })).toThrow(/apropos/);
+});
+
+// C-007 « Choix dans une liste » (REQ-253).
+const lignesTpl = [
+  { id: "arch", libelle: "Architecte", description: "Conçoit.", couleur: "violet", groupe: "Logiciel" },
+  { id: "dev", libelle: "Développeur", description: "Code.", couleur: "vert", groupe: "Logiciel" },
+  { id: "compta", libelle: "Comptable", description: "Compte.", couleur: "orange", groupe: "Entreprise" },
+];
+const declenchesListe = [];
+afterEach(() => declenchesListe.splice(0).forEach((b) => b.remove()));
+const ATTENTE = () => new Promise((r) => setTimeout(r, 0));
+async function monterListe({ charger = () => Promise.resolve(lignesTpl), selection } = {}) {
+  const declencheur = bouton({ libelle: "Créer à partir d'un template…" });
+  document.body.append(declencheur);
+  declenchesListe.push(declencheur);
+  declencheur.focus();
+  const surChoix = vi.fn();
+  const d = dialogueChoixListe({ titre: "Templates d'agents", aide: "Le template remplit la fiche.", charger, libelleErreur: "Templates indisponibles", selection, surChoix });
+  d.ouvrir();
+  await ATTENTE();
+  return { d, declencheur, surChoix, el: d.element };
+}
+
+test("REQ253_AC9_AC10_dialogue_choix_liste_modal_nomme_aide_liste_et_annuler_seul", async () => {
+  const { el, d } = await monterListe();
+  expect(el.tagName).toBe("DIALOG");
+  expect(el.dataset.modal).toBe("oui");
+  const h = el.querySelector("h2");
+  expect(h.textContent).toBe("Templates d'agents");
+  expect(el.getAttribute("aria-labelledby")).toBe(h.id);
+  expect(document.getElementById(el.getAttribute("aria-describedby")).textContent).toBe("Le template remplit la fiche.");
+  const l = el.querySelector('[role="listbox"]');
+  expect(l.getAttribute("aria-labelledby")).toBe(h.id);
+  expect(l.hasAttribute("aria-label")).toBe(false);
+  expect([...el.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Annuler"]);
+  expect(el.querySelectorAll('[role="group"]').length).toBe(2);
+  expect(document.activeElement).toBe(l);
+  expect(l.getAttribute("aria-activedescendant")).toBe(el.querySelectorAll('[role="option"]')[0].id);
+  expect(el.classList.contains("ya-reglages")).toBe(true);
+  expect(regle(".ya-reglages-choix")).toContain("height: min(var(--hauteur-dialogue-sections), calc(100vh - 2 * var(--space-4)))");
+  expect(regle(".ya-reglages-choix .dialogue-contenu")).toContain("overflow: hidden");
+  expect(regle(".ya-tpl")).toContain("overflow-y: auto");
+  d.fermer();
+});
+
+test("REQ253_AC10_AC11_dialogue_choix_liste_ligne_retenue_courante_et_ordre_de_tab", async () => {
+  const { el, d } = await monterListe({ selection: "compta" });
+  const l = el.querySelector('[role="listbox"]');
+  expect(l.getAttribute("aria-activedescendant")).toBe(el.querySelectorAll('[role="option"]')[2].id);
+  const focalisables = [...el.querySelectorAll("button, [tabindex='0']")];
+  expect(focalisables).toEqual([l, el.querySelector("button")]);
+  d.fermer();
+});
+
+test("REQ253_AC9_dialogue_choix_liste_clic_et_entree_choisissent_puis_rendent_le_focus", async () => {
+  const a = await monterListe();
+  a.el.querySelectorAll('[role="option"]')[2].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  expect(a.surChoix.mock.calls).toEqual([["compta"]]);
+  expect(a.el.isConnected).toBe(false);
+  expect(document.activeElement).toBe(a.declencheur);
+  const b = await monterListe();
+  const l = b.el.querySelector('[role="listbox"]');
+  l.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  l.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  expect(b.surChoix.mock.calls).toEqual([["dev"]]);
+  expect(b.el.isConnected).toBe(false);
+  expect(document.activeElement).toBe(b.declencheur);
+});
+
+test("REQ253_AC9_dialogue_choix_liste_annuler_echap_et_voile_ferment_sans_choix", async () => {
+  for (const fermeture of [
+    (el) => el.querySelector("button").click(),
+    (el) => el.dispatchEvent(new Event("cancel", { cancelable: true })),
+    (el) => {
+      el.getBoundingClientRect = () => ({ left: 100, right: 500, top: 100, bottom: 500 });
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 10, clientY: 10 }));
+    },
+  ]) {
+    const { el, declencheur, surChoix } = await monterListe();
+    fermeture(el);
+    expect(surChoix).not.toHaveBeenCalled();
+    expect(el.isConnected).toBe(false);
+    expect(document.activeElement).toBe(declencheur);
+  }
+});
+
+test("REQ253_AC14_dialogue_choix_liste_chargement_puis_liste_avec_focus", async () => {
+  let fin;
+  const { d, el } = await monterListe({ charger: () => new Promise((r) => (fin = r)) });
+  expect(el.getAttribute("tabindex")).toBe("-1");
+  expect(document.activeElement).toBe(el);
+  expect(el.querySelector(".indication").textContent).toBe("Chargement…");
+  expect(el.querySelector('[role="listbox"]')).toBeNull();
+  expect([...el.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Annuler"]);
+  fin(lignesTpl);
+  await ATTENTE();
+  expect(el.querySelector(".indication")).toBeNull();
+  expect(document.activeElement).toBe(el.querySelector('[role="listbox"]'));
+  d.fermer();
+});
+
+test("REQ253_AC14_dialogue_choix_liste_erreur_annuler_seul_et_nouvelle_demande", async () => {
+  const charger = vi.fn().mockRejectedValueOnce(new Error("réponse 500")).mockResolvedValue(lignesTpl);
+  const { d, el, surChoix } = await monterListe({ charger });
+  const m = el.querySelector(".message-erreur");
+  expect(m.textContent).toContain("Templates indisponibles : réponse 500");
+  expect(el.querySelector('[role="listbox"]')).toBeNull();
+  expect([...el.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Annuler"]);
+  expect(document.activeElement).toBe(el);
+  el.querySelector("button").click();
+  expect(surChoix).not.toHaveBeenCalled();
+  d.ouvrir();
+  await ATTENTE();
+  expect(charger).toHaveBeenCalledTimes(2);
+  expect(el.querySelector(".message-erreur")).toBeNull();
+  expect(el.querySelectorAll('[role="option"]').length).toBe(3);
+  d.fermer();
+});
+
+test("REQ253_AC11_dialogue_choix_liste_rouvrir_apres_un_choix_rend_la_ligne_choisie_courante", async () => {
+  const { d, el } = await monterListe();
+  el.querySelectorAll('[role="option"]')[2].dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  expect(el.isConnected).toBe(false);
+  d.ouvrir();
+  await ATTENTE();
+  const l = el.querySelector('[role="listbox"]');
+  const options = [...el.querySelectorAll('[role="option"]')];
+  expect(options.map((o) => o.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
+  expect(l.getAttribute("aria-activedescendant")).toBe(options[2].id);
+  expect(document.activeElement).toBe(l);
+  d.fermer();
 });

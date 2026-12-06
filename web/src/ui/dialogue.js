@@ -1,6 +1,8 @@
 import { bouton } from "./bouton.js";
 import { liste } from "./liste.js";
 import { symbole } from "./cadre.js";
+import { indication } from "./indication.js";
+import { message } from "./message.js";
 
 const POSITIONS = ["centre", "milieu", "palette", "reglages", "guide"];
 let compteur = 0;
@@ -110,11 +112,7 @@ export function dialogue({ titre, contenu = [], actions = [], focusInitial, posi
   });
   // Palette sans champ, guide : un clic sur le fond (hors du dialogue) vaut Échap.
   if (sansChamp || position === "guide" || lecture || apropos) {
-    el.addEventListener("click", (e) => {
-      if (e.target !== el) return;
-      const r = el.getBoundingClientRect();
-      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) surAnnuler();
-    });
+    surVoile(el, surAnnuler);
   }
 
   // Fin de session : un message, une seule action. Tab reste sur elle, Entrée ferme, le voile ne fait rien.
@@ -322,12 +320,59 @@ export function dialogueChoix({ titre, aide, nom, lignes, groupes, selection, su
   fermer.addEventListener("click", annuler);
   const d = dialogue({ titre, aide: texte, contenu: [grille], actions: [fermer], focusInitial: grille.focusInitial, surAnnuler: annuler });
   d.element.classList.add("ya-choix");
-  // Un clic sur le voile arrive sur le dialogue lui-même, hors de son cadre.
-  d.element.addEventListener("click", (e) => {
-    if (e.target !== d.element) return;
-    const r = d.element.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) annuler();
+  surVoile(d.element, annuler);
+  return d;
+}
+
+// Un clic sur le voile arrive sur le dialogue lui-même, hors de son cadre : il vaut Échap.
+function surVoile(el, surAnnuler) {
+  el.addEventListener("click", (e) => {
+    if (e.target !== el) return;
+    const r = el.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) surAnnuler();
   });
+}
+
+/**
+ * C-007 `reglages` « Choix dans une liste » (REQ-253) : l'aide, une C-006 `plate` de lignes de template (`template`), « Annuler » seul.
+ * `charger()` rend (une promesse de) la liste des lignes ; elle est rappelée à chaque ouverture. Pendant l'attente, C-004 « Chargement… » ;
+ * en échec, C-003 `erreur` « `libelleErreur` : raison ». Choisir une ligne ferme le dialogue et rend son id à `surChoix` ;
+ * « Annuler », Échap et le voile ferment sans rien rendre. `selection` : la ligne retenue, courante à l'ouverture.
+ */
+export function dialogueChoixListe({ titre, aide, charger, libelleErreur, selection, surChoix }) {
+  const texte = document.createElement("p");
+  texte.className = "ya-aide-choix";
+  texte.textContent = aide;
+  const annuler = bouton({ libelle: "Annuler", variante: "secondaire" });
+  const ferme = () => d.fermer();
+  annuler.addEventListener("click", ferme);
+  // Avant l'arrivée de la liste, le focus est sur le dialogue lui-même.
+  const focusInitial = { focus: () => d.element.focus() };
+  const d = dialogue({ titre, aide: texte, position: "reglages", actions: [annuler], focusInitial, surAnnuler: ferme });
+  d.element.classList.add("ya-reglages-choix");
+  d.element.tabIndex = -1;
+  surVoile(d.element, ferme);
+  const ouvrir = d.ouvrir;
+  let demande = 0;
+  d.ouvrir = () => {
+    const moi = ++demande;
+    d.remplacer([indication({ texte: "Chargement…", variante: "chargement" })]);
+    ouvrir();
+    // Une réponse tardive d'une ouverture déjà fermée ou remplacée est ignorée.
+    const arrivee = (noeuds, focus) => moi === demande && d.element.open && d.remplacer(noeuds, focus);
+    Promise.resolve()
+      .then(charger)
+      .then((lignes) => {
+        const l = liste({ variante: "plate", template: true, lignes, selection, surActiver: (id) => {
+          selection = id;
+          d.fermer();
+          surChoix(id);
+        } });
+        l.setAttribute("aria-labelledby", d.element.getAttribute("aria-labelledby"));
+        arrivee([l], l);
+      })
+      .catch((e) => arrivee([message({ texte: `${libelleErreur} : ${e.message}`, variante: "erreur" })]));
+  };
   return d;
 }
 

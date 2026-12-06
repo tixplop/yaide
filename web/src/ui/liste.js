@@ -1,6 +1,7 @@
 import { bouton } from "./bouton.js";
 import { champ as champDe } from "./champ.js";
 import { compteur as compteurDe } from "./compteur.js";
+import { avatar } from "./avatar.js";
 import { icone } from "./icones.js";
 import { fermerInfoBulleDans, infoBulle } from "./info-bulle.js";
 
@@ -498,6 +499,19 @@ function listeGrille({ lignes, groupes, selection, nom, surActiver }) {
   return racine;
 }
 
+// Ligne de template (C-006, REQ-253) : { id, libelle, description, avatar, couleur, groupe } ; chaque changement de `groupe`
+// ouvre un titre de groupe dans la liste plate.
+function lignesDeTemplate(lignes) {
+  const rendu = [];
+  for (const l of lignes) {
+    if (!l.description) throw new Error("liste : description requise avec template");
+    if (!l.groupe || typeof l.groupe !== "string") throw new Error("liste : groupe requis avec template");
+    if (rendu.findLast((x) => x.groupe)?.libelle !== l.groupe) rendu.push({ groupe: true, libelle: l.groupe });
+    rendu.push({ ...l, groupe: undefined });
+  }
+  return rendu;
+}
+
 const SEVERITES = { erreur: { nom: "Erreur", icone: "circle-alert-plein" }, avertissement: { nom: "Avertissement", icone: "triangle-alert-plein" } };
 
 // Ligne de problème (REQ-229) : { id, severite, message, ligne, colonne } devient une ligne ordinaire, nommée « Erreur, ligne 11, colonne 29 : message ».
@@ -524,7 +538,8 @@ export function titreDeListe(texte) {
   return h;
 }
 
-export function liste({ variante = "plate", lignes, titre, groupes, selection, multiple = false, courante: courantePrevue, ancre: ancrePrevue, surSelection, pilotage = "focus", champ, flottante = false, message, nom, focusSurListe = false, surActiver, surBasculer, surMenu, surDepot, surCase, surEcriture, surLien, nomElement, vide, apres, surSaisie, surRetrait }) {
+export function liste({ variante = "plate", lignes, titre, groupes, selection, multiple = false, courante: courantePrevue, ancre: ancrePrevue, surSelection, pilotage = "focus", champ, flottante = false, message, nom, focusSurListe = false, surActiver, surBasculer, surMenu, surDepot, surCase, surEcriture, surLien, nomElement, vide, apres, surSaisie, surRetrait, template = false }) {
+  if (template && (variante !== "plate" || flottante || multiple || titre !== undefined)) throw new Error("liste : template demande la variante « plate », sans flottante, multiple ni titre");
   if (!VARIANTES.includes(variante)) throw new Error(`liste : variante inconnue « ${variante} »`);
   if (flottante && (variante !== "plate" || pilotage !== "champ")) throw new Error("liste : flottante demande la variante « plate » et le pilotage « champ »");
   if (flottante && !nom) throw new Error("liste : nom requis avec flottante");
@@ -537,6 +552,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
   if (variante === "resume") return listeResume({ lignes, nom });
   if (variante === "passages") return listePassages({ lignes, nom, surLien });
   lignes = lignes.map((l) => (l.severite ? problemeEnLigne(l) : l));
+  if (template) lignes = lignesDeTemplate(lignes);
   for (const l of lignes) {
     if (!l.libelle) throw new Error("liste : libelle requis");
     if (l.statut !== undefined && !(l.statut in STATUTS)) throw new Error(`liste : statut inconnu « ${l.statut} »`);
@@ -548,7 +564,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
   const n = ++compteur;
   const arbre = variante === "arbre";
   const racine = document.createElement("div");
-  racine.className = arbre ? "liste ya-tree" : "liste ya-row";
+  racine.className = arbre ? "liste ya-tree" : template ? "liste ya-tpl" : "liste ya-row";
   racine.setAttribute("role", arbre ? "tree" : "listbox");
   if (nom) racine.setAttribute("aria-label", nom);
   // Titre de résultats : un `h3` que la vue pose au-dessus du résumé ; il nomme la liste.
@@ -560,7 +576,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
     racine.setAttribute("aria-labelledby", racine.titre.id);
   }
   // Le focus reste sur la liste elle-même : elle joue le rôle du champ relié.
-  if (focusSurListe) {
+  if (focusSurListe || template) {
     pilotage = "champ";
     champ = racine;
     racine.tabIndex = 0;
@@ -655,7 +671,19 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
   };
   const bases = new Map(lignes.filter((l) => !l.groupe).map((l) => [l.id, l.base]));
 
+  let conteneur = racine;
   for (const l of lignes) {
+    if (l.groupe && template) {
+      // Un `group` par catégorie, nommé par son titre (`presentation`).
+      conteneur = document.createElement("div");
+      conteneur.setAttribute("role", "group");
+      const titre = Object.assign(document.createElement("div"), { className: "ya-tpl-groupe-titre", id: `liste-${n}-groupe-${racine.children.length}`, textContent: l.libelle });
+      titre.setAttribute("role", "presentation");
+      conteneur.setAttribute("aria-labelledby", titre.id);
+      conteneur.append(titre);
+      racine.append(conteneur);
+      continue;
+    }
     if (l.groupe) {
       const g = document.createElement("div");
       g.className = "liste-groupe";
@@ -689,7 +717,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
     e.id = `liste-${n}-${elements.size}`;
     e.className = "liste-ligne";
     e.setAttribute("role", arbre ? "treeitem" : "option");
-    e.title = l.infoBulle ?? l.libelle;
+    if (!template) e.title = l.infoBulle ?? l.libelle;
     e.style.setProperty("--niveau", String(l.niveau ?? 0));
     if (l.policeCode) e.classList.add("liste-code");
     const etats = [];
@@ -762,7 +790,8 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
       c.className = "liste-chevron";
       if (l.enfants) c.append(icone("chevron"));
       e.append(c, iconeLigne(l.enfants ? "liste-dossier" : "liste-fichier"));
-    } else if (l.icone) e.append(iconeLigne("liste-fichier"));
+    } else if (template) e.append(avatar({ avatar: l.avatar, nom: l.libelle, couleur: l.couleur }));
+    else if (l.icone) e.append(iconeLigne("liste-fichier"));
     const t = document.createElement("span");
     t.className = "liste-libelle";
     if (l.trouve) {
@@ -774,6 +803,14 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
     } else t.textContent = l.libelle;
     if (flottante || l.fin) t.title = l.libelle;
     e.append(t);
+    if (template) {
+      // Nom de l'option : le libellé ; description : la phrase dessous.
+      t.id = `${e.id}-libelle`;
+      const description = Object.assign(document.createElement("span"), { className: "ya-tpl-description", id: `${e.id}-description`, textContent: l.description });
+      e.setAttribute("aria-labelledby", t.id);
+      e.setAttribute("aria-describedby", description.id);
+      e.append(description);
+    }
     if (l.dossier) {
       const d = document.createElement("span");
       d.className = "liste-parent";
@@ -840,7 +877,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
       surActiver?.(l.id);
     });
     elements.set(l.id, e);
-    racine.append(e);
+    conteneur.append(e);
   }
 
   // Remplace la sélection (multiple) et prévient la vue.
@@ -887,7 +924,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
     for (const [i, e] of elements) {
       const c = i === id;
       e.setAttribute("aria-selected", String(c && choisie));
-      e.classList.toggle("liste-courante", pilotage === "champ" && c);
+      e.classList.toggle("liste-courante", pilotage === "champ" && !template && c);
       e.tabIndex = pilotage === "focus" && c ? 0 : -1;
     }
     if (pilotage === "champ" && elements.has(id)) {

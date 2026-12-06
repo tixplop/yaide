@@ -913,3 +913,22 @@ test("REQ247_AC2_AC6_commande_du_rail_a_sa_teinte_survol_ouvert_actif_et_desacti
   const forces = readFileSync("web/src/ui/composants.css", "utf8").match(/@media \(forced-colors: active\) \{[^@]*--teinte: CanvasText[^@]*\}/)?.[0] ?? "";
   expect(forces).toMatch(/\.cadre-rail-droit \.ya-icon-btn\[data-actif\] \{[^}]*border-right: var\(--trait-fort\) solid Highlight/);
 });
+
+// C-001 `long` (REQ-253).
+test("REQ253_AC13_bouton_long_classes_et_regle_sans_ellipse", () => {
+  const b = bouton({ libelle: "Créer à partir d'un template…", long: true });
+  expect([...b.classList]).toEqual(expect.arrayContaining(["ya-btn", "long", "bouton-secondaire"]));
+  expect(b.textContent).toBe("Créer à partir d'un template…");
+  const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
+  const m = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].find((x) => x[1].split(",").map((s) => s.trim()).includes(".ya-btn.long"));
+  const r = m[2].replace(/\s+/g, " ");
+  for (const d of ["white-space: normal", "align-self: flex-start", "max-width: 100%", "text-align: left", "height: auto", "min-height: var(--size-control)", "padding: 4px var(--space-3)", "font-size: 13px", "line-height: 16px"]) expect(r).toContain(d);
+  expect(r).not.toContain("ellipsis");
+  expect(r).not.toContain("overflow");
+});
+
+test("REQ253_AC13_bouton_long_demande_un_libelle_secondaire_sans_icone", () => {
+  expect(() => bouton({ icone: "plus", nomAccessible: "Ajouter", long: true })).toThrow(/long/);
+  expect(() => bouton({ libelle: "Créer", variante: "principal", long: true })).toThrow(/long/);
+  expect(bouton({ libelle: "Créer" }).classList.contains("long")).toBe(false);
+});

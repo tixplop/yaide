@@ -9,6 +9,8 @@
 .ya-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .ya-btn-primary:hover { background: var(--accent); filter: brightness(.88); }
 .ya-btn-danger { color: var(--danger); }
+/* C-001 libellé long (REQ-253) : passe à la ligne au lieu de déborder. */
+.ya-btn.long { align-self: flex-start; max-width: 100%; white-space: normal; text-align: left; height: auto; min-height: var(--size-control); padding: 4px var(--space-3); font-size: 13px; line-height: 16px; }
 /* C-001 `discret` à libellé : « Ajouter une carte » d'une case de kanban (REQ-213). */
 .ya-btn-discret { box-sizing: border-box; display: flex; height: 26px; margin: 0 var(--space-2); padding: 0 var(--space-2); justify-content: flex-start; gap: 6px; border: 0; background: transparent; color: var(--ink-muted); font-size: 12.5px; line-height: 16px; font-weight: 400; border-radius: var(--radius-sm); }
 .ya-btn-discret:hover { background: var(--hover); color: var(--ink); }
@@ -789,6 +791,21 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-reglages-liste .dialogue-contenu { overflow: hidden; }
 .ya-reglages-liste .dialogue-contenu > .ya-objets { flex: 1 1 auto; min-height: 0; }
 .ya-reglages-liste .dialogue-contenu > .indication-centre { flex: 1 1 auto; margin: var(--space-6) 0; }
+/* C-006 « Ligne de template » et C-007 « Choix dans une liste » (REQ-253). */
+.ya-tpl { flex: 1 1 auto; min-height: 0; overflow-y: auto; box-sizing: border-box; margin: 2px 0 4px; padding: 2px 4px 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: transparent; }
+.ya-tpl:focus { outline: none; }
+.ya-tpl-groupe-titre { margin: 12px 0 4px 8px; font: 600 11px/16px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
+.ya-tpl > [role="group"]:first-child .ya-tpl-groupe-titre { margin-top: 8px; }
+.ya-tpl .liste-ligne { display: grid; grid-template-columns: 20px 1fr; column-gap: 8px; align-items: start; height: auto; padding: 6px 8px; overflow: visible; white-space: normal; border-radius: var(--radius-xs); cursor: pointer; }
+.ya-tpl .liste-ligne .ya-avatar { grid-row: 1 / span 2; }
+.ya-tpl .liste-libelle { white-space: nowrap; font: 400 13px/18px var(--font-sans); color: var(--ink); }
+.ya-tpl-description { min-width: 0; font: 400 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ya-tpl .liste-ligne:hover { background: var(--bg-400); }
+.ya-reglages-choix { height: min(var(--hauteur-dialogue-sections), calc(100vh - 2 * var(--space-4))); }
+.ya-reglages-choix .dialogue-titre { margin-bottom: var(--space-1); }
+.ya-reglages-choix .ya-aide-choix { margin: 0 0 12px; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
+.ya-reglages-choix .dialogue-contenu { overflow: hidden; gap: 0; }
+.ya-reglages-choix .dialogue-actions { margin-top: var(--space-4); }
 /* V-012 : l'aide du dialogue est à 12 px du titre et de la liste (le titre laisse 16 px). */
 .ya-reglages > .ya-aide-liste { flex: none; margin: -4px 0 12px; }
 .ya-reglages-liste > .ya-aide-liste { margin: 0 0 var(--space-3); }
