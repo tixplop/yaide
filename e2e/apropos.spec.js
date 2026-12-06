@@ -12,7 +12,17 @@ const CHEMIN_LONG = "clients/agence-durand/2026/refonte-du-site-vitrine/code/pro
 const tip = (page) => page.locator('[role="tooltip"]:popover-open');
 const contourVisible = (loc) => loc.evaluate((e) => getComputedStyle(e).outlineStyle !== "none" && getComputedStyle(e).outlineWidth !== "0px");
 
-test("REQ250_AC11_AC12_REQ251_AC5_AC8_AC9_parcours_P214_puis_P213_etape_2_symbole_tab_dialogue_entier", async ({ page }) => {
+// AC-251-10 : la phrase est entière, sur plusieurs lignes, sans défilement du dialogue.
+async function phraseEntiere(dialogue) {
+  const m = await dialogue.locator(".ya-apropos-phrase").evaluate((e) => {
+    const s = getComputedStyle(e);
+    return { largeur: e.scrollWidth <= e.clientWidth, hauteur: e.scrollHeight <= e.clientHeight, points: s.textOverflow, lignes: e.getBoundingClientRect().height > parseFloat(s.lineHeight) * 1.5 };
+  });
+  expect(m).toEqual({ largeur: true, hauteur: true, points: "clip", lignes: true });
+  expect(await dialogue.evaluate((e) => e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth)).toBe(true);
+}
+
+test("REQ250_AC11_AC12_REQ251_AC5_AC8_AC9_AC10_parcours_P214_puis_P213_etape_2_symbole_tab_dialogue_entier", async ({ page }) => {
   const dossier = depotExemple(CHEMIN_LONG);
   fs.mkdirSync(path.join(dossier, ".yaide"));
   fs.writeFileSync(path.join(dossier, ".yaide", "interface.json"), '{ "couleur": "#2e7d32" }\n');
@@ -52,6 +62,7 @@ test("REQ250_AC11_AC12_REQ251_AC5_AC8_AC9_parcours_P214_puis_P213_etape_2_symbol
   await page.keyboard.press("Enter");
   const dialogue = page.getByRole("dialog", { name: "À propos de Yaide" });
   await expect(dialogue).toBeVisible();
+  await phraseEntiere(dialogue);
   const d = await dialogue.boundingBox();
   expect(d.width).toBe(420);
   expect(d.x).toBeGreaterThanOrEqual(0);
@@ -88,7 +99,9 @@ test("REQ250_AC11_AC12_REQ251_AC5_AC8_AC9_parcours_P214_puis_P213_etape_2_symbol
   await page.setViewportSize({ width: 1280, height: 800 });
   await aPropos.click();
   await expect(dialogue).toBeVisible();
+  await phraseEntiere(dialogue);
   const g = await dialogue.boundingBox();
+  expect(g.width).toBe(420);
   expect(g.x).toBeGreaterThanOrEqual(0);
   expect(g.y).toBeGreaterThanOrEqual(0);
   expect(g.x + g.width).toBeLessThanOrEqual(1280);

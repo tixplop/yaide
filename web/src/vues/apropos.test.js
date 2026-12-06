@@ -4,7 +4,7 @@ import { simulerServeur, attendre, monter, barreTitre, avecHorloge, jsonOk } fro
 vi.mock("../couleurs-markdown.js", async (orig) => ({ ...(await orig()), charger: vi.fn(async () => ({ illisible: false })), lire: vi.fn(async () => ({ sombre: {}, clair: {} })) }));
 vi.mock("../stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: vi.fn(async () => undefined) }));
 
-const PHRASE = "Un éditeur de code, un shell et un suivi Git dans le navigateur, servis par un seul binaire. Rien n'est envoyé vers l'extérieur.";
+const PHRASE = "Yaide est l'IDE de l'ère des agents : specs, agents, workflows et code réunis dans un même espace de travail. Un seul binaire Rust, lancé sur votre projet sous Linux ou WSL, et tout s'ouvre dans votre navigateur.";
 const EVOLUTIONS = { liste: [], installee: "v0.9.1" };
 const dialogue = () => document.querySelector("dialog[open]");
 const ouvrirParClic = (options) => {

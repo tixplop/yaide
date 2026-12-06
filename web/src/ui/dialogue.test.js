@@ -838,7 +838,7 @@ test("REQ010_AC12_refaire_remplace_titre_liste_phrase_et_le_message_erreur_va_en
 });
 
 // C-007 « À propos de Yaide » (REQ-251).
-const PHRASE = "Un éditeur de code, un shell et un suivi Git dans le navigateur, servis par un seul binaire. Rien n'est envoyé vers l'extérieur.";
+const PHRASE = "Yaide est l'IDE de l'ère des agents : specs, agents, workflows et code réunis dans un même espace de travail. Un seul binaire Rust, lancé sur votre projet sous Linux ou WSL, et tout s'ouvre dans votre navigateur.";
 function monterApropos(opts = {}) {
   const declencheur = bouton({ libelle: "Ouvrir" });
   declencheur.poserFocus = vi.fn(() => declencheur.focus());

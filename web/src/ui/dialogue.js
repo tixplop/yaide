@@ -331,7 +331,7 @@ export function dialogueChoix({ titre, aide, nom, lignes, groupes, selection, su
   return d;
 }
 
-const PHRASE_APROPOS = "Un éditeur de code, un shell et un suivi Git dans le navigateur, servis par un seul binaire. Rien n'est envoyé vers l'extérieur.";
+const PHRASE_APROPOS = "Yaide est l'IDE de l'ère des agents : specs, agents, workflows et code réunis dans un même espace de travail. Un seul binaire Rust, lancé sur votre projet sous Linux ou WSL, et tout s'ouvre dans votre navigateur.";
 
 /**
  * Contenu du dialogue « À propos de Yaide » (C-007, REQ-251) : la marque (symbole de 48 px au `fond` du projet, « yaide », `version`),
