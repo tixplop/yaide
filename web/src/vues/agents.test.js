@@ -4,6 +4,14 @@ import { vueAgents } from "./agents.js";
 const prochaines = vi.hoisted(() => vi.fn(async () => ({ dates: [] })));
 vi.mock("../api.js", async (orig) => ({ ...(await orig()), prochainesFoisCron: prochaines }));
 
+// jsdom n'implémente pas <dialog> modal : on simule ouverture et fermeture.
+HTMLDialogElement.prototype.showModal ??= function () {
+  this.setAttribute("open", "");
+};
+HTMLDialogElement.prototype.close ??= function () {
+  this.removeAttribute("open");
+};
+
 afterEach(() => document.body.replaceChildren());
 
 const attendre = () => new Promise((r) => setTimeout(r, 0));
@@ -622,4 +630,254 @@ test("REQ215_AC1_AC6_AC7_AC163_6_kanban_apres_planification_champ_nomme_focus_ai
   bouton("Enregistrer").click();
   await attendre();
   expect(api.etat.envoyes[0].declencheurs).toEqual([{ type: "kanban", chemin: "suivi.JKBN" }]);
+});
+
+// ---------- REQ-253 : créer à partir d'un template ----------
+
+const LOG = "Logiciel";
+const IDEES = "Idées et contenus";
+const ENT = "Entreprise";
+// Les 24 templates, dans l'ordre du serveur : [id, nom, catégorie, avatar, couleur].
+const TEMPLATES = [
+  ["architecte-logiciel", "Architecte logiciel", LOG, "🏛️", "violet"],
+  ["developpeur", "Développeur", LOG, "💻", "vert"],
+  ["relecteur-de-code", "Relecteur de code", LOG, "🔍", "orange"],
+  ["testeur", "Testeur", LOG, "🧪", "sarcelle"],
+  ["devops", "DevOps", LOG, "🚀", "violet"],
+  ["administrateur-systeme", "Administrateur système", LOG, "🖥️", "gris"],
+  ["expert-securite", "Expert sécurité", LOG, "🛡️", "rose"],
+  ["analyste-de-donnees", "Analyste de données", LOG, "📊", "sarcelle"],
+  ["animateur-de-brainstorming", "Animateur de brainstorming", IDEES, "💡", "orange"],
+  ["designer-ux-ui", "Designer UX/UI", IDEES, "🎨", "rose"],
+  ["redacteur-de-documentation", "Rédacteur de documentation", IDEES, "📝", "vert"],
+  ["documentaliste", "Documentaliste", IDEES, "📚", "gris"],
+  ["traducteur", "Traducteur", IDEES, "🌍", "sarcelle"],
+  ["charge-de-communication", "Chargé de communication", IDEES, "📣", "orange"],
+  ["chef-de-projet", "Chef de projet", ENT, "📋", "rose"],
+  ["product-owner", "Product owner", ENT, "🎯", "orange"],
+  ["comptable", "Comptable", ENT, "🧮", "vert"],
+  ["controleur-de-gestion", "Contrôleur de gestion", ENT, "📊", "violet"],
+  ["secretaire", "Secrétaire", ENT, "🗂️", "gris"],
+  ["juriste", "Juriste", ENT, "⚖️", "violet"],
+  ["ressources-humaines", "Ressources humaines", ENT, "🤝", "sarcelle"],
+  ["commercial", "Commercial", ENT, "💼", "orange"],
+  ["support-client", "Support client", ENT, "🎧", "sarcelle"],
+  ["acheteur", "Acheteur", ENT, "🛒", "vert"],
+].map(([id, nom, categorie, avatar, couleur]) => ({ id, nom, categorie, avatar, couleur, description: `Description de ${nom}.` }));
+
+const AIDE_DIALOGUE = "Le template remplit la fiche. Vous pourrez tout changer avant d'enregistrer.";
+
+async function ouvrirTemplates(initiaux = [], { templates = async () => structuredClone(TEMPLATES), enregistrer } = {}) {
+  const api = fausseApi(initiaux);
+  api.templatesAgents = vi.fn(templates);
+  if (enregistrer) {
+    const base = api.enregistrerAgent;
+    api.enregistrerAgent = vi.fn(async (saisie) => (await enregistrer(saisie, base)));
+  }
+  const o = await ouvrir(initiaux, { api });
+  const nouveau = () => {
+    o.bouton("Nouvel agent").click();
+    return o.bouton("Créer à partir d'un template…");
+  };
+  const dialogue = () => document.querySelector("dialog");
+  const option = (nom) => [...dialogue().querySelectorAll('[role="option"]')].find((x) => x.querySelector(".liste-libelle").textContent === nom);
+  const courante = () => dialogue().querySelector('[role="option"][aria-selected="true"] .liste-libelle').textContent;
+  const touche = (key) => dialogue().querySelector('[role="listbox"]').dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+  const ouvrirDialogue = async (bouton) => {
+    bouton.focus();
+    bouton.click();
+    await attendre();
+  };
+  const choisir = async (bouton, nom) => {
+    await ouvrirDialogue(bouton);
+    option(nom).click();
+  };
+  const aide = () => document.getElementById(o.bouton("Créer à partir d'un template…")?.getAttribute("aria-describedby"))?.textContent;
+  return { ...o, api, nouveau, dialogue, option, courante, touche, ouvrirDialogue, choisir, aide };
+}
+
+test("REQ253_AC1_bouton_dans_la_fiche_d_un_nouvel_agent_pas_dans_celle_d_un_agent_enregistre", async () => {
+  const t = await ouvrirTemplates([RELECTEUR]);
+  const b = t.nouveau();
+  expect(b).toBeTruthy();
+  expect(b.getAttribute("aria-haspopup")).toBe("dialog");
+  expect(b.classList.contains("long")).toBe(true);
+  // Juste après la création : plus de bouton ni d'aide.
+  await t.choisir(b, "Comptable");
+  t.bouton("Enregistrer").click();
+  await attendre();
+  expect(t.c.textContent).toContain("Agent « Comptable » créé.");
+  expect(t.bouton("Créer à partir d'un template…")).toBeUndefined();
+  expect(t.c.textContent).not.toContain("Template : ");
+  // Fiche d'un agent enregistré.
+  t.bouton("Retour aux agents").click();
+  await attendre();
+  t.bouton("Modifier Relecteur").click();
+  expect(t.bouton("Créer à partir d'un template…")).toBeUndefined();
+  expect(t.api.templatesAgents).toHaveBeenCalledTimes(1);
+});
+
+test("REQ253_AC2_AC10_dialogue_trois_groupes_vingt_quatre_options_avatar_nom_description", async () => {
+  const t = await ouvrirTemplates();
+  await t.ouvrirDialogue(t.nouveau());
+  const d = t.dialogue();
+  expect(d.querySelector("h2").textContent).toBe("Templates d'agents");
+  expect(document.getElementById(d.getAttribute("aria-describedby")).textContent).toBe(AIDE_DIALOGUE);
+  const liste = d.querySelector('[role="listbox"]');
+  expect(liste.getAttribute("aria-labelledby")).toBe(d.querySelector("h2").id);
+  const groupes = [...d.querySelectorAll('[role="group"]')];
+  expect(groupes.map((g) => document.getElementById(g.getAttribute("aria-labelledby")).textContent)).toEqual([LOG, IDEES, ENT]);
+  const options = [...d.querySelectorAll('[role="option"]')];
+  expect(options.length).toBe(24);
+  expect(options.map((o) => o.querySelector(".liste-libelle").textContent)).toEqual(TEMPLATES.map((x) => x.nom));
+  expect(options.map((o) => o.closest('[role="group"]'))).toEqual(TEMPLATES.map((x) => groupes[[LOG, IDEES, ENT].indexOf(x.categorie)]));
+  options.forEach((o, i) => {
+    expect(o.querySelector(".ya-avatar").textContent).toBe(TEMPLATES[i].avatar);
+    expect(o.querySelector(".ya-avatar").style.getPropertyValue("--c")).toBe(`var(--agent-${TEMPLATES[i].couleur})`);
+    expect(document.getElementById(o.getAttribute("aria-describedby")).textContent).toBe(TEMPLATES[i].description);
+  });
+  // AC-253-10 : focus sur la liste, courante « Architecte logiciel », « Annuler » seul.
+  expect(document.activeElement).toBe(liste);
+  expect(t.courante()).toBe("Architecte logiciel");
+  expect(liste.getAttribute("aria-activedescendant")).toBe(options[0].id);
+  expect([...d.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Annuler"]);
+});
+
+test("REQ253_AC3_choisir_comptable_remplit_la_fiche_sans_rien_ecrire", async () => {
+  const t = await ouvrirTemplates([RELECTEUR]);
+  const b = t.nouveau();
+  t.champ("Profil").value = "rapide";
+  t.champ("Profil").dispatchEvent(new Event("change", { bubbles: true }));
+  await t.choisir(b, "Comptable");
+  expect(t.dialogue()).toBeNull();
+  expect(t.champ("Nom").value).toBe("Comptable");
+  expect(t.champ("Avatar").value).toBe("🧮");
+  expect(t.c.querySelector('input[type=radio]:checked').value).toBe("vert");
+  expect(t.c.querySelector(".agents-ligne-avatar .ya-avatar").textContent).toBe("🧮");
+  expect(t.champ("Profil").value).toBe("rapide");
+  expect(t.aide()).toBe("Template : Comptable. Ses textes iront dans AGENTS.md et PERSONA.md.");
+  expect(t.c.querySelector(".agents-template-nom").textContent).toBe("Comptable");
+  expect(t.api.enregistrerAgent).not.toHaveBeenCalled();
+  // « Profil par défaut » quand rien n'était choisi.
+  const u = await ouvrirTemplates();
+  await u.choisir(u.nouveau(), "Comptable");
+  expect(u.champ("Profil").value).toBe("Profil par défaut");
+});
+
+test("REQ253_AC6_AC4_nom_pris_refuse_template_garde_puis_nouvel_essai_envoie_le_template", async () => {
+  let n = 0;
+  const t = await ouvrirTemplates([], {
+    enregistrer: async (saisie, base) => (n++ === 0 ? { cause: "invalide", message: "valeur refusée (nom)", champs: ["nom"] } : base(saisie)),
+  });
+  await t.choisir(t.nouveau(), "Comptable");
+  t.bouton("Enregistrer").click();
+  await attendre();
+  expect(t.erreurDe(t.champ("Nom"))).toBe("Ce nom est déjà pris. Choisissez-en un autre.");
+  expect(document.activeElement).toBe(t.champ("Nom"));
+  expect(t.aide()).toContain("Template : Comptable.");
+  expect(t.api.enregistrerAgent.mock.calls[0][0]).toMatchObject({ nom: "Comptable", template: "comptable" });
+  taper(t.champ("Nom"), "Compta perso");
+  t.bouton("Enregistrer").click();
+  await attendre();
+  expect(t.api.enregistrerAgent.mock.calls[1][0]).toMatchObject({ nom: "Compta perso", avatar: "🧮", couleur: "vert", template: "comptable" });
+  expect(t.c.textContent).toContain("Agent « Compta perso » créé.");
+});
+
+test("REQ253_AC7_un_second_choix_remplace_le_premier", async () => {
+  const t = await ouvrirTemplates();
+  const b = t.nouveau();
+  await t.choisir(b, "Comptable");
+  await t.choisir(t.bouton("Créer à partir d'un template…"), "Juriste");
+  expect(t.champ("Nom").value).toBe("Juriste");
+  expect(t.champ("Avatar").value).toBe("⚖️");
+  expect(t.c.querySelector('input[type=radio]:checked').value).toBe("violet");
+  expect(t.aide()).toBe("Template : Juriste. Ses textes iront dans AGENTS.md et PERSONA.md.");
+  t.bouton("Enregistrer").click();
+  await attendre();
+  expect(t.api.enregistrerAgent.mock.calls[0][0]).toMatchObject({ nom: "Juriste", template: "juriste" });
+});
+
+test("REQ253_AC8_echap_et_annuler_laissent_la_fiche_et_rendent_le_focus_au_bouton", async () => {
+  const t = await ouvrirTemplates();
+  const b = t.nouveau();
+  taper(t.champ("Nom"), "Mon agent");
+  for (const fermer of [
+    () => t.dialogue().dispatchEvent(new Event("cancel", { cancelable: true })),
+    () => [...t.dialogue().querySelectorAll("button")].find((x) => x.textContent === "Annuler").click(),
+  ]) {
+    await t.ouvrirDialogue(b);
+    expect(t.dialogue()).not.toBeNull();
+    fermer();
+    expect(t.dialogue()).toBeNull();
+    expect(t.champ("Nom").value).toBe("Mon agent");
+    expect(t.aide()).toBeUndefined();
+    expect(document.activeElement).toBe(b);
+  }
+  expect(t.api.enregistrerAgent).not.toHaveBeenCalled();
+});
+
+test("REQ253_AC11_clavier_fin_puis_sept_haut_comptable_entree_choisit_et_reouverture_sur_comptable", async () => {
+  const t = await ouvrirTemplates();
+  const b = t.nouveau();
+  await t.ouvrirDialogue(b);
+  t.touche("End");
+  expect(t.courante()).toBe("Acheteur");
+  for (let i = 0; i < 7; i++) t.touche("ArrowUp");
+  expect(t.courante()).toBe("Comptable");
+  const focalisables = [...t.dialogue().querySelectorAll("button, [tabindex='0']")];
+  expect(focalisables.map((x) => x.getAttribute("role") ?? x.textContent)).toEqual(["listbox", "Annuler"]);
+  t.touche("Enter");
+  expect(t.champ("Nom").value).toBe("Comptable");
+  await t.ouvrirDialogue(t.bouton("Créer à partir d'un template…"));
+  expect(t.courante()).toBe("Comptable");
+  expect(t.api.templatesAgents).toHaveBeenCalledTimes(1);
+});
+
+test("REQ253_AC12_focus_sur_le_bouton_aide_decrite_erreur_effacee_et_ordre_de_tab", async () => {
+  const t = await ouvrirTemplates();
+  const b = t.nouveau();
+  expect([...t.c.querySelectorAll("button, input, select")].slice(0, 3).map((x) => x.getAttribute("aria-label") ?? x.textContent ?? x.id)).toEqual(["Retour aux agents", "Créer à partir d'un template…", ""]);
+  expect(t.c.querySelectorAll("button, input")[2]).toBe(t.champ("Nom"));
+  expect(b.getAttribute("aria-describedby")).toBeNull();
+  // Une erreur sous « Nom » avant le choix.
+  t.bouton("Enregistrer").click();
+  await attendre();
+  expect(t.erreurDe(t.champ("Nom"))).toBe("Donnez un nom à l'agent.");
+  await t.choisir(b, "Comptable");
+  const b2 = t.bouton("Créer à partir d'un template…");
+  expect(document.activeElement).toBe(b2);
+  expect(b2.getAttribute("aria-haspopup")).toBe("dialog");
+  expect(document.getElementById(b2.getAttribute("aria-describedby")).textContent).toBe("Template : Comptable. Ses textes iront dans AGENTS.md et PERSONA.md.");
+  expect(t.c.querySelector(".champ-erreur")).toBeNull();
+  expect(t.champ("Nom").hasAttribute("aria-invalid")).toBe(false);
+});
+
+test("REQ253_AC14_echec_de_la_liste_message_annuler_reouverture_redemande_puis_succes_garde", async () => {
+  let essai = 0;
+  const t = await ouvrirTemplates([], {
+    templates: async () => {
+      if (essai++ === 0) return { cause: "erreur", message: "base en panne." };
+      if (essai === 2) return { coupure: true };
+      return structuredClone(TEMPLATES);
+    },
+  });
+  const b = t.nouveau();
+  taper(t.champ("Nom"), "Mon agent");
+  await t.ouvrirDialogue(b);
+  expect(t.dialogue().querySelector('[role="alert"]').textContent).toBe("Templates indisponibles : base en panne.");
+  expect([...t.dialogue().querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Annuler"]);
+  t.dialogue().dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(t.champ("Nom").value).toBe("Mon agent");
+  expect(t.aide()).toBeUndefined();
+  // Pendant une coupure : le texte de la coupure seul.
+  await t.ouvrirDialogue(b);
+  expect(t.dialogue().querySelector('[role="alert"]').textContent).toBe("Connexion perdue. Réessayez au retour.");
+  t.dialogue().dispatchEvent(new Event("cancel", { cancelable: true }));
+  // Troisième ouverture : la liste arrive, et reste gardée.
+  await t.ouvrirDialogue(b);
+  expect(t.dialogue().querySelectorAll('[role="option"]').length).toBe(24);
+  expect(t.api.templatesAgents).toHaveBeenCalledTimes(3);
+  t.dialogue().dispatchEvent(new Event("cancel", { cancelable: true }));
+  await t.ouvrirDialogue(b);
+  expect(t.api.templatesAgents).toHaveBeenCalledTimes(3);
 });

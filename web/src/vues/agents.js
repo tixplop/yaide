@@ -2,6 +2,7 @@ import * as apiReelle from "../api.js";
 import { COULEURS, avatar, compterCaracteres } from "../ui/avatar.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
+import { dialogueChoixListe } from "../ui/dialogue.js";
 import { estKanban } from "../onglets-fichiers.js";
 import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
@@ -85,7 +86,7 @@ const sansPoint = (t) => String(t ?? "erreur").replace(/\.$/, "");
 const rond = (texte, nom, couleur) => avatar({ avatar: texte, nom: nom.trim() || " ", couleur: COULEURS.includes(couleur) ? couleur : "violet" });
 
 /**
- * V-010. `api` : `listerAgents`, `enregistrerAgent`, `reglagesAgent`.
+ * V-010. `api` : `listerAgents`, `enregistrerAgent`, `reglagesAgent`, `templatesAgents`.
  * `surFichier(chemin)` ouvre un fichier dans l'éditeur ; `surDemarrer(agents)` reçoit les agents cochés, dans l'ordre de la liste.
  * Rend `{ corps, afficher(), detruire() }`.
  */
@@ -100,6 +101,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
   let fiche = null;
   let detruite = false;
   let compteurDeclencheurs = 0;
+  let templates = null; // la liste des templates, gardée pour la page après un succès (REQ-253)
 
   // ---------- Liste ----------
 
@@ -214,6 +216,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
       profil: a && profils.some((p) => p.id === a.profil) ? a.profil : "",
       erreurs: {},
       resultat: null,
+      template: null, // le template retenu : { id, nom } (REQ-253)
       enCours: false,
       entrees: {},
       declencheurs: (a?.declencheurs ?? []).flatMap((d) => {
@@ -269,6 +272,11 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
       }
     };
 
+    const cTemplate = f.dossier ? null : champTemplate(f, () => {
+      f.erreurs = { ...f.erreurs, nom: undefined, avatar: undefined };
+      dessinerFiche();
+      f.formulaire.querySelector(".ya-agents-template").focus();
+    });
     const cNom = champ({ libelle: "Nom", valeur: f.nom, erreur: f.erreurs.nom });
     const cAvatar = champ({ libelle: "Avatar", valeur: f.avatar, erreur: f.erreurs.avatar, aide: f.erreurs.avatar ? undefined : "Un ou deux caractères. Vide : la première lettre du nom." });
     const cCouleur = champ({ libelle: "Couleur", type: "couleur", valeur: f.couleur });
@@ -340,8 +348,49 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
     aide.textContent = f.dossier ? "S'ouvrent dans l'éditeur." : "Enregistrez l'agent pour créer ses fichiers.";
     cFichiers.append(legende, boutons, aide);
 
-    f.formulaire.replaceChildren(cNom, cAvatar, cCouleur, cProfil, cFichiers, sectionDeclencheurs(f, entrer, effacerResultat));
+    f.formulaire.replaceChildren(...(cTemplate ? [cTemplate] : []), cNom, cAvatar, cCouleur, cProfil, cFichiers, sectionDeclencheurs(f, entrer, effacerResultat));
     if (f.resultat) f.formulaire.append(message({ texte: f.resultat.texte, variante: f.resultat.variante }));
+  }
+
+  /** Haut de la fiche d'un nouvel agent (REQ-253) : « Créer à partir d'un template… » et, après un choix, l'aide qui nomme le template. `choisi()` : la fiche est remplie. */
+  function champTemplate(f, choisi) {
+    const zone = document.createElement("div");
+    zone.className = "agents-template";
+    const ouvrir = bouton({ libelle: "Créer à partir d'un template…", long: true });
+    ouvrir.classList.add("ya-agents-template");
+    ouvrir.setAttribute("aria-haspopup", "dialog");
+    const dialogue = dialogueChoixListe({
+      titre: "Templates d'agents",
+      aide: "Le template remplit la fiche. Vous pourrez tout changer avant d'enregistrer.",
+      libelleErreur: "Templates indisponibles",
+      selection: f.template?.id,
+      charger: async () => {
+        if (templates) return templates;
+        const r = await api.templatesAgents();
+        if (!Array.isArray(r)) throw Object.assign(new Error(r.coupure ? TEXTE_COUPURE : `${sansPoint(r.message)}.`), { coupure: r.coupure });
+        templates = r.map((t) => ({ id: t.id, libelle: t.nom, description: t.description, avatar: t.avatar, couleur: t.couleur, groupe: t.categorie }));
+        return templates;
+      },
+      surChoix: (id) => {
+        const t = templates.find((x) => x.id === id);
+        Object.assign(f, { nom: t.libelle, avatar: t.avatar, couleur: t.couleur, template: { id, nom: t.libelle } });
+        choisi();
+      },
+    });
+    ouvrir.addEventListener("click", () => dialogue.ouvrir());
+    zone.append(ouvrir.enveloppe ?? ouvrir);
+    if (f.template) {
+      const aide = document.createElement("div");
+      aide.className = "champ-aide";
+      aide.id = `agents-template-aide-${++compteurDeclencheurs}`;
+      const nom = document.createElement("span");
+      nom.className = "agents-template-nom";
+      nom.textContent = f.template.nom;
+      aide.append("Template : ", nom, ". Ses textes iront dans AGENTS.md et PERSONA.md.");
+      ouvrir.setAttribute("aria-describedby", aide.id);
+      zone.append(aide);
+    }
+    return zone;
   }
 
   /** Le `fieldset` « Déclencheurs » : aide, liste d'éléments, bouton qui ouvre le menu des sept types. */
@@ -437,6 +486,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
     }
     const saisie = { nom: f.nom.trim(), avatar: f.avatar.trim(), couleur: f.couleur };
     if (f.dossier) saisie.dossier = f.dossier;
+    else if (f.template) saisie.template = f.template.id;
     if (f.profil) saisie.profil = f.profil;
     if (f.declencheurs.length) {
       saisie.declencheurs = f.declencheurs.map((d) => {
@@ -454,6 +504,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
       const cree = !f.dossier;
       agents = [...agents.filter((a) => a.dossier !== r.dossier), r].sort((a, b) => a.nom.toLowerCase().localeCompare(b.nom.toLowerCase()));
       f.dossier = r.dossier;
+      f.template = null;
       f.nom = r.nom;
       f.avatar = r.avatar;
       f.enregistre = { nom: r.nom, avatar: r.avatar, couleur: r.couleur };

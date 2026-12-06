@@ -482,7 +482,7 @@ export async function listerAgents() {
 }
 
 /**
- * `saisie` : `{ dossier?, nom, avatar, couleur, profil? }` (sans `dossier` : création).
+ * `saisie` : `{ dossier?, nom, avatar, couleur, profil?, template? }` (sans `dossier` : création ; `template` : id d'un template, REQ-253).
  * Rend l'agent enregistré, `{ cause: "invalide", message, champs }` (400), `{ cause, message }` ou `{ coupure: true }`.
  */
 export async function enregistrerAgent(saisie) {
@@ -500,6 +500,14 @@ export async function enregistrerAgent(saisie) {
       // Corps illisible : traité comme une erreur du serveur.
     }
   }
+  return erreurServeur(r);
+}
+
+/** Les templates d'agents embarqués, dans l'ordre du serveur : `[{ id, nom, categorie, description, avatar, couleur }]`, `{ cause, message }` ou `{ coupure: true }` (REQ-253). */
+export async function templatesAgents() {
+  const r = await appeler("/api/agents/templates");
+  if (!r) return { coupure: true };
+  if (r.ok) return r.json();
   return erreurServeur(r);
 }
 

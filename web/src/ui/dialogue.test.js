@@ -967,6 +967,7 @@ test("REQ253_AC9_AC10_dialogue_choix_liste_modal_nomme_aide_liste_et_annuler_seu
   expect(regle(".ya-reglages-choix")).toContain("height: min(var(--hauteur-dialogue-sections), calc(100vh - 2 * var(--space-4)))");
   expect(regle(".ya-reglages-choix .dialogue-contenu")).toContain("overflow: hidden");
   expect(regle(".ya-tpl")).toContain("overflow-y: auto");
+  expect(regle(".ya-tpl .liste-libelle")).toContain("min-width: 0");
   d.fermer();
 });
 

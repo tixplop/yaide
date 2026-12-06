@@ -336,7 +336,7 @@ function surVoile(el, surAnnuler) {
 /**
  * C-007 `reglages` « Choix dans une liste » (REQ-253) : l'aide, une C-006 `plate` de lignes de template (`template`), « Annuler » seul.
  * `charger()` rend (une promesse de) la liste des lignes ; elle est rappelée à chaque ouverture. Pendant l'attente, C-004 « Chargement… » ;
- * en échec, C-003 `erreur` « `libelleErreur` : raison ». Choisir une ligne ferme le dialogue et rend son id à `surChoix` ;
+ * en échec, C-003 `erreur` « `libelleErreur` : raison » (une erreur de coupure, `coupure`, ne dit que son message). Choisir une ligne ferme le dialogue et rend son id à `surChoix` ;
  * « Annuler », Échap et le voile ferment sans rien rendre. `selection` : la ligne retenue, courante à l'ouverture.
  */
 export function dialogueChoixListe({ titre, aide, charger, libelleErreur, selection, surChoix }) {
@@ -371,7 +371,7 @@ export function dialogueChoixListe({ titre, aide, charger, libelleErreur, select
         l.setAttribute("aria-labelledby", d.element.getAttribute("aria-labelledby"));
         arrivee([l], l);
       })
-      .catch((e) => arrivee([message({ texte: `${libelleErreur} : ${e.message}`, variante: "erreur" })]));
+      .catch((e) => arrivee([message({ texte: e.coupure ? e.message : `${libelleErreur} : ${e.message}`, variante: "erreur" })]));
   };
   return d;
 }
