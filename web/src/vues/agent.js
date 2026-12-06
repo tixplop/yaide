@@ -2,7 +2,7 @@ import * as apiReelle from "../api.js";
 import { avatar } from "../ui/avatar.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
-import { completion } from "../ui/completion.js";
+import { completion, filtrerParNom } from "../ui/completion.js";
 import { conversation } from "../ui/conversation.js";
 import { indication } from "../ui/indication.js";
 import { menu } from "../ui/menu.js";
@@ -23,17 +23,33 @@ function sourceCollections(api) {
       const r = await api.lireConnaissance();
       if (!r || r.coupure || r.cause || !Array.isArray(r.collections)) throw new Error("liste illisible");
       if (r.collections.length === 0) return { message: "Aucune collection." };
-      const t = texte.toLowerCase();
-      const trier = (a) => a.sort((x, y) => x.nom.localeCompare(y.nom));
-      const contient = trier(r.collections.filter((c) => c.nom.toLowerCase().includes(t)));
-      const debut = contient.filter((c) => c.nom.toLowerCase().startsWith(t));
-      const lignes = [...debut, ...contient.filter((c) => !debut.includes(c))].map((c) => ({
+      const lignes = filtrerParNom([...r.collections].sort((x, y) => x.nom.localeCompare(y.nom)), (c) => c.nom, texte).map((c) => ({
         id: `#${c.nom}`,
         libelle: `#${c.nom}`,
         dossier: `${pluriel(c.fichiers, "fichier")} · ${pluriel(c.passages, "passage")}`,
         valeur: `#${c.nom}`,
       }));
       return lignes.length ? lignes : { message: "Aucune collection ne correspond." };
+    },
+  };
+}
+
+/** Skills des agents de la conversation (REQ-258), relus à chaque ouverture de la liste « / » : agents dans l'ordre de la conversation, skills alphabétiques. */
+function sourceSkills(api, dossiers) {
+  return {
+    nom: "Skills",
+    async suggestions(texte) {
+      const r = await api.skillsAgents(dossiers());
+      if (!Array.isArray(r)) throw new Error("liste illisible");
+      if (r.length === 0) return { message: "Aucun skill." };
+      const lignes = filtrerParNom(r, (s) => s.skill, texte).map((s) => ({
+        id: `${s.agent}/${s.skill}`,
+        libelle: `/${s.skill}`,
+        dossier: s.description || "Sans description.",
+        fin: s.nom,
+        valeur: `/${s.skill}`,
+      }));
+      return lignes.length ? lignes : { message: "Aucun skill ne correspond." };
     },
   };
 }
@@ -196,6 +212,8 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
   function fixerEquipe(agents) {
     equipe = Array.isArray(agents) && agents.length ? agents.map((a) => ({ ...a })) : null;
     ligneAgents.hidden = !equipe;
+    if (equipe) sources["/"] = sourceSkillsEquipe;
+    else delete sources["/"];
     surEquipe(equipe && equipe.map((a) => ({ ...a })));
     ligneAgents.replaceChildren(
       ...(equipe ?? []).map((a) => {
@@ -233,7 +251,10 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
     surEnvoi: () => envoyerMessage(),
     retenirEntree: () => suggestions?.retenirEntree(),
   });
-  suggestions = completion({ champ: texteSaisi, sources: { "#": sourceCollections(api) } });
+  // `completion` relit `sources` à chaque frappe : « / » n'y figure que dans une conversation avec agents (voir `fixerEquipe`).
+  const sources = { "#": sourceCollections(api) };
+  const sourceSkillsEquipe = sourceSkills(api, () => equipe.map((a) => a.dossier));
+  suggestions = completion({ champ: texteSaisi, sources });
   let champProfil = null;
   const compteur = document.createElement("span");
   compteur.className = "agent-compteur";

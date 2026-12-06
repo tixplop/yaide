@@ -3,10 +3,19 @@ import { liste } from "./liste.js";
 const DECLENCHEURS = ["/", "@", "$", "#"];
 let compteur = 0;
 
+/** Les `elements` dont `nom(élément)` contient `texte` (casse ignorée), ceux qui commencent par `texte` d'abord. */
+export function filtrerParNom(elements, nom, texte) {
+  const t = texte.toLowerCase();
+  const contient = elements.filter((e) => nom(e).toLowerCase().includes(t));
+  const debut = contient.filter((e) => nom(e).toLowerCase().startsWith(t));
+  return [...debut, ...contient.filter((e) => !debut.includes(e))];
+}
+
 /**
  * Relie un `textarea` à une liste de suggestions flottante (motif « Compléter la saisie d'un message »).
  * `sources` : par déclencheur (`/`, `@`, `$`, `#`), `{ nom, suggestions(texte) }` ; `suggestions` rend une promesse de lignes C-006
  * (chacune avec `valeur`, le texte inséré, et éventuellement `donnee`) ou de `{ message }`.
+ * `sources` est relu à chaque frappe : l'appelant peut y ajouter ou retirer un déclencheur.
  * Rend `{ joints(), retenirEntree(), fermer(), detruire() }`.
  */
 export function completion({ champ, sources }) {

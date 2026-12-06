@@ -141,3 +141,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-622 : Créez un agent à partir de l'un des 24 templates de Yaide, depuis la fiche « Nouvel agent » ou en le demandant à l'agent.
 - T-626 : Chaque agent a ses propres skills, qu'il crée et améliore lui-même, et vous pouvez supprimer des agents en les cochant dans « Agents ».
 - T-627 : Les sessions Claude et opencode ouvertes dans Yaide ont d'emblée les outils de Yaide, par son serveur MCP.
+- T-631 : Dans une conversation avec vos agents, tapez « / » pour invoquer l'un de leurs skills.

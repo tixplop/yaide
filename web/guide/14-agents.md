@@ -30,6 +30,8 @@ Cochez un ou plusieurs agents, puis cliquez sur « Démarrer une conversation »
 
 À chaque message, chaque agent répond à son tour, avec son profil et ses outils. Chaque agent voit vos messages et les réponses des autres. Les agents d'une conversation ne changent plus : pour une autre équipe, démarrez une nouvelle conversation. L'onglet porte le nom de ses agents. Il n'y a plus de choix de profil : chaque agent a le sien.
 
+Tapez `/` en début de message : la liste « Skills » propose les skills des agents de la conversation. Seuls les agents qui ont le skill choisi l'invoquent ; les autres reçoivent le message tel quel.
+
 ## Soumettre des fichiers à un agent
 
 Faites un clic droit sur un fichier ou un dossier de l'arborescence, puis choisissez « Soumettre à un agent… ». Sélectionnez plusieurs lignes d'abord pour les soumettre ensemble.

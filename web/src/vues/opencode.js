@@ -1,7 +1,7 @@
 import * as apiReelle from "../api.js";
 import * as ocReel from "../opencode.js";
 import { champ as champUi } from "../ui/champ.js";
-import { completion } from "../ui/completion.js";
+import { completion, filtrerParNom } from "../ui/completion.js";
 import { conversation, attentes } from "../ui/conversation.js";
 import { indication } from "../ui/indication.js";
 import { iconeDe } from "../ui/liste.js";
@@ -122,10 +122,7 @@ export function vueOpencode({ sessionId, cheminProjet = "", environnement, sousA
           const toutes = donneesDe(await api.commandesOpencode(cheminProjet, ...suite));
           commandes = toutes.map((c) => c.name);
           if (toutes.length === 0) return { message: "Aucune commande." };
-          const t = texte.toLowerCase();
-          const contient = toutes.filter((c) => c.name.toLowerCase().includes(t));
-          const debut = contient.filter((c) => c.name.toLowerCase().startsWith(t));
-          const lignes = [...debut, ...contient.filter((c) => !debut.includes(c))].map((c) => ({
+          const lignes = filtrerParNom(toutes, (c) => c.name, texte).map((c) => ({
             id: `/${c.name}`,
             libelle: `/${c.name}`,
             dossier: sansRetours(c.description),

@@ -1401,3 +1401,122 @@ test("REQ085_AC13_sans_raisonnement_l_agent_repond_sans_bouton_Raisonnement", as
   await tick(0);
   expect(statut(attend)).toEqual(["L'agent attend Ollama…"]);
 });
+
+// ---- REQ-258 : « / » liste les skills des agents de la conversation ----
+
+const SKILLS = [
+  { agent: "relecteur", nom: "Relecteur", skill: "audit", description: "Audite le code" },
+  { agent: "relecteur", nom: "Relecteur", skill: "revue-pr", description: "Relit une PR" },
+  { agent: "testeur", nom: "Testeur", skill: "tests-e2e", description: null },
+];
+async function monterSkills(skills, options = { equipe: AGENTS() }) {
+  const r = await monter(options);
+  r.api.skillsAgents = skills;
+  return r;
+}
+const lignesSkills = () => [...document.querySelectorAll('.ya-flottante [role="option"]')];
+
+test("REQ258_AC1_AC10_liste_triee_filtree_avec_description_et_agent", async () => {
+  const skills = vi.fn(async () => SKILLS);
+  const { vue } = await monterSkills(skills);
+  await saisirCollections(vue, "/");
+  expect(skills).toHaveBeenCalledWith(["relecteur", "testeur"]);
+  expect(document.querySelector('.ya-flottante [role="listbox"]').getAttribute("aria-label")).toBe("Skills");
+  expect(lignesSkills().map((o) => o.textContent)).toEqual(["/auditAudite le codeRelecteur", "/revue-prRelit une PRRelecteur", "/tests-e2eSans description.Testeur"]);
+  expect(lignesSkills()[1].title).toBe("/revue-pr — Relit une PR — Relecteur");
+  await saisirCollections(vue, "/re");
+  expect(lignesSkills().map((o) => o.textContent)).toEqual(["/revue-prRelit une PRRelecteur"]);
+  await saisirCollections(vue, "voir /re");
+  expect(lignesSkills()).toEqual([]);
+});
+
+test("REQ258_AC2_AC9_Tab_et_Entree_inserent_sans_envoyer_Echap_garde_le_texte", async () => {
+  const { vue, api } = await monterSkills(async () => SKILLS);
+  await saisirCollections(vue, "/re");
+  touche(champ(vue), "Tab");
+  expect(champ(vue).value).toBe("/revue-pr ");
+  expect(lignesSkills()).toEqual([]);
+  await saisirCollections(vue, "/re");
+  touche(champ(vue), "Enter");
+  expect(champ(vue).value).toBe("/revue-pr ");
+  expect(api.envoyerMessage).not.toHaveBeenCalled();
+  await saisirCollections(vue, "/re");
+  touche(champ(vue), "Escape");
+  expect(champ(vue).value).toBe("/re");
+  expect(lignesSkills()).toEqual([]);
+  taper(vue, "/revue-pr HEAD~1");
+  touche(champ(vue), "Enter");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(api.envoyerMessage).toHaveBeenLastCalledWith({ agents: ["relecteur", "testeur"], texte: "/revue-pr HEAD~1" });
+  expect(fil(vue).textContent).toContain("/revue-pr HEAD~1");
+});
+
+test("REQ258_AC7_sans_agent_personnalise_rien_ne_s_ouvre", async () => {
+  const skills = vi.fn(async () => SKILLS);
+  const { vue, api } = await monterSkills(skills, {});
+  await saisirCollections(vue, "/");
+  expect(lignesSkills()).toEqual([]);
+  expect(document.querySelector(".ya-flottante")).toBeNull();
+  expect(skills).not.toHaveBeenCalled();
+  touche(champ(vue), "Enter");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(api.envoyerMessage.mock.calls[0][0].texte).toBe("/");
+});
+
+test("REQ258_AC8_messages_Entree_envoie_et_liste_relue", async () => {
+  for (const [skills, attendu, texte] of [
+    [async () => [], "Aucun skill.", "/"],
+    [async () => SKILLS, "Aucun skill ne correspond.", "/zzz"],
+    [async () => ({ coupure: true }), "Liste indisponible pour l'instant.", "/"],
+    [async () => ({ cause: "x", message: "x" }), "Liste indisponible pour l'instant.", "/"],
+    [async () => "x", "Liste indisponible pour l'instant.", "/"],
+  ]) {
+    const { vue, api } = await monterSkills(skills);
+    await saisirCollections(vue, texte);
+    expect(document.querySelector('.ya-flottante [role="status"]').textContent).toBe(attendu);
+    touche(champ(vue), "Enter");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.envoyerMessage).toHaveBeenCalledTimes(1);
+    vue.detruire();
+    document.body.replaceChildren();
+  }
+  const skills = vi.fn().mockResolvedValueOnce([SKILLS[0]]).mockResolvedValue(SKILLS);
+  const { vue } = await monterSkills(skills);
+  await saisirCollections(vue, "/");
+  expect(lignesSkills()).toHaveLength(1);
+  touche(champ(vue), "Escape");
+  await saisirCollections(vue, "");
+  await saisirCollections(vue, "/");
+  expect(skills).toHaveBeenCalledTimes(2);
+  expect(lignesSkills()).toHaveLength(3);
+});
+
+test("REQ258_AC11_deux_audit_Relecteur_puis_Testeur_Bas_Entree", async () => {
+  const deux = [
+    { agent: "relecteur", nom: "Relecteur", skill: "audit", description: "Audite le code" },
+    { agent: "testeur", nom: "Testeur", skill: "audit", description: "Audite les tests" },
+  ];
+  const { vue } = await monterSkills(async () => deux);
+  await saisirCollections(vue, "/au");
+  expect(lignesSkills().map((o) => o.title)).toEqual(["/audit — Audite le code — Relecteur", "/audit — Audite les tests — Testeur"]);
+  touche(champ(vue), "ArrowDown");
+  touche(champ(vue), "Enter");
+  expect(champ(vue).value).toBe("/audit ");
+});
+
+test("REQ258_AC12_pendant_un_tour_Entree_insere_sans_envoyer", async () => {
+  const { vue, api } = await monterSkills(async () => SKILLS, {
+    equipe: AGENTS(),
+    lectures: [{ entrees: [], enCours: true, total: 1, tokens: 0 }, { entrees: [], enCours: true, total: 1, tokens: 0 }],
+  });
+  taper(vue, "premier");
+  touche(champ(vue), "Enter");
+  await tick(0);
+  expect(api.envoyerMessage).toHaveBeenCalledTimes(1);
+  await saisirCollections(vue, "/re");
+  expect(envoyer(vue).disabled).toBe(true);
+  touche(champ(vue), "Enter");
+  expect(champ(vue).value).toBe("/revue-pr ");
+  expect(api.envoyerMessage).toHaveBeenCalledTimes(1);
+  expect(envoyer(vue).disabled).toBe(true);
+});

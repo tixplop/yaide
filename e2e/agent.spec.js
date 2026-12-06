@@ -1879,3 +1879,52 @@ test("REQ221_AC9_parcours_182_trois_groupes_hauteurs_egales_a_gauche", async ({ 
   const [b1, , b3] = [0, 1, 2].map((i) => groupes.nth(i).getByRole("tablist"));
   expect(Math.abs((await b3.boundingBox()).y - (await b1.boundingBox()).y)).toBeLessThanOrEqual(1);
 });
+
+test("REQ258_AC1_AC2_AC3_AC9_parcours_219_slash_propose_les_skills_et_seul_relecteur_invoque", async ({ page }) => {
+  // P-219 étapes 1 à 4 : « / », trois lignes ; « re », Tab, « HEAD~1 », Entrée ; le fil montre le message tel quel.
+  faux = await lancerFauxProvider([reponse({ texte: "PR relue.", tokens: 100 }), reponse({ texte: "Rien à tester.", tokens: 200 })]);
+  yaide = await lancerYaide({ dossier: depotAgent() });
+  const skill = (agent, nom, description) => {
+    const d = path.join(yaide.dossier, ".yaide", "agents", agent, "skills", nom);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, "SKILL.md"), `---\nname: ${nom}\ndescription: ${description}\n---\nMéthode.\n`);
+  };
+  for (const nom of ["Relecteur", "Testeur"]) {
+    const d = path.join(yaide.dossier, ".yaide", "agents", nom.toLowerCase());
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, "agent.json"), JSON.stringify({ nom, avatar: "", couleur: nom === "Testeur" ? "orange" : "vert" }));
+  }
+  skill("relecteur", "audit", "Audite le code");
+  skill("relecteur", "revue-pr", "Relit une PR");
+  skill("testeur", "tests-e2e", "Lance les tests e2e");
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await reglerAnthropic(page);
+  const colonne = page.locator("aside.cadre-agent");
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await colonne.getByRole("checkbox", { name: "Relecteur" }).check();
+  await colonne.getByRole("checkbox", { name: "Testeur" }).check();
+  await colonne.getByRole("button", { name: "Démarrer une conversation" }).click();
+  await expect(champMessage(page)).toBeFocused();
+  // 1 : « / » ouvre « Skills » avec trois lignes (agent en fin de ligne).
+  await page.keyboard.type("/");
+  const liste = page.getByRole("listbox", { name: "Skills" });
+  await expect(liste.getByRole("option")).toHaveText([/^\/audit.*Relecteur$/, /^\/revue-pr.*Relecteur$/, /^\/tests-e2e.*Testeur$/]);
+  // 2 : « re » ne garde que revue-pr, Tab l'insère sans rien envoyer.
+  await page.keyboard.type("re");
+  await expect(liste.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Tab");
+  await expect(champMessage(page)).toHaveValue("/revue-pr ");
+  await expect(liste).toHaveCount(0);
+  expect(faux.recues).toHaveLength(0);
+  // 3 : la suite du message, Entrée ; le fil montre le texte tel que tapé.
+  await page.keyboard.type("HEAD~1");
+  await page.keyboard.press("Enter");
+  await expect(fil(page).getByRole("group", { name: "Testeur" })).toContainText("Rien à tester.");
+  await expect(fil(page)).toContainText("/revue-pr HEAD~1");
+  const ligne = "The user invokes your skill revue-pr: read .yaide/agents/relecteur/skills/revue-pr/SKILL.md and follow it for this message.";
+  expect(faux.recues).toHaveLength(2);
+  expect(JSON.stringify(faux.recues[0].corps)).toContain(ligne);
+  expect(JSON.stringify(faux.recues[0].corps)).toContain("/revue-pr HEAD~1");
+  expect(JSON.stringify(faux.recues[1].corps)).toContain("/revue-pr HEAD~1");
+  expect(JSON.stringify(faux.recues[1].corps)).not.toContain("The user invokes your skill");
+});
