@@ -143,6 +143,8 @@ test("REQ028_AC1_REQ022_AC6_AC10_F_R_G_sans_toucher_aux_onglets_puis_dossier_par
   await test.step("REQ028_AC1_F_R_G_changent_de_panneau_sans_toucher_aux_onglets", async () => {
     await ouvrirPourEcrire(page, "README.md");
     await expect(page.getByRole("tab", { name: "README.md" })).toBeVisible();
+    // L'ouverture donne le focus à l'éditeur une fois le fichier lu : on attend ce focus, sinon il reprend celui de l'onglet « Fichiers ».
+    await expect(page.getByLabel("Éditeur README.md")).toBeFocused();
     await page.getByRole("tab", { name: "Fichiers" }).focus();
     await page.keyboard.press("g");
     await expect(page.getByRole("heading", { name: "Git" })).toBeVisible();
