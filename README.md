@@ -1,6 +1,16 @@
 # Yaide
 
-Un éditeur de code, un shell et un suivi Git dans le navigateur, servis par un seul binaire. Rien n'est envoyé vers l'extérieur.
+Yaide est l'IDE de l'ère des agents : specs, agents, workflows et code réunis dans un même espace de travail. Un seul binaire Rust, lancé sur votre projet sous Linux ou WSL, et tout s'ouvre dans votre navigateur.
+
+## Pourquoi Yaide ?
+
+Yaide, pour « Y Another IDE ». Le code compte moins que ce qui le produit : les specs, les agents et les flows. Yaide les met au même niveau que le code.
+
+- **Écrire** : un éditeur avec intelligence de code, du markdown, des tableurs CSV, des whiteboards et des kanbans.
+- **Exécuter** : des shells persistants, git et worktrees.
+- **Déléguer** : des agents multi-provider et personnalisés (Claude Code et opencode), une base de connaissance, MCP et des workflows.
+
+Léger et robuste : un binaire statique, sans extensions à installer. Les shells survivent aux coupures. Rien n'est envoyé ailleurs, sauf au provider LLM choisi et pour la vérification de version.
 
 ## Installer ou mettre à jour
 
