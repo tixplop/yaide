@@ -1117,7 +1117,10 @@ fn req183_ac2_ac3_claude_avec_environnement_variables_de_l_environnement_l_empor
     let ligne = t.lines().next().unwrap();
     let uuid = ligne
         .strip_prefix("args=--session-id ")
-        .unwrap_or_else(|| panic!("{t}"));
+        .unwrap_or_else(|| panic!("{t}"))
+        .split(' ')
+        .next()
+        .unwrap();
     let p: Vec<&str> = uuid.split('-').collect();
     assert!(
         p.len() == 5

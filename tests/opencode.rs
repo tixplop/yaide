@@ -942,3 +942,29 @@ fn REQ186_AC4_AC9_opencode_qui_ne_demarre_pas_une_ligne_erreur_avec_la_cause() {
     );
     assert!(!m.iter().any(|l| l.1.starts_with("opencode serve démarré")));
 }
+
+#[test]
+fn REQ257_AC3_opencode_serve_recoit_la_configuration_mcp_avec_et_sans_environnement() {
+    let s = lancer("mcp", &[]);
+    definir_environnements(&s, &[("prod", &[("YA_ENV", "prod")])]);
+    let (_, _, corps) = http(&s, "GET", "/api/serveur-mcp", "");
+    let adresse = serde_json::from_str::<serde_json::Value>(&corps).unwrap()["adresse"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(http(&s, "GET", INFO, "").0, 200);
+    assert_eq!(http(&s, "GET", INFO_PROD, "").0, 200);
+    let l = s.lancements();
+    assert_eq!(l.len(), 2);
+    assert!(l[0]["YA_ENV"].is_null());
+    assert_eq!(l[1]["YA_ENV"], "prod");
+    for lancement in &l {
+        let config: serde_json::Value =
+            serde_json::from_str(lancement["CONFIG"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            config,
+            serde_json::json!({ "mcp": { "servers": { "yaide": {
+                "type": "remote", "url": adresse, "oauth": false } } } })
+        );
+    }
+}

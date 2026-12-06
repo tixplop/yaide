@@ -146,11 +146,21 @@ fn demarrer(racine: &Path, projet: &str) -> Serveur {
 
 /// Comme `demarrer`, avec des variables d'environnement en plus pour Yaide.
 fn demarrer_avec_env(racine: &Path, projet: &str, env: &[(&str, &str)]) -> Serveur {
+    demarrer_au_port(racine, projet, env, port_libre)
+}
+
+/// Comme `demarrer_avec_env`, avec le port choisi par `choisir` (rappelé à chaque essai).
+fn demarrer_au_port(
+    racine: &Path,
+    projet: &str,
+    env: &[(&str, &str)],
+    choisir: impl Fn() -> u16,
+) -> Serveur {
     let projet = racine.join(projet);
     std::fs::create_dir_all(&projet).unwrap();
     // Un autre test peut prendre le port entre `port_libre` et le lancement : on réessaie.
     for _ in 0..5 {
-        let port = port_libre();
+        let port = choisir();
         let mut child = Command::new(EXE)
             .arg(&projet)
             .args(["--port", &port.to_string()])
@@ -1427,7 +1437,7 @@ fn faux_claude(racine: &Path) -> (String, PathBuf) {
 }
 
 #[test]
-fn REQ195_AC4_session_claude_avec_le_path_puis_sans_claude() {
+fn REQ195_AC4_REQ257_AC2_session_claude_avec_le_path_et_mcp_config_puis_sans_claude() {
     let racine = preparer("act4");
     let (path, temoin) = faux_claude(&racine);
     let s = demarrer_avec_env(&racine, "p", &[("PATH", &path)]);
@@ -1450,9 +1460,17 @@ fn REQ195_AC4_session_claude_avec_le_path_puis_sans_claude() {
     ecrire_projet(&s, "notes/a.md", "1");
     attendre_termine(&s, "Revue des notes", 1);
     let t = std::fs::read_to_string(&temoin).unwrap();
+    let adresse = s.appel("GET", "/api/serveur-mcp", &Value::Null).json()["adresse"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mcp = json!({ "mcpServers": { "yaide": { "type": "http", "url": adresse } } });
     assert_eq!(
         t,
-        format!("arg=-p\narg=Résume x.md\npwd={}\n", s.projet.display())
+        format!(
+            "arg=-p\narg=Résume x.md\narg=--mcp-config\narg={mcp}\npwd={}\n",
+            s.projet.display()
+        )
     );
     assert_eq!(lire_projet(&s, "sortie.txt"), "fait\n");
     drop(s);
@@ -1949,4 +1967,87 @@ fn REQ215_AC5_workflow_kanban_entree_exacte_et_publication_refusee() {
     // Rien ne part.
     laisser_passer(&s);
     assert_eq!(lignes_du_journal(&s, "Workflow « Suivi » terminé."), 1);
+}
+
+#[test]
+fn REQ257_AC4_ports_mcp_occupes_claude_workflow_et_opencode_se_lancent_sans_branchement() {
+    use std::os::unix::fs::PermissionsExt;
+    let racine = preparer("mcp-occupe");
+    let (path, temoin) = faux_claude(&racine);
+    let node = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|d| d.join("node"))
+        .find(|c| c.is_file())
+        .expect("node introuvable");
+    let faux = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/faux-opencode.mjs");
+    let opencode = racine.join("bin/opencode");
+    std::fs::write(
+        &opencode,
+        format!("#!{}\nimport('{}');\n", node.display(), faux.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&opencode, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let temoin_opencode = racine.join("temoin-opencode");
+    // Un port d'où les onze ports MCP (p + 1000 à p + 1010) sont tous occupés.
+    let (p, _tous) = loop {
+        let p = port_libre();
+        if p > 20000 && p < 60000 {
+            let tous: Option<Vec<_>> = (p + 1000..=p + 1010)
+                .map(|m| std::net::TcpListener::bind(("127.0.0.1", m)).ok())
+                .collect();
+            if let Some(t) = tous {
+                break (p, t);
+            }
+        }
+    };
+    let s = demarrer_au_port(
+        &racine,
+        "p",
+        &[
+            ("PATH", &path),
+            ("FAUX_OPENCODE_TEMOIN", temoin_opencode.to_str().unwrap()),
+        ],
+        || p,
+    );
+    assert_eq!(s.port, p);
+
+    // Session Claude d'un onglet.
+    let r = s.appel("POST", "/api/claude", &Value::Null);
+    assert_eq!(r.code, 201, "{}", r.corps);
+    assert!(attendre(|| temoin.exists()
+        && std::fs::read_to_string(&temoin)
+            .is_ok_and(|t| t.contains("pwd="))));
+    let t = std::fs::read_to_string(&temoin).unwrap();
+    assert!(t.starts_with("arg=--session-id\narg="), "{t}");
+    assert!(!t.contains("--mcp-config"), "{t}");
+    std::fs::remove_file(&temoin).unwrap();
+
+    // Action « Session Claude » d'un workflow.
+    publier_sur_notes(
+        &s,
+        "Revue des notes",
+        vec![
+            json!({ "id": "a", "type": "claude", "titre": "Session Claude 1", "x": 0.0, "y": 1.0,
+                     "reglages": { "demande": "Bonjour" } }),
+        ],
+        json!([{ "de": "t", "vers": "a" }]),
+    );
+    ecrire_projet(&s, "notes/a.md", "1");
+    attendre_termine(&s, "Revue des notes", 1);
+    assert_eq!(
+        std::fs::read_to_string(&temoin).unwrap(),
+        format!("arg=-p\narg=Bonjour\npwd={}\n", s.projet.display())
+    );
+
+    // Processus `opencode serve`.
+    assert_eq!(
+        s.appel("GET", "/api/opencode/api/info", &Value::Null).code,
+        200
+    );
+    let lignes = std::fs::read_to_string(&temoin_opencode).unwrap();
+    let l: Value = serde_json::from_str(lignes.lines().next().unwrap()).unwrap();
+    assert_eq!(lignes.lines().count(), 1);
+    assert!(l["CONFIG"].is_null(), "{l}");
+    if let Some(pid) = l["pid"].as_i64() {
+        let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
+    }
 }

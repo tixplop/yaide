@@ -198,7 +198,7 @@ while read l; do echo "recu $l" >> "${note}"; done`,
     await expect(second.getByRole("tab", { name: "revue" })).toBeVisible();
     await expect(page.locator(".cadre-groupe").first().getByRole("tab", { name: "revue" })).toHaveCount(0);
     await expect.poll(lancements).toHaveLength(n);
-    expect(lancements()[n - 1]).toBe(`${reel} --resume ${uuid}`);
+    expect(lancements()[n - 1].startsWith(`${reel} --resume ${uuid} --mcp-config `)).toBe(true);
     await second.getByRole("tab", { name: "revue" }).click();
     await expect(saisie(page)).toBeFocused();
     await expect(page.locator(".claude .terminal-attente")).toBeHidden();

@@ -1639,7 +1639,7 @@ async fn serveur_mcp_adresse(State(etat): State<Partage>) -> Response {
     match etat.mcp {
         Some(m) => json_rep(
             StatusCode::OK,
-            serde_json::json!({ "adresse": format!("http://127.0.0.1:{m}/mcp") }),
+            serde_json::json!({ "adresse": crate::agent::serveur_mcp::adresse(m) }),
         ),
         None => {
             let (de, a) = ports_mcp(etat.port);
@@ -2773,6 +2773,10 @@ pub async fn servir(
         .local_addr()
         .map_err(|e| format!("port d'écoute illisible : {e}"))?
         .port();
+    let adresse_mcp = mcp
+        .as_ref()
+        .and_then(|l| l.local_addr().ok())
+        .map(|a| crate::agent::serveur_mcp::adresse(a.port()));
     let etat: Partage = Arc::new(Etat {
         config: config.to_path_buf(),
         projet: projet.display().to_string(),
@@ -2780,11 +2784,13 @@ pub async fn servir(
         limiteur: Default::default(),
         projet_dir: projet.to_path_buf(),
         instance: identifiant_instance(),
-        shells: Default::default(),
+        shells: Arc::new(shells::Registre::avec_mcp(adresse_mcp.clone())),
         agents,
         workflows: crate::workflows::Workflows::new(projet.join(".yaide")),
-        executions: Default::default(),
-        opencode: opencode::Opencode::new(journal.clone()),
+        executions: Arc::new(std::sync::Mutex::new(
+            crate::workflows::execution::Etat::avec_mcp(adresse_mcp.clone()),
+        )),
+        opencode: opencode::Opencode::new(journal.clone()).avec_mcp(adresse_mcp),
         lsp,
         client_opencode: reqwest::Client::builder()
             .no_proxy()

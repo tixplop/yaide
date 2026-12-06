@@ -225,6 +225,8 @@ pub struct Registre {
     commandes: Mutex<Vec<Commande>>,
     /// Sérialise les reprises de session Claude : un seul `claude` par UUID (AC-216-6).
     reprises: Mutex<()>,
+    /// Adresse du serveur MCP de Yaide, donnée aux sessions Claude (REQ-257).
+    mcp: Option<String>,
 }
 
 /// Connexion WebSocket en cours : `Registre::arreter` attend qu'elle soit libérée.
@@ -461,6 +463,14 @@ impl Shell {
 }
 
 impl Registre {
+    /// Registre dont les sessions Claude reçoivent l'adresse du serveur MCP, s'il y en a un (REQ-257).
+    pub fn avec_mcp(mcp: Option<String>) -> Self {
+        Registre {
+            mcp,
+            ..Default::default()
+        }
+    }
+
     pub fn obtenir(&self, id: u32) -> Option<Arc<Shell>> {
         self.liste.lock().unwrap().shells.get(&id).cloned()
     }
@@ -555,7 +565,10 @@ impl Registre {
                 (u.to_string(), option)
             }
         };
-        let args = [option.to_string(), uuid.clone()];
+        let mut args = vec![option.to_string(), uuid.clone()];
+        if let Some(adresse) = &self.mcp {
+            args.extend(crate::agent::serveur_mcp::arguments_claude(adresse));
+        }
         let id = self.lancer(projet, &programme, Some(&uuid), &args, variables, None)?;
         Ok((id, uuid))
     }

@@ -114,3 +114,12 @@ test("REQ217_AC13_l_accroche_du_premier_chapitre_presente_l_ide_de_l_ere_des_age
   for (const mot of ["l'IDE de l'ère des agents", "specs, agents, workflows et code", "un seul binaire Rust", "Linux ou WSL", "navigateur"]) expect(paragraphe.toLowerCase(), mot).toContain(mot.toLowerCase());
   for (const f of readdirSync("web/guide").filter((n) => n.endsWith(".md"))) expect(lire(f), f).not.toContain("un éditeur, un shell et un suivi git");
 });
+
+test("REQ257_AC5_la_section_dit_que_les_sessions_ouvertes_dans_yaide_ont_deja_ses_outils", () => {
+  const texte = lire("17-mcp.md");
+  const section = texte.split("## Utiliser Yaide depuis Claude Code ou opencode\n")[1];
+  const premier = section.trim().split(/\n\s*\n/)[0];
+  expect(premier).toBe(
+    "Les sessions Claude et opencode ouvertes dans Yaide ont déjà les outils de Yaide. Le dialogue ci-dessous sert à un Claude Code ou un opencode lancé hors de Yaide.",
+  );
+});

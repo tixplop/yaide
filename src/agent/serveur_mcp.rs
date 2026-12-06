@@ -78,6 +78,27 @@ impl ServerHandler for Outils {
     }
 }
 
+/// Adresse du serveur MCP écoutant sur `port` : celle de la ligne « Serveur MCP : … » (REQ-189).
+pub fn adresse(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/mcp")
+}
+
+/// Arguments de `claude` qui le branchent sur le serveur MCP de Yaide, sans fichier (REQ-257).
+pub fn arguments_claude(adresse: &str) -> Vec<String> {
+    let config = serde_json::json!({
+        "mcpServers": { "yaide": { "type": "http", "url": adresse } }
+    });
+    vec!["--mcp-config".to_string(), config.to_string()]
+}
+
+/// Texte de `OPENCODE_CONFIG_CONTENT` qui branche `opencode serve` sur le serveur MCP (REQ-257).
+pub fn configuration_opencode(adresse: &str) -> String {
+    serde_json::json!({
+        "mcp": { "servers": { "yaide": { "type": "remote", "url": adresse, "oauth": false } } }
+    })
+    .to_string()
+}
+
 /// Le routeur du serveur MCP sur `/mcp`, pour l'écouteur de port `port`.
 pub fn routeur(agent: Arc<Gestionnaire>, port: u16) -> axum::Router {
     let config = StreamableHttpServerConfig::default().with_allowed_origins([

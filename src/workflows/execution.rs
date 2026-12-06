@@ -39,6 +39,8 @@ pub struct Etat {
     kanbans: HashMap<(String, String), SuiviKanban>,
     /// Workflows en cours d'exécution, par fichier : nœud qui tourne et signal d'arrêt (DEC-128).
     en_cours: HashMap<String, Execution>,
+    /// Adresse du serveur MCP de Yaide, donnée aux sessions Claude des workflows (REQ-257).
+    mcp: Option<String>,
 }
 
 /// Une exécution en cours : l'action qui tourne et le signal d'arrêt (REQ-197, REQ-198).
@@ -48,6 +50,13 @@ struct Execution {
 }
 
 impl Etat {
+    pub fn avec_mcp(mcp: Option<String>) -> Self {
+        Etat {
+            mcp,
+            ..Default::default()
+        }
+    }
+
     /// Réserve l'exécution du workflow ; faux s'il en a déjà une.
     fn reserver(&mut self, fichier: &str) -> bool {
         if self.en_cours.contains_key(fichier) {
@@ -283,11 +292,15 @@ async fn commande_shell(
 async fn session_claude(
     projet: &Path,
     demande: &str,
+    mcp: Option<&str>,
     limite: Duration,
     arret: Receiver<bool>,
 ) -> Result<String, Echec> {
     let mut c = tokio::process::Command::new("claude");
     c.arg("-p").arg(demande).current_dir(projet);
+    if let Some(adresse) = mcp {
+        c.args(crate::agent::serveur_mcp::arguments_claude(adresse));
+    }
     lancer(c, limite, arret, "la commande claude est introuvable").await
 }
 
@@ -452,7 +465,16 @@ async fn action(contexte: &Contexte<'_>, n: &Noeud, entree: &str) -> Result<Stri
     let (projet, limite, arret) = (contexte.projet, contexte.limite, contexte.arret.clone());
     match n.genre.as_str() {
         "shell" => commande_shell(projet, reglage(n, "commande"), entree, limite, arret).await,
-        "claude" => session_claude(projet, &avec_entree(n, "demande", entree), limite, arret).await,
+        "claude" => {
+            let demande = avec_entree(n, "demande", entree);
+            let mcp = contexte
+                .etat
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .mcp
+                .clone();
+            session_claude(projet, &demande, mcp.as_deref(), limite, arret).await
+        }
         "fichier" => action_fichier(projet, n, entree),
         "agent" => action_agent(contexte, n, entree).await,
         "trace" => Ok(entree.to_string()),

@@ -83,6 +83,8 @@ pub struct Opencode {
     /// Posé dès le début de l'arrêt de Yaide : plus aucun lancement.
     arret: AtomicBool,
     journal: Arc<Journal>,
+    /// Adresse du serveur MCP de Yaide, donnée à chaque `opencode serve` (REQ-257).
+    mcp: Option<String>,
 }
 
 /// « environnement dev » : le texte du journal qui nomme l'environnement.
@@ -111,7 +113,14 @@ impl Opencode {
             lances: Default::default(),
             arret: Default::default(),
             journal,
+            mcp: None,
         }
+    }
+
+    /// Les serveurs lancés ensuite reçoivent l'adresse du serveur MCP de Yaide (REQ-257).
+    pub fn avec_mcp(mut self, mcp: Option<String>) -> Self {
+        self.mcp = mcp;
+        self
     }
 
     /// Port et mot de passe d'un serveur prêt, lancé au besoin. Les demandes simultanées
@@ -145,21 +154,22 @@ impl Opencode {
             }
             *lance = None;
         }
-        let nouveau = match demarrer(projet, &variables, &self.arret, cle).await {
-            Ok(n) => n,
-            Err(cause) => {
-                if !self.arret.load(Ordering::SeqCst) {
-                    self.journal.ecrire(
-                        Severite::Erreur,
-                        &format!(
-                            "opencode serve n'a pas démarré : {}.",
-                            cause.trim_end_matches('.')
-                        ),
-                    );
+        let nouveau =
+            match demarrer(projet, &variables, self.mcp.as_deref(), &self.arret, cle).await {
+                Ok(n) => n,
+                Err(cause) => {
+                    if !self.arret.load(Ordering::SeqCst) {
+                        self.journal.ecrire(
+                            Severite::Erreur,
+                            &format!(
+                                "opencode serve n'a pas démarré : {}.",
+                                cause.trim_end_matches('.')
+                            ),
+                        );
+                    }
+                    return Err(cause);
                 }
-                return Err(cause);
-            }
-        };
+            };
         self.journal.ecrire(
             Severite::Information,
             &format!(
@@ -256,6 +266,7 @@ fn derniere_ligne(tampon: &MutexStd<Vec<u8>>) -> String {
 async fn demarrer(
     projet: &Path,
     variables: &[(String, String)],
+    mcp: Option<&str>,
     arret: &AtomicBool,
     environnement: Option<String>,
 ) -> Result<Lance, String> {
@@ -266,7 +277,8 @@ async fn demarrer(
         .fill(&mut octets)
         .map_err(|_| "tirage aléatoire impossible".to_string())?;
     let mdp = base64url(&octets);
-    let mut enfant = Command::new(chemin)
+    let mut commande = Command::new(chemin);
+    commande
         .args([
             "serve",
             "--hostname",
@@ -282,9 +294,14 @@ async fn demarrer(
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .process_group(0)
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| format!("opencode : {e}"))?;
+        .kill_on_drop(true);
+    if let Some(adresse) = mcp {
+        commande.env(
+            "OPENCODE_CONFIG_CONTENT",
+            crate::agent::serveur_mcp::configuration_opencode(adresse),
+        );
+    }
+    let mut enfant = commande.spawn().map_err(|e| format!("opencode : {e}"))?;
     // Les 4 derniers Ko de la sortie d'erreur donnent la raison d'un échec.
     let tampon = Arc::new(MutexStd::new(Vec::new()));
     let lecture = enfant

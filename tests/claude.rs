@@ -729,6 +729,9 @@ fn uuid_de(t: &str) -> String {
     let l = t.lines().find(|l| l.starts_with("args=")).unwrap();
     l.strip_prefix("args=--session-id ")
         .unwrap_or_else(|| panic!("{t}"))
+        .split(' ')
+        .next()
+        .unwrap()
         .to_string()
 }
 
@@ -788,7 +791,10 @@ fn req216_ac2_reprise_avec_resume_si_la_conversation_est_gardee() {
     let v: serde_json::Value = serde_json::from_str(&corps).unwrap();
     assert_eq!(v["session"], UUID);
     let t = lire_temoin(&temoin);
-    assert!(t.contains(&format!("args=--resume {UUID}\n")), "{t}");
+    assert!(
+        t.contains(&format!("args=--resume {UUID} --mcp-config ")),
+        "{t}"
+    );
     assert!(t.contains(&format!("pwd={}\n", s.projet.display())), "{t}");
     let mut w = ws(&s, id_de(&corps));
     taper(&mut w, "echo A$((20+22))B\n");
@@ -804,7 +810,10 @@ fn req216_ac2_sans_config_dir_le_dossier_est_home_claude() {
     let (code, corps) = reprise(&s, &format!("{{\"reprise\":\"{UUID}\"}}"));
     assert_eq!(code, 201, "{corps}");
     let t = lire_temoin(&temoin);
-    assert!(t.contains(&format!("args=--resume {UUID}\n")), "{t}");
+    assert!(
+        t.contains(&format!("args=--resume {UUID} --mcp-config ")),
+        "{t}"
+    );
 }
 
 #[test]
@@ -823,7 +832,10 @@ fn req216_ac3_sans_conversation_gardee_session_id_et_meme_uuid() {
     let (code, corps) = reprise(&s, &format!("{{\"reprise\":\"{}\"}}", UUID.to_uppercase()));
     assert_eq!(code, 201, "{corps}");
     let t = lire_temoin(&temoin);
-    assert!(t.contains(&format!("args=--session-id {UUID}\n")), "{t}");
+    assert!(
+        t.contains(&format!("args=--session-id {UUID} --mcp-config ")),
+        "{t}"
+    );
 }
 
 #[test]
@@ -909,4 +921,48 @@ fn req216_ac7_identifiant_invalide_400_sans_rien_lancer_et_acces_refuses() {
     let bonne = format!("https://127.0.0.1:{}", s.port);
     assert_eq!(essayer_ws(s.port, &s.cookie, &bonne, 1).err(), Some(404));
     assert!(liste(&s).contains("\"shells\":[]"));
+}
+
+/// Adresse du serveur MCP, telle que la route du panneau la donne (celle de la ligne « Serveur MCP : … »).
+fn adresse_mcp(s: &Serveur) -> String {
+    let (code, corps) = http(s.port, "GET", "/api/serveur-mcp", &s.cookie, "");
+    assert_eq!(code, 200, "{corps}");
+    let v: serde_json::Value = serde_json::from_str(&corps).unwrap();
+    v["adresse"].as_str().unwrap().to_string()
+}
+
+/// Arguments de `claude` après `args=` dans le témoin, séparés par une espace (le JSON n'en a pas).
+fn mcp_du_temoin(t: &str) -> (Vec<String>, serde_json::Value) {
+    let ligne = t.lines().find_map(|l| l.strip_prefix("args=")).unwrap();
+    let args: Vec<String> = ligne.split(' ').map(str::to_string).collect();
+    let i = args.iter().position(|a| a == "--mcp-config").unwrap();
+    let json = serde_json::from_str(&args[i + 1]).unwrap();
+    (args, json)
+}
+
+#[test]
+fn req257_ac1_session_claude_nouvelle_puis_reprise_recoit_mcp_config() {
+    let (path, temoin) = faux_claude("mcp");
+    let d = dossier("mcp-cfg");
+    garder_conversation(&d);
+    let s = lancer_avec_env("mcp", &path, &[("CLAUDE_CONFIG_DIR", d.to_str().unwrap())]);
+    let attendu = serde_json::json!({
+        "mcpServers": { "yaide": { "type": "http", "url": adresse_mcp(&s) } }
+    });
+    let (code, corps) = reprise(&s, "");
+    assert_eq!(code, 201, "{corps}");
+    let uuid = uuid_de(&lire_temoin(&temoin));
+    let t = lire_temoin(&temoin);
+    let (args, json) = mcp_du_temoin(&t);
+    assert_eq!(args[..2], ["--session-id".to_string(), uuid]);
+    assert_eq!(json, attendu);
+    assert!(!t.contains("--strict-mcp-config"), "{t}");
+    std::fs::remove_file(&temoin).unwrap();
+    let (code, corps) = reprise(&s, &format!("{{\"reprise\":\"{UUID}\"}}"));
+    assert_eq!(code, 201, "{corps}");
+    let t = lire_temoin(&temoin);
+    let (args, json) = mcp_du_temoin(&t);
+    assert_eq!(args[..2], ["--resume".to_string(), UUID.to_string()]);
+    assert_eq!(json, attendu);
+    assert!(!t.contains("--strict-mcp-config"), "{t}");
 }

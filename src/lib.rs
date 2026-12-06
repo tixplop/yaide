@@ -119,7 +119,11 @@ pub fn main(version: &'static str) {
             );
             match mcp.as_ref().and_then(|l| l.local_addr().ok()) {
                 Some(a) => {
-                    let _ = writeln!(sortie, "Serveur MCP : http://127.0.0.1:{}/mcp", a.port());
+                    let _ = writeln!(
+                        sortie,
+                        "Serveur MCP : {}",
+                        crate::agent::serveur_mcp::adresse(a.port())
+                    );
                 }
                 None => {
                     let _ = writeln!(sortie, "{}", serveur::mcp_indisponible(pris));
