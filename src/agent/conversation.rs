@@ -357,6 +357,28 @@ fn message_erreur(texte: String, detail: String) -> Entree {
     }
 }
 
+/// `name:` et `description:` de l'en-tête `---` d'un `SKILL.md`, lus ligne à ligne (REQ-255).
+fn entete_skill(texte: &str) -> (Option<String>, Option<String>) {
+    let mut lignes = texte.lines();
+    if lignes.next().map(str::trim) != Some("---") {
+        return (None, None);
+    }
+    let (mut nom, mut description) = (None, None);
+    for l in lignes {
+        if l.trim() == "---" {
+            break;
+        }
+        let valeur = |cle: &str| {
+            l.strip_prefix(cle)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        nom = nom.or_else(|| valeur("name:"));
+        description = description.or_else(|| valeur("description:"));
+    }
+    (nom, description)
+}
+
 impl Gestionnaire {
     /// Un fournisseur TLS rustls doit déjà être installé.
     pub fn new(
@@ -544,6 +566,44 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
             Some(m) => t.push_str(&m),
             None => t.push_str("Your memory is empty."),
         }
+        t.push_str(&self.skills_agent(&agent.dossier));
+        t
+    }
+
+    /// Partie des instructions sur les skills de l'agent (REQ-255) : consignes fixes, puis une
+    /// ligne par sous-dossier de `skills/` qui a un `SKILL.md`. Seuls `name:` et `description:`
+    /// de l'en-tête sont lus ; rien n'est créé sur le disque.
+    fn skills_agent(&self, dossier: &str) -> String {
+        let rel = format!(".yaide/agents/{dossier}/skills");
+        let mut t = format!(
+            "\n\nYour skills folder: {rel}/.\n\
+             A skill is a subfolder of it that holds a SKILL.md: a header of `---`, `name: <name>`, `description: <one line>`, `---`, then the method. Before a task that one of your skills covers, read its SKILL.md. When you work out a method that can be reused, or when the user asks, create or improve a skill in this folder with your file tools, in this format. Your skills are yours alone: do not use or modify the skills of another agent.\n\n"
+        );
+        let mut noms: Vec<String> = std::fs::read_dir(self.projet.join(&rel))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().join("SKILL.md").is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        noms.sort();
+        if noms.is_empty() {
+            t.push_str("You have no skills yet.");
+        }
+        let lignes: Vec<String> = noms
+            .iter()
+            .map(|d| {
+                let texte = Self::lire_texte(self.projet.join(&rel).join(d).join("SKILL.md"))
+                    .unwrap_or_default();
+                let (nom, description) = entete_skill(&texte);
+                format!(
+                    "- {}: {} ({rel}/{d}/SKILL.md)",
+                    nom.unwrap_or_else(|| d.clone()),
+                    description.unwrap_or_else(|| "(no description)".into())
+                )
+            })
+            .collect();
+        t.push_str(&lignes.join("\n"));
         t
     }
 
@@ -2323,6 +2383,202 @@ mod tests {
         b.fini(&id).await;
         let r = b.requete(4);
         assert!(r.contains(LIGNE_MEMOIRE) && r.contains("souvenir-45"));
+    }
+
+    fn skill(b: &Banc, a: &Agent, dossier: &str, contenu: &str) {
+        let d = b
+            .dir
+            .join(".yaide/agents")
+            .join(&a.dossier)
+            .join("skills")
+            .join(dossier);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("SKILL.md"), contenu).unwrap();
+    }
+
+    #[tokio::test]
+    async fn REQ255_AC1_sans_dossier_skills_consignes_puis_aucun_skill_sans_creer_le_dossier() {
+        let b = banc("m255-ac1", true, None).await;
+        let rel = b.agent("Relecteur", None);
+        b.scenario(vec![texte("ok", 1)]);
+        let id = b.envoyer_a(None, &[rel], "salut").unwrap();
+        let v = b.fini(&id).await;
+        assert_eq!(v["entrees"][1]["texte"], "ok");
+        let r = b.requete(0);
+        let pos = |t: &str| r.find(t).unwrap_or_else(|| panic!("{t} absent de {r}"));
+        assert!(
+            pos("Your memory is empty.")
+                < pos("Your skills folder: .yaide/agents/relecteur/skills/.")
+        );
+        assert!(pos("Your skills folder:") < pos("read its SKILL.md"));
+        assert!(pos("read its SKILL.md") < pos("You have no skills yet."));
+        for consigne in [
+            "`name: <name>`",
+            "`description: <one line>`",
+            "create or improve a skill in this folder",
+            "when the user asks",
+            "do not use or modify the skills of another agent",
+        ] {
+            assert!(r.contains(consigne), "{consigne} absent");
+        }
+        assert!(!b.dir.join(".yaide/agents/relecteur/skills").exists());
+    }
+
+    #[tokio::test]
+    async fn REQ255_AC2_skills_listes_par_ordre_sans_le_corps() {
+        let b = banc("m255-ac2", true, None).await;
+        let rel = b.agent("Relecteur", None);
+        skill(
+            &b,
+            &rel,
+            "revue-pr",
+            "---\nname: revue-pr\ndescription: Relire une pull request\n---\netape-46",
+        );
+        skill(
+            &b,
+            &rel,
+            "audit",
+            "---\nname: audit\ndescription: Auditer\n---\ncorps",
+        );
+        b.scenario(vec![texte("ok", 1)]);
+        let id = b.envoyer_a(None, &[rel], "salut").unwrap();
+        b.fini(&id).await;
+        let r = b.requete(0);
+        let ligne = "- revue-pr: Relire une pull request (.yaide/agents/relecteur/skills/revue-pr/SKILL.md)";
+        assert!(r.contains(ligne), "{r}");
+        assert!(r.contains("- audit: Auditer (.yaide/agents/relecteur/skills/audit/SKILL.md)"));
+        assert!(r.find("- audit:").unwrap() < r.find(ligne).unwrap());
+        assert!(!r.contains("etape-46"));
+        assert!(!r.contains("You have no skills yet."));
+    }
+
+    #[tokio::test]
+    async fn REQ255_AC3_skill_sans_entete_nom_du_dossier_et_elements_ignores() {
+        let b = banc("m255-ac3", true, None).await;
+        let rel = b.agent("Relecteur", None);
+        skill(&b, &rel, "brut", "juste du texte");
+        skill(
+            &b,
+            &rel,
+            "partiel",
+            "---\ndescription: Seulement une description\n---\n",
+        );
+        skill(&b, &rel, "vide", "---\nautre: x\n---\n");
+        let skills = b.dir.join(".yaide/agents/relecteur/skills");
+        std::fs::create_dir_all(skills.join("sans-skill-md")).unwrap();
+        std::fs::write(skills.join("fichier-pose.md"), "---\nname: pose\n---").unwrap();
+        b.scenario(vec![texte("ok", 1)]);
+        let id = b.envoyer_a(None, &[rel], "salut").unwrap();
+        let v = b.fini(&id).await;
+        assert_eq!(v["entrees"][1]["texte"], "ok");
+        let r = b.requete(0);
+        assert!(
+            r.contains("- brut: (no description) (.yaide/agents/relecteur/skills/brut/SKILL.md)")
+        );
+        assert!(
+            r.contains("- vide: (no description) (.yaide/agents/relecteur/skills/vide/SKILL.md)")
+        );
+        assert!(r.contains(
+            "- partiel: Seulement une description (.yaide/agents/relecteur/skills/partiel/SKILL.md)"
+        ));
+        assert!(!r.contains("sans-skill-md") && !r.contains("fichier-pose"));
+    }
+
+    #[tokio::test]
+    async fn REQ255_AC4_l_agent_ecrit_un_skill_la_conversation_garde_ses_instructions() {
+        let b = banc("m255-ac4", true, None).await;
+        let rel = b.agent("Relecteur", None);
+        b.scenario(vec![
+            appels(&[(
+                "w1",
+                "write",
+                json!({"path": ".yaide/agents/relecteur/skills/resume/SKILL.md",
+                       "content": "---\nname: resume\ndescription: Résumer\n---\nméthode"}),
+            )]),
+            texte("fait", 1),
+            texte("autre", 1),
+        ]);
+        let id = b
+            .envoyer_a(None, std::slice::from_ref(&rel), "crée")
+            .unwrap();
+        b.fini(&id).await;
+        assert!(b
+            .dir
+            .join(".yaide/agents/relecteur/skills/resume/SKILL.md")
+            .is_file());
+        assert!(b.requete(1).contains("You have no skills yet."));
+        let neuve = b.envoyer_a(None, &[rel], "bonjour").unwrap();
+        b.fini(&neuve).await;
+        let r = b.requete(2);
+        assert!(r.contains("- resume: Résumer (.yaide/agents/relecteur/skills/resume/SKILL.md)"));
+        assert!(!r.contains("You have no skills yet."));
+    }
+
+    #[tokio::test]
+    async fn REQ255_AC5_chacun_ses_skills() {
+        let b = banc("m255-ac5", true, None).await;
+        let rel = b.agent("Relecteur", None);
+        let tes = b.agent("Testeur", None);
+        skill(
+            &b,
+            &rel,
+            "revue",
+            "---\nname: revue\ndescription: D-rel\n---",
+        );
+        skill(
+            &b,
+            &tes,
+            "recette",
+            "---\nname: recette\ndescription: D-tes\n---",
+        );
+        b.scenario(vec![texte("a", 1), texte("b", 1)]);
+        let id = b.envoyer_a(None, &[rel, tes], "salut").unwrap();
+        b.fini(&id).await;
+        let (r0, r1) = (b.requete(0), b.requete(1));
+        assert!(r0.contains("Your skills folder: .yaide/agents/relecteur/skills/."));
+        assert!(r0.contains("- revue: D-rel"));
+        assert!(!r0.contains("recette") && !r0.contains("agents/testeur"));
+        assert!(r1.contains("Your skills folder: .yaide/agents/testeur/skills/."));
+        assert!(r1.contains("- recette: D-tes"));
+        assert!(!r1.contains("revue") && !r1.contains("agents/relecteur"));
+    }
+
+    #[tokio::test]
+    async fn REQ255_AC6_pas_de_skills_sans_agent_ni_sous_agent_mais_au_tour_declenche_et_workflow()
+    {
+        let b = banc("m255-ac6", true, None).await;
+        let rel = b.agent("Relecteur", None);
+        skill(
+            &b,
+            &rel,
+            "revue",
+            "---\nname: revue\ndescription: D-rel\n---",
+        );
+        b.scenario(vec![texte("a", 1)]);
+        let id = b.envoyer(None, "salut").unwrap();
+        b.fini(&id).await;
+        assert!(!b.requete(0).contains("Your skills"));
+        b.scenario(vec![sous("cherche"), texte("trouvé", 1), texte("fin", 1)]);
+        let id = b
+            .envoyer_a(None, std::slice::from_ref(&rel), "lance")
+            .unwrap();
+        b.fini(&id).await;
+        assert!(b.requete(1).contains("Your skills folder:"));
+        assert!(
+            !b.requete(2).contains("Your skills"),
+            "le sous-agent n'a pas de skills"
+        );
+        assert!(b.requete(3).contains("Your skills folder:"));
+        b.scenario(vec![texte("ok", 1)]);
+        let id = b.g.envoyer_declenche(&rel, "évènement").unwrap();
+        b.fini(&id).await;
+        let r = b.requete(4);
+        assert!(r.contains("Your skills folder:") && r.contains("- revue: D-rel"));
+        b.scenario(vec![texte("ok", 1)]);
+        let (_tx, rx) = tokio::sync::watch::channel(false);
+        b.g.tour_pour_workflow(&rel, "go", rx).await.unwrap();
+        let r = b.requete(5);
+        assert!(r.contains("Your skills folder:") && r.contains("- revue: D-rel"));
     }
 
     #[tokio::test]
