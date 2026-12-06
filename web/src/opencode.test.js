@@ -825,6 +825,21 @@ describe("modèle et effort d'une session opencode (REQ-074)", () => {
     expect(oc.choixModele("ses_a").courant).toMatchObject({ providerID: "openrouter" });
   });
 
+  it("REQ074_AC10_reponse_du_choix_en_retard_n_ecrase_pas_l_evenement", async () => {
+    const f = faux();
+    const { es } = await suivre("ses_a");
+    await tick();
+    let fin;
+    f.refus = new Promise((r) => (fin = r));
+    const p = oc.choisirModele("ses_a", cleDe(oc.choixModele("ses_a"), "openai", "gpt-5"), null);
+    await tick();
+    // Un choix fait ailleurs arrive avant la réponse : il est plus récent.
+    es.emettre({ type: "session.model.selected", data: { sessionID: "ses_a", model: { id: "claude-sonnet-4-5", providerID: "openrouter" } } });
+    fin(reponse(204));
+    await p;
+    expect(oc.choixModele("ses_a").courant).toMatchObject({ id: "claude-sonnet-4-5", providerID: "openrouter" });
+  });
+
   it("REQ074_AC10_choix_rapproches_envoyes_en_serie_le_dernier_ecrit_en_dernier", async () => {
     const f = faux();
     await suivre("ses_a");

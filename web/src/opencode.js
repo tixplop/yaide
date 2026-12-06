@@ -739,6 +739,7 @@ export async function choisirModele(sessionId, cle, variante) {
   const choix = { id: m.id, providerID: m.providerID, variant: variante || undefined };
   const numero = (i.choixSeq = (i.choixSeq ?? 0) + 1);
   i.choix = choix;
+  const modelSeq = i.modelSeq ?? 0;
   notifier(sessionId);
   // Les demandes d'une session partent l'une après l'autre : en parallèle, le serveur peut garder un choix plus ancien.
   const appel = (i.chaineChoix ?? Promise.resolve()).then(() => api.choisirModele(sessionId, choix, envDe(sessionId)));
@@ -746,8 +747,11 @@ export async function choisirModele(sessionId, cle, variante) {
   const r = await appel;
   if (numero === i.choixSeq) {
     if ("donnees" in r) {
-      i.model = choix;
-      i.modelSeq = (i.modelSeq ?? 0) + 1;
+      // Un événement du serveur reçu pendant l'appel est plus récent que la réponse : il l'emporte.
+      if ((i.modelSeq ?? 0) === modelSeq) {
+        i.model = choix;
+        i.modelSeq = modelSeq + 1;
+      }
       // Le dernier choix accepté est gardé pour le projet ; un échec d'écriture est sans effet.
       api.ecrireFichier(CHEMIN, JSON.stringify(choix, null, 2) + "\n").catch(() => {});
     }
