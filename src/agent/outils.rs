@@ -10,6 +10,7 @@ use super::jkbn;
 use super::outils_config;
 use super::provider::DefOutil;
 use super::reglages::{self, Erreur, Reglages};
+use super::templates;
 use super::web;
 use crate::lsp::client;
 use crate::lsp::processus::Gestionnaire as GestionnaireLsp;
@@ -399,10 +400,17 @@ pub fn definitions() -> Vec<DefOutil> {
             &[],
         ),
         def(
+            "list_agent_templates",
+            "List the agent templates built into Yaide (id, name, category, description, avatar, color), without their texts. Pass an id as template to save_agent to create an agent from it.",
+            json!({}),
+            &[],
+        ),
+        def(
             "save_agent",
-            "Create a custom agent (without folder; name is required) or modify the agent of folder (an omitted argument keeps its value). persona and instructions replace the whole persona and instructions files. Custom agents are permanent: they are saved in the project and listed in the Agents panel. Use this tool only when the user explicitly asks to create or modify a custom agent, never to run a subagent or a task: use subagent for that.",
+            "Create a custom agent (without folder; name is required unless template is given) or modify the agent of folder (an omitted argument keeps its value). With template (creation only, an id given by list_agent_templates), the agent takes the name, avatar, color, persona and instructions of the template, and each other argument given replaces them. persona and instructions replace the whole persona and instructions files. Custom agents are permanent: they are saved in the project and listed in the Agents panel. Use this tool only when the user explicitly asks to create or modify a custom agent, never to run a subagent or a task: use subagent for that.",
             json!({
                 "folder": texte("Folder of the agent to modify, as given by list_agents; omit to create"),
+                "template": texte("Id of an agent template, given by list_agent_templates; creation only, not with folder"),
                 "name": texte("Agent name, unique whatever the case"),
                 "avatar": texte("At most two characters, an emoji counts for one"),
                 "color": texte("One of the colors given by list_agents; violet by default"),
@@ -528,13 +536,13 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
         "knowledge_search" => "query",
         "knowledge_list" => return String::new(),
         "save_agent" => {
-            let c = if arguments["name"].is_string() {
-                "name"
-            } else {
-                "folder"
-            };
-            return arguments[c].as_str().unwrap_or("").to_string();
+            return ["name", "folder", "template"]
+                .into_iter()
+                .find_map(|c| arguments[c].as_str())
+                .unwrap_or("")
+                .to_string();
         }
+        "list_agent_templates" => return String::new(),
         _ => return outils_config::argument_principal(nom, arguments).unwrap_or_default(),
     };
     arguments[cle].as_str().unwrap_or("").to_string()
@@ -713,6 +721,7 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
             .await
             .map(ok),
         "list_agents" => Ok(ok(lister_agents(ctx))),
+        "list_agent_templates" => Ok(ok(lister_templates())),
         "save_agent" => sauver_agent(a, ctx).map(ok),
         _ => match outils_config::lancer(nom, a, ctx) {
             Some(r) => r.map(ok),
@@ -1044,6 +1053,20 @@ fn lister_agents(ctx: &Contexte) -> String {
         .to_string()
 }
 
+/// Les templates d'agents embarqués (REQ-254), sans leurs textes.
+fn lister_templates() -> String {
+    let liste: Vec<Value> = templates::TEMPLATES
+        .iter()
+        .map(|t| {
+            json!({
+                "id": t.id, "name": t.nom, "category": t.categorie,
+                "description": t.description, "avatar": t.avatar, "color": t.couleur,
+            })
+        })
+        .collect();
+    json!({"templates": liste}).to_string()
+}
+
 /// Nombre de graphèmes d'un avatar, sans dépendance : voir DEC-067.
 fn graphemes(texte: &str) -> usize {
     let mut n = 0;
@@ -1092,6 +1115,16 @@ fn sauver_agent(a: &Value, ctx: &Contexte) -> Result<String, String> {
         facultatif(a, "profile")?,
     );
     let (persona, instructions) = (facultatif(a, "persona")?, facultatif(a, "instructions")?);
+    let template = match facultatif(a, "template")? {
+        None => None,
+        Some(_) if dossier.is_some() => {
+            return Err("template is only valid to create an agent, not with folder.".into());
+        }
+        Some(id) => Some(templates::trouver(id).ok_or_else(|| {
+            let ids: Vec<&str> = templates::TEMPLATES.iter().map(|t| t.id).collect();
+            format!("Unknown template; allowed templates: {}.", ids.join(", "))
+        })?),
+    };
     let existant = match dossier {
         None => None,
         Some(d) => Some(
@@ -1100,7 +1133,7 @@ fn sauver_agent(a: &Value, ctx: &Contexte) -> Result<String, String> {
                 .ok_or_else(|| format!("Unknown agent folder: {d}."))?,
         ),
     };
-    if existant.is_none() && nom.is_none_or(|n| n.trim().is_empty()) {
+    if existant.is_none() && template.is_none() && nom.is_none_or(|n| n.trim().is_empty()) {
         return Err("The name is required to create an agent.".into());
     }
     if avatar.is_some_and(|v| graphemes(v.trim()) > 2) {
@@ -1130,7 +1163,12 @@ fn sauver_agent(a: &Value, ctx: &Contexte) -> Result<String, String> {
             Some(e.couleur.clone()),
             e.profil.clone(),
         ),
-        None => (None, None, None, None),
+        None => (
+            template.map(|t| t.nom.to_string()),
+            template.map(|t| t.avatar.to_string()),
+            template.map(|t| t.couleur.to_string()),
+            None,
+        ),
     };
     let mut saisie = json!({
         "nom": nom.map(String::from).or(e_nom).unwrap_or_default(),
@@ -1138,6 +1176,9 @@ fn sauver_agent(a: &Value, ctx: &Contexte) -> Result<String, String> {
         "couleur": couleur.map(String::from).or(e_couleur).unwrap_or("violet".into()),
         "profil": profil.map(String::from).or(e_profil).unwrap_or_default(),
     });
+    if let Some(t) = template {
+        saisie["template"] = t.id.into();
+    }
     if let Some(e) = &existant {
         saisie["dossier"] = e.dossier.clone().into();
         saisie["declencheurs"] = serde_json::to_value(&e.declencheurs).unwrap_or_default();
@@ -1504,6 +1545,7 @@ mod tests {
                 "lsp_format",
                 "lsp_code_actions",
                 "list_agents",
+                "list_agent_templates",
                 "save_agent",
                 "subagent",
                 "run_workflow",
@@ -1544,6 +1586,16 @@ mod tests {
         );
         assert_eq!(a("save_agent", json!({"folder": "relecteur"})), "relecteur");
         assert_eq!(a("list_agents", json!({})), "");
+        // REQ254_AC7
+        assert_eq!(a("save_agent", json!({"template": "juriste"})), "juriste");
+        assert_eq!(
+            a(
+                "save_agent",
+                json!({"template": "juriste", "name": "Conseil"})
+            ),
+            "Conseil"
+        );
+        assert_eq!(a("list_agent_templates", json!({})), "");
         assert_eq!(a("run_workflow", json!({"name": "Revue"})), "Revue");
     }
 
@@ -2899,6 +2951,116 @@ mod tests {
         assert_eq!(p["default"], true);
         assert!(p["id"].is_string());
         assert!(!r.contenu.contains("cle") && !r.contenu.contains("key"));
+    }
+
+    #[tokio::test]
+    async fn REQ254_AC2_list_agent_templates() {
+        let d = dossier("list-templates");
+        let c = ctx(&d);
+        let r = lancer_outil(&c, "list_agent_templates", json!({})).await;
+        assert!(!r.echec, "{r:?}");
+        let v: Value = serde_json::from_str(&r.contenu).unwrap();
+        let l = v["templates"].as_array().unwrap();
+        assert_eq!(l.len(), 24);
+        for (e, t) in l.iter().zip(templates::TEMPLATES) {
+            assert_eq!(
+                *e,
+                json!({"id": t.id, "name": t.nom, "category": t.categorie,
+                    "description": t.description, "avatar": t.avatar, "color": t.couleur})
+            );
+        }
+        assert!(!r
+            .contenu
+            .contains(templates::trouver("juriste").unwrap().persona));
+        assert!(!d.join(".yaide").exists());
+    }
+
+    #[tokio::test]
+    async fn REQ254_AC3_AC4_save_agent_avec_template() {
+        let d = dossier("save-template");
+        let c = ctx(&d);
+        let t = templates::trouver("juriste").unwrap();
+        let r = lancer_outil(&c, "save_agent", json!({"template": "juriste"})).await;
+        assert!(!r.echec, "{r:?}");
+        let v: Value = serde_json::from_str(&r.contenu).unwrap();
+        assert_eq!(v["folder"], "juriste");
+        let j = agent_json(&d, "juriste");
+        assert_eq!(
+            (
+                j["nom"].as_str(),
+                j["avatar"].as_str(),
+                j["couleur"].as_str()
+            ),
+            (Some(t.nom), Some(t.avatar), Some(t.couleur))
+        );
+        assert!(j.get("profil").is_none());
+        assert_eq!(md(&d, "juriste", "AGENTS.md"), t.instructions);
+        assert_eq!(md(&d, "juriste", "PERSONA.md"), t.persona);
+        let r = lancer_outil(
+            &c,
+            "save_agent",
+            json!({"template": "juriste", "name": "Conseil", "color": "gris", "persona": "persona-9"}),
+        )
+        .await;
+        assert!(!r.echec, "{r:?}");
+        let v: Value = serde_json::from_str(&r.contenu).unwrap();
+        assert_eq!(
+            (v["folder"].as_str(), v["color"].as_str()),
+            (Some("conseil"), Some("gris"))
+        );
+        let j = agent_json(&d, "conseil");
+        assert_eq!(
+            (j["nom"].as_str(), j["couleur"].as_str()),
+            (Some("Conseil"), Some("gris"))
+        );
+        assert_eq!(j["avatar"], t.avatar);
+        assert_eq!(md(&d, "conseil", "PERSONA.md"), "persona-9");
+        assert_eq!(md(&d, "conseil", "AGENTS.md"), t.instructions);
+    }
+
+    #[tokio::test]
+    async fn REQ254_AC5_refus_du_template() {
+        let d = dossier("save-template-refus");
+        let c = ctx(&d);
+        let r = lancer_outil(&c, "save_agent", json!({"template": "inconnu"})).await;
+        assert!(r.echec);
+        let ids: Vec<&str> = templates::TEMPLATES.iter().map(|t| t.id).collect();
+        assert_eq!(
+            r.contenu,
+            format!("Unknown template; allowed templates: {}.", ids.join(", "))
+        );
+        assert!(!d.join(".yaide").exists());
+        let r = lancer_outil(&c, "save_agent", json!({"name": "Un"})).await;
+        assert!(!r.echec, "{r:?}");
+        let r = lancer_outil(
+            &c,
+            "save_agent",
+            json!({"template": "juriste", "folder": "un"}),
+        )
+        .await;
+        assert!(r.echec && r.contenu.contains("not with folder"), "{r:?}");
+        let r = lancer_outil(
+            &c,
+            "save_agent",
+            json!({"template": "juriste", "name": "UN"}),
+        )
+        .await;
+        assert!(r.echec, "{r:?}");
+        assert_eq!(
+            r.contenu,
+            "The name is empty or already used by another agent."
+        );
+        let r = lancer_outil(&c, "save_agent", json!({"template": "juriste"})).await;
+        assert!(!r.echec, "{r:?}");
+        let r = lancer_outil(&c, "save_agent", json!({"template": "juriste"})).await;
+        assert!(r.echec, "{r:?}");
+        assert_eq!(
+            r.contenu,
+            "The name is empty or already used by another agent."
+        );
+        assert!(!d.join(".yaide/agents/juriste-2").exists());
+        let dossiers: Vec<_> = fs::read_dir(d.join(".yaide/agents")).unwrap().collect();
+        assert_eq!(dossiers.len(), 2);
     }
 
     #[tokio::test]

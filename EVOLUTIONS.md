@@ -138,3 +138,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-615 : Le README présente Yaide autrement : ce qu'il permet d'écrire, d'exécuter et de déléguer.
 - T-616 : Le dialogue « À propos de Yaide » présente Yaide avec la phrase du README.
 - T-617 : Le guide utilisateur présente Yaide comme l'IDE de l'ère des agents, dès son premier chapitre.
+- T-622 : Créez un agent à partir de l'un des 24 templates de Yaide, depuis la fiche « Nouvel agent » ou en le demandant à l'agent.

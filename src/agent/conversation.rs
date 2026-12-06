@@ -2707,6 +2707,7 @@ mod tests {
             assert_eq!(noms, attendus, "requête {i}");
             for n in [
                 "list_agents",
+                "list_agent_templates",
                 "save_agent",
                 "get_config",
                 "save_provider",
@@ -2726,6 +2727,9 @@ mod tests {
                     .as_object()
                     .unwrap();
                 assert!(!props.contains_key("key") && !props.contains_key("api_key"));
+                if n == "save_agent" {
+                    assert_eq!(props["template"]["type"], "string", "requête {i}");
+                }
             }
         }
     }
@@ -2977,7 +2981,7 @@ mod tests {
                     .to_string()
             };
             assert_eq!(desc("subagent"), "Run a temporary subagent. Use it when the user asks to launch, invoke or delegate work to subagents. It starts with an empty context, works alone on the prompt with the same tools as you (except subagent) and returns its final answer. Everything it needs must be in the prompt. Nothing is saved: a subagent is not a custom agent.");
-            assert_eq!(desc("save_agent"), "Create a custom agent (without folder; name is required) or modify the agent of folder (an omitted argument keeps its value). persona and instructions replace the whole persona and instructions files. Custom agents are permanent: they are saved in the project and listed in the Agents panel. Use this tool only when the user explicitly asks to create or modify a custom agent, never to run a subagent or a task: use subagent for that.");
+            assert_eq!(desc("save_agent"), "Create a custom agent (without folder; name is required unless template is given) or modify the agent of folder (an omitted argument keeps its value). With template (creation only, an id given by list_agent_templates), the agent takes the name, avatar, color, persona and instructions of the template, and each other argument given replaces them. persona and instructions replace the whole persona and instructions files. Custom agents are permanent: they are saved in the project and listed in the Agents panel. Use this tool only when the user explicitly asks to create or modify a custom agent, never to run a subagent or a task: use subagent for that.");
         }
     }
 

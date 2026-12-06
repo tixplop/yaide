@@ -405,6 +405,13 @@ fn REQ189_AC5_liste_des_outils_identique_a_celle_d_une_conversation() {
         .iter()
         .any(|n| n.starts_with("mcp__") || n.starts_with("knowledge")));
     comparer(&conversation(&s, &profil, &recues), &outils);
+    // REQ254_AC1 : outils des templates dans `tools/list`
+    assert!(noms.contains(&"list_agent_templates"));
+    let save = outils.iter().find(|t| t["name"] == "save_agent").unwrap();
+    assert_eq!(
+        save["inputSchema"]["properties"]["template"]["type"],
+        "string"
+    );
 
     std::fs::write(s.projet.join("doc.md"), "du texte").unwrap();
     let (code, _) = s.appel(
@@ -470,6 +477,17 @@ fn REQ189_AC6_appels_d_outils_comme_pour_un_agent() {
     assert!(s.projet.join(".yaide/agents").is_dir());
     let (erreur, texte) = c.appeler("list_agents", json!({}));
     assert!(!erreur && texte.contains("Relecteur"), "{texte}");
+    // REQ254_AC6 : templates listés, agent créé d'après `devops`
+    let (erreur, texte) = c.appeler("list_agent_templates", json!({}));
+    assert!(!erreur && texte.contains("\"id\":\"devops\""), "{texte}");
+    let (erreur, texte) = c.appeler("save_agent", json!({"template": "devops"}));
+    assert!(!erreur, "{texte}");
+    assert!(s.projet.join(".yaide/agents/devops/AGENTS.md").is_file());
+    let (erreur, texte) = c.appeler("list_agents", json!({}));
+    assert!(
+        !erreur && texte.contains("\"folder\":\"devops\""),
+        "{texte}"
+    );
     let (erreur, texte) = c.appeler("get_config", json!({}));
     assert!(!erreur, "{texte}");
     assert!(!texte.contains("sk-secret-123"));
