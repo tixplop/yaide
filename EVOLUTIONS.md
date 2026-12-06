@@ -137,3 +137,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-614 : Un clic sur le symbole yaide, en haut à gauche, ouvre « À propos de Yaide », et ce symbole prend la couleur de l'onglet.
 - T-615 : Le README présente Yaide autrement : ce qu'il permet d'écrire, d'exécuter et de déléguer.
 - T-616 : Le dialogue « À propos de Yaide » présente Yaide avec la phrase du README.
+- T-617 : Le guide utilisateur présente Yaide comme l'IDE de l'ère des agents, dès son premier chapitre.

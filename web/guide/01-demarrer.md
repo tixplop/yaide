@@ -1,6 +1,6 @@
 # Démarrer et se connecter
 
-Yaide est un éditeur, un shell et un suivi git dans votre navigateur, servis par un seul programme. Pour commencer, définissez votre mot de passe, lancez Yaide et connectez-vous ; vous verrez aussi comment vous déconnecter, l'arrêter et le mettre à jour.
+Yaide est l'IDE de l'ère des agents : specs, agents, workflows et code réunis dans un même espace de travail. Un seul binaire Rust, lancé sur votre projet sous Linux ou WSL, et tout s'ouvre dans votre navigateur. Ce chapitre vous apprend à définir votre mot de passe, lancer Yaide et vous connecter, puis à vous déconnecter, l'arrêter et le mettre à jour.
 
 ## Définir le mot de passe
 

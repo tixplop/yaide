@@ -108,3 +108,9 @@ test("REQ217_AC11_le_chapitre_de_l_intelligence_de_code_cite_les_serveurs_les_co
   expect(images(texte).map((i) => i.chemin)).toEqual(["code-survol", "code-problemes", "code-completion", "code-renommer", "code-menu", "raccourcis-clavier"].map((n) => `images/${n}.png`));
   expect(texte.trimEnd().split("\n").at(-1)).toBe("Les agents se servent aussi des serveurs de langage : voir le chapitre « L'agent de Yaide ».");
 });
+
+test("REQ217_AC13_l_accroche_du_premier_chapitre_presente_l_ide_de_l_ere_des_agents", () => {
+  const paragraphe = lire("01-demarrer.md").split("\n").slice(1).join("\n").trim().split(/\n\s*\n/)[0];
+  for (const mot of ["l'IDE de l'ère des agents", "specs, agents, workflows et code", "un seul binaire Rust", "Linux ou WSL", "navigateur"]) expect(paragraphe.toLowerCase(), mot).toContain(mot.toLowerCase());
+  for (const f of readdirSync("web/guide").filter((n) => n.endsWith(".md"))) expect(lire(f), f).not.toContain("un éditeur, un shell et un suivi git");
+});
