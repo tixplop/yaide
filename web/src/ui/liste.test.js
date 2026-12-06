@@ -2200,3 +2200,21 @@ test("REQ253_AC9_ligne_de_template_style_et_contrastes", async () => {
   for (const r of rapports([["ink", "bg-300"], ["ink", "bg-400"], ["ink", "list-focus"], ["ink-muted", "bg-300"], ["ink-muted", "bg-400"], ["ink-muted", "list-focus"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(4.5);
   for (const r of rapports([["accent-fg", "list-focus"], ["line-strong", "bg-300"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(3);
 });
+
+test("REQ258_AC10_AC11_fin_dernier_title_et_styles", () => {
+  const champ = document.createElement("input");
+  document.body.append(champ);
+  const l = liste({ lignes: [{ id: "a", libelle: "/audit", dossier: "Audite le code", fin: "Relecteur" }, { id: "b", libelle: "/mon", fin: "Testeur" }, { id: "c", libelle: "/cmd", dossier: "Une commande" }], pilotage: "champ", champ, flottante: true, nom: "Skills" });
+  const [a, b, c] = items(l);
+  expect([...a.children].map((x) => x.className.split(" ")[0])).toEqual(["liste-libelle", "liste-parent", "liste-fin"]);
+  expect(a.lastElementChild.textContent).toBe("Relecteur");
+  expect(a.title).toBe("/audit — Audite le code — Relecteur");
+  expect(b.title).toBe("/mon — Testeur");
+  expect(c.title).toBe("/cmd");
+  expect(c.querySelector(".liste-fin")).toBeNull();
+  const r = regle(".ya-flottante .liste-fin");
+  expect(r).toContain("max-width: 30%");
+  expect(r).toContain("text-overflow: ellipsis");
+  expect(r).toContain("margin-left: auto");
+  expect(regle(".ya-flottante .liste-parent")).toContain("flex: 1 1 0");
+});

@@ -356,6 +356,14 @@ export async function listerChemins() {
   return erreurServeur(r);
 }
 
+/** Skills des agents `dossiers` (REQ-258) : `[{ agent, nom, skill, description }]` (description `null` si elle manque), ou `{ coupure: true }`. */
+export async function skillsAgents(dossiers) {
+  const r = await appeler(`/api/agent/skills?agents=${q(dossiers.join(","))}`);
+  if (!r) return { coupure: true };
+  if (r.ok) return r.json();
+  return erreurServeur(r);
+}
+
 /** Journal des tours déclenchés (REQ-173) : `{ numero, entrees: [{ numero, agent, sorte, evenement, phrase? }] }`, ou null. Sans `depuis`, aucune entrée. */
 export async function declenchements(depuis) {
   const r = await appeler(depuis === undefined ? "/api/agent/declenchements" : `/api/agent/declenchements?depuis=${depuis}`);

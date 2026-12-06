@@ -717,7 +717,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
     e.id = `liste-${n}-${elements.size}`;
     e.className = "liste-ligne";
     e.setAttribute("role", arbre ? "treeitem" : "option");
-    if (!template) e.title = l.infoBulle ?? l.libelle;
+    if (!template) e.title = l.infoBulle ?? (flottante && l.fin ? [l.libelle, l.dossier, l.fin].filter(Boolean).join(" — ") : l.libelle);
     e.style.setProperty("--niveau", String(l.niveau ?? 0));
     if (l.policeCode) e.classList.add("liste-code");
     const etats = [];
@@ -825,6 +825,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
       const f = document.createElement("span");
       f.className = "liste-fin ya-fin";
       f.textContent = l.fin;
+      if (flottante) f.title = l.fin;
       e.append(f);
     }
     if (l.statut) {

@@ -1057,6 +1057,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-flottante .liste-icone svg { width: 15px; height: 15px; }
 .ya-flottante .liste-libelle { flex: 0 1 auto; min-width: 0; }
 .ya-flottante .liste-decrite .liste-libelle { max-width: 50%; }
+.ya-flottante .liste-fin { flex: 0 1 auto; max-width: 30%; min-width: 0; margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/16px var(--font-sans); color: var(--ink-muted); }
 .ya-flottante .liste-parent { flex: 1 1 0; min-width: 0; margin-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/16px var(--font-sans); color: var(--ink-muted); }
 .ya-liste-message { box-sizing: border-box; height: 24px; padding: 0 var(--space-2); font-size: 13px; line-height: 24px; color: var(--ink-muted); white-space: nowrap; }
 
