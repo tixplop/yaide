@@ -1679,3 +1679,7 @@ body { margin: 0; }
   .ya-activity .onglet[aria-selected="true"] { box-shadow: none; border-left: var(--trait-fort) solid Highlight; padding-right: var(--trait-fort); }
   .cadre-rail-droit .ya-icon-btn[data-actif] { box-shadow: none; border-right: var(--trait-fort) solid Highlight; padding-left: var(--trait-fort); }
 }
+/* Dessin d'un kanban dans un document (C-020, REQ-261) : tout le tableau, sans défilement ni rangée collée. */
+.ya-kanban-image { height: auto; overflow: visible; }
+.ya-kanban-image .ya-kanban-bloc-tete { position: static; box-shadow: none; }
+.ya-kanban-image .ya-kanban-bande h3 { position: static; }

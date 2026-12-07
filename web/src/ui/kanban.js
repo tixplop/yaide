@@ -27,24 +27,30 @@ function element(balise, classe, texte) {
 }
 
 // Un nom qui peut être vide : « Sans nom » en `--ink-muted`, le nom entier en `title`.
-function texteNom(e, nom, majuscule = false) {
+function texteNom(e, nom, majuscule = false, sansTitre = false) {
   const texte = majuscule ? nomAffiche(nom) : nom;
   e.textContent = affiche(texte);
   e.classList.toggle("ya-kanban-sans-nom", nom === "");
-  if (nom) e.title = texte;
+  if (nom && !sansTitre) e.title = texte;
   else e.removeAttribute("title");
 }
 
-/** `kanban({ nom, document, mode, surChangement, surCarte, surSupprimer })` → `<section>`. */
-export function kanban({ nom, document: doc, mode, surChangement, surCarte, surSupprimer }) {
+/**
+ * `kanban({ nom, document, mode, surChangement, surCarte, surSupprimer, lectureSeule })` → `<section>`.
+ * `lectureSeule` (REQ-261, dessin d'un kanban dans un document) : mode Utilisation sans « Ajouter une carte », aide, focus,
+ * `title`, glisser ni description cachée ; la section prend la classe `ya-kanban-image` (pas de défilement).
+ */
+export function kanban({ nom, document: doc, mode, surChangement, surCarte, surSupprimer, lectureSeule = false }) {
   if (!nom) throw new Error("kanban : nom requis");
-  if (typeof surChangement !== "function") throw new Error("kanban : surChangement requis");
-  if (typeof surCarte !== "function") throw new Error("kanban : surCarte requis");
+  if (!lectureSeule && typeof surChangement !== "function") throw new Error("kanban : surChangement requis");
+  if (!lectureSeule && typeof surCarte !== "function") throw new Error("kanban : surCarte requis");
+  if (lectureSeule && mode !== "utilisation") throw new Error("kanban : la lecture seule est en mode utilisation");
   if (!["edition", "utilisation"].includes(mode)) throw new Error(`kanban : mode inconnu « ${mode} »`);
   const n = ++compteur;
   const section = element("section", "ya-kanban");
   section.setAttribute("aria-label", `Kanban ${nom}`);
-  section.tabIndex = -1;
+  if (lectureSeule) section.classList.add("ya-kanban-image");
+  else section.tabIndex = -1;
   let etiquettes = [];
   let entree = null;
   let glisse = null; // id de la carte en cours de glisser
@@ -125,8 +131,8 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
   function enTete(col, i) {
     if (!edition()) {
       const h = element("h3", "ya-kanban-tete");
-      texteNom(h, col.name, true);
-      etiquettes.push(() => texteNom(h, nomDe(col.id), true));
+      texteNom(h, col.name, true, lectureSeule);
+      etiquettes.push(() => texteNom(h, nomDe(col.id), true, lectureSeule));
       return h;
     }
     const t = element("div", "ya-kanban-tete");
@@ -191,15 +197,16 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
 
   function carte(c) {
     const li = element("li");
-    const b = element("button", "ya-kanban-carte");
-    b.type = "button";
+    const b = element(lectureSeule ? "div" : "button", "ya-kanban-carte");
+    if (!lectureSeule) b.type = "button";
     b.dataset.cle = `carte-${c.id}`;
     const t = element("span", "ya-kanban-carte-nom");
-    texteNom(t, c.name);
-    if (c.name) b.title = c.name;
+    texteNom(t, c.name, false, lectureSeule);
+    if (c.name && !lectureSeule) b.title = c.name;
     b.append(t);
     const decrit = [];
     const decrire = (cle, texte) => {
+      if (lectureSeule) return;
       const d = element("span", "masque", texte);
       d.id = `kanban-${n}-${c.id}-${cle}`;
       decrit.push(d.id);
@@ -208,7 +215,7 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     const ident = identifiant(doc.numbering, c.number);
     if (ident !== null) {
       const e = element("span", "ya-kanban-identifiant", ident);
-      e.title = ident;
+      if (!lectureSeule) e.title = ident;
       e.setAttribute("aria-hidden", "true");
       b.prepend(e);
       decrire("identifiant", `Identifiant : ${ident}`);
@@ -234,6 +241,10 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
         bas.append(x);
       }
       b.append(bas);
+    }
+    if (lectureSeule) {
+      li.prepend(b);
+      return li;
     }
     if (edition()) {
       // Édition : la carte garde son aspect mais n'est ni un arrêt de Tab, ni ouvrable, ni déplaçable.
@@ -332,7 +343,7 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
       ul.append(li);
     }
     g.append(ul);
-    if (!edition()) {
+    if (!edition() && !lectureSeule) {
       const a = bouton({ libelle: "Ajouter une carte", icone: "plus", variante: "discret", zone: true, nomAccessible: "Ajouter une carte" });
       etiquettes.push(() => a.setAttribute("aria-label", `Ajouter une carte dans ${nomCase(col.id, lane?.id)}`));
       a.addEventListener("click", () => surCarte({ column: col.id, lane: lane?.id }, nomCase(col.id, lane?.id)));
@@ -362,8 +373,8 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     if (edition()) b.append(champNom(lane.id, `Nom de la swimlane ${i + 1}`, "ya-kanban-nom-bande"), boutonSupprimer("swimlane", lane.id));
     else {
       const h = element("h3");
-      texteNom(h, lane.name);
-      etiquettes.push(() => texteNom(h, nomDe(lane.id)));
+      texteNom(h, lane.name, false, lectureSeule);
+      etiquettes.push(() => texteNom(h, nomDe(lane.id), false, lectureSeule));
       b.append(h);
     }
     return b;
@@ -454,7 +465,7 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
       section.append(indication({ texte: "Aucune colonne. Passez en mode Édition pour en créer.", centre: true }));
     } else section.append(grille());
     if (edition()) section.append(ajoutSwimlane());
-    else if (doc.columns.length > 0) {
+    else if (doc.columns.length > 0 && !lectureSeule) {
       const aide = element("span", "masque", AIDE_CARTE);
       aide.id = `kanban-${n}-aide`;
       statut.textContent = annonce;
