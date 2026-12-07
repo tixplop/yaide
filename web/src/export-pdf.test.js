@@ -119,7 +119,7 @@ function png(l, h) {
   return { png: "data:image/png;base64," + octets.toString("base64"), largeur: l, hauteur: h };
 }
 
-const md = (texte, options = {}) => definitionMarkdown(texte, "notes.md", { couleurs: { ...COULEURS, ...options.couleurs }, images: options.images });
+const md = (texte, options = {}) => definitionMarkdown(texte, "notes.md", { couleurs: { ...COULEURS, ...options.couleurs }, images: options.images, mise: options.mise });
 
 const hex = (v) => "#" + [0, 1, 2].map((i) => Math.round(Number(v.split(" ")[i]) * 255).toString(16).padStart(2, "0")).join("");
 
@@ -317,4 +317,48 @@ test("REQ177_elements_listes_cases_citation_tableau_code_separateur", async () =
   expect([code.font, code.fontSize, code.background]).toEqual(["JetBrainsMono", 9.75, "#f0f0f3"]);
   const pdf = await produire(def);
   expect(nbPages(pdf)).toBe(1);
+});
+
+test("REQ177_AC16_format_orientation_et_marges_choisis_decoupe_et_images_suivent", async () => {
+  const mm = (n) => (n * 72) / 25.4;
+  const defaut = md("x");
+  expect([defaut.pageSize, defaut.pageOrientation, defaut.pageMargins]).toEqual(["A4", "portrait", [mm(20), mm(20), mm(20), mm(20)]]);
+
+  const lettre = await produire(md("Bonjour", { mise: { format: "lettre", orientation: "portrait", marges: "normales" } }));
+  expect(lettre).toMatch(/\/MediaBox \[0 0 612 792\]/);
+  const paysage = await produire(md("Bonjour", { mise: { format: "a4", orientation: "paysage", marges: "normales" } }));
+  expect(paysage).toMatch(/\/MediaBox \[0 0 841\.89 595\.28\]/);
+
+  for (const [marges, n] of [["etroites", 10], ["larges", 30]]) {
+    const def = md("Bonjour", { mise: { marges } });
+    expect(def.pageMargins).toEqual([mm(n), mm(n), mm(n), mm(n)]);
+    const [page] = lirePdf(await produire(def));
+    expect(Math.min(...page.texte.map((t) => t.x))).toBeCloseTo(mm(n), 3);
+  }
+
+  // A4 paysage, marges normales : colonne de 257 mm ; l'image large y est réduite, proportions gardées.
+  const large = md("![[l.png]]", { images: { "l.png": png(1500, 150) }, mise: { orientation: "paysage" } });
+  expect(large.content[0].width).toBeCloseTo(mm(257), 2);
+  expect(large.content[0].height).toBeCloseTo(mm(257) / 10, 2);
+  // Lettre US portrait : colonne de 175,9 mm.
+  expect(md("![[l.png]]", { images: { "l.png": png(1500, 150) }, mise: { format: "lettre" } }).content[0].width).toBeCloseTo(612 - 2 * mm(20), 2);
+  // Image haute : réduite à la hauteur de la page paysage (595,28 - 2 marges).
+  const haute = md("![[h.png]]", { images: { "h.png": png(100, 1500) }, mise: { orientation: "paysage" } });
+  expect(haute.content[0].height).toBeCloseTo(595.28 - 2 * mm(20), 2);
+
+  // Lettre US paysage : le titre ne finit jamais une page, l'image reste entière.
+  const mise = { format: "lettre", orientation: "paysage", marges: "normales" };
+  const para = (n) => Array.from({ length: n }, (_, i) => `Ligne ${i}.`).join("\n\n");
+  let titreEnPage2 = false;
+  for (let n = 17; n <= 22; n++) {
+    const pages = lirePdf(await produire(md(`${para(n)}\n\n# Titre\n\nSuite du texte.`, { mise })));
+    for (const [i, p] of pages.entries()) {
+      const bas = p.texte.reduce((a, b) => (b.y < a.y ? b : a));
+      expect(bas.taille === 15 && bas.police === "Helvetica-Bold", `n=${n} page ${i + 1} finit par un titre`).toBe(false);
+    }
+    if (pages[1]?.texte.some((t) => t.texte.trim() === "Titre")) titreEnPage2 = true;
+  }
+  expect(titreEnPage2).toBe(true);
+  const avecImage = lirePdf(await produire(md(`${para(17)}\n\n![[g.png]]`, { images: { "g.png": png(300, 400) }, mise })));
+  expect(avecImage.map((p) => p.images)).toEqual([0, 1]);
 });

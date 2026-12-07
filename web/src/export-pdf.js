@@ -98,8 +98,8 @@ export function definitionTexte(texte, nom, encre) {
 // Markdown : les jetons de l'aperçu, traduits en éléments `pdfmake` (C-008 « Document PDF »).
 
 const PX = 0.75; // 1 px de l'aperçu = 0,75 pt
-const COLONNE = 170 * MM;
-const HAUTEUR_PAGE = (297 - 40) * MM;
+const FORMATS = { a4: { nom: "A4", largeur: 210 * MM, hauteur: 297 * MM }, lettre: { nom: "LETTER", largeur: 612, hauteur: 792 } };
+const MARGES = { etroites: 10 * MM, normales: 20 * MM, larges: 30 * MM };
 const FH = 0.925; // hauteur de ligne d'Helvetica pour pdfmake (ascendante + descendante), par point de corps
 const FM = 1.32; // idem JetBrains Mono
 const TEXTE = 10.5;
@@ -135,7 +135,12 @@ function fermeture(jetons, i) {
  * `images` : `{ [nom]: { png, largeur, hauteur } }`, `png` en URL `data:image/png;base64,…`, taille en px. Clé : le nom écrit dans
  * `![[nom]]`, ou le texte du bloc mermaid tel que l'aperçu le dessine. Une clé absente : la balise ou le bloc reste du texte.
  */
-export function definitionMarkdown(texte, nom, { couleurs, images = {} }) {
+export function definitionMarkdown(texte, nom, { couleurs, images = {}, mise = {} }) {
+  const format = FORMATS[mise.format] ?? FORMATS.a4;
+  const paysage = mise.orientation === "paysage";
+  const margePage = MARGES[mise.marges] ?? MARGES.normales;
+  const colonne = (paysage ? format.hauteur : format.largeur) - 2 * margePage;
+  const hauteurPage = (paysage ? format.largeur : format.hauteur) - 2 * margePage;
   const { ink, info, apercuFond, apercuEntete, apercuPage, lineStrong } = couleurs;
   const reglees = couleurs.reglees ?? {};
   const msgInfo = melangeSurBlanc(info, PART_MSG_INFO); // `--msg-info` posé sur `--apercu-page` (blanc)
@@ -216,7 +221,7 @@ export function definitionMarkdown(texte, nom, { couleurs, images = {} }) {
 
   const imageNoeud = (cle, largeur, marge) => {
     const { png, largeur: w, hauteur: h } = images[cle];
-    const k = Math.min(1, largeur / (w * PX), HAUTEUR_PAGE / (h * PX));
+    const k = Math.min(1, largeur / (w * PX), hauteurPage / (h * PX));
     return { image: png, width: w * PX * k, height: h * PX * k, unbreakable: true, margin: [0, 0, 0, marge] };
   };
 
@@ -422,14 +427,14 @@ export function definitionMarkdown(texte, nom, { couleurs, images = {} }) {
   }
 
   const jetons = jetonsMarkdown(texte);
-  const contenu = blocs(jetons, 0, jetons.length, { couleur: couleurDe("texte", "couleur", ink), largeur: COLONNE, marge: ESPACE, images: true });
+  const contenu = blocs(jetons, 0, jetons.length, { couleur: couleurDe("texte", "couleur", ink), largeur: colonne, marge: ESPACE, images: true });
   sansMarge(contenu);
   return {
     info: { title: nom },
     compress: false,
-    pageSize: "A4",
-    pageOrientation: "portrait",
-    pageMargins: [20 * MM, 20 * MM, 20 * MM, 20 * MM],
+    pageSize: format.nom,
+    pageOrientation: paysage ? "landscape" : "portrait",
+    pageMargins: [margePage, margePage, margePage, margePage],
     defaultStyle: { font: POLICE_TEXTE, fontSize: TEXTE, lineHeight: hauteur(15, TEXTE, FH), color: couleurDe("texte", "couleur", ink) },
     // Un titre ne finit jamais une page : s'il est le dernier de la sienne et que la suite est sur la suivante, il passe avec elle.
     pageBreakBefore: (courant, { getFollowingNodesOnPage, getNodesOnNextPage }) =>
