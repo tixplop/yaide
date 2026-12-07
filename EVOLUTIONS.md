@@ -142,3 +142,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-626 : Chaque agent a ses propres skills, qu'il crée et améliore lui-même, et vous pouvez supprimer des agents en les cochant dans « Agents ».
 - T-627 : Les sessions Claude et opencode ouvertes dans Yaide ont d'emblée les outils de Yaide, par son serveur MCP.
 - T-631 : Dans une conversation avec vos agents, tapez « / » pour invoquer l'un de leurs skills.
+- T-633 : « Router les liens » et « Réorganiser les boîtes » gardent le tracé de chaque lien, droit, coudé ou courbe, sauf s'il faut contourner une boîte.

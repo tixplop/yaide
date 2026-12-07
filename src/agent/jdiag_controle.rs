@@ -122,25 +122,114 @@ pub(crate) enum Relation {
     Croise,
 }
 
-pub(crate) fn relation(a: &[Point], b: &[Point]) -> Option<Relation> {
-    let (sa, sb) = (segments(a), segments(b));
-    let mut total = 0.0;
-    for x in &sa {
-        for y in &sb {
-            total += commun(*x, *y);
+/// Un tracé découpé en morceaux de 16 segments, chacun avec son rectangle englobant (x min, y min, x max, y max).
+struct Morceaux {
+    segments: Vec<(Point, Point)>,
+    rects: Vec<[f64; 4]>,
+    boites: Vec<(usize, [f64; 4])>,
+}
+
+fn proche(r: [f64; 4], s: [f64; 4], marge: f64) -> bool {
+    r[0] <= s[2] + marge && s[0] <= r[2] + marge && r[1] <= s[3] + marge && s[1] <= r[3] + marge
+}
+
+impl Morceaux {
+    fn new(p: &[Point]) -> Morceaux {
+        let segments = segments(p);
+        let rects: Vec<[f64; 4]> = segments
+            .iter()
+            .map(|s| {
+                [
+                    s.0 .0.min(s.1 .0),
+                    s.0 .1.min(s.1 .1),
+                    s.0 .0.max(s.1 .0),
+                    s.0 .1.max(s.1 .1),
+                ]
+            })
+            .collect();
+        let boites = (0..segments.len())
+            .step_by(16)
+            .map(|debut| {
+                let mut r = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+                for q in &rects[debut..(debut + 16).min(rects.len())] {
+                    r = [
+                        r[0].min(q[0]),
+                        r[1].min(q[1]),
+                        r[2].max(q[2]),
+                        r[3].max(q[3]),
+                    ];
+                }
+                (debut, r)
+            })
+            .collect();
+        Morceaux {
+            segments,
+            rects,
+            boites,
         }
     }
+
+    fn fin(&self, debut: usize) -> usize {
+        (debut + 16).min(self.segments.len())
+    }
+
+    /// Appelle `f(x, y)` pour les couples (segment `x` de `self`, segment `y` de `autre`) qui peuvent être à `marge`
+    /// ou moins l'un de l'autre (tous les autres en sont éloignés), `x` d'abord puis `y`, dans l'ordre des tracés ;
+    /// s'arrête et rend `true` dès que `f` rend `true`.
+    fn parcourir(
+        &self,
+        autre: &Morceaux,
+        marge: f64,
+        mut f: impl FnMut(&(Point, Point), &(Point, Point)) -> bool,
+    ) -> bool {
+        for (debut, r) in &self.boites {
+            let proches: Vec<usize> = autre
+                .boites
+                .iter()
+                .filter(|(_, s)| proche(*r, *s, marge))
+                .map(|(d, _)| *d)
+                .collect();
+            for i in *debut..self.fin(*debut) {
+                for d in &proches {
+                    for j in *d..autre.fin(*d) {
+                        if proche(self.rects[i], autre.rects[j], marge)
+                            && f(&self.segments[i], &autre.segments[j])
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
+pub(crate) fn relation(a: &[Point], b: &[Point]) -> Option<Relation> {
+    relation_morceaux(a, b, &Morceaux::new(a), &Morceaux::new(b))
+}
+
+fn relation_morceaux(a: &[Point], b: &[Point], ma: &Morceaux, mb: &Morceaux) -> Option<Relation> {
+    let mut total = 0.0;
+    ma.parcourir(mb, 0.05, |x, y| {
+        total += commun(*x, *y);
+        false
+    });
     if total > 2.0 {
         return Some(Relation::Superpose(total));
     }
-    for x in &sa {
-        for y in &sb {
-            if croise_hors_bouts(*x, *y, a, b).is_some() {
-                return Some(Relation::Croise);
-            }
-        }
+    let croise = ma.parcourir(mb, 0.05, |x, y| croise_hors_bouts(*x, *y, a, b).is_some());
+    croise.then_some(Relation::Croise)
+}
+
+/// Défauts de deux tracés (`a` avant `b` dans la liste) : (traits superposés, liens trop près, croisements).
+pub(crate) fn defauts_paire(a: &[Point], b: &[Point]) -> (usize, usize, usize) {
+    let (ma, mb) = (Morceaux::new(a), Morceaux::new(b));
+    match relation_morceaux(a, b, &ma, &mb) {
+        Some(Relation::Superpose(_)) => (1, 0, 0),
+        Some(Relation::Croise) => (0, usize::from(liens_proches(&ma, &mb)), 1),
+        None => (0, usize::from(liens_proches(&ma, &mb)), 0),
     }
-    None
 }
 
 /// Point où les segments `x` (de `a`) et `y` (de `b`) se coupent, hors des 2 px des bouts des deux tracés.
@@ -336,24 +425,22 @@ pub(crate) fn lien_trop_pres_boite(
 
 /// Deux tracés ont-ils des segments parallèles à moins de `MARGE_BOITE` (et à plus de 0,02 px) l'un de
 /// l'autre, sur plus de 2 px de longueur commune projetée ?
-pub(crate) fn liens_proches(a: &[Point], b: &[Point]) -> bool {
+fn liens_proches(a: &Morceaux, b: &Morceaux) -> bool {
     let mut total = 0.0;
-    for x in a.windows(2) {
-        let d = (x[1].0 - x[0].0, x[1].1 - x[0].1);
-        for y in b.windows(2) {
-            let e = (y[1].0 - y[0].0, y[1].1 - y[0].1);
-            let croix = d.0 * e.1 - d.1 * e.0;
-            if croix * croix > 1e-12 * (d.0 * d.0 + d.1 * d.1) * (e.0 * e.0 + e.1 * e.1) {
-                continue;
-            }
-            if let Some((pres, loin, debut, fin)) = rapport((x[0], x[1]), (y[0], y[1]), MARGE_BOITE)
-            {
-                if loin - pres < 1e-6 && pres > 0.02 && pres < MARGE_BOITE {
-                    total += (fin - debut).max(0.0);
-                }
+    a.parcourir(b, MARGE_BOITE + 0.5, |x, y| {
+        let d = (x.1 .0 - x.0 .0, x.1 .1 - x.0 .1);
+        let e = (y.1 .0 - y.0 .0, y.1 .1 - y.0 .1);
+        let croix = d.0 * e.1 - d.1 * e.0;
+        if croix * croix > 1e-12 * (d.0 * d.0 + d.1 * d.1) * (e.0 * e.0 + e.1 * e.1) {
+            return false;
+        }
+        if let Some((pres, loin, debut, fin)) = rapport(*x, *y, MARGE_BOITE) {
+            if loin - pres < 1e-6 && pres > 0.02 && pres < MARGE_BOITE {
+                total += (fin - debut).max(0.0);
             }
         }
-    }
+        false
+    });
     total > 2.0
 }
 
