@@ -259,6 +259,8 @@ export const gardeContient = (page, texte, cle = "onglets") => expect.poll(() =>
 
 /** Glisser-déposer à la souris : presser sur `source`, puis `survoler` une cible ; `lacher` relâche. Le point `bas` d'un élément est son bord inférieur moins quelques pixels. */
 export async function saisir(page, source) {
+  // Un onglet peut être remonté juste après l'ouverture d'un fichier : on attend qu'il soit affiché.
+  await expect(source).toBeVisible();
   const b = await source.boundingBox();
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await page.mouse.down();
