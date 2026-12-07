@@ -140,6 +140,8 @@ pub struct Interface {
     pub fonctions: Vec<(&'static str, bool)>,
     /// Clé `couleur` (REQ-250), gardée telle quelle et non vérifiée : l'agent ne la lit ni ne la règle.
     pub couleur: Option<Value>,
+    /// Clé `mcpYaide` (REQ-257) : branche Claude et opencode lancés par Yaide sur son serveur MCP.
+    pub mcp_yaide: Option<bool>,
 }
 
 pub fn chemin_interface(projet: &Path) -> PathBuf {
@@ -177,7 +179,7 @@ pub fn lire_interface(projet: &Path) -> Result<Interface, String> {
     let o = brut.as_object().ok_or("the content is not an object")?;
     if let Some(k) = o
         .keys()
-        .find(|k| !["replis", "fonctions", "couleur"].contains(&k.as_str()))
+        .find(|k| !["replis", "fonctions", "couleur", "mcpYaide"].contains(&k.as_str()))
     {
         return Err(format!("unknown key {k}"));
     }
@@ -185,7 +187,17 @@ pub fn lire_interface(projet: &Path) -> Result<Interface, String> {
         replis: section(o.get("replis"), &REPLIS)?,
         fonctions: section(o.get("fonctions"), &FONCTIONS)?,
         couleur: o.get("couleur").cloned(),
+        mcp_yaide: match o.get("mcpYaide") {
+            None => None,
+            Some(v) => Some(v.as_bool().ok_or("mcpYaide is not true or false")?),
+        },
     })
+}
+
+/// Le branchement sur le serveur MCP est voulu : `"mcpYaide": true`, fichier lisible (REQ-257).
+/// Relu à chaque lancement.
+pub fn mcp_yaide_actif(projet: &Path) -> bool {
+    lire_interface(projet).is_ok_and(|i| i.mcp_yaide == Some(true))
 }
 
 fn en_anglais(v: &[(&str, bool)], noms: &[(&str, &str)]) -> Value {
@@ -587,6 +599,9 @@ fn sauver_interface(a: &Value, ctx: &Contexte) -> Result<String, String> {
     }
     if let Some(c) = &actuel.couleur {
         sections.push(format!("  \"couleur\": {c}"));
+    }
+    if let Some(b) = actuel.mcp_yaide {
+        sections.push(format!("  \"mcpYaide\": {b}"));
     }
     let texte = if sections.is_empty() {
         "{}\n".to_string()
@@ -1106,6 +1121,32 @@ mod tests {
         assert_eq!(
             interface(&b),
             "{\n  \"fonctions\": {\n    \"git\": false,\n    \"shells\": false\n  },\n  \"couleur\": \"#2e7d32\"\n}\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn REQ069_AC12_mcp_yaide_booleen_lisible_sinon_illisible_et_gardee_par_save_interface() {
+        let b = banc("mcp69");
+        std::fs::create_dir_all(b.projet.join(".yaide")).unwrap();
+        let chemin = b.projet.join(".yaide/interface.json");
+        assert!(!mcp_yaide_actif(&b.projet));
+        for (texte, attendu) in [
+            (r#"{"mcpYaide":true}"#, Some(true)),
+            (r#"{"mcpYaide":false}"#, Some(false)),
+        ] {
+            std::fs::write(&chemin, texte).unwrap();
+            let i = lire_interface(&b.projet).unwrap();
+            assert_eq!(i.mcp_yaide, attendu, "{texte}");
+            assert_eq!(mcp_yaide_actif(&b.projet), attendu == Some(true));
+        }
+        std::fs::write(&chemin, r#"{"mcpYaide":"oui"}"#).unwrap();
+        assert!(lire_interface(&b.projet).is_err());
+        assert!(!mcp_yaide_actif(&b.projet));
+        std::fs::write(&chemin, r#"{"mcpYaide":true}"#).unwrap();
+        ok(&b, "save_interface", json!({"features": {"git": false}})).await;
+        assert_eq!(
+            interface(&b),
+            "{\n  \"fonctions\": {\n    \"git\": false\n  },\n  \"mcpYaide\": true\n}\n"
         );
     }
 

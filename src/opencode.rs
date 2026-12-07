@@ -295,7 +295,7 @@ async fn demarrer(
         .stderr(Stdio::piped())
         .process_group(0)
         .kill_on_drop(true);
-    if let Some(adresse) = mcp {
+    if let Some(adresse) = mcp.filter(|_| crate::agent::outils_config::mcp_yaide_actif(projet)) {
         commande.env(
             "OPENCODE_CONFIG_CONTENT",
             crate::agent::serveur_mcp::configuration_opencode(adresse),

@@ -39,7 +39,7 @@ Cliquez sur l'appel pour voir ses arguments et son résultat.
 
 ## Utiliser Yaide depuis Claude Code ou opencode
 
-Les sessions Claude et opencode ouvertes dans Yaide ont déjà les outils de Yaide. Le dialogue ci-dessous sert à un Claude Code ou un opencode lancé hors de Yaide.
+Les sessions Claude et opencode ouvertes dans Yaide n'ont les outils de Yaide que si la case « Brancher Claude et opencode lancés par Yaide » est cochée, dans Configuration, section « Interface ». Le dialogue ci-dessous sert à un Claude Code ou un opencode lancé hors de Yaide.
 
 Chaque instance de Yaide sert aussi un serveur MCP pour son projet, toujours actif. Il offre les mêmes outils que ceux des agents. Tapez Ctrl+P, puis `>MCP` et choisissez « Serveur MCP de Yaide ».
 

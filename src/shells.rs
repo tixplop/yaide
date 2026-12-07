@@ -566,7 +566,11 @@ impl Registre {
             }
         };
         let mut args = vec![option.to_string(), uuid.clone()];
-        if let Some(adresse) = &self.mcp {
+        if let Some(adresse) = self
+            .mcp
+            .as_ref()
+            .filter(|_| crate::agent::outils_config::mcp_yaide_actif(projet))
+        {
             args.extend(crate::agent::serveur_mcp::arguments_claude(adresse));
         }
         let id = self.lancer(projet, &programme, Some(&uuid), &args, variables, None)?;

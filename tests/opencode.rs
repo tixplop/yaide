@@ -946,6 +946,12 @@ fn REQ186_AC4_AC9_opencode_qui_ne_demarre_pas_une_ligne_erreur_avec_la_cause() {
 #[test]
 fn REQ257_AC3_opencode_serve_recoit_la_configuration_mcp_avec_et_sans_environnement() {
     let s = lancer("mcp", &[]);
+    std::fs::create_dir_all(s.projet().join(".yaide")).unwrap();
+    std::fs::write(
+        s.projet().join(".yaide/interface.json"),
+        "{ \"mcpYaide\": true }",
+    )
+    .unwrap();
     definir_environnements(&s, &[("prod", &[("YA_ENV", "prod")])]);
     let (_, _, corps) = http(&s, "GET", "/api/serveur-mcp", "");
     let adresse = serde_json::from_str::<serde_json::Value>(&corps).unwrap()["adresse"]
@@ -966,5 +972,26 @@ fn REQ257_AC3_opencode_serve_recoit_la_configuration_mcp_avec_et_sans_environnem
             serde_json::json!({ "mcp": { "servers": { "yaide": {
                 "type": "remote", "url": adresse, "oauth": false } } } })
         );
+    }
+}
+
+#[test]
+fn REQ257_AC6_opencode_serve_sans_fichier_sans_cle_ou_illisible_n_a_pas_de_configuration_mcp() {
+    for (nom, interface) in [
+        ("mcp-sans", None),
+        ("mcp-faux", Some("{ \"mcpYaide\": false }")),
+        ("mcp-casse", Some("{ pas du json")),
+    ] {
+        let s = lancer(nom, &[]);
+        if let Some(i) = interface {
+            std::fs::create_dir_all(s.projet().join(".yaide")).unwrap();
+            std::fs::write(s.projet().join(".yaide/interface.json"), i).unwrap();
+        }
+        let (_, _, corps) = http(&s, "GET", "/api/serveur-mcp", "");
+        assert!(corps.contains("adresse"), "{corps}");
+        assert_eq!(http(&s, "GET", INFO, "").0, 200);
+        let l = s.lancements();
+        assert_eq!(l.len(), 1, "{nom}");
+        assert!(l[0]["CONFIG"].is_null(), "{nom} {l:?}");
     }
 }

@@ -115,11 +115,11 @@ test("REQ217_AC13_l_accroche_du_premier_chapitre_presente_l_ide_de_l_ere_des_age
   for (const f of readdirSync("web/guide").filter((n) => n.endsWith(".md"))) expect(lire(f), f).not.toContain("un éditeur, un shell et un suivi git");
 });
 
-test("REQ257_AC5_la_section_dit_que_les_sessions_ouvertes_dans_yaide_ont_deja_ses_outils", () => {
+test("REQ257_AC5_la_section_dit_que_les_sessions_ouvertes_dans_yaide_n_ont_ses_outils_que_si_la_case_est_cochee", () => {
   const texte = lire("17-mcp.md");
   const section = texte.split("## Utiliser Yaide depuis Claude Code ou opencode\n")[1];
   const premier = section.trim().split(/\n\s*\n/)[0];
   expect(premier).toBe(
-    "Les sessions Claude et opencode ouvertes dans Yaide ont déjà les outils de Yaide. Le dialogue ci-dessous sert à un Claude Code ou un opencode lancé hors de Yaide.",
+    "Les sessions Claude et opencode ouvertes dans Yaide n'ont les outils de Yaide que si la case « Brancher Claude et opencode lancés par Yaide » est cochée, dans Configuration, section « Interface ». Le dialogue ci-dessous sert à un Claude Code ou un opencode lancé hors de Yaide.",
   );
 });

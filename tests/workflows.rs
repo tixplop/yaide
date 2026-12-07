@@ -1441,6 +1441,7 @@ fn REQ195_AC4_REQ257_AC2_session_claude_avec_le_path_et_mcp_config_puis_sans_cla
     let racine = preparer("act4");
     let (path, temoin) = faux_claude(&racine);
     let s = demarrer_avec_env(&racine, "p", &[("PATH", &path)]);
+    ecrire_projet(&s, ".yaide/interface.json", "{ \"mcpYaide\": true }");
     publier_sur_notes(
         &s,
         "Revue des notes",
@@ -1970,6 +1971,34 @@ fn REQ215_AC5_workflow_kanban_entree_exacte_et_publication_refusee() {
 }
 
 #[test]
+fn REQ257_AC6_session_claude_d_un_workflow_sans_fichier_n_a_pas_de_mcp_config() {
+    let racine = preparer("mcp-sans");
+    let (path, temoin) = faux_claude(&racine);
+    let s = demarrer_avec_env(&racine, "p", &[("PATH", &path)]);
+    // Le serveur MCP est disponible.
+    let adresse = s.appel("GET", "/api/serveur-mcp", &Value::Null).json()["adresse"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!adresse.is_empty());
+    publier_sur_notes(
+        &s,
+        "Revue des notes",
+        vec![
+            json!({ "id": "a", "type": "claude", "titre": "Session Claude 1", "x": 0.0, "y": 1.0,
+                     "reglages": { "demande": "Bonjour" } }),
+        ],
+        json!([{ "de": "t", "vers": "a" }]),
+    );
+    ecrire_projet(&s, "notes/a.md", "1");
+    attendre_termine(&s, "Revue des notes", 1);
+    assert_eq!(
+        std::fs::read_to_string(&temoin).unwrap(),
+        format!("arg=-p\narg=Bonjour\npwd={}\n", s.projet.display())
+    );
+}
+
+#[test]
 fn REQ257_AC4_ports_mcp_occupes_claude_workflow_et_opencode_se_lancent_sans_branchement() {
     use std::os::unix::fs::PermissionsExt;
     let racine = preparer("mcp-occupe");
@@ -2009,6 +2038,7 @@ fn REQ257_AC4_ports_mcp_occupes_claude_workflow_et_opencode_se_lancent_sans_bran
         || p,
     );
     assert_eq!(s.port, p);
+    ecrire_projet(&s, ".yaide/interface.json", "{ \"mcpYaide\": true }");
 
     // Session Claude d'un onglet.
     let r = s.appel("POST", "/api/claude", &Value::Null);

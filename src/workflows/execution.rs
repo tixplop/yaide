@@ -298,7 +298,7 @@ async fn session_claude(
 ) -> Result<String, Echec> {
     let mut c = tokio::process::Command::new("claude");
     c.arg("-p").arg(demande).current_dir(projet);
-    if let Some(adresse) = mcp {
+    if let Some(adresse) = mcp.filter(|_| crate::agent::outils_config::mcp_yaide_actif(projet)) {
         c.args(crate::agent::serveur_mcp::arguments_claude(adresse));
     }
     lancer(c, limite, arret, "la commande claude est introuvable").await

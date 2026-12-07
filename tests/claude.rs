@@ -786,6 +786,7 @@ fn req216_ac2_reprise_avec_resume_si_la_conversation_est_gardee() {
         &path,
         &[("CLAUDE_CONFIG_DIR", d.to_str().unwrap())],
     );
+    ecrire_interface(&s, MCP_ACTIF);
     let (code, corps) = reprise(&s, &format!("{{\"reprise\":\"{UUID}\"}}"));
     assert_eq!(code, 201, "{corps}");
     let v: serde_json::Value = serde_json::from_str(&corps).unwrap();
@@ -806,6 +807,7 @@ fn req216_ac2_sans_config_dir_le_dossier_est_home_claude() {
     let (path, temoin) = faux_claude("reprise-home");
     // `lancer` donne le dossier du test pour `HOME`.
     let s = lancer("reprise-home", &path);
+    ecrire_interface(&s, MCP_ACTIF);
     garder_conversation(&s.projet.parent().unwrap().join(".claude"));
     let (code, corps) = reprise(&s, &format!("{{\"reprise\":\"{UUID}\"}}"));
     assert_eq!(code, 201, "{corps}");
@@ -829,6 +831,7 @@ fn req216_ac3_sans_conversation_gardee_session_id_et_meme_uuid() {
         &path,
         &[("CLAUDE_CONFIG_DIR", d.to_str().unwrap())],
     );
+    ecrire_interface(&s, MCP_ACTIF);
     let (code, corps) = reprise(&s, &format!("{{\"reprise\":\"{}\"}}", UUID.to_uppercase()));
     assert_eq!(code, 201, "{corps}");
     let t = lire_temoin(&temoin);
@@ -923,6 +926,14 @@ fn req216_ac7_identifiant_invalide_400_sans_rien_lancer_et_acces_refuses() {
     assert!(liste(&s).contains("\"shells\":[]"));
 }
 
+const MCP_ACTIF: &str = "{ \"mcpYaide\": true }";
+
+/// Écrit `.yaide/interface.json` du projet (REQ-257).
+fn ecrire_interface(s: &Serveur, texte: &str) {
+    std::fs::create_dir_all(s.projet.join(".yaide")).unwrap();
+    std::fs::write(s.projet.join(".yaide/interface.json"), texte).unwrap();
+}
+
 /// Adresse du serveur MCP, telle que la route du panneau la donne (celle de la ligne « Serveur MCP : … »).
 fn adresse_mcp(s: &Serveur) -> String {
     let (code, corps) = http(s.port, "GET", "/api/serveur-mcp", &s.cookie, "");
@@ -946,6 +957,7 @@ fn req257_ac1_session_claude_nouvelle_puis_reprise_recoit_mcp_config() {
     let d = dossier("mcp-cfg");
     garder_conversation(&d);
     let s = lancer_avec_env("mcp", &path, &[("CLAUDE_CONFIG_DIR", d.to_str().unwrap())]);
+    ecrire_interface(&s, MCP_ACTIF);
     let attendu = serde_json::json!({
         "mcpServers": { "yaide": { "type": "http", "url": adresse_mcp(&s) } }
     });
@@ -965,4 +977,64 @@ fn req257_ac1_session_claude_nouvelle_puis_reprise_recoit_mcp_config() {
     assert_eq!(args[..2], ["--resume".to_string(), UUID.to_string()]);
     assert_eq!(json, attendu);
     assert!(!t.contains("--strict-mcp-config"), "{t}");
+}
+
+#[test]
+fn req257_ac6_sans_fichier_false_ou_fichier_illisible_aucun_mcp_config() {
+    let (path, temoin) = faux_claude("mcp-off");
+    let d = dossier("mcp-off-cfg");
+    let s = lancer_avec_env(
+        "mcp-off",
+        &path,
+        &[("CLAUDE_CONFIG_DIR", d.to_str().unwrap())],
+    );
+    // Le serveur MCP est disponible.
+    assert!(!adresse_mcp(&s).is_empty());
+    let cas = [None, Some("{ \"mcpYaide\": false }"), Some("{ pas du json")];
+    for (i, interface) in cas.into_iter().enumerate() {
+        // Un UUID par tour : une session vivante de même UUID ne serait pas relancée.
+        let uuid = format!("0b9f3c1e-5d2a-4f6b-8a7c-12345678900{i}");
+        let g = d.join("projects/p");
+        std::fs::create_dir_all(&g).unwrap();
+        std::fs::write(g.join(format!("{uuid}.jsonl")), "{}\n").unwrap();
+        if let Some(i) = interface {
+            ecrire_interface(&s, i);
+        }
+        let _ = std::fs::remove_file(&temoin);
+        let (code, corps) = reprise(&s, "");
+        assert_eq!(code, 201, "{corps}");
+        let t = lire_temoin(&temoin);
+        assert!(t.contains("args=--session-id "), "{interface:?} {t}");
+        assert!(!t.contains("--mcp-config"), "{interface:?} {t}");
+        std::fs::remove_file(&temoin).unwrap();
+        let (code, corps) = reprise(&s, &format!("{{\"reprise\":\"{uuid}\"}}"));
+        assert_eq!(code, 201, "{corps}");
+        let t = lire_temoin(&temoin);
+        assert!(
+            t.contains(&format!("args=--resume {uuid}")),
+            "{interface:?} {t}"
+        );
+        assert!(!t.contains("--mcp-config"), "{interface:?} {t}");
+    }
+}
+
+#[test]
+fn req257_ac7_la_cle_est_relue_a_chaque_session_sans_relancer_yaide() {
+    let (path, temoin) = faux_claude("mcp-relu");
+    let s = lancer("mcp-relu", &path);
+    let (code, corps) = reprise(&s, "");
+    assert_eq!(code, 201, "{corps}");
+    assert!(!lire_temoin(&temoin).contains("--mcp-config"));
+    std::fs::remove_file(&temoin).unwrap();
+    ecrire_interface(&s, MCP_ACTIF);
+    let (code, corps) = reprise(&s, "");
+    assert_eq!(code, 201, "{corps}");
+    let t = lire_temoin(&temoin);
+    let (_, json) = mcp_du_temoin(&t);
+    assert_eq!(json["mcpServers"]["yaide"]["url"], adresse_mcp(&s));
+    std::fs::remove_file(&temoin).unwrap();
+    ecrire_interface(&s, "{}");
+    let (code, corps) = reprise(&s, "");
+    assert_eq!(code, 201, "{corps}");
+    assert!(!lire_temoin(&temoin).contains("--mcp-config"));
 }
