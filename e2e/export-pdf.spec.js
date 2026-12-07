@@ -65,7 +65,7 @@ function logo(n) {
 const texteDuPdf = (pdf) => [...pdf.matchAll(/<([0-9a-f]+)>/g)].map((m) => Buffer.from(m[1], "hex").toString("latin1")).join("");
 
 // P-137 : « Exporter en PDF » depuis Ctrl+P.
-test("REQ177_AC1_AC3_AC4_AC5_parcours_P137_export_du_markdown_avec_diagramme_image_absente_et_couleurs", async ({ page }) => {
+test("REQ177_AC1_AC3_AC4_AC5_AC9_AC16_AC17_parcours_P137_P224_export_du_markdown_avec_diagramme_image_absente_et_couleurs", async ({ page }) => {
   const dossier = depotExemple();
   fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
   const disque = path.join(dossier, "docs", "notes.md");
@@ -74,6 +74,7 @@ test("REQ177_AC1_AC3_AC4_AC5_parcours_P137_export_du_markdown_avec_diagramme_ima
   fs.mkdirSync(path.join(dossier, ".yaide"), { recursive: true });
   fs.writeFileSync(path.join(dossier, ".yaide", "markdown.json"), JSON.stringify({ clair: { titre1: { couleur: "#aa0000" } } }));
   fs.writeFileSync(path.join(dossier, "docs", "logo.png"), logo(160));
+  fs.writeFileSync(path.join(dossier, "main.rs"), "fn main() {}\n");
   const yaide = await lancerYaide({ dossier });
   try {
     // Garde la définition passée à `produire`.
@@ -102,7 +103,13 @@ test("REQ177_AC1_AC3_AC4_AC5_parcours_P137_export_du_markdown_avec_diagramme_ima
     await page.keyboard.press("Control+p");
     await page.keyboard.type(">pdf");
     await expect(page.getByRole("option")).toHaveText(["Exporter en PDF"]);
-    const [telechargement] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);
+    await page.keyboard.press("Enter");
+    const dialogue = page.getByRole("dialog", { name: "Exporter en PDF" });
+    await expect(dialogue.getByLabel("Format")).toHaveValue("a4");
+    await expect(dialogue.getByLabel("Orientation")).toHaveValue("portrait");
+    await expect(dialogue.getByLabel("Marges")).toHaveValue("normales");
+    const [telechargement] = await Promise.all([page.waitForEvent("download"), dialogue.getByRole("button", { name: "Exporter" }).click()]);
+    await expect(editeur).toBeFocused();
     await page.keyboard.type(" APRESENTREE");
     expect(telechargement.suggestedFilename()).toBe("notes.pdf");
     const fichier = path.join(process.env.TMPDIR ?? dossier, `notes-${Date.now()}.pdf`);
@@ -145,6 +152,40 @@ test("REQ177_AC1_AC3_AC4_AC5_parcours_P137_export_du_markdown_avec_diagramme_ima
     expect(fs.readFileSync(disque, "utf8")).toBe(source);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect(editeur).toBeFocused();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // P-224 (AC-177-16, AC-177-17) : Lettre US, paysage, marges larges ; le dialogue suivant les propose encore.
+    await page.keyboard.press("Control+p");
+    await page.keyboard.type(">pdf");
+    await page.keyboard.press("Enter");
+    await dialogue.getByLabel("Format").selectOption({ label: "Lettre US" });
+    await dialogue.getByLabel("Orientation").selectOption({ label: "Paysage" });
+    await dialogue.getByLabel("Marges").selectOption({ label: "Larges" });
+    const [second] = await Promise.all([page.waitForEvent("download"), dialogue.getByRole("button", { name: "Exporter" }).click()]);
+    const large = path.join(process.env.TMPDIR ?? dossier, `notes-large-${Date.now()}.pdf`);
+    await second.saveAs(large);
+    const pdfLarge = fs.readFileSync(large).toString("latin1");
+    expect(pdfLarge).toContain("/MediaBox [0 0 792 612]");
+    expect(pdfLarge).toMatch(/120 0 0 -120 85\.03937\d* /); // le logo à 30 mm du bord
+    await page.keyboard.press("Control+p");
+    await page.keyboard.type(">pdf");
+    await page.keyboard.press("Enter");
+    await expect(dialogue.getByLabel("Format")).toHaveValue("lettre");
+    await expect(dialogue.getByLabel("Orientation")).toHaveValue("paysage");
+    await expect(dialogue.getByLabel("Marges")).toHaveValue("larges");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // Un fichier texte : export direct, sans dialogue, en A4 portrait.
+    await page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne("main.rs") }).click();
+    await ouvrirPourEcrire(page, "main.rs");
+    await page.keyboard.press("Control+p");
+    await page.keyboard.type(">pdf");
+    const [direct] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);
+    expect(direct.suggestedFilename()).toBe("main.pdf");
+    const texte = path.join(process.env.TMPDIR ?? dossier, `main-${Date.now()}.pdf`);
+    await direct.saveAs(texte);
+    expect(fs.readFileSync(texte).toString("latin1")).toMatch(/\/MediaBox \[0 0 595\.\d+ 841\.\d+\]/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
   } finally {
     await yaide.arreter();

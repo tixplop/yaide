@@ -39,5 +39,5 @@ Faites un clic droit sur un onglet : « Renommer l'onglet… », « Fermer les a
 Appuyez sur Ctrl+P, puis tapez `>` pour lister les commandes. Deux concernent le fichier actif :
 
 - « Formater le document » : remet en forme le fichier, quand son type le permet.
-- « Exporter en PDF » : écrit le document en PDF.
+- « Exporter en PDF » : écrit le document en PDF. Pour un markdown, on choisit d'abord le format (A4 ou Lettre US), l'orientation et les marges.
 - « Exporter en HTML » : écrit le document en un seul fichier HTML, qui s'ouvre sans connexion ; vous choisissez la largeur, la taille du texte et le thème.

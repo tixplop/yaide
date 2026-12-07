@@ -254,7 +254,8 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_parcours_P141_whiteboa
     await page.keyboard.press("Control+p");
     await page.keyboard.type(">pdf");
     await expect(page.getByRole("option")).toHaveText(["Exporter en PDF"]);
-    const [telechargement] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);
+    await page.keyboard.press("Enter");
+    const [telechargement] = await Promise.all([page.waitForEvent("download"), page.getByRole("dialog", { name: "Exporter en PDF" }).getByRole("button", { name: "Exporter" }).click()]);
     const fichier = path.join(process.env.TMPDIR ?? dossier, `notes-${Date.now()}.pdf`);
     await telechargement.saveAs(fichier);
     const pdf = fs.readFileSync(fichier).toString("latin1");

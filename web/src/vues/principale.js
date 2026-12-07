@@ -26,6 +26,8 @@ import { vueOuverture } from "./ouverture.js";
 import { exporterEnPdf } from "../export-pdf-page.js";
 import { exporterEnHtml } from "../export-html-page.js";
 import { exporterHtmlDialogue } from "./export-html-dialogue.js";
+import { exporterPdfDialogue } from "./export-pdf-dialogue.js";
+import { estMarkdown } from "../export-commun.js";
 import { ouvrirConfiguration } from "./configuration.js";
 import { couleurCalculee } from "../icone-onglet.js";
 import { ouvrirProfils } from "./profils.js";
@@ -387,7 +389,12 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     surCommande: (id, avant) => {
       if (id === "formater") return editeur.formater();
       if (id === "formater-selection") return editeur.formaterSelection();
-      if (id === "exporter") return exporterEnPdf(editeur.pourExport());
+      if (id === "exporter") {
+        const cible = editeur.pourExport();
+        if (!estMarkdown(cible.chemin)) return exporterEnPdf(cible);
+        // Le texte exporté est celui d'« Exporter », pas celui de l'ouverture du dialogue.
+        return exporterPdfDialogue({ chemin: cible.chemin, rendreFocus: () => editeur.pourExport()?.focus(), surExporter: (mise) => exporterEnPdf(editeur.pourExport(), mise) });
+      }
       if (id === "exporter-html") {
         const cible = editeur.pourExport();
         // Le texte exporté est celui d'« Exporter », pas celui de l'ouverture du dialogue.

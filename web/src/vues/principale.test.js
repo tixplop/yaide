@@ -1984,20 +1984,21 @@ test("REQ173_la_fonction_agents_desactivee_ne_relit_pas_le_journal", () =>
 function serveurNotes(contenu = "# Titre\n\nDu **gras**.") {
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const u = String(url);
-    if (u === "/api/chemins") return jsonOk({ chemins: ["docs/notes.md", "plan.jdiag"] });
+    if (u === "/api/chemins") return jsonOk({ chemins: ["docs/notes.md", "main.rs", "plan.jdiag"] });
     if (u === "/api/git/etat") return jsonOk({ branche: "main", detachee: false, branches: ["main"], changements: [] });
     if (u.startsWith("/api/fichiers?")) return jsonOk({ entrees: [] });
     if (u === "/api/session") return { status: 204 };
     if (u === "/api/agent/reglages") return jsonOk({ providers: [], profils: [] });
     if (u.startsWith("/api/fichier?chemin=docs")) return { ok: true, status: 200, text: async () => contenu, headers: { get: () => "v1" } };
+    if (u.startsWith("/api/fichier?chemin=main.rs")) return { ok: true, status: 200, text: async () => "fn main() {}", headers: { get: () => "v1" } };
     if (u.startsWith("/api/fichier?chemin=plan.jdiag")) return { ok: true, status: 200, text: async () => "{}", headers: { get: () => "v1" } };
     return { ok: false, status: 404, json: async () => ({ cause: "introuvable", message: "absent" }) };
   }));
 }
 
-async function ouvrirNotes() {
+async function ouvrirNotes(nom = "notes") {
   const { vue } = monter();
-  const entree = paletteCommandes("notes");
+  const entree = paletteCommandes(nom);
   await vi.waitFor(() => expect(document.querySelector("dialog [role=option]")).not.toBeNull());
   entree.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(vue.querySelector(".zone-code:not([hidden])")).not.toBeNull());
@@ -2015,9 +2016,15 @@ function simulerPdf(produire) {
   });
   return telechargements;
 }
-const exporterParPalette = () => {
+const entreeSurPdf = () => {
   const e = paletteCommandes(">pdf");
   e.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+};
+const boutonDialogue = (libelle) => [...document.querySelectorAll("dialog button")].find((b) => b.textContent === libelle);
+// Un markdown : Entrée ouvre le dialogue « Exporter en PDF », « Exporter » lance l'export (REQ-177).
+const exporterParPalette = () => {
+  entreeSurPdf();
+  boutonDialogue("Exporter").click();
 };
 const toastsExport = (vue) => [...vue.querySelectorAll(".ya-toasts > *")].map((m) => ({ role: m.getAttribute("role"), texte: m.querySelector(".message-texte").textContent }));
 
@@ -2058,6 +2065,10 @@ test("REQ177_AC7_AC9_REQ118_AC9_notes_md_propose_exporter_en_dernier_et_entree_r
   expect(lignes[0].getAttribute("aria-selected")).toBe("true");
   expect(lignes[0].querySelector("b.liste-trouve").textContent).toBe("PDF");
   e.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  expect(document.querySelector("dialog")).not.toBeNull(); // AC-177-1 : le dialogue s'ouvre, rien n'est encore exporté
+  expect(document.getElementById(document.querySelector("dialog").getAttribute("aria-labelledby")).textContent).toBe("Exporter en PDF");
+  expect(telechargements).toEqual([]);
+  boutonDialogue("Exporter").click();
   expect(document.querySelector("dialog")).toBeNull();
   expect(document.activeElement).toBe(zone.vue.contentDOM);
   await vi.waitFor(() => expect(telechargements).toEqual(["notes.pdf"]));
@@ -2109,7 +2120,7 @@ test("REQ177_AC13_AC14_toast_d_attente_au_bout_d_une_seconde_un_seul_export_a_la
   await vi.waitFor(() => expect(toastsExport(vue)).toEqual([{ role: "status", texte: "Export de notes.md en PDF…" }]));
   await vi.advanceTimersByTimeAsync(10000);
   expect(toastsExport(vue)).toHaveLength(1); // reste au-delà de 6 s
-  exporterParPalette(); // AC-177-14 : rien de plus ne part
+  exporterParPalette(); // AC-177-14 : « Exporter » du dialogue ne lance rien de plus
   expect(document.querySelector("dialog")).toBeNull();
   finir();
   await vi.advanceTimersByTimeAsync(10);
@@ -2155,6 +2166,41 @@ test("REQ177_AC15_coupure_bibliotheque_pas_chargee_puis_reessai_et_autre_echec",
   exporterParPalette();
   await vi.waitFor(() => expect(telechargements).toEqual(["notes.pdf"]));
   await vi.waitFor(() => expect(toastsExport(vue)).toEqual([]));
+});
+
+test("REQ177_AC9_AC14_fichier_texte_export_direct_sans_dialogue_ni_mise_en_page", async () => {
+  serveurNotes();
+  let definition;
+  const telechargements = simulerPdf(async (d) => {
+    definition = d;
+    return new Blob(["%PDF"]);
+  });
+  const { zone } = await ouvrirNotes("main");
+  entreeSurPdf();
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(document.activeElement).toBe(zone.vue.contentDOM);
+  await vi.waitFor(() => expect(telechargements).toEqual(["main.pdf"]));
+  expect(definition.pageSize).toBe("A4");
+  expect(definition.pageOrientation).toBe("portrait");
+  expect(definition.pageMargins[0]).toBeCloseTo((20 * 72) / 25.4, 3);
+});
+
+test("REQ177_AC17_choix_du_dialogue_transmis_a_l_export_du_texte_exporte", async () => {
+  serveurNotes();
+  let definition;
+  const telechargements = simulerPdf(async (d) => {
+    definition = d;
+    return new Blob(["%PDF"]);
+  });
+  await ouvrirNotes();
+  entreeSurPdf();
+  const [format, orientation] = document.querySelectorAll("dialog select");
+  format.value = "lettre";
+  orientation.value = "paysage";
+  boutonDialogue("Exporter").click();
+  await vi.waitFor(() => expect(telechargements).toEqual(["notes.pdf"]));
+  expect(definition.pageSize).toBe("LETTER");
+  expect(definition.pageOrientation).toBe("landscape");
 });
 
 // ---- REQ-184 : session opencode avec un environnement ----
