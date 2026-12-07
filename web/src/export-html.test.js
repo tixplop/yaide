@@ -50,6 +50,15 @@ test("REQ260_AC5 : trois img data: dans l'ordre ; image absente et mermaid illis
   expect(d.querySelector("[data-diagramme]")).toBeNull();
 });
 
+test("REQ261_AC8 : l'image d'un .jkbn se place comme celle d'un .jdiag ; sans image, la balise reste du texte", () => {
+  const images = { "suivi.jkbn": { ...image, png: "data:image/png;base64,CCCC" }, "plan.jdiag": { ...image, png: "data:image/png;base64,BBBB" } };
+  const imgs = [...doc("![[plan.jdiag]]\n\n![[suivi.jkbn]]", { images }).querySelectorAll("img")];
+  expect(imgs.map((i) => [i.getAttribute("alt"), i.getAttribute("src")])).toEqual([["plan.jdiag", "data:image/png;base64,BBBB"], ["suivi.jkbn", "data:image/png;base64,CCCC"]]);
+  const d = doc("![[vide.jkbn]]\n\n![[absent.jkbn]]", { images: {} });
+  expect(d.querySelector("img")).toBeNull();
+  expect([...d.querySelectorAll("p")].map((p) => p.textContent)).toEqual(["![[vide.jkbn]]", "![[absent.jkbn]]"]);
+});
+
 test("REQ260_AC6 : code coloré, case cochée désactivée, lien web gardé, lien projet en texte, HTML échappé", () => {
   const texte = "```rust\nfn main() {}\n```\n\n- [x] fait\n- [ ] à faire\n\n[site](https://exemple.org) et [a](docs/a.md)\n\n<b>x</b>";
   const source = html(texte);

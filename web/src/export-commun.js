@@ -5,7 +5,7 @@ import { resoudreImage } from "./images-md.js";
 import { jetonsMarkdown } from "./ui/apercu.js";
 import { adresseDiagramme, chargerMermaid, dessinerTexte } from "./ui/diagramme.js";
 import { afficher, retirer } from "./ui/toasts.js";
-import { dessinerWhiteboard } from "./ui/whiteboard-image.js";
+import { dessinerFichier, estDessin } from "./ui/dessin-md.js";
 
 export const COUPURE = "connexion perdue";
 const ATTENTE = 1000;
@@ -98,11 +98,11 @@ export async function rassembler(chemin, texte, { html = false } = {}) {
         throw coupure();
       }
       if (!r.ok) continue;
-      if (/\.jdiag$/i.test(fichier)) {
-        // Whiteboard (REQ-179) : le dessin de l'aperçu, en PNG à l'échelle 2 comme mermaid, à sa taille annoncée.
+      if (estDessin(fichier)) {
+        // Whiteboard ou kanban (REQ-179, REQ-261) : le dessin de l'aperçu, en PNG à l'échelle 2 comme mermaid, à sa taille annoncée.
         let d = null;
         try {
-          d = dessinerWhiteboard(await r.text());
+          d = dessinerFichier(fichier, await r.text());
         } catch {
           // illisible : la balise reste du texte
         }

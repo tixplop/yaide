@@ -43,3 +43,7 @@ Yaide remplace `{n}` par le numéro de la carte : « T-1 », « T-2 »… Un mod
 ![Le mode « Édition » d'un kanban : le champ « Numérotation des cartes » à `T-{n}`, puis les têtes des colonnes « à faire », « en cours » et « fait ».](images/kanban-edition.png)
 
 L'identifiant s'affiche au-dessus du nom de la carte. Le numéro d'une carte ne change plus, même si vous la déplacez.
+
+## Dans un markdown
+
+Écrivez `![[suivi.jkbn]]` dans un document markdown : l'aperçu montre le tableau enregistré, et les exports en PDF et en HTML du document l'incluent.

@@ -47,7 +47,7 @@ const texteDuPdf = (pdf) => [...pdf.matchAll(/<([0-9a-f]+)>/g)].map((m) => Buffe
 // Le SVG `data:` d'une image de l'aperçu, en texte.
 const svgDe = (img) => img.evaluate((i) => decodeURIComponent(i.src.replace(/^data:image\/svg\+xml;charset=utf-8,/, "")));
 
-test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_parcours_P141_whiteboard_dans_le_markdown_et_le_pdf", async ({ page }) => {
+test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_parcours_P141_whiteboard_dans_le_markdown_et_le_pdf", async ({ page }) => {
   const dossier = depotExemple();
   const ecrire = (nom, texte) => {
     fs.mkdirSync(path.dirname(path.join(dossier, nom)), { recursive: true });
@@ -62,8 +62,12 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_parcours_P141_whiteboa
   ecrire("docs/pdf.jdiag", jdiag([boite("b1", 0, 0, "Début", { width: 100, height: 60 }), boite("b2", 268, 108, "Fin", { width: 100, height: 60 })], [{ id: "l1", from: "b1", to: "b2", text: "" }]));
   ecrire("docs/large.jdiag", DEUX(1500, 0));
   ecrire("docs/vide.jdiag", jdiag([]));
+  const kanban = (n, cartes) => JSON.stringify({ version: 1, columns: Array.from({ length: n }, (_, i) => ({ id: `c${i}`, name: `Col ${i}` })), cards: cartes }) + "\n";
+  ecrire("docs/suivi.jkbn", kanban(2, [{ id: "k1", column: "c0", name: "Écrire", description: "", color: "none" }]));
+  ecrire("docs/huit.jkbn", kanban(8, []));
+  ecrire("docs/vide.jkbn", kanban(0, []));
   ecrire("docs/logo.png", logo(160));
-  ecrire("docs/notes.md", "# Notes\n\n![[pdf.jdiag]]\n\n```mermaid\ngraph TD; A[Début] --> B[Fin]\n```\n\n![[logo.png]]\n\n![[large.jdiag]]\n\n![[vide.jdiag]]\n\n![[absent.jdiag]]\n");
+  ecrire("docs/notes.md", "# Notes\n\n![[pdf.jdiag]]\n\n```mermaid\ngraph TD; A[Début] --> B[Fin]\n```\n\n![[logo.png]]\n\n![[large.jdiag]]\n\n![[vide.jdiag]]\n\n![[absent.jdiag]]\n\n![[suivi.jkbn]]\n\n![[huit.jkbn]]\n\n![[vide.jkbn]]\n\n![[absent.jkbn]]\n");
   const yaide = await lancerYaide({ dossier });
   try {
     const autres = [];
@@ -260,28 +264,43 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_parcours_P141_whiteboa
     await telechargement.saveAs(fichier);
     const pdf = fs.readFileSync(fichier).toString("latin1");
     expect(pdf.startsWith("%PDF")).toBe(true);
-    expect(pdf.match(/\/SMask \d+ 0 R/g)).toHaveLength(4);
+    expect(pdf.match(/\/SMask \d+ 0 R/g)).toHaveLength(6); // REQ-261 : le kanban de deux colonnes (AC-261-7) et celui de huit colonnes
     expect(pdf).toContain("300 0 0 -150 56.692913 ");
     expect(pdf).toContain("120 0 0 -120 56.692913 ");
-    const images = await page.evaluate(() => {
+    const images = await page.evaluate(async () => {
       const r = [];
       const vus = new Set();
       const parcourir = (n) => {
         if (!n || typeof n !== "object" || vus.has(n)) return;
         vus.add(n);
         if (Array.isArray(n)) return n.forEach(parcourir);
-        if (n.image) return r.push({ largeur: n.width, hauteur: n.height });
+        if (n.image) return r.push({ largeur: n.width, hauteur: n.height, image: n.image });
         Object.values(n).forEach(parcourir);
       };
       parcourir(window.definitionPdf.content);
-      return r;
+      // Taille naturelle du PNG de chaque image, pour vérifier les proportions.
+      return Promise.all(
+        r.map(async ({ largeur, hauteur, image }) => {
+          const img = new Image();
+          img.src = image;
+          await img.decode();
+          return { largeur, hauteur, naturelle: [img.naturalWidth, img.naturalHeight] };
+        }),
+      );
     });
-    expect(images).toHaveLength(4);
+    expect(images).toHaveLength(6);
     expect([images[0].largeur, images[0].hauteur]).toEqual([300, 150]);
     expect(images[2].largeur).toBe(120);
     proche(images[3].largeur, (170 * 72) / 25.4, 0.01);
     proche(images[3].hauteur, (images[3].largeur * 92) / 1632, 0.01);
+    // AC-261-7 : kanban de deux colonnes (588 px) à 0,75 pt par px ; de huit colonnes (2292 px), réduit à 170 mm, proportions gardées.
+    proche(images[4].largeur, 588 * 0.75, 0.01);
+    proche(images[4].hauteur, (images[4].largeur * images[4].naturelle[1]) / images[4].naturelle[0], 0.01);
+    proche(images[5].largeur, (170 * 72) / 25.4, 0.01);
+    proche(images[5].hauteur, (images[5].largeur * images[5].naturelle[1]) / images[5].naturelle[0], 0.01);
     const ecrit = texteDuPdf(pdf);
+    expect(ecrit).toContain("![[vide.jkbn]]");
+    expect(ecrit).toContain("![[absent.jkbn]]");
     expect(ecrit).toContain("![[vide.jdiag]]");
     expect(ecrit).toContain("![[absent.jdiag]]");
     await expect(page.locator(".ya-toasts [role=alert]")).toHaveCount(0);
