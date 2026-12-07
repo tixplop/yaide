@@ -385,7 +385,7 @@ export function dialogueChoix({ titre, aide, nom, lignes, groupes, selection, su
 }
 
 // Un clic sur le voile arrive sur le dialogue lui-même, hors de son cadre : il vaut Échap.
-function surVoile(el, surAnnuler) {
+export function surVoile(el, surAnnuler) {
   el.addEventListener("click", (e) => {
     if (e.target !== el) return;
     const r = el.getBoundingClientRect();

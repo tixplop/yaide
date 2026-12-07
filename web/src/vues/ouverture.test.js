@@ -614,3 +614,25 @@ test("REQ235_AC3 Symboles du fichier et du projet : le nouveau raccourci ouvre l
   await regler("symboles-fichier", "Ctrl-Shift-o");
   await regler("symboles-projet", "Ctrl-t");
 });
+
+test("REQ260_AC9_AC10_exporter_en_html_derniere_commande_seulement_pour_un_markdown", async () => {
+  simuler(json({ chemins: [] }));
+  const surCommande = vi.fn();
+  let md = false;
+  const { entree, declencheur, v } = await ouvrir({ surCommande, peutExporter: () => true, peutExporterHtml: () => md });
+  const noms = () => [...document.querySelectorAll("dialog [role=option] .liste-libelle")].map((l) => l.textContent);
+  taper(entree, ">html");
+  expect(document.querySelector("dialog").textContent).toContain("Aucune commande trouvée.");
+  md = true;
+  taper(entree, ">");
+  expect(noms().slice(-2)).toEqual(["Exporter en PDF", "Exporter en HTML"]);
+  taper(entree, ">html");
+  const une = [...document.querySelectorAll("dialog [role=option]")];
+  expect(une).toHaveLength(1);
+  expect(une[0].getAttribute("aria-selected")).toBe("true");
+  expect(une[0].querySelector("b.liste-trouve").textContent).toBe("HTML");
+  touche(entree, "Enter");
+  expect(surCommande).toHaveBeenCalledWith("exporter-html", declencheur);
+  expect(document.querySelector("dialog")).toBeNull();
+  v.detruire();
+});

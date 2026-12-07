@@ -384,7 +384,8 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 /* `milieu` (fin de session, REQ-162) : centré sur les deux axes, un message, une seule action. */
 .ya-milieu { margin: auto; max-width: calc(100% - 2 * var(--space-4)); }
 .ya-milieu .dialogue-titre { margin: 0; }
-.ya-milieu .ya-aide-dialogue { margin: var(--space-1) 0 0; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
+.ya-aide-dialogue { font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
+.ya-milieu .ya-aide-dialogue { margin: var(--space-1) 0 0; }
 .ya-milieu .dialogue-actions { margin-top: var(--space-4); }
 /* « À propos de Yaide » (REQ-251) : texte à lire, sans aide ni champ ; le chemin se coupe au début par « … ». */
 .ya-apropos-dialogue .dialogue-contenu { margin-top: var(--space-4); gap: 0; }
@@ -395,7 +396,12 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-apropos-phrase { margin: var(--space-4) 0 0; font: 13px/20px var(--font-sans); color: var(--ink); }
 .ya-apropos-chemin { margin: var(--space-3) 0 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; font: var(--texte-petit) var(--font-mono); color: var(--ink-muted); }
 /* V-018 : la case d'une carte, sous le titre du dialogue. */
-.ya-dialogue-carte .ya-aide-dialogue { margin: var(--space-1) 0 var(--space-3); font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
+.ya-dialogue-carte .ya-aide-dialogue { margin: var(--space-1) 0 var(--space-3); }
+/* V-002 : « Exporter en HTML » (REQ-260), l'aide à 4 px du titre, 12 px avant les listes. */
+.ya-dialogue-export .dialogue-titre { margin-bottom: var(--space-1); }
+.ya-dialogue-export .ya-aide-dialogue { margin: 0 0 var(--space-3); }
+.ya-dialogue-export .dialogue-contenu { gap: var(--space-3); }
+.ya-dialogue-export .dialogue-actions { margin-top: var(--space-4); }
 /* Palette : ancrée 4 px sous la barre de titre, centrée, sans titre visible. */
 .ya-palette { width: var(--largeur-palette); margin: calc(var(--size-titlebar) + 4px) auto 0; padding: 6px; border-radius: var(--radius-md); }
 .ya-palette::backdrop { background: transparent; }

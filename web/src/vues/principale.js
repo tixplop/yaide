@@ -24,6 +24,8 @@ import { vueFichiers } from "./fichiers.js";
 import { vueGit } from "./git.js";
 import { vueOuverture } from "./ouverture.js";
 import { exporterEnPdf } from "../export-pdf-page.js";
+import { exporterEnHtml } from "../export-html-page.js";
+import { exporterHtmlDialogue } from "./export-html-dialogue.js";
 import { ouvrirConfiguration } from "./configuration.js";
 import { couleurCalculee } from "../icone-onglet.js";
 import { ouvrirProfils } from "./profils.js";
@@ -375,6 +377,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     peutFormater: editeur.peutFormater,
     peutFormaterSelection: editeur.peutFormaterSelection,
     peutExporter: editeur.peutExporter,
+    peutExporterHtml: editeur.peutExporterHtml,
     peutAllerCode: editeur.peutAllerCode,
     peutRenommer: editeur.peutRenommer,
     peutActions: editeur.peutActions,
@@ -385,6 +388,11 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
       if (id === "formater") return editeur.formater();
       if (id === "formater-selection") return editeur.formaterSelection();
       if (id === "exporter") return exporterEnPdf(editeur.pourExport());
+      if (id === "exporter-html") {
+        const cible = editeur.pourExport();
+        // Le texte exporté est celui d'« Exporter », pas celui de l'ouverture du dialogue.
+        return exporterHtmlDialogue({ chemin: cible.chemin, rendreFocus: () => editeur.pourExport()?.focus(), surExporter: (choix) => exporterEnHtml(editeur.pourExport(), choix) });
+      }
       if (id === "definition" || id === "implementation" || id === "type") return editeur.allerCode(id);
       if (id === "references") return editeur.references();
       if (id === "renommer") return editeur.renommer();

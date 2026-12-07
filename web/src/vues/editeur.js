@@ -37,6 +37,7 @@ import { vueClaude } from "./claude.js";
 import { vueOpencode } from "./opencode.js";
 import { renommerOnglet } from "./renommer-onglet.js";
 import { ouvrirCarte } from "./carte-kanban.js";
+import { estMarkdown } from "../export-commun.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const DELAI_DETECTION = 4000;
@@ -1935,6 +1936,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const o = trouver(actif);
     return o && estTexte(o) && !o.whiteboard && !o.kanban ? o : null;
   };
+  const ongletMarkdown = () => {
+    const o = ongletExportable();
+    return o && estMarkdown(o.chemin) ? o : null;
+  };
   // Aller à la définition, à l'implémentation, au type (REQ-226) : l'onglet actif est un onglet de code relié à son serveur.
   const ongletCode = () => {
     const o = trouver(actif);
@@ -2484,6 +2489,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     formaterSelection,
     /** Vrai si l'onglet actif est un fichier texte de l'éditeur (REQ-177). */
     peutExporter: () => ongletExportable() !== null,
+    /** Vrai si l'onglet actif est un markdown de l'éditeur (REQ-260). */
+    peutExporterHtml: () => ongletMarkdown() !== null,
     /** `{ chemin, texte, focus }` de l'onglet actif : le texte affiché à l'instant, enregistré ou non (REQ-177) ; null sans fichier texte. */
     pourExport() {
       const o = ongletExportable();

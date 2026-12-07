@@ -11,6 +11,9 @@ export const COUPURE = "connexion perdue";
 const ATTENTE = 1000;
 const ECHELLE_DIAGRAMME = 2;
 
+/** Vrai pour un fichier markdown (`.md`, `.markdown`). */
+export const estMarkdown = (chemin) => /\.(md|markdown)$/i.test(chemin);
+
 export const coupure = () => new Error(COUPURE);
 
 // Valeurs des tokens d'un thème (`"light"` ou `"dark"`), lues sur un élément dans ce thème : le thème de Yaide ne change pas.

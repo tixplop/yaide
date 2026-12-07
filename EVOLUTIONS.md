@@ -144,3 +144,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-631 : Dans une conversation avec vos agents, tapez « / » pour invoquer l'un de leurs skills.
 - T-633 : « Router les liens » et « Réorganiser les boîtes » gardent le tracé de chaque lien, sauf s'il faut contourner une boîte.
 - T-634 : Les agents peuvent ranger les boîtes ou router les liens d'une partie seulement d'un whiteboard.
+- T-636 : Exportez un markdown en un seul fichier HTML, avec largeur, taille du texte et thème au choix.

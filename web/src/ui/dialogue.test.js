@@ -525,8 +525,8 @@ test("REQ162_AC9_milieu_a_la_fermeture_le_focus_va_au_champ_de_la_vue", () => {
 test("REQ162_AC9_milieu_centre_sur_les_deux_axes_et_style_du_design_system", () => {
   expect(regle(".ya-milieu")).toContain("margin: auto");
   expect(regle(".ya-milieu")).toContain("max-width: calc(100% - 2 * var(--space-4))");
-  expect(regle(".ya-milieu .ya-aide-dialogue")).toContain("color: var(--ink-muted)");
-  expect(regle(".ya-milieu .ya-aide-dialogue")).toContain("font: var(--texte-petit) var(--font-sans)");
+  expect(regle(".ya-aide-dialogue")).toContain("color: var(--ink-muted)");
+  expect(regle(".ya-aide-dialogue")).toContain("font: var(--texte-petit) var(--font-sans)");
   expect(regle(".ya-milieu .dialogue-actions")).toContain("margin-top: var(--space-4)");
 });
 

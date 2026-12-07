@@ -2,10 +2,8 @@
 // appelle `export-pdf.js`, télécharge le fichier, et dit l'attente ou l'échec par des toasts.
 import { chargerScript } from "./charger-script.js";
 import { lire as lireCouleurs } from "./couleurs-markdown.js";
-import { coupure, lancerExport, rassembler, telecharger, tokensDuTheme } from "./export-commun.js";
+import { coupure, estMarkdown, lancerExport, rassembler, telecharger, tokensDuTheme } from "./export-commun.js";
 import { definitionMarkdown, definitionTexte, nomPdf } from "./export-pdf.js";
-
-const estMarkdown = (chemin) => /\.(md|markdown)$/i.test(chemin);
 
 const chargerPdf = () => (window.yaidePdf ? Promise.resolve(window.yaidePdf) : chargerScript("/pdf.js", "yaidePdf").catch(() => Promise.reject(coupure())));
 

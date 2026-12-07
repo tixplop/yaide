@@ -2051,7 +2051,7 @@ test("REQ177_AC7_AC9_REQ118_AC9_notes_md_propose_exporter_en_dernier_et_entree_r
   const { vue, zone } = await ouvrirNotes();
   zone.vue.dispatch({ selection: { anchor: 3 } });
   paletteCommandes(">");
-  expect(nomsCommandes()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier", "Exporter en PDF"]);
+  expect(nomsCommandes()).toEqual(["Providers LLM", "Profils de modèle", "Configuration", "Environnements", "Serveur MCP de Yaide", "Raccourcis clavier", "Exporter en PDF", "Exporter en HTML"]);
   const e = paletteCommandes(">pdf");
   const lignes = [...document.querySelectorAll("dialog [role=option]")];
   expect(lignes).toHaveLength(1);

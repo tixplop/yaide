@@ -40,3 +40,4 @@ Appuyez sur Ctrl+P, puis tapez `>` pour lister les commandes. Deux concernent le
 
 - « Formater le document » : remet en forme le fichier, quand son type le permet.
 - « Exporter en PDF » : écrit le document en PDF.
+- « Exporter en HTML » : écrit le document en un seul fichier HTML, qui s'ouvre sans connexion ; vous choisissez la largeur, la taille du texte et le thème.
