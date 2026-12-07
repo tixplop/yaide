@@ -1,6 +1,6 @@
-// Image `![[nom]]` ou whiteboard `![[nom.jdiag]]` d'un document markdown (REQ-175, REQ-179) : quel fichier du projet la balise désigne.
+// Image `![[nom]]`, whiteboard `![[nom.jdiag]]` ou kanban `![[nom.jkbn]]` d'un document markdown (REQ-175, REQ-179, REQ-261) : quel fichier du projet la balise désigne.
 
-const FORMATS = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg|jdiag)$/i;
+const FORMATS = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg|jdiag|jkbn)$/i;
 const SCHEMA = /^[a-z][a-z0-9+.-]*:/i;
 
 // Chemin sans `.` ni `..` ; les `..` de tête restent (document d'un autre worktree).

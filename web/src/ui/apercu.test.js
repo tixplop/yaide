@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { ecrireJdiag } from "../jdiag.js";
 import { adresseDiagramme } from "./diagramme.js";
 import { dessinerWhiteboard } from "./whiteboard-image.js";
+import { dessinerFichier } from "./dessin-md.js";
 
 const TEXTE = [
   "[Lire](../README.md) [l. 3](../src/main.rs#L3) [doc](https://exemple.org/a) [Tests](#lancer-les-tests) [absent](#absent)",
@@ -512,5 +513,31 @@ test("REQ179_AC10_dessin_pret_plus_tard_la_balise_reste_en_texte_puis_il_la_remp
   creees[0].dispatchEvent(new Event("load"));
   expect(el.querySelector("img")).not.toBeNull();
   expect(el.textContent.trim()).toBe("");
+  el.remove();
+});
+
+// Kanban `![[suivi.jkbn]]` (REQ-261) : l'adresse est celle du dessin que Yaide fait du fichier.
+const KB = (colonnes) => JSON.stringify({ version: 1, columns: colonnes.map((nom, i) => ({ id: `c${i}`, name: nom })), cards: [] });
+const FICHIERS_KB = { "suivi.jkbn": KB(["À faire", "Fait"]), "vide.jkbn": KB([]), "casse.jkbn": '{"cards": 3}' };
+const adresseKb = (nom) => {
+  const d = Object.hasOwn(FICHIERS_KB, nom) ? dessinerFichier(nom, FICHIERS_KB[nom]) : null;
+  return d ? adresseDiagramme(d.svg) : null;
+};
+
+test("REQ261_AC1_AC3_dessin_a_la_place_de_la_balise_et_texte_exact_sans_dessin", () => {
+  const creees = imagesSimulees();
+  const el = apercu({ document: "docs/guide.md", images: adresseKb });
+  document.body.append(el);
+  el.maj("avant\n\n![[suivi.jkbn]]\n\nfin");
+  creees[0].dispatchEvent(new Event("load"));
+  const imgs = el.querySelectorAll("img");
+  expect(imgs.length).toBe(1);
+  expect(imgs[0].className).toBe("ya-image-md");
+  expect(imgs[0].getAttribute("alt")).toBe("suivi.jkbn");
+  expect(decodeURIComponent(imgs[0].getAttribute("src"))).toContain('width="588"');
+  expect(el.textContent).not.toMatch(/!\[\[|\]\]/);
+  el.maj("![[vide.jkbn]] ![[casse.jkbn]] ![[absent.jkbn]] ![[suivi.jkbn|300]] `![[suivi.jkbn]]`");
+  expect(el.querySelector("img")).toBeNull();
+  expect(el.textContent.trim()).toBe("![[vide.jkbn]] ![[casse.jkbn]] ![[absent.jkbn]] ![[suivi.jkbn|300]] ![[suivi.jkbn]]");
   el.remove();
 });

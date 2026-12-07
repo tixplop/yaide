@@ -52,3 +52,15 @@ test("REQ179_AC3_jdiag_balises_laissees_en_texte", () => {
   expect(resoudreImage("plan.jdiag", "a.md", null)).toBe(null);
   expect(resoudreImage("plan.jdiagx", "a.md", chemins)).toBe(null);
 });
+
+test("REQ261_AC1_jkbn_cherche_comme_une_image_casse_ignoree", () => {
+  const chemins = ["projet/suivi.jkbn", "projet/SUIVI.JKBN", "docs/suivi.jkbn"];
+  expect(resoudreImage("suivi.jkbn", "docs/guide.md", chemins)).toBe("docs/suivi.jkbn");
+  expect(resoudreImage("suivi.jkbn", "guide.md", ["projet/suivi.jkbn"])).toBe("projet/suivi.jkbn");
+  expect(resoudreImage("projet/suivi.jkbn", "docs/guide.md", chemins)).toBe("projet/suivi.jkbn");
+  expect(resoudreImage("../projet/suivi.jkbn", "docs/guide.md", chemins)).toBe("projet/suivi.jkbn");
+  expect(resoudreImage("SUIVI.JKBN", "docs/guide.md", ["projet/SUIVI.JKBN"])).toBe("projet/SUIVI.JKBN");
+  expect(resoudreImage("suivi.jkbn", "../wt/docs/guide.md", ["projet/suivi.jkbn"])).toBe("../wt/docs/suivi.jkbn");
+  expect(resoudreImage("suivi.jkbn|300", "a.md", chemins)).toBe(null);
+  expect(resoudreImage("suivi.jkbnx", "a.md", chemins)).toBe(null);
+});

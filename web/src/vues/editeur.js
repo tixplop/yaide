@@ -29,7 +29,7 @@ import { workflow } from "../ui/workflow.js";
 import { ZOOM_MAX, ZOOM_MIN, cadrer, zoomer } from "../workflow.js";
 import { vueAgent } from "./agent.js";
 import { resoudreImage } from "../images-md.js";
-import { dessinerWhiteboard } from "../ui/whiteboard-image.js";
+import { dessinerFichier, estDessin } from "../ui/dessin-md.js";
 import { adresseDiagramme } from "../ui/diagramme.js";
 import { depuisProjet, lienDeDocument, ligneDuTitre } from "../references.js";
 import { depotOnglets } from "./depot-onglets.js";
@@ -581,7 +581,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
         listeEnCours = false;
       });
   }
-  // Whiteboard `![[plan.jdiag]]` (REQ-179) : le fichier enregistré est lu par la route de l'aperçu ; `o.dessins` garde chemin → adresse `data:` du dessin (`null` : ne se lit pas ou sans objet). La balise reste en texte jusqu'à la lecture.
+  // Whiteboard `![[plan.jdiag]]` ou kanban `![[suivi.jkbn]]` (REQ-179, REQ-261) : le fichier enregistré est lu par la route de l'aperçu ; `o.dessins` garde chemin → adresse `data:` du dessin (`null` : ne se lit pas ou sans objet). La balise reste en texte jusqu'à la lecture.
   function lireDessin(o, chemin) {
     if (!jetonImages || o.lectures?.has(chemin)) return;
     (o.lectures ??= new Set()).add(chemin);
@@ -590,7 +590,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
         let d = null;
         if (r.ok) {
           try {
-            d = dessinerWhiteboard(await r.text());
+            d = dessinerFichier(chemin, await r.text());
           } catch {
             d = null;
           }
@@ -608,7 +608,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     chargerImages();
     const chemin = jetonImages ? resoudreImage(nom, o.chemin, fichiersProjet) : null;
     if (!chemin) return null;
-    if (!/\.jdiag$/i.test(chemin)) return adresseApercu(jetonImages, chemin);
+    if (!estDessin(chemin)) return adresseApercu(jetonImages, chemin);
     if (!o.dessins?.has(chemin)) lireDessin(o, chemin);
     return o.dessins?.get(chemin) ?? null;
   };
