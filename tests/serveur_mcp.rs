@@ -750,6 +750,69 @@ fn REQ242_AC17_REQ243_AC11_route_disposition_limitee_a_la_selection() {
 }
 
 #[test]
+fn REQ242_AC21_tools_list_decrit_selection_et_tools_call_la_traite() {
+    let s = nouvelle("sel242");
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let outils = c.outils();
+    let layout = outils
+        .iter()
+        .find(|t| t["name"] == "whiteboard_layout")
+        .unwrap();
+    assert_eq!(layout["inputSchema"]["required"], json!(["path", "mode"]));
+    let sel = &layout["inputSchema"]["properties"]["selection"];
+    assert_eq!(
+        (sel["type"].clone(), sel["items"]["type"].clone()),
+        (json!("array"), json!("string"))
+    );
+    let d = layout["description"].as_str().unwrap();
+    for m in [
+        "arrange_boxes",
+        "moves the boxes",
+        "keeps sizes",
+        "With route_links, only",
+        "With arrange_boxes, only",
+        "prefer arrange_boxes",
+    ] {
+        assert!(d.contains(m), "{m}");
+    }
+    assert!(!d.contains("curved link becomes"));
+    let boite = |id: &str, x: i64, y: i64| json!({"id": id, "x": x, "y": y, "width": 160, "height": 80, "text": id});
+    let texte = serde_json::to_string(&json!({
+        "version": 1,
+        "boxes": [boite("A", 0, 0), boite("B", 300, 0), boite("C", 0, 400), boite("D", 300, 400), boite("E", 800, 0), boite("F", 800, 400)],
+        "links": [{"id": "l1", "from": "A", "to": "D"}, {"id": "l2", "from": "B", "to": "C"}, {"id": "l3", "from": "E", "to": "F"}, {"id": "l4", "from": "A", "to": "E"}],
+    }))
+    .unwrap();
+    std::fs::create_dir_all(s.projet.join("docs")).unwrap();
+    std::fs::write(s.projet.join("docs/plan.jdiag"), &texte).unwrap();
+    let (erreur, rep) = c.appeler(
+        "whiteboard_layout",
+        json!({"path": "docs/plan.jdiag", "mode": "arrange_boxes", "selection": ["A", "B", "C", "D"]}),
+    );
+    assert!(!erreur, "{rep}");
+    assert_eq!(
+        rep,
+        "Arranged 4 boxes and routed 3 links in docs/plan.jdiag."
+    );
+    let fichier = std::fs::read_to_string(s.projet.join("docs/plan.jdiag")).unwrap();
+    let (code, v) = s.appel(
+        "POST",
+        "/api/whiteboard/disposition",
+        &json!({"texte": texte, "mode": "boites", "selection": ["A", "B", "C", "D"]}),
+    );
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["texte"], fichier);
+    let (erreur, rep) = c.appeler(
+        "whiteboard_layout",
+        json!({"path": "docs/plan.jdiag", "mode": "route_links", "selection": "A"}),
+    );
+    assert_eq!(
+        (erreur, rep.as_str()),
+        (true, "selection must be a list of box and link ids.")
+    );
+}
+
+#[test]
 fn REQ259_AC4_whiteboard_write_rend_le_bloc_d_informations_et_tools_list_le_decrit() {
     let s = nouvelle("ac259");
     let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
