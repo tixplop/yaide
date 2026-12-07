@@ -1645,6 +1645,24 @@ fn REQ242_AC7_outil_whiteboard_layout_offert_sans_agent_avec_agents_et_au_sous_a
 }
 
 #[test]
+fn REQ259_AC4_descriptions_des_outils_whiteboard_nomment_le_bloc_d_informations() {
+    let (adresse, recues) = faux_provider(vec![rep_texte("a")]);
+    let s = lancer("ac259-4");
+    let p = configurer(&s, "openai", &adresse);
+    attendre_fin(&s, &message(&s, &p, "un"));
+    let chat = requetes_de_chat(&recues).pop().unwrap();
+    for nom in ["whiteboard_write", "whiteboard_layout"] {
+        let o = outil_de(&chat, nom).unwrap_or_else(|| panic!("{nom} offert"));
+        let d = o["description"].as_str().unwrap();
+        assert!(d.contains("Link crossings and overlaps"), "{nom}");
+        assert!(
+            d.contains("not an error") || d.contains("not errors"),
+            "{nom}"
+        );
+    }
+}
+
+#[test]
 fn REQ107_AC2_AC3_appel_reussi_puis_trois_echecs_sans_message_ajoute() {
     let (adresse, recues) = faux_provider(vec![
         rep_outil(

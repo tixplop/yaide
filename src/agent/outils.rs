@@ -88,8 +88,8 @@ fn def(nom: &str, description: &str, proprietes: Value, requis: &[&str]) -> DefO
 }
 
 const DESCRIPTION_WHITEBOARD: &str = "Create or replace a whiteboard file (.jdiag), with its parent folders. The whiteboard is refused, and nothing written, if it is not valid. Required keys: version (1), model, boxes, links; arrows (free arrows) is optional. model is a short text that says the essentials of the diagram: one line per element, then one line per relation (name the boxes by their id if useful), with no position and no style; it is required and must be updated at every write, so that it matches the drawing. Box: id, x, y (top-left corner, integer pixels), width, height (integers), text (lines separated by \\n), spans (optional parts of the text with their own style). Link: id, from, to (box ids), text (optional label shown on the link, with spans and textSize). Free arrow: id, x1, y1 (start), x2, y2 (end), integers. Ids are unique across all objects: b<n> for boxes, l<n> for links, a<n> for arrows, n starting at 1. Optional keys and their allowed values, the first one being the default: ";
-const DESCRIPTION_LAYOUT: &str = "Lay out a whiteboard file (.jdiag) of the project in place, as Yaide writes it. Mode route_links keeps every box where it is and chooses, for each link, its fromSide, toSide and route (direct or orthogonal) so that links overlap, pass over boxes and cross as little as possible, in that order of priority; a curved link becomes direct or orthogonal; nothing else changes (model, boxes, free arrows and the other link keys are kept). The result says how many links were routed, then lists the layout warnings that remain (see whiteboard_write).";
-const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontally and valign vertically; the default valign is middle, except top for symbol shapes (database to sad); they apply to boxes only. A new box is 160x80 (circle 100x100, diamond 160x100, text 160x40). The shapes dot (16x16) and bar (120x8) have no text. A link may give fromSide and toSide together (top, right, bottom, left, center (the box center; the line stops at its border)). An orthogonal link whose fromSide and toSide are both one of top, right, bottom, left may have points, a list of [x, y] corners it goes through, in order, in straight segments from its start connector to its end connector (a curved link whose fromSide and toSide are both one of those may have a single point, through which its middle passes); whiteboard_layout sets them to go around boxes, and they must be removed from a link when only one of its boxes is moved. A span is {start, end, bold, italic, underline, strike, color}: start and end are positions in characters (not bytes), end excluded, spans must not overlap, and a link label needs a text before its spans. Lists go from the lowest object to the highest. To change a whiteboard, read it with whiteboard_read, then write it whole. The result of whiteboard_write lists layout warnings (estimated sizes; the file is written anyway): overlapping boxes, links over boxes, crossing or overlapping links, texts that overlap or overflow; fix them by moving or enlarging boxes or changing fromSide, toSide or route, then write again; to fix crossing, overlapping or box-crossing links without moving any box, call whiteboard_layout with mode route_links.";
+const DESCRIPTION_LAYOUT: &str = "Lay out a whiteboard file (.jdiag) of the project in place, as Yaide writes it. Mode route_links keeps every box where it is and chooses, for each link, its fromSide, toSide and route (direct or orthogonal) so that links overlap, pass over boxes and cross as little as possible, in that order of priority; a curved link becomes direct or orthogonal; nothing else changes (model, boxes, free arrows and the other link keys are kept). The result says how many links were routed, then lists the layout warnings that remain and the block \"Link crossings and overlaps\" for the links that still cross or overlap (see whiteboard_write): that block is information, not an error. route_links helps reduce those crossings.";
+const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontally and valign vertically; the default valign is middle, except top for symbol shapes (database to sad); they apply to boxes only. A new box is 160x80 (circle 100x100, diamond 160x100, text 160x40). The shapes dot (16x16) and bar (120x8) have no text. A link may give fromSide and toSide together (top, right, bottom, left, center (the box center; the line stops at its border)). An orthogonal link whose fromSide and toSide are both one of top, right, bottom, left may have points, a list of [x, y] corners it goes through, in order, in straight segments from its start connector to its end connector (a curved link whose fromSide and toSide are both one of those may have a single point, through which its middle passes); whiteboard_layout sets them to go around boxes, and they must be removed from a link when only one of its boxes is moved. A span is {start, end, bold, italic, underline, strike, color}: start and end are positions in characters (not bytes), end excluded, spans must not overlap, and a link label needs a text before its spans. Lists go from the lowest object to the highest. To change a whiteboard, read it with whiteboard_read, then write it whole. The result of whiteboard_write lists layout warnings (estimated sizes; the file is written anyway): overlapping boxes, links over boxes, texts that overlap or overflow; fix them by moving or enlarging boxes or changing fromSide, toSide or route, then write again. After them, if some links cross or overlap, the result has a block \"Link crossings and overlaps\": information only, not errors, one line per pair of links with the boxes they join and where (crossing points, or overlap length and stretches); the file is written anyway. To fix crossing, overlapping or box-crossing links without moving any box, call whiteboard_layout with mode route_links.";
 
 const DESCRIPTION_KANBAN: &str = "Create or replace a kanban file (.jkbn), with its parent folders. The kanban is refused, and nothing written, if it is not valid. Keys: version (1), numbering (optional text, the pattern of the card identifiers: {n} is replaced by the card number, T-{n} gives T-12, a pattern without {n} gets the number at the end; omit it or leave it empty for no numbering), columns (from left to right), lanes (swimlanes, from top to bottom; optional, omit it for no swimlanes) and cards. Column and swimlane: id, name. Card: id, number (optional integer >= 1, unique, never changes; when the kanban has a numbering, each card without number gets the greatest number plus 1, in the order of cards, on write), column (the id of its column), lane (the id of its swimlane; required if and only if the kanban has lanes), name, description (optional text, lines separated by \\n), color (optional, one of none | blue | green | yellow | orange | red | purple; none by default), complexity (optional, one of XS | S | M | L | XL | XXL; omit it for none), due (optional due date, YYYY-MM-DD, a day that exists in the calendar; omit it for none). Ids are unique across all objects: col<n> for columns, lane<n> for swimlanes, card<n> for cards, n starting at 1 (the smallest free integer). The order of the cards of a same cell (a column, or a column in a swimlane) is their order in cards, from top to bottom. To change a kanban, read it with kanban_read, then write it whole.";
 
@@ -1878,6 +1878,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn REQ259_AC3_bloc_d_informations_apres_les_avertissements() {
+        let d = dossier("wb259");
+        let c = ctx(&d);
+        let boite = |id: &str, x: i64, y: i64| json!({"id": id, "x": x, "y": y, "width": 160, "height": 80, "text": ""});
+        let mut boites = vec![
+            boite("b1", 0, 0),
+            boite("b2", 300, 200),
+            boite("b3", 300, 0),
+            boite("b4", 0, 200),
+        ];
+        let liens =
+            json!([{"id": "l1", "from": "b1", "to": "b2"}, {"id": "l2", "from": "b3", "to": "b4"}]);
+        let ecrire = |boites: Vec<Value>, liens: Value| {
+            lancer_outil(
+                &c,
+                "whiteboard_write",
+                json!({"path": "docs/plan.jdiag", "whiteboard": {"version": 1, "model": "m", "boxes": boites, "links": liens}}),
+            )
+        };
+        let info = "Link crossings and overlaps (information only, not errors):\n- Links l1 (b1 → b2) and l2 (b3 → b4) cross at (230, 140).";
+        assert_eq!(
+            ecrire(boites.clone(), liens.clone()).await,
+            ok(format!(
+                "Wrote docs/plan.jdiag: 4 boxes, 2 links, 0 free arrows.\n{info}"
+            ))
+        );
+        boites.push(boite("b5", 600, 0));
+        boites.push(boite("b6", 650, 40));
+        let r = ecrire(boites.clone(), liens.clone()).await;
+        assert_eq!(
+            r,
+            ok(format!("Wrote docs/plan.jdiag: 6 boxes, 2 links, 0 free arrows.\nLayout warnings (estimated sizes; the file was written):\n- Boxes b5 and b6 overlap.\n{info}"))
+        );
+        let ecrit = fs::read_to_string(d.join("docs/plan.jdiag")).unwrap();
+        let r = lancer_outil(&c, "whiteboard_read", json!({"path": "docs/plan.jdiag"})).await;
+        assert_eq!(r.contenu, ecrit);
+        // Sans croisement : aucun bloc.
+        let r = ecrire(
+            boites[..2].to_vec(),
+            json!([{"id": "l1", "from": "b1", "to": "b2"}]),
+        )
+        .await;
+        assert_eq!(
+            r,
+            ok("Wrote docs/plan.jdiag: 2 boxes, 1 links, 0 free arrows.".into())
+        );
+        let w = description_whiteboard_write();
+        assert!(w.contains("Link crossings and overlaps") && w.contains("not errors"));
+        assert!(
+            DESCRIPTION_LAYOUT.contains("Link crossings and overlaps")
+                && DESCRIPTION_LAYOUT.contains("not an error")
+                && DESCRIPTION_LAYOUT.contains("route_links helps reduce")
+        );
+    }
+
+    #[tokio::test]
     async fn REQ144_AC2_ecriture_exacte_et_resultat() {
         let d = dossier("wb2");
         let c = ctx(&d);
@@ -3561,6 +3617,11 @@ mod tests {
         let w: Value =
             serde_json::from_str(&fs::read_to_string(d.join("c.jdiag")).unwrap()).unwrap();
         assert_eq!(reste, jdiag_controle::bloc(&w).trim_start_matches('\n'));
-        assert!(reste.contains("cross"), "{reste}");
+        assert!(
+            reste
+                .contains("Link crossings and overlaps (information only, not errors):\n- Links l"),
+            "{reste}"
+        );
+        assert!(reste.contains(") cross at ("), "{reste}");
     }
 }

@@ -1,5 +1,6 @@
 //! Avertissements de mise en page d'un whiteboard écrit par l'agent (REQ-148, DEC-097) : boîtes qui se
-//! chevauchent, liens sur des boîtes, liens qui se croisent ou se superposent, textes qui dépassent.
+//! chevauchent, liens sur des boîtes, textes qui dépassent ; informations sur les liens qui se croisent ou se
+//! superposent (REQ-259).
 //! Les tailles de texte sont estimées : le serveur ne connaît pas la police du navigateur.
 
 use super::jdiag_trace::{milieu, trace};
@@ -86,8 +87,9 @@ fn croise(a: (Point, Point), b: (Point, Point)) -> Option<Point> {
 }
 
 /// Position du segment `b` par rapport à la droite de `a` : (plus petite et plus grande distance de ses bouts
-/// à cette droite, longueur de sa projection sur `a`) ; `None` si `a` est un point ou si un bout de `b` est à plus de `seuil`.
-fn rapport(a: (Point, Point), b: (Point, Point), seuil: f64) -> Option<(f64, f64, f64)> {
+/// à cette droite, début et fin de sa projection sur `a`, comptés depuis le départ de `a`) ; `None` si `a` est un
+/// point ou si un bout de `b` est à plus de `seuil`.
+fn rapport(a: (Point, Point), b: (Point, Point), seuil: f64) -> Option<(f64, f64, f64, f64)> {
     let (dx, dy) = (a.1 .0 - a.0 .0, a.1 .1 - a.0 .1);
     let l = dx.hypot(dy);
     if l < 1e-9 {
@@ -101,13 +103,17 @@ fn rapport(a: (Point, Point), b: (Point, Point), seuil: f64) -> Option<(f64, f64
     }
     let proj = |p: Point| (p.0 - a.0 .0) * ux + (p.1 - a.0 .1) * uy;
     let (p, q) = (proj(b.0), proj(b.1));
-    let commun = (l.min(p.max(q)) - 0.0_f64.max(p.min(q))).max(0.0);
-    Some((d0.min(d1), d0.max(d1), commun))
+    Some((
+        d0.min(d1),
+        d0.max(d1),
+        0.0_f64.max(p.min(q)),
+        l.min(p.max(q)),
+    ))
 }
 
 /// Longueur que deux segments portés par la même droite ont en commun.
 fn commun(a: (Point, Point), b: (Point, Point)) -> f64 {
-    rapport(a, b, 0.02).map_or(0.0, |(_, _, longueur)| longueur)
+    rapport(a, b, 0.02).map_or(0.0, |(_, _, debut, fin)| (fin - debut).max(0.0))
 }
 
 /// Relation de deux tracés : superposition (longueur commune) ou croisement.
@@ -117,9 +123,7 @@ pub(crate) enum Relation {
 }
 
 pub(crate) fn relation(a: &[Point], b: &[Point]) -> Option<Relation> {
-    let segs =
-        |p: &[Point]| -> Vec<(Point, Point)> { p.windows(2).map(|w| (w[0], w[1])).collect() };
-    let (sa, sb) = (segs(a), segs(b));
+    let (sa, sb) = (segments(a), segments(b));
     let mut total = 0.0;
     for x in &sa {
         for y in &sb {
@@ -129,21 +133,92 @@ pub(crate) fn relation(a: &[Point], b: &[Point]) -> Option<Relation> {
     if total > 2.0 {
         return Some(Relation::Superpose(total));
     }
-    let bouts = [a.first(), a.last(), b.first(), b.last()];
     for x in &sa {
         for y in &sb {
-            if let Some(p) = croise(*x, *y) {
-                let loin = bouts
-                    .iter()
-                    .flatten()
-                    .all(|e| (e.0 - p.0).hypot(e.1 - p.1) >= 2.0);
-                if loin {
-                    return Some(Relation::Croise);
-                }
+            if croise_hors_bouts(*x, *y, a, b).is_some() {
+                return Some(Relation::Croise);
             }
         }
     }
     None
+}
+
+/// Point où les segments `x` (de `a`) et `y` (de `b`) se coupent, hors des 2 px des bouts des deux tracés.
+fn croise_hors_bouts(
+    x: (Point, Point),
+    y: (Point, Point),
+    a: &[Point],
+    b: &[Point],
+) -> Option<Point> {
+    let p = croise(x, y)?;
+    [a.first(), a.last(), b.first(), b.last()]
+        .iter()
+        .flatten()
+        .all(|e| (e.0 - p.0).hypot(e.1 - p.1) >= 2.0)
+        .then_some(p)
+}
+
+fn segments(p: &[Point]) -> Vec<(Point, Point)> {
+    p.windows(2).map(|w| (w[0], w[1])).collect()
+}
+
+/// Les points où deux tracés qui se croisent se coupent, dans l'ordre du tracé de `a`.
+fn points_de_croisement(a: &[Point], b: &[Point]) -> Vec<Point> {
+    let mut points: Vec<Point> = Vec::new();
+    for x in segments(a) {
+        let mut ici: Vec<Point> = segments(b)
+            .into_iter()
+            .filter_map(|y| croise_hors_bouts(x, y, a, b))
+            .collect();
+        let d = |p: &Point| (p.0 - x.0 .0).hypot(p.1 - x.0 .1);
+        ici.sort_by(|p, q| d(p).total_cmp(&d(q)));
+        for p in ici {
+            if !points.iter().any(|q| (q.0 - p.0).hypot(q.1 - p.1) < 0.01) {
+                points.push(p);
+            }
+        }
+    }
+    points
+}
+
+/// Les morceaux que deux tracés superposés ont en commun, dans l'ordre du tracé de `a`, ceux qui se touchent
+/// réunis en un seul.
+fn morceaux_communs(a: &[Point], b: &[Point]) -> Vec<(Point, Point)> {
+    let sb = segments(b);
+    let mut morceaux: Vec<(Point, Point)> = Vec::new();
+    for x in segments(a) {
+        let l = (x.1 .0 - x.0 .0).hypot(x.1 .1 - x.0 .1);
+        let mut ici: Vec<(f64, f64)> = sb
+            .iter()
+            .filter_map(|y| rapport(x, *y, 0.02))
+            .map(|(_, _, debut, fin)| (debut, fin))
+            .filter(|(debut, fin)| fin - debut > 1e-9)
+            .collect();
+        ici.sort_by(|p, q| p.0.total_cmp(&q.0));
+        let mut fusion: Vec<(f64, f64)> = Vec::new();
+        for (debut, fin) in ici {
+            match fusion.last_mut() {
+                Some(dernier) if debut <= dernier.1 + 0.01 => dernier.1 = dernier.1.max(fin),
+                _ => fusion.push((debut, fin)),
+            }
+        }
+        let au = |t: f64| {
+            (
+                x.0 .0 + (x.1 .0 - x.0 .0) * t / l,
+                x.0 .1 + (x.1 .1 - x.0 .1) * t / l,
+            )
+        };
+        for (debut, fin) in fusion {
+            let (de, vers) = (au(debut), au(fin));
+            match morceaux.last_mut() {
+                Some(dernier) if (dernier.1 .0 - de.0).hypot(dernier.1 .1 - de.1) < 0.01 => {
+                    dernier.1 = vers
+                }
+                _ => morceaux.push((de, vers)),
+            }
+        }
+    }
+    morceaux
 }
 
 /// Le tracé entre-t-il dans le rectangle `r` réduit de 1 px ?
@@ -271,9 +346,10 @@ pub(crate) fn liens_proches(a: &[Point], b: &[Point]) -> bool {
             if croix * croix > 1e-12 * (d.0 * d.0 + d.1 * d.1) * (e.0 * e.0 + e.1 * e.1) {
                 continue;
             }
-            if let Some((pres, loin, longueur)) = rapport((x[0], x[1]), (y[0], y[1]), MARGE_BOITE) {
+            if let Some((pres, loin, debut, fin)) = rapport((x[0], x[1]), (y[0], y[1]), MARGE_BOITE)
+            {
                 if loin - pres < 1e-6 && pres > 0.02 && pres < MARGE_BOITE {
-                    total += longueur;
+                    total += (fin - debut).max(0.0);
                 }
             }
         }
@@ -346,19 +422,6 @@ pub fn avertissements(whiteboard: &Value) -> Vec<String> {
                     id(&boites[vers]),
                     id(b)
                 ));
-            }
-        }
-    }
-
-    for i in 0..liens.len() {
-        for j in i + 1..liens.len() {
-            let (a, b) = (id(&liens[i]), id(&liens[j]));
-            match relation(&traces[i], &traces[j]) {
-                Some(Relation::Superpose(n)) => {
-                    m.push(format!("- Links {a} and {b} overlap on {} px.", n.round()))
-                }
-                Some(Relation::Croise) => m.push(format!("- Links {a} and {b} cross.")),
-                None => {}
             }
         }
     }
@@ -440,6 +503,11 @@ pub fn avertissements(whiteboard: &Value) -> Vec<String> {
         }
     }
 
+    limiter(m)
+}
+
+/// Au plus 50 lignes, puis `- and <n> more.`.
+fn limiter(mut m: Vec<String>) -> Vec<String> {
     if m.len() > MAX_LIGNES {
         let reste = m.len() - MAX_LIGNES;
         m.truncate(MAX_LIGNES);
@@ -448,16 +516,73 @@ pub fn avertissements(whiteboard: &Value) -> Vec<String> {
     m
 }
 
-/// Le bloc ajouté au résultat de `whiteboard_write`, vide sans avertissement.
-pub fn bloc(whiteboard: &Value) -> String {
-    let m = avertissements(whiteboard);
-    if m.is_empty() {
-        return String::new();
+fn pt(p: Point) -> String {
+    format!("({}, {})", p.0.round() as i64, p.1.round() as i64)
+}
+
+/// Informations sur les liens qui se croisent ou se superposent (REQ-259), une ligne `- …` par paire, dans
+/// l'ordre du fichier, au plus 50 puis `- and <n> more.`. Mêmes tracés et mêmes mesures que les avertissements.
+pub fn informations(whiteboard: &Value) -> Vec<String> {
+    let vide = Vec::new();
+    let boites = whiteboard["boxes"].as_array().unwrap_or(&vide);
+    let liens = whiteboard["links"].as_array().unwrap_or(&vide);
+    let traces: Vec<Vec<Point>> = liens.iter().map(|l| trace(boites, liens, l)).collect();
+    let nom = |l: &Value| {
+        format!(
+            "{} ({} → {})",
+            texte(l, "id"),
+            texte(l, "from"),
+            texte(l, "to")
+        )
+    };
+    let mut m = Vec::new();
+    for i in 0..liens.len() {
+        for j in i + 1..liens.len() {
+            let (a, b) = (&traces[i], &traces[j]);
+            let qui = format!("- Links {} and {}", nom(&liens[i]), nom(&liens[j]));
+            match relation(a, b) {
+                Some(Relation::Superpose(n)) => {
+                    let morceaux: Vec<String> = morceaux_communs(a, b)
+                        .into_iter()
+                        .map(|(de, vers)| format!("from {} to {}", pt(de), pt(vers)))
+                        .collect();
+                    m.push(format!(
+                        "{qui} overlap on {} px, {}.",
+                        n.round() as i64,
+                        morceaux.join(", ")
+                    ));
+                }
+                Some(Relation::Croise) => {
+                    let points: Vec<String> =
+                        points_de_croisement(a, b).into_iter().map(pt).collect();
+                    m.push(format!("{qui} cross at {}.", points.join(", ")));
+                }
+                None => {}
+            }
+        }
     }
-    format!(
-        "\nLayout warnings (estimated sizes; the file was written):\n{}",
-        m.join("\n")
-    )
+    limiter(m)
+}
+
+/// Les blocs ajoutés au résultat de `whiteboard_write` et de `whiteboard_layout` : les avertissements, puis les
+/// informations sur les liens ; chacun est omis s'il est vide.
+pub fn bloc(whiteboard: &Value) -> String {
+    let mut s = String::new();
+    let m = avertissements(whiteboard);
+    if !m.is_empty() {
+        s += &format!(
+            "\nLayout warnings (estimated sizes; the file was written):\n{}",
+            m.join("\n")
+        );
+    }
+    let m = informations(whiteboard);
+    if !m.is_empty() {
+        s += &format!(
+            "\nLink crossings and overlaps (information only, not errors):\n{}",
+            m.join("\n")
+        );
+    }
+    s
 }
 
 #[cfg(test)]
@@ -515,15 +640,26 @@ mod tests {
     }
 
     #[test]
-    fn REQ148_AC3_liens_qui_se_croisent_ou_se_superposent() {
+    fn REQ148_AC3_REQ259_AC1_liens_qui_se_croisent_ou_se_superposent() {
         let v = vec![
             b("b1", 0, 0, 160, 80),
             b("b2", 300, 200, 160, 80),
             b("b3", 300, 0, 160, 80),
             b("b4", 0, 200, 160, 80),
         ];
-        let r = avertissements(&wb(v, vec![l("l1", "b1", "b2"), l("l2", "b3", "b4")]));
-        assert_eq!(r, ["- Links l1 and l2 cross."]);
+        let r = avertissements(&wb(
+            v.clone(),
+            vec![l("l1", "b1", "b2"), l("l2", "b3", "b4")],
+        ));
+        assert!(r.is_empty(), "{r:?}");
+        let i = informations(&wb(
+            v.clone(),
+            vec![l("l1", "b1", "b2"), l("l2", "b3", "b4")],
+        ));
+        assert_eq!(
+            i,
+            ["- Links l1 (b1 → b2) and l2 (b3 → b4) cross at (230, 140)."]
+        );
         let v = vec![
             b("b1", 200, 0, 160, 80),
             b("b2", 0, 200, 160, 80),
@@ -531,10 +667,89 @@ mod tests {
         ];
         let coude = |id, vers| json!({"id": id, "from": "b1", "to": vers, "fromSide": "bottom", "toSide": "top", "route": "orthogonal"});
         let r = avertissements(&wb(v.clone(), vec![coude("l1", "b2"), coude("l2", "b3")]));
-        assert_eq!(r, ["- Links l1 and l2 overlap on 60 px."]);
-        let droit = |id, vers| json!({"id": id, "from": "b1", "to": vers, "fromSide": "bottom", "toSide": "top"});
-        let r = avertissements(&wb(v, vec![droit("l1", "b2"), droit("l2", "b3")]));
         assert!(r.is_empty(), "{r:?}");
+        let i = informations(&wb(v.clone(), vec![coude("l1", "b2"), coude("l2", "b3")]));
+        assert_eq!(
+            i,
+            ["- Links l1 (b1 → b2) and l2 (b1 → b3) overlap on 60 px, from (280, 80) to (280, 140)."]
+        );
+        let droit = |id, vers| json!({"id": id, "from": "b1", "to": vers, "fromSide": "bottom", "toSide": "top"});
+        let w = wb(v, vec![droit("l1", "b2"), droit("l2", "b3")]);
+        assert!(avertissements(&w).is_empty());
+        assert!(informations(&w).is_empty());
+        assert_eq!(bloc(&w), "");
+    }
+
+    #[test]
+    fn REQ259_AC2_plusieurs_points_morceaux_et_limite() {
+        // Deux tracés qui se coupent en deux points, dans l'ordre du tracé du premier.
+        let a = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)];
+        let c = [(50.0, -50.0), (50.0, 50.0), (150.0, 50.0), (150.0, 200.0)];
+        assert_eq!(points_de_croisement(&a, &c), [(50.0, 0.0), (100.0, 50.0)]);
+        assert_eq!(pt((50.4, -0.3)), "(50, 0)");
+        // Deux liens qui se coupent en deux points : une seule ligne.
+        let cote = |id: &str, de: &str, vers: &str| json!({"id": id, "from": de, "to": vers, "route": "orthogonal", "fromSide": "bottom", "toSide": "bottom"});
+        let v = vec![
+            b("b1", 0, 0, 160, 200),
+            b("b2", 300, 0, 160, 200),
+            b("b3", -200, 190, 40, 40),
+            b("b4", 600, 190, 40, 40),
+        ];
+        let w = wb(v, vec![cote("l1", "b1", "b2"), l("l2", "b3", "b4")]);
+        assert_eq!(
+            informations(&w),
+            ["- Links l1 (b1 → b2) and l2 (b3 → b4) cross at (80, 210), (380, 210)."]
+        );
+        // Deux morceaux communs séparés : une seule ligne.
+        let v = vec![b("b1", 0, 0, 160, 80), b("b2", 400, 200, 160, 80)];
+        let mut l1 = json!({"id": "l1", "from": "b1", "to": "b2", "route": "orthogonal", "fromSide": "right", "toSide": "left"});
+        let mut l2 = l1.clone();
+        l2["id"] = json!("l2");
+        l2["points"] = json!([[280, 40], [280, 100], [320, 100], [320, 240]]);
+        l1["points"] = json!([[280, 40], [280, 240]]);
+        assert_eq!(
+            informations(&wb(v, vec![l1, l2])),
+            ["- Links l1 (b1 → b2) and l2 (b1 → b2) overlap on 260 px, from (160, 40) to (280, 100), from (320, 240) to (400, 240)."]
+        );
+        // Deux morceaux communs séparés, dans l'ordre du premier tracé.
+        let a = [(0.0, 0.0), (100.0, 0.0)];
+        let c = [
+            (10.0, 0.0),
+            (30.0, 0.0),
+            (30.0, 5.0),
+            (60.0, 5.0),
+            (60.0, 0.0),
+            (80.0, 0.0),
+        ];
+        let m = morceaux_communs(&a, &c);
+        assert_eq!(m, [((10.0, 0.0), (30.0, 0.0)), ((60.0, 0.0), (80.0, 0.0))]);
+        // Des morceaux qui se touchent n'en font qu'un.
+        let d = [
+            (10.0, 0.0),
+            (30.0, 0.0),
+            (30.0, 5.0),
+            (30.0, 0.0),
+            (50.0, 0.0),
+        ];
+        assert_eq!(morceaux_communs(&a, &d), [((10.0, 0.0), (50.0, 0.0))]);
+        // 60 paires : 50 lignes, puis « and 10 more ».
+        let (mut boites, mut liens) = (Vec::new(), Vec::new());
+        for k in 0..60 {
+            let y = k * 1000;
+            boites.push(b(&format!("a{k}"), 0, y, 160, 80));
+            boites.push(b(&format!("b{k}"), 300, y + 200, 160, 80));
+            boites.push(b(&format!("c{k}"), 300, y, 160, 80));
+            boites.push(b(&format!("d{k}"), 0, y + 200, 160, 80));
+            liens.push(l(&format!("p{k}"), &format!("a{k}"), &format!("b{k}")));
+            liens.push(l(&format!("q{k}"), &format!("c{k}"), &format!("d{k}")));
+        }
+        let i = informations(&wb(boites, liens));
+        assert_eq!(i.len(), 51, "{i:?}");
+        assert_eq!(
+            i[0],
+            "- Links p0 (a0 → b0) and q0 (c0 → d0) cross at (230, 140)."
+        );
+        assert_eq!(i[50], "- and 10 more.");
     }
 
     #[test]
@@ -676,8 +891,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("{s}: {r:?}"))
         };
         assert!(pos("Boxes b1 and b2") < pos("passes over box b4"));
-        assert!(pos("passes over box b4") < pos("Links l1 and l2 cross"));
-        assert!(pos("Links l1 and l2 cross") < pos("Text of link l1"));
+        assert!(pos("passes over box b4") < pos("Text of link l1"));
         assert!(pos("Text of link l1") < pos("Box b1: text"));
     }
 }

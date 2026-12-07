@@ -493,7 +493,7 @@ pub fn router_texte_selection(
 pub(crate) mod tests {
     #![allow(non_snake_case)]
     use super::*;
-    use crate::agent::jdiag_controle::avertissements;
+    use crate::agent::jdiag_controle::{avertissements, informations};
     use std::time::Instant;
 
     pub(crate) fn b(id: &str, x: i64, y: i64, w: i64, h: i64) -> Value {
@@ -572,10 +572,10 @@ pub(crate) mod tests {
         l1["color"] = json!("red");
         l1["text"] = json!("oui");
         let w = wb(boites, vec![l1, l("l2", "b1", "b3", cotes)], json!({}));
-        assert!(lien_a_defaut(&avertissements(&w), "overlap on"));
+        assert!(lien_a_defaut(&informations(&w), "overlap on"));
         let (r, n) = router(&w);
         assert_eq!(n, 2);
-        let a = avertissements(&r);
+        let a = informations(&r);
         assert!(
             !lien_a_defaut(&a, "overlap on") && !lien_a_defaut(&a, "cross"),
             "{a:?}"

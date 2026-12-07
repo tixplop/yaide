@@ -385,7 +385,7 @@ pub fn reorganiser_texte_selection(
 mod tests {
     #![allow(non_snake_case)]
     use super::*;
-    use crate::agent::jdiag_controle::avertissements;
+    use crate::agent::jdiag_controle::{avertissements, informations};
     use crate::agent::jdiag_routage::tests::{
         b, bouts_des_coudes, bouts_sur_contour, defauts, liens_sur_une_boite,
         liens_trop_pres_d_une_boite, wb as wb_extra, Alea,
@@ -427,9 +427,8 @@ mod tests {
     fn defauts_liens(w: &Value) -> Vec<String> {
         avertissements(w)
             .into_iter()
-            .filter(|m| {
-                m.contains("overlap on") || m.contains("cross") || m.contains("passes over")
-            })
+            .filter(|m| m.contains("passes over"))
+            .chain(informations(w))
             .collect()
     }
 

@@ -750,6 +750,38 @@ fn REQ242_AC17_REQ243_AC11_route_disposition_limitee_a_la_selection() {
 }
 
 #[test]
+fn REQ259_AC4_whiteboard_write_rend_le_bloc_d_informations_et_tools_list_le_decrit() {
+    let s = nouvelle("ac259");
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let outils = c.outils();
+    for nom in ["whiteboard_write", "whiteboard_layout"] {
+        let d = outils.iter().find(|t| t["name"] == nom).unwrap()["description"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(d.contains("Link crossings and overlaps"), "{nom}");
+        assert!(
+            d.contains("not an error") || d.contains("not errors"),
+            "{nom}"
+        );
+    }
+    let boite = |id: &str, x: i64, y: i64| json!({"id": id, "x": x, "y": y, "width": 160, "height": 80, "text": ""});
+    let (erreur, rep) = c.appeler(
+        "whiteboard_write",
+        json!({"path": "docs/plan.jdiag", "whiteboard": {
+            "version": 1, "model": "m",
+            "boxes": [boite("b1", 0, 0), boite("b2", 300, 200), boite("b3", 300, 0), boite("b4", 0, 200), boite("b5", 600, 0), boite("b6", 650, 40)],
+            "links": [{"id": "l1", "from": "b1", "to": "b2"}, {"id": "l2", "from": "b3", "to": "b4"}],
+        }}),
+    );
+    assert!(!erreur, "{rep}");
+    assert_eq!(
+        rep,
+        "Wrote docs/plan.jdiag: 6 boxes, 2 links, 0 free arrows.\nLayout warnings (estimated sizes; the file was written):\n- Boxes b5 and b6 overlap.\nLink crossings and overlaps (information only, not errors):\n- Links l1 (b1 → b2) and l2 (b3 → b4) cross at (230, 140)."
+    );
+}
+
+#[test]
 fn REQ243_AC6_route_et_outil_rendent_le_meme_texte_pour_arrange_boxes() {
     let s = nouvelle("ac243");
     let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
