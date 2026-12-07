@@ -369,7 +369,7 @@ test("REQ070_AC5_AC19_REQ071_AC1_AC8_REQ116_AC4_ouvert_avec_agents_et_shells_des
   const dlg = document.querySelector("dialog");
   expect(dlg.querySelector("h2").textContent).toBe("Configuration");
   expect([...dlg.querySelectorAll("[role=tab]")].map((t) => t.textContent)).toEqual(["Interface", "Couleurs markdown"]);
-  expect([...dlg.querySelectorAll("input[type=checkbox]")].filter((c) => !c.checked).map((c) => c.labels[0].textContent)).toEqual(["Shells", "Agents"]);
+  expect([...dlg.querySelectorAll("input[type=checkbox]")].filter((c) => !c.checked).map((c) => c.labels[0].textContent)).toEqual(["Shells", "Agents", "Brancher Claude et opencode lancés par Yaide"]); // la case MCP est décochée par défaut (AC-071-22)
   expect(appels.filter((a) => a.includes("/api/agent"))).toEqual([]);
   dlg.dispatchEvent(new Event("cancel", { cancelable: true }));
   expect(document.querySelector("dialog")).toBeNull();

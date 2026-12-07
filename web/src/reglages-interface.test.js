@@ -132,3 +132,22 @@ test("REQ250_AC5_charger_couleur_valide_ne_journalise_rien", async () => {
   expect((await chargerNeuf()).couleur).toBe("#2e7d32");
   expect(journal.lignes()).toEqual([]);
 });
+
+test("REQ069_AC12_analyser_mcpYaide_booleen_lisible_sinon_illisible", () => {
+  expect(analyser('{ "mcpYaide": true }')).toEqual({ replis: {}, fonctions: TOUT, mcpYaide: true });
+  expect(analyser('{ "mcpYaide": false }')).toEqual({ replis: {}, fonctions: TOUT, mcpYaide: false });
+  expect(analyser('{ "mcpYaide": "oui" }')).toEqual({ illisible: true });
+});
+
+test("REQ069_AC12_charger_mcpYaide_sans_avertissement_ni_ecriture", async () => {
+  vi.stubGlobal("fetch", reponseFichier('{ "mcpYaide": true }'));
+  const r = await charger();
+  expect(r).toEqual({ replis: {}, fonctions: TOUT, mcpYaide: true });
+  expect(fetch.mock.calls.every(([, o]) => (o?.method ?? "GET") === "GET")).toBe(true);
+});
+
+test("REQ071_AC22_serialiser_mcpYaide_apres_couleur_absent_si_faux", () => {
+  expect(serialiser({ replis: {}, fonctions: TOUT, mcpYaide: true })).toBe('{\n  "mcpYaide": true\n}\n');
+  expect(serialiser({ replis: {}, fonctions: TOUT, mcpYaide: false })).toBe("{}\n");
+  expect(serialiser({ replis: {}, fonctions: TOUT, couleur: "#2E7D32", mcpYaide: true })).toBe('{\n  "couleur": "#2e7d32",\n  "mcpYaide": true\n}\n');
+});

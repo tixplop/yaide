@@ -145,3 +145,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-633 : « Router les liens » et « Réorganiser les boîtes » gardent le tracé de chaque lien, sauf s'il faut contourner une boîte.
 - T-634 : Les agents peuvent ranger les boîtes ou router les liens d'une partie seulement d'un whiteboard.
 - T-636 : Exportez un markdown en un seul fichier HTML, avec largeur, taille du texte et thème au choix.
+- T-639 : Les sessions Claude et opencode ouvertes dans Yaide n'ont les outils de Yaide que si vous cochez la case prévue dans Configuration.

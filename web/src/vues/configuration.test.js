@@ -50,6 +50,7 @@ const choisir = (s, texte) => {
   s.dispatchEvent(new Event("change", { bubbles: true }));
 };
 const cocher = (c) => c.click();
+const MCP = "Brancher Claude et opencode lancés par Yaide";
 const OK = "Préférences enregistrées. Rechargez la page pour les appliquer.";
 
 async function ouvrir(options = {}) {
@@ -168,7 +169,7 @@ test("REQ071_AC10_AC12_AC13_role_nom_ordre_et_focus", async () => {
   expect(d.querySelector("h2").textContent).toBe("Configuration");
   expect(document.getElementById(d.querySelector("[role=tabpanel]").getAttribute("aria-describedby")).textContent).toBe("Dans .yaide/interface.json. Appliquées au prochain chargement de la page.");
   const fieldsets = d.querySelectorAll("[role=tabpanel]:not([hidden]) fieldset");
-  expect([...fieldsets].map((f) => f.querySelector("legend").textContent)).toEqual(["À l'ouverture de la page", "Fonctions", "Onglet du navigateur"]);
+  expect([...fieldsets].map((f) => f.querySelector("legend").textContent)).toEqual(["À l'ouverture de la page", "Fonctions", "Onglet du navigateur", "Serveur MCP de Yaide"]);
   expect([...fieldsets[2].querySelectorAll("input[type=text]")].map((i) => i.labels[0].textContent)).toEqual(["Couleur de l'onglet"]);
   expect([...fieldsets[0].querySelectorAll("select")].map((s) => s.labels[0].textContent)).toEqual(["Panneau de gauche", "Zone des shells", "Colonne de l'agent"]);
   for (const s of fieldsets[0].querySelectorAll("select")) expect([...s.options].map((o) => o.textContent)).toEqual(["Comme la dernière fois", "Déplié", "Replié"]);
@@ -180,7 +181,7 @@ test("REQ071_AC10_AC12_AC13_role_nom_ordre_et_focus", async () => {
   // REQ071_AC12 : l'ordre de Tab suit l'ordre affiché, le champ de couleur après « Claude » puis « Fermer ».
   const tabulables = [...d.querySelectorAll("[role=tabpanel]:not([hidden]) :is(select, input, button), .dialogue-actions button")].filter((e) => e.tabIndex >= 0);
   expect(tabulables.map((e) => e.labels?.[0]?.textContent ?? e.textContent)).toEqual([
-    "Panneau de gauche", "Zone des shells", "Colonne de l'agent", "Recherche", "Git", "Shells", "Agents", "Claude", "Couleur de l'onglet", "Fermer", "Enregistrer",
+    "Panneau de gauche", "Zone des shells", "Colonne de l'agent", "Recherche", "Git", "Shells", "Agents", "Claude", "Couleur de l'onglet", MCP, "Fermer", "Enregistrer",
   ]);
   // Entrée n'enregistre pas.
   const entree = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
@@ -369,4 +370,55 @@ test("REQ071_AC21_champ_etiquette_pastille_hors_tab_aide_et_couleur_calculee", a
   expect(document.getElementById(c.getAttribute("aria-describedby")).textContent).toBe("Le fond de l'icône de l'onglet, pour reconnaître ce projet. Vide : la couleur calculée, #1f9391.");
   taper(c, "#2e7");
   expect(pastille().classList.contains("vide")).toBe(true);
+});
+
+test("REQ071_AC22_AC23_AC24_case_mcp_lue_enregistree_et_decrite", async () => {
+  const etat = faux();
+  await ouvrir();
+  const c = caseA(MCP);
+  // AC-071-24 : checkbox liée à son label, seule dans le dernier fieldset.
+  const groupes = dlg().querySelectorAll("[role=tabpanel]:not([hidden]) fieldset");
+  const dernier = groupes[groupes.length - 1];
+  expect(dernier.querySelector("legend").textContent).toBe("Serveur MCP de Yaide");
+  expect([...dernier.querySelectorAll("input")]).toEqual([c]);
+  expect(c.disabled).toBe(false);
+  // AC-071-23 : aide liée.
+  expect(document.getElementById(c.getAttribute("aria-describedby")).textContent).toBe(
+    "Les sessions Claude et opencode lancées par Yaide reçoivent ses outils. Compte pour les sessions ouvertes ensuite ; pour opencode, après une relance de Yaide.",
+  );
+  // AC-071-22 : décochée sans fichier ; cocher, enregistrer.
+  expect(c.checked).toBe(false);
+  c.focus();
+  c.click();
+  expect(c.checked).toBe(true);
+  bouton("Enregistrer").click();
+  await attendre();
+  await attendre();
+  expect(etat.ecritures).toEqual(['{\n  "mcpYaide": true\n}\n']);
+  expect(dlg().querySelector("[role=status]").textContent).toBe(OK);
+  // changer la case retire le message ; décocher retire la clé.
+  c.click();
+  expect(dlg().querySelector("[role=status]")).toBeNull();
+  bouton("Enregistrer").click();
+  await attendre();
+  await attendre();
+  expect(etat.ecritures[1]).toBe("{}\n");
+});
+
+test("REQ071_AC22_case_mcp_suit_le_fichier_et_garde_les_autres_reglages", async () => {
+  const etat = faux({ lecture: '{ "fonctions": { "claude": false }, "mcpYaide": true }' });
+  await ouvrir();
+  expect(caseA(MCP).checked).toBe(true);
+  // AC-071-24 : jamais désactivée, même avec Claude désactivé.
+  expect(caseA("Claude").checked).toBe(false);
+  expect(caseA(MCP).disabled).toBe(false);
+  choisir(select("Panneau de gauche"), "Replié");
+  bouton("Enregistrer").click();
+  await attendre();
+  await attendre();
+  expect(etat.ecritures).toEqual(['{\n  "replis": {\n    "panneau": true\n  },\n  "fonctions": {\n    "claude": false\n  },\n  "mcpYaide": true\n}\n']);
+  document.body.replaceChildren();
+  faux({ lecture: '{ "mcpYaide": false }' });
+  await ouvrir();
+  expect(caseA(MCP).checked).toBe(false);
 });

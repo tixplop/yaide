@@ -509,6 +509,76 @@ test("REQ071_AC16_AC21_parcours_35_illisible_puis_coupure_a_800_par_480", async 
   }
 });
 
+const MCP = "Brancher Claude et opencode lancés par Yaide";
+
+test("REQ071_AC22_AC24_parcours_222_case_mcp_au_clavier_a_1280_par_800", async ({ page }) => {
+  const dossier = depotExemple();
+  const fichier = path.join(dossier, ".yaide", "interface.json");
+  yaide = await lancerYaide({ dossier });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await page.keyboard.press("Control+p");
+  await page.keyboard.type(">conf");
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  const dlg = dialoguePrefs(page);
+  await expect(dlg.getByLabel("Panneau de gauche")).toBeFocused();
+  await expect(dlg.getByRole("checkbox", { name: MCP, exact: true })).not.toBeChecked();
+  for (let i = 0; i < 9; i++) await page.keyboard.press("Tab");
+  const caseMcp = dlg.getByRole("checkbox", { name: MCP, exact: true });
+  await expect(caseMcp).toBeFocused();
+  await expect(caseMcp).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Space");
+  await expect(caseMcp).toBeChecked();
+  await page.keyboard.press("Space");
+  await expect(caseMcp).not.toBeChecked();
+  await page.keyboard.press("Space");
+  await expect(caseMcp).toBeChecked();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(dlg.getByRole("button", { name: "Enregistrer", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dlg.getByRole("status")).toHaveText(SAVED);
+  expect(fs.readFileSync(fichier, "utf8")).toBe('{\n  "mcpYaide": true\n}\n');
+});
+
+test("REQ071_AC16_AC22_parcours_223_case_mcp_decochee_coupure_a_800_par_480", async ({ page }) => {
+  await page.clock.install();
+  const dossier = depotExemple();
+  const fichier = path.join(dossier, ".yaide", "interface.json");
+  yaide = await lancerYaide({ dossier });
+  const relais = await lancerRelais(yaide.port);
+  try {
+    await page.setViewportSize({ width: 800, height: 480 });
+    await ouvrirYaide(page, relais.origine, "mdp", { shell: false });
+    const bandeauCoupure = page.getByRole("alert").filter({ hasText: "Connexion perdue. Modifications gardées." });
+    await page.keyboard.press("Control+p");
+    await page.keyboard.type(">conf");
+    await expect(page.getByRole("option")).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    const dlg = dialoguePrefs(page);
+    const caseMcp = dlg.getByRole("checkbox", { name: MCP, exact: true });
+    await expect(caseMcp).not.toBeChecked();
+    await caseMcp.focus();
+    relais.couper();
+    await avancer(page, () => expect(bandeauCoupure).toBeVisible({ timeout: 300 }));
+    await dlg.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    const refus = dlg.getByRole("alert").filter({ hasText: "Connexion perdue. Réessayez au retour." });
+    await expect(refus).toBeVisible();
+    await expect(refus).toBeInViewport({ ratio: 1 });
+    await expect(caseMcp).not.toBeChecked();
+    expect(fs.existsSync(fichier)).toBe(false);
+    relais.retablir();
+    await avancer(page, () => expect(bandeauCoupure).toHaveCount(0, { timeout: 300 }));
+    await dlg.getByRole("button", { name: "Enregistrer", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(dlg.getByRole("status")).toHaveText(SAVED);
+    expect(fs.readFileSync(fichier, "utf8")).toBe("{}\n");
+  } finally {
+    relais.fermer();
+  }
+});
+
 test("REQ172_AC6_AC7_AC8_AC9_parcours_134_toasts_a_800_par_480_puis_1280_par_800", async ({ page }) => {
   const dossier = depotExemple();
   // Quatre fichiers binaires aux noms de 74 caractères : chaque refus fait un toast de 120 caractères.

@@ -50,6 +50,7 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
   const replis = {};
   const fonctions = Object.fromEntries(FONCTIONS.map(([c]) => [c, true]));
   let couleur = "";
+  let mcpYaide = false;
   let champCouleur = null;
   let premier = null;
 
@@ -123,6 +124,7 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
       Object.assign(replis, lu.replis);
       Object.assign(fonctions, lu.fonctions);
       couleur = lu.couleur ?? "";
+      mcpYaide = lu.mcpYaide === true;
     }
     champCouleur = nouveauChampCouleur();
     const choix = REPLIS.map(([cle, libelle]) => {
@@ -146,11 +148,23 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
       });
       return c;
     });
+    const caseMcp = champ({
+      libelle: "Brancher Claude et opencode lancés par Yaide",
+      type: "case",
+      presentation: "normale",
+      valeur: mcpYaide,
+      aide: "Les sessions Claude et opencode lancées par Yaide reçoivent ses outils. Compte pour les sessions ouvertes ensuite ; pour opencode, après une relance de Yaide.",
+    });
+    caseMcp.querySelector("input").addEventListener("change", (e) => {
+      mcpYaide = e.target.checked;
+      retirerResultat();
+    });
     premier = choix[0].querySelector("select");
     chargement.replaceWith(
       groupe({ legende: "À l'ouverture de la page", champs: choix }),
       groupe({ legende: "Fonctions", champs: cases, enLigne: true, aide: "Une fonction décochée disparaît de l'interface. Rien n'est effacé." }),
       groupe({ legende: "Onglet du navigateur", champs: [champCouleur] }),
+      groupe({ legende: "Serveur MCP de Yaide", champs: [caseMcp] }),
       zoneResultat,
     );
     charge = true;
@@ -200,7 +214,7 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
     fermerB.disabled = true;
     const saisiesCouleur = champCouleur.querySelectorAll("input");
     for (const i of saisiesCouleur) i.disabled = true;
-    const r = await ecrireFichier(CHEMIN, serialiser({ replis, fonctions, couleur }));
+    const r = await ecrireFichier(CHEMIN, serialiser({ replis, fonctions, couleur, mcpYaide }));
     enCours = false;
     if (ferme) return;
     for (const i of saisiesCouleur) i.disabled = false;
