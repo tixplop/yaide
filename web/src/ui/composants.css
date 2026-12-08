@@ -720,7 +720,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-renommer .ya-input[readonly] { color: var(--ink-muted); }
 .ya-renommer .ya-mono { font-family: var(--font-mono); font-size: 13px; font-weight: 600; }
 .ya-apercu-resume { margin: var(--space-1) 0 0; font: 13px/20px var(--font-sans); color: var(--ink); }
-.ya-apercu-aide { margin: calc(-1 * var(--space-1)) 0 var(--space-1); font: 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ya-apercu-aide { margin: calc(-1 * var(--space-1)) 0 var(--space-1); font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
 
 /* C-006 `objets`, ligne de raccourci (V-021, REQ-234) : nom, raccourci, puis « Rétablir » et « Modifier » ; en attente, le message passe sous la ligne. */
 .ya-objet-raccourci-ligne { height: auto; min-height: 30px; padding: 0 4px 0 8px; display: grid; grid-template-columns: minmax(0, 1fr) var(--largeur-raccourci) 152px; column-gap: 12px; align-items: center; }
@@ -736,7 +736,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-objet-actions > [hidden] { display: none; }
 .ya-raccourci-saisie { width: var(--largeur-raccourci); padding: 0 var(--space-2); font: 12px/16px var(--font-mono); color: var(--ink); border-color: var(--accent-fg); outline: var(--trait) solid var(--accent-fg); outline-offset: 0; }
 .ya-raccourci-saisie[aria-invalid="true"], .ya-raccourci-saisie[aria-invalid="true"]:focus-visible { border-color: var(--danger); outline-color: var(--danger); }
-.ya-raccourci-message { margin-top: var(--space-1); font: 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ya-raccourci-message { margin-top: var(--space-1); font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
 .ya-raccourci-conflit { color: var(--warning); }
 .ya-raccourci-refus { color: var(--danger); }
 
@@ -745,7 +745,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-passage-tete { display: flex; align-items: baseline; gap: var(--space-3); }
 .ya-passage-lien { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12.5px var(--font-sans); color: var(--info); text-decoration: underline; }
 .ya-passage-lien:focus-visible { outline: var(--trait-fort) solid var(--accent-fg); outline-offset: var(--trait); }
-.ya-passage-score { flex: none; font: 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ya-passage-score { flex: none; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
 .ya-passage pre { margin: var(--space-1) 0 0; padding: 6px 8px; font: 12px/18px var(--font-mono); color: var(--ink); background: var(--bg-100); border: var(--trait) solid var(--line); border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* C-007 `reglages`, « Liste et fiche » : le résultat est hors de la partie qui défile ; la fiche en grille 1fr 2fr. */
@@ -927,7 +927,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-sous-zone > .ya-steps + .ya-steps { margin-top: -10px; }
 .ya-sous-zone > .ya-step-res { margin: 0; }
 .ya-step-cmd { color: var(--ink-muted); }
-.ya-fin { font: 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ya-fin { font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
 
 
 /* C-016 : avatar d'un agent. */
@@ -995,7 +995,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-agents-barre .ya-agents-compte { color: var(--ink-muted); }
 .ya-agents-barre .ya-agents-retour { margin-left: calc(-1 * var(--space-2)); margin-right: calc(-1 * var(--space-1)); }
 .ya-agents-pied { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-3); border-top: var(--trait) solid var(--line); }
-.ya-agents-pied .ya-agents-aide { flex: 1 0 100%; font: 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ya-agents-pied .ya-agents-aide { flex: 1 0 100%; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
 .ya-agents-pied .ya-btn-primary { margin-left: auto; }
 .ya-agents { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; padding: 2px var(--space-3) 6px; list-style: none; border-bottom: var(--trait) solid var(--line); font-size: 12.5px; color: var(--ink); }
 .ya-agents > li { display: inline-flex; align-items: center; gap: 6px; }
@@ -1063,8 +1063,8 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-flottante .liste-icone svg { width: 15px; height: 15px; }
 .ya-flottante .liste-libelle { flex: 0 1 auto; min-width: 0; }
 .ya-flottante .liste-decrite .liste-libelle { max-width: 50%; }
-.ya-flottante .liste-fin { flex: 0 1 auto; max-width: 30%; min-width: 0; margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/16px var(--font-sans); color: var(--ink-muted); }
-.ya-flottante .liste-parent { flex: 1 1 0; min-width: 0; margin-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ya-flottante .liste-fin { flex: 0 1 auto; max-width: 30%; min-width: 0; margin-left: auto; padding-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
+.ya-flottante .liste-parent { flex: 1 1 0; min-width: 0; margin-left: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
 .ya-liste-message { box-sizing: border-box; height: 24px; padding: 0 var(--space-2); font-size: 13px; line-height: 24px; color: var(--ink-muted); white-space: nowrap; }
 
 /* C-007 : palette sans champ, lignes avec date (REQ-088). */
@@ -1073,7 +1073,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-palette-sans-champ .liste-ligne { font-size: 13px; }
 .ya-palette-sans-champ .liste-ligne:hover:not(.liste-courante) { background: var(--bg-400); }
 .ya-palette-sans-champ .liste-libelle { flex: 1 1 0; min-width: 0; }
-.ya-palette-sans-champ .ya-fin { flex: none; padding-left: 16px; white-space: nowrap; font: 12px/16px var(--font-sans); color: var(--ink-muted); }
+.ya-palette-sans-champ .ya-fin { flex: none; padding-left: 16px; white-space: nowrap; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
 
 /* C-018 : whiteboard. Contours, traits et pointes gardent leur taille à l'écran (`vector-effect`). */
 .ya-tableau-zone { box-sizing: border-box; flex: 1; height: 100%; min-width: 0; min-height: 0; display: flex; overflow: hidden; position: relative; background: var(--bg-200); }
@@ -1483,6 +1483,28 @@ h3.ya-kanban-tete { display: block; padding: 3px 0; text-align: center; }
 .ya-classeur-taille { width: 56px; }
 .ya-classeur-format { width: 128px; }
 .ya-classeur-outils .ya-barre-texte { stroke: var(--line-strong); stroke-width: 1; }
+/* C-021 : popovers de la barre « Mise en forme des cellules » : palette, bordures, autre format (REQ-264). */
+.ya-classeur-popover { position: fixed; inset: auto; margin: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border: 0; background: var(--bg-300); color: var(--ink); box-shadow: var(--shadow-popover); border-radius: var(--radius-md); font-size: 12.5px; }
+.ya-classeur-palette, .ya-classeur-bordures { width: 268px; }
+.ya-classeur-autre-format { width: 240px; }
+.ya-classeur-carre { flex: none; display: inline-block; box-sizing: border-box; width: 18px; height: 18px; border: 1px solid var(--line-strong); background: var(--carre, transparent); }
+.ya-classeur-carre-auto { background: var(--classeur-encre); }
+.ya-classeur-carre-aucun { background: linear-gradient(to top right, transparent calc(50% - 1px), var(--danger) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)), var(--classeur-papier); }
+.ya-classeur-palette-ligne { display: flex; align-items: center; gap: var(--space-2); box-sizing: border-box; height: 24px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.ya-classeur-palette-ligne:hover, .ya-classeur-case:hover { background: var(--bg-400); }
+.ya-classeur-nuancier { display: grid; grid-template-columns: repeat(10, 24px); gap: 2px; }
+.ya-classeur-case { display: grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
+.ya-classeur-case[aria-pressed="true"] .ya-classeur-carre { outline: 2px solid var(--ink); outline-offset: 1px; }
+.ya-classeur-palette-code { display: flex; align-items: flex-end; gap: var(--space-2); }
+.ya-classeur-code .champ-saisie { font-family: var(--font-mono); }
+.ya-classeur-palette-code .ya-classeur-code { width: 96px; }
+.ya-classeur-alerte { margin: 0; }
+.ya-classeur-alerte:empty { display: none; }
+.ya-classeur-bordure-style { width: 140px; }
+.ya-classeur-bordure-ligne { display: flex; align-items: center; gap: var(--space-2); }
+.ya-classeur-bordure-couleur { display: inline-flex; align-items: center; gap: var(--space-2); }
+.ya-classeur-bordure-appliquer { font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
+.ya-classeur-bordure-cotes { display: flex; gap: 2px; }
 .ya-classeur-entete-colonne.ya-classeur-entete-menu, .ya-classeur-entete-ligne.ya-classeur-entete-menu { background: var(--bg-400); color: var(--ink); }
 /* C-005 `feuilles` (REQ-262) : barre des feuilles sous la grille ; « Ajouter une feuille » hors de la tablist, qui défile seule. */
 .ya-feuilles { position: relative; flex: none; display: flex; align-items: stretch; box-sizing: border-box; height: 30px; background: var(--bg-100); border-top: var(--trait) solid var(--line); }

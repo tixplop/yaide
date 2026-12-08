@@ -209,7 +209,7 @@ test("REQ264_AC2_formats_monetaire_pourcentage_et_date_la_barre_de_formule_garde
   expect(cell(c, 2, 2).textContent).toBe("2.00 €");
   expect(contenu()).toBe("2");
   expect(liste(c, "Format des nombres").selectedOptions[0].textContent).toBe("Monétaire");
-  // « 0.0% » est un code hors de la liste : la liste le montre tel quel (son popover vient avec T-654).
+  // « 0.0% » est un code hors de la liste : la liste le montre tel quel.
   m.updateRangeStyle({ sheet: 0, row: 3, column: 2, width: 1, height: 1 }, "num_fmt", "0.0%");
   c.rafraichir();
   expect(cell(c, 3, 2).textContent).toBe("50.0%");
@@ -224,8 +224,17 @@ test("REQ264_AC2_formats_monetaire_pourcentage_et_date_la_barre_de_formule_garde
   expect(m.getCellStyle(0, 4, 2).style.num_fmt).toBe("dd/mm/yyyy");
   expect(m.getFormattedCellValue(0, 4, 2)).toBe("02/01/2026");
   expect(liste(c, "Format des nombres").selectedOptions[0].textContent).toBe("Date");
-  // « Autre format… » ne change rien tant que son popover n'existe pas.
+  // « Autre format… » ouvre « Code du format » ; Échap : rien ne change, la liste reprend le format de la cellule.
   choisir(liste(c, "Format des nombres"), "Autre format…");
+  expect(document.querySelector(".ya-classeur-autre-format")).not.toBeNull();
+  touche(document.activeElement, "Escape");
+  expect(document.querySelector(".ya-classeur-autre-format")).toBeNull();
+  expect(liste(c, "Format des nombres").selectedOptions[0].textContent).toBe("Date");
+  // Un clic dehors le ferme aussi, sans rien changer, et le focus va à la grille.
+  choisir(liste(c, "Format des nombres"), "Autre format…");
+  document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  expect(document.querySelector(".ya-classeur-autre-format")).toBeNull();
+  expect(document.activeElement).toBe(cell(c, 4, 2));
   expect(liste(c, "Format des nombres").selectedOptions[0].textContent).toBe("Date");
   expect(cell(c, 4, 2).textContent).toBe("02/01/2026");
 });

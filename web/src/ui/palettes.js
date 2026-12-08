@@ -45,3 +45,11 @@ export function pastillesDe(palette) {
   const c = prendre("clair");
   return s.map((sombre, i) => ({ sombre, clair: c[i] }));
 }
+
+/** Le nuancier : 20 couleurs nommées, deux rangs de dix (les couleurs standard d'Excel, puis les neutres et les tons pâles). */
+export const NUANCIER = [
+  ["Rouge foncé", "#C00000"], ["Rouge", "#FF0000"], ["Orange", "#FFC000"], ["Jaune", "#FFFF00"], ["Vert clair", "#92D050"],
+  ["Vert", "#00B050"], ["Bleu clair", "#00B0F0"], ["Bleu", "#0070C0"], ["Bleu foncé", "#002060"], ["Violet", "#7030A0"],
+  ["Blanc", "#FFFFFF"], ["Gris 5 %", "#F2F2F2"], ["Gris 15 %", "#D9D9D9"], ["Gris 25 %", "#BFBFBF"], ["Gris 50 %", "#808080"],
+  ["Gris 75 %", "#404040"], ["Noir", "#000000"], ["Orange pâle", "#FCE4D6"], ["Bleu pâle", "#DDEBF7"], ["Vert pâle", "#E2EFDA"],
+];

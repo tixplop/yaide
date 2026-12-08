@@ -23,7 +23,7 @@ Icône Lucide (ISC) des kanbans (REQ-215) : square-kanban ; calendar (REQ-218).
 Icône Lucide (ISC) du guide (REQ-217) : circle-help.
 Icône Lucide (ISC) du bouton « Mode Édition » (REQ-212) : settings.
 Icônes Lucide (ISC) du panneau de recherche (REQ-206, REQ-207) : case-sensitive, regex, replace, replace-all.
-Icônes Lucide (ISC) de la barre « Mise en forme des cellules » (REQ-264) : text-align-justify, wrap-text, table-cells-merge ; `bordures` et `couleur-fond` dessinées pour Yaide.
+Icônes Lucide (ISC) de la barre « Mise en forme des cellules » (REQ-264) : text-align-justify, wrap-text, table-cells-merge ; `bordures`, `couleur-fond` et les neuf côtés de la fenêtre des bordures (`bordure-aucune`, `bordure-contour`, `bordure-haut`, `bordure-bas`, `bordure-gauche`, `bordure-droite`, `diagonale-descendante`, `diagonale-montante`) dessinés pour Yaide.
 Icône Lucide (ISC) de l'onglet « Problèmes » du rail (REQ-229) : triangle-alert.
 Dessinées pour Yaide : info, triangle-alert-plein, circle-alert-plein (REQ-187), liste-puces, couleur-texte, opacite-100, opacite-75, opacite-50, opacite-25, opacite-0, taille-petit, taille-normal, taille-grand, taille-tres-grand, epaisseur-fin, epaisseur-moyen, epaisseur-epais, position-haut, position-milieu, position-bas ; les vingt-cinq contenus `symbole-<shape>` (REQ-149) sont de Lucide (database, user-round, users-round, lock, lock-open, circle-check, circle-x, network, wifi, ethernet-port, server, cloud, monitor, smartphone, file-text, mail, settings, triangle-alert, brick-wall, hard-drive, globe, smile, meh, frown), sauf `symbole-pipe`, dessiné pour Yaide ; `forme-point` et `forme-barre` (REQ-156) sont pleins, dessinés pour Yaide.
 
@@ -166,6 +166,14 @@ const CHEMINS = {
   "text-align-justify": "<path d=\"M3 5h18\"/><path d=\"M3 12h18\"/><path d=\"M3 19h18\"/>",
   "wrap-text": "<path d=\"M3 6h18\"/><path d=\"M3 12h15a3 3 0 1 1 0 6h-4\"/><path d=\"m16 16-2 2 2 2\"/><path d=\"M3 18h7\"/>",
   "table-cells-merge": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M12 3v5\"/><path d=\"M12 16v5\"/><path d=\"m9 10 3 2-3 2\"/><path d=\"m15 10-3 2 3 2\"/>",
+  "bordure-aucune": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" stroke-dasharray=\"2 3\"/>",
+  "bordure-contour": "<path d=\"M12 3v18\" opacity=\".3\"/><path d=\"M3 12h18\" opacity=\".3\"/><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/>",
+  "bordure-haut": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" opacity=\".3\"/><path d=\"M3 3h18\"/>",
+  "bordure-bas": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" opacity=\".3\"/><path d=\"M3 21h18\"/>",
+  "bordure-gauche": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" opacity=\".3\"/><path d=\"M3 3v18\"/>",
+  "bordure-droite": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" opacity=\".3\"/><path d=\"M21 3v18\"/>",
+  "diagonale-descendante": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" opacity=\".3\"/><path d=\"M3 3l18 18\"/>",
+  "diagonale-montante": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" opacity=\".3\"/><path d=\"M3 21 21 3\"/>",
   "bordures": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M12 3v18\"/><path d=\"M3 12h18\"/>",
   "couleur-fond": "<path d=\"m17 9-6-6-6.6 6.6a2 2 0 0 0 0 2.8l3.8 3.8a2 2 0 0 0 2.8 0Z\"/><path d=\"M5 12h12\"/><rect class=\"ya-barre-texte\" x=\"4\" y=\"18\" width=\"16\" height=\"3.5\" rx=\"1\" stroke=\"none\"/>",
   "list": "<path d=\"M3 6h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 18h.01\"/><path d=\"M8 6h13\"/><path d=\"M8 12h13\"/><path d=\"M8 18h13\"/>",

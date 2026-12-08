@@ -2,7 +2,10 @@
 import { estMac } from "../references.js";
 import { bouton } from "./bouton.js";
 import { champ } from "./champ.js";
+import { correspond } from "../raccourcis.js";
+import { bordureParDefaut, ouvrirBordures } from "./classeur-bordures.js";
 import { noterPas } from "./classeur-historique.js";
+import { ouvrirAutreFormat, ouvrirPalette, popoverOuvert } from "./classeur-palette.js";
 
 const POLICES = ["Calibri", "Arial", "Times New Roman", "Courier New", "Verdana", "Georgia", "Liberation Sans"];
 const TAILLES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72].map(String);
@@ -19,20 +22,20 @@ const AUTRE_FORMAT = "Autre format…";
 const horizontal = (valeur) => ({ lire: (s) => s.alignment?.horizontal === valeur, chemin: "alignment.horizontal", valeur, retour: "general" });
 const vertical = (valeur) => ({ lire: (s) => (s.alignment?.vertical ?? "bottom") === valeur, chemin: "alignment.vertical", valeur });
 const police = (chemin, cle) => ({ lire: (s) => s.font[cle] === true, chemin });
-const couleur = (nom, icone, lire, defaut) => ({ nom, icone, couleur: { lire, defaut } });
+const couleur = (nom, icone, lire, defaut, chemin, aucun) => ({ nom, icone, couleur: { lire, defaut, chemin, aucun } });
 
 // Les sept groupes, dans l'ordre de la barre. Une bascule : `lire(style)` dit si elle est pressée ; sans `valeur`, le choix inverse l'état.
 const GROUPES = [
   [{ liste: "police" }, { liste: "taille" }],
   [
-    { nom: "Gras", icone: "bold", ...police("font.b", "b"), touche: "B" },
-    { nom: "Italique", icone: "italic", ...police("font.i", "i"), touche: "I" },
-    { nom: "Souligné", icone: "underline", ...police("font.u", "u"), touche: "U" },
+    { nom: "Gras", icone: "bold", ...police("font.b", "b"), touche: "B", commande: "gras" },
+    { nom: "Italique", icone: "italic", ...police("font.i", "i"), touche: "I", commande: "italique" },
+    { nom: "Souligné", icone: "underline", ...police("font.u", "u"), touche: "U", commande: "souligne" },
     { nom: "Barré", icone: "strikethrough", ...police("font.strike", "strike") },
   ],
   [
-    couleur("Couleur du texte", "couleur-texte", (s) => s.font.color, "var(--classeur-encre)"),
-    couleur("Couleur du fond", "couleur-fond", (s) => s.fill.color, "var(--classeur-papier)"),
+    couleur("Couleur du texte", "couleur-texte", (s) => s.font.color, "var(--classeur-encre)", "font.color", "Automatique"),
+    couleur("Couleur du fond", "couleur-fond", (s) => s.fill.color, "var(--classeur-papier)", "fill.color", "Aucun fond"),
     { nom: "Bordures", icone: "bordures", ouvre: true },
   ],
   [
@@ -105,6 +108,8 @@ export function barreCellules({ modele, etat, grille, surChangement }) {
     valide();
   };
 
+  const versGrille = () => grille.focaliser();
+  const bordure = bordureParDefaut(); // style et couleur du trait, gardés tant que la barre vit
   const controles = [];
   const majs = []; // une fonction par contrôle : relit le style actif
   let souris = false; // le dernier choix d'une liste vient de la souris : le focus retourne à la grille
@@ -113,8 +118,8 @@ export function barreCellules({ modele, etat, grille, surChangement }) {
     const select = c.querySelector("select");
     c.classList.add("ya-classeur-liste", largeur);
     select.addEventListener("change", () => {
-      choisir(select.value);
-      if (souris) grille.focaliser();
+      const retour = choisir(select.value);
+      if (retour !== false && souris) grille.focaliser();
       souris = false;
     });
     controles.push(select);
@@ -124,17 +129,23 @@ export function barreCellules({ modele, etat, grille, surChangement }) {
   const listes = {
     police: () => liste("Police", POLICES, "ya-classeur-police", appliquerPolice, (sel, s) => majListe(sel, s.font.name)),
     taille: () => liste("Taille de la police", TAILLES, "ya-classeur-taille", (v) => appliquer("font.size", v), (sel, s) => majListe(sel, String(s.font.sz))),
-    // « Autre format… » : son popover « Code du format » vient avec les popovers (T-654) ; la liste reprend le format de la cellule.
+    // « Autre format… » ouvre le popover « Code du format » (le focus y va) ; la liste reprend le format de la cellule quand il se ferme.
     format: () =>
       liste(
         "Format des nombres",
         [...FORMATS.map(([texte, valeur]) => ({ valeur, texte })), AUTRE_FORMAT],
         "ya-classeur-format",
-        (v) => (v === AUTRE_FORMAT ? racine.afficher() : appliquer("num_fmt", v)),
+        autreFormat,
         (sel, s) => majListe(sel, s.num_fmt),
       ),
   };
 
+  function autreFormat(v) {
+    if (v !== AUTRE_FORMAT) return appliquer("num_fmt", v);
+    const select = controles.find((c) => c.tagName === "SELECT" && c.closest(".ya-classeur-format"));
+    ouvrirAutreFormat({ ancre: select, code: styleActif().num_fmt, surCode: (code) => appliquer("num_fmt", code), versGrille, apres: () => racine.afficher() });
+    return false;
+  }
   const bascules = []; // [bouton, definition]
   for (const defs of GROUPES) {
     const groupe = document.createElement("div");
@@ -155,7 +166,10 @@ export function barreCellules({ modele, etat, grille, surChangement }) {
       });
       if (def.fusion) b.addEventListener("click", fusionner);
       else if (def.chemin) b.addEventListener("click", () => bascule(def));
-      // Les boutons « Couleur du texte », « Couleur du fond » et « Bordures » n'ouvrent leur popover qu'avec T-654.
+      if (def.couleur || def.ouvre) {
+        b.setAttribute("aria-expanded", "false");
+        b.addEventListener("click", () => (popoverOuvert(b) ? popoverOuvert(b).fermer() : def.ouvre ? ouvrirBordures({ ancre: b, modele, aire, choix: bordure, valide, versGrille }) : palette(b, def.couleur, def.nom)));
+      }
       controles.push(b);
       bascules.push([b, def]);
       groupe.append(b.enveloppe);
@@ -163,8 +177,12 @@ export function barreCellules({ modele, etat, grille, surChangement }) {
     racine.append(groupe);
   }
 
+  function palette(ancre, { lire, chemin, aucun }, nom) {
+    ouvrirPalette({ ancre, nom, aucun, actuelle: lire(styleActif()) && modele.resolveColor(lire(styleActif())), versGrille, surChoix: (hex) => appliquer(chemin, hex ?? "") });
+  }
   function bascule(def) {
     const presse = def.lire(styleActif());
+    if (presse && def.valeur !== undefined && def.retour === undefined) return; // « En bas » déjà pressé : rien à refaire
     appliquer(def.chemin, def.valeur === undefined ? String(!presse) : presse ? def.retour ?? def.valeur : def.valeur);
   }
   function fusionner() {
@@ -218,17 +236,17 @@ export function barreCellules({ modele, etat, grille, surChangement }) {
   });
 
   grille.addEventListener("keydown", (ev) => {
-    if (ev.target.closest?.(".ya-classeur-saisie")) return;
+    if (ev.target.closest?.('.ya-classeur-saisie, [role="menu"]')) return;
     if (ev.key === "F10" && ev.altKey) {
       ev.preventDefault();
       controles[courant].focus();
       return;
     }
-    const touche = ev.key.toLowerCase();
-    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || !["b", "i", "u"].includes(touche)) return;
+    const def = GROUPES[1].find((d) => d.commande && correspond(ev, d.commande));
+    if (!def) return;
     ev.preventDefault();
     ev.stopPropagation();
-    bascule(GROUPES[1].find((d) => d.touche?.toLowerCase() === touche));
+    bascule(def);
   });
   return racine;
 }
