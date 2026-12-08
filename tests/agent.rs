@@ -1601,6 +1601,76 @@ fn REQ214_AC1_outils_kanban_offerts_sans_agent_avec_agents_et_au_sous_agent() {
 }
 
 #[test]
+fn REQ265_AC1_outils_classeur_offerts_sans_agent_avec_agents_et_au_sous_agent() {
+    let (adresse, recues) = faux_provider(vec![
+        rep_texte("a"),
+        rep_texte("b"),
+        rep_outil("s1", "subagent", json!({"prompt": "cherche"})),
+        rep_texte("fait"),
+        rep_texte("fin"),
+    ]);
+    let s = lancer("ac265-1");
+    let p = configurer(&s, "openai", &adresse);
+    let verifier = |c: &Value| {
+        let lecture = outil_de(c, "spreadsheet_read").expect("spreadsheet_read offert");
+        assert_eq!(lecture["parameters"]["required"], json!(["path"]));
+        let d = lecture["description"].as_str().unwrap();
+        assert!(
+            d.contains(".xlsx") && d.contains("input") && d.contains("value"),
+            "{d}"
+        );
+        for cle in ["path", "sheet", "range"] {
+            assert!(
+                lecture["parameters"]["properties"][cle].is_object(),
+                "{cle}"
+            );
+        }
+        let ecriture = outil_de(c, "spreadsheet_write").expect("spreadsheet_write offert");
+        assert_eq!(
+            ecriture["parameters"]["required"],
+            json!(["path", "changes"])
+        );
+        let champs = &ecriture["parameters"]["properties"]["changes"]["items"]["properties"];
+        for cle in ["sheet", "cell", "input", "rename", "delete"] {
+            assert!(champs[cle].is_object(), "{cle}");
+        }
+        let d = ecriture["description"].as_str().unwrap();
+        assert!(
+            d.contains("=SUM(B2:B3)") && d.contains("Notes!A1") && d.contains("English"),
+            "{d}"
+        );
+    };
+    // Sans agent personnalisé.
+    attendre_fin(&s, &message(&s, &p, "un"));
+    verifier(&requetes_de_chat(&recues).pop().unwrap());
+    // Avec un agent personnalisé.
+    let r = s.appel(
+        "PUT",
+        "/api/agent/agents",
+        &json!({ "nom": "Relecteur", "couleur": "vert", "profil": p }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    let avant = requetes_de_chat(&recues).len();
+    let r = s.appel(
+        "POST",
+        "/api/agent/messages",
+        &json!({ "agents": ["relecteur"], "texte": "go" }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    attendre_fin(&s, r.json()["conversation"].as_str().unwrap());
+    let chats = requetes_de_chat(&recues);
+    assert_eq!(chats.len(), avant + 1);
+    verifier(&chats[avant]);
+    // Sous-agent : sa première requête (le tour du parent en porte une avant elle).
+    attendre_fin(&s, &message(&s, &p, "sous"));
+    let chats = requetes_de_chat(&recues);
+    let n = chats.len();
+    assert!(outil_de(&chats[n - 3], "subagent").is_some());
+    assert!(outil_de(&chats[n - 2], "subagent").is_none());
+    verifier(&chats[n - 2]);
+}
+
+#[test]
 fn REQ242_AC7_outil_whiteboard_layout_offert_sans_agent_avec_agents_et_au_sous_agent() {
     let (adresse, recues) = faux_provider(vec![
         rep_texte("a"),

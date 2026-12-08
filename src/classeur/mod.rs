@@ -61,7 +61,7 @@ fn modele_neuf() -> Result<Model<'static>, Erreur> {
 }
 
 /// Octets `.xlsx` d'un modèle.
-fn en_xlsx(m: &Model) -> Result<Vec<u8>, Erreur> {
+pub fn en_xlsx(m: &Model) -> Result<Vec<u8>, Erreur> {
     let ecrit = save_xlsx_to_writer(m, Cursor::new(Vec::new())).map_err(|_| Erreur::Illisible)?;
     Ok(ecrit.into_inner())
 }

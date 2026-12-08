@@ -1,4 +1,5 @@
 pub mod agents;
+pub mod classeur;
 pub mod conversation;
 pub mod declencheurs;
 pub mod jdiag;

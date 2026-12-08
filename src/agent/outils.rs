@@ -1,7 +1,8 @@
-//! Les dix-sept outils de l'agent (REQ-057, REQ-097, REQ-098, REQ-100, REQ-144). Une erreur d'outil n'est pas une erreur Rust :
+//! Les outils de l'agent (REQ-057, REQ-097, REQ-098, REQ-100, REQ-144). Une erreur d'outil n'est pas une erreur Rust :
 //! elle part au modèle comme résultat (`echec`), en une phrase courte en anglais.
 
 use super::agents::{Agents, COULEURS};
+use super::classeur;
 use super::jdiag;
 use super::jdiag_controle;
 use super::jdiag_couches;
@@ -94,6 +95,9 @@ const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontal
 
 const DESCRIPTION_KANBAN: &str = "Create or replace a kanban file (.jkbn), with its parent folders. The kanban is refused, and nothing written, if it is not valid. Keys: version (1), numbering (optional text, the pattern of the card identifiers: {n} is replaced by the card number, T-{n} gives T-12, a pattern without {n} gets the number at the end; omit it or leave it empty for no numbering), columns (from left to right), lanes (swimlanes, from top to bottom; optional, omit it for no swimlanes) and cards. Column and swimlane: id, name. Card: id, number (optional integer >= 1, unique, never changes; when the kanban has a numbering, each card without number gets the greatest number plus 1, in the order of cards, on write), column (the id of its column), lane (the id of its swimlane; required if and only if the kanban has lanes), name, description (optional text, lines separated by \\n), color (optional, one of none | blue | green | yellow | orange | red | purple; none by default), complexity (optional, one of XS | S | M | L | XL | XXL; omit it for none), due (optional due date, YYYY-MM-DD, a day that exists in the calendar; omit it for none). Ids are unique across all objects: col<n> for columns, lane<n> for swimlanes, card<n> for cards, n starting at 1 (the smallest free integer). The order of the cards of a same cell (a column, or a column in a swimlane) is their order in cards, from top to bottom. To change a kanban, read it with kanban_read, then write it whole.";
 
+const DESCRIPTION_SPREADSHEET_READ: &str = "Read a spreadsheet file (.xlsx or .ods) of the project. Returns a JSON object: sheets (the sheet names, in order), sheet (the sheet read: the one named by sheet, else the first), range (the cells read, like A1:C12: the range argument, else the smallest rectangle that holds every filled cell of the sheet) and cells (only the filled cells of the range, from left to right then from top to bottom, each with cell, input = what was typed, formula included, and value = the calculated value: a number, a text, a boolean, or the text of the error such as #DIV/0!). An empty file is a spreadsheet with one empty sheet named Feuil1.";
+const DESCRIPTION_SPREADSHEET_WRITE: &str = "Change a spreadsheet file (.xlsx or .ods) of the project; a missing file is created, with its parent folders, in the format of its extension, with one sheet named after the first sheet given, else Feuil1. changes is a list applied in order; if one change is invalid, the call fails with the cause and nothing is written. Each change names a sheet (absent: the first sheet; a name that does not exist creates the sheet, last) and does one or more of these: cell and input (the content, as typed in a spreadsheet: a number, a text, or a formula; an empty text empties the cell), rename (the new name of the sheet), delete (true deletes the sheet). Formulas are Excel formulas written in English, starting with =, with , between arguments and . as decimal mark, for example =SUM(B2:B3) or =IF(A1>2,\"big\",\"small\"); a cell of another sheet is Notes!A1 (or 'My notes'!A1 when the name has spaces). A sheet name has at most 31 characters, none of [ ] : * ? / \\, and is unique; the last sheet cannot be deleted. Renaming a sheet updates the formulas that cite it. The result names the file, the number of changes and the calculated value of each cell written, like Stats!B4 = 5; an error value such as #DIV/0! is not a failure.";
+
 fn valeurs_texte(style: &jdiag::Style) -> String {
     style
         .iter()
@@ -114,6 +118,23 @@ fn description_whiteboard_write() -> String {
         valeurs_texte(&jdiag::style_boite()),
         valeurs_texte(&jdiag::style_trait())
     )
+}
+
+fn schema_spreadsheet_changes() -> Value {
+    json!({
+        "type": "array",
+        "description": "Changes applied in order",
+        "items": {
+            "type": "object",
+            "properties": {
+                "sheet": {"type": "string", "description": "Sheet name; absent: the first sheet; unknown: the sheet is created, last"},
+                "cell": {"type": "string", "description": "Cell to write, like B4; goes with input"},
+                "input": {"type": "string", "description": "Content of the cell, as typed: number, text or formula starting with =; empty text empties the cell"},
+                "rename": {"type": "string", "description": "New name of the sheet"},
+                "delete": {"type": "boolean", "description": "true deletes the sheet"}
+            }
+        }
+    })
 }
 
 fn schema_kanban() -> Value {
@@ -292,6 +313,18 @@ pub fn definitions() -> Vec<DefOutil> {
             DESCRIPTION_KANBAN,
             json!({"path": texte("Kanban path, relative to the project, ending with .jkbn"), "kanban": schema_kanban()}),
             &["path", "kanban"],
+        ),
+        def(
+            "spreadsheet_read",
+            DESCRIPTION_SPREADSHEET_READ,
+            json!({"path": texte("Spreadsheet path, relative to the project, ending with .xlsx or .ods"), "sheet": texte("Sheet name; absent: the first sheet"), "range": texte("Cells to read, like A1:C12; absent: the filled cells of the sheet")}),
+            &["path"],
+        ),
+        def(
+            "spreadsheet_write",
+            DESCRIPTION_SPREADSHEET_WRITE,
+            json!({"path": texte("Spreadsheet path, relative to the project, ending with .xlsx or .ods"), "changes": schema_spreadsheet_changes()}),
+            &["path", "changes"],
         ),
         def(
             "bash",
@@ -517,9 +550,9 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
     }
     let cle = match nom {
         "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write"
-        | "whiteboard_layout" | "kanban_read" | "kanban_write" | "lsp_definition"
-        | "lsp_implementation" | "lsp_references" | "lsp_hover" | "lsp_rename" | "lsp_format"
-        | "lsp_code_actions" => "path",
+        | "whiteboard_layout" | "kanban_read" | "kanban_write" | "spreadsheet_read"
+        | "spreadsheet_write" | "lsp_definition" | "lsp_implementation" | "lsp_references"
+        | "lsp_hover" | "lsp_rename" | "lsp_format" | "lsp_code_actions" => "path",
         "lsp_symbols" | "lsp_diagnostics" => {
             let c = if arguments["path"].as_str().is_some_and(|p| !p.is_empty()) {
                 "path"
@@ -549,7 +582,7 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
     arguments[cle].as_str().unwrap_or("").to_string()
 }
 
-fn requis<'a>(arguments: &'a Value, cle: &str) -> Result<&'a str, String> {
+pub(crate) fn requis<'a>(arguments: &'a Value, cle: &str) -> Result<&'a str, String> {
     arguments[cle]
         .as_str()
         .ok_or_else(|| format!("Missing or invalid argument: {cle}."))
@@ -719,6 +752,20 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
                 k.lanes.len(),
                 k.cards.len()
             )))
+        }
+        "spreadsheet_read" => {
+            let (projet, a) = (projet.to_path_buf(), a.clone());
+            tokio::task::spawn_blocking(move || classeur::lire(&projet, &a))
+                .await
+                .map_err(|e| e.to_string())?
+                .map(ok)
+        }
+        "spreadsheet_write" => {
+            let (projet, a) = (projet.to_path_buf(), a.clone());
+            tokio::task::spawn_blocking(move || classeur::ecrire(&projet, &a))
+                .await
+                .map_err(|e| e.to_string())?
+                .map(ok)
         }
         "bash" => Ok(bash(projet, requis(a, "command")?, ctx.limites.bash).await),
         "glob" => glob(projet, requis(a, "pattern")?).await.map(ok),
@@ -1471,6 +1518,33 @@ mod tests {
         }
     }
 
+    #[test]
+    fn REQ265_AC5_argument_principal_des_outils_de_classeur() {
+        for outil in ["spreadsheet_read", "spreadsheet_write"] {
+            assert_eq!(
+                argument_principal(outil, &json!({"path": "docs/calc.xlsx"})),
+                "docs/calc.xlsx"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn REQ265_AC5_les_outils_de_classeur_rendent_leurs_refus_comme_resultat() {
+        let d = dossier("cl265");
+        let c = ctx(&d);
+        let ecr = |a: Value| lancer_outil(&c, "spreadsheet_write", a);
+        let r =
+            ecr(json!({"path": "docs/c.ods", "changes": [{"cell": "A1", "input": "=1+1"}]})).await;
+        assert_eq!(r, ok("Wrote docs/c.ods: 1 change.\nFeuil1!A1 = 2".into()));
+        let r = lancer_outil(&c, "spreadsheet_read", json!({"path": "docs/c.ods"})).await;
+        assert!(
+            !r.echec && r.contenu.contains("\"input\": \"=1+1\""),
+            "{r:?}"
+        );
+        let r = ecr(json!({"path": "c.csv", "changes": [{"cell": "A1", "input": "1"}]})).await;
+        assert_eq!(r, echec("The path must end with .xlsx or .ods."));
+    }
+
     fn dossier(nom: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("outils-{nom}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
@@ -1556,6 +1630,8 @@ mod tests {
                 "whiteboard_layout",
                 "kanban_read",
                 "kanban_write",
+                "spreadsheet_read",
+                "spreadsheet_write",
                 "bash",
                 "glob",
                 "grep",

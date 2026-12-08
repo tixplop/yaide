@@ -516,6 +516,74 @@ fn REQ189_AC6_appels_d_outils_comme_pour_un_agent() {
 }
 
 #[test]
+fn REQ265_AC1_AC6_classeurs_par_le_serveur_mcp() {
+    let s = nouvelle("ac265");
+    let (adresse, recues) = faux_provider();
+    let profil = configurer(&s, &adresse, "sk-x");
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let outils = c.outils();
+    let noms: Vec<&str> = outils.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(
+        noms.contains(&"spreadsheet_read") && noms.contains(&"spreadsheet_write"),
+        "{noms:?}"
+    );
+    // Mêmes noms, descriptions et schémas que dans une conversation.
+    comparer(&conversation(&s, &profil, &recues), &outils);
+    let ecriture = outils
+        .iter()
+        .find(|t| t["name"] == "spreadsheet_write")
+        .unwrap();
+    assert_eq!(
+        ecriture["inputSchema"]["required"],
+        json!(["path", "changes"])
+    );
+    let changes = json!([
+        {"sheet": "Stats", "cell": "B2", "input": "2"},
+        {"cell": "B3", "input": "3"},
+        {"cell": "B4", "input": "=SUM(B2:B3)"},
+        {"sheet": "Notes", "cell": "A1", "input": "4"},
+        {"sheet": "Stats", "cell": "C1", "input": "=Notes!A1*2"}
+    ]);
+    let (erreur, texte) = c.appeler(
+        "spreadsheet_write",
+        json!({"path": "docs/calc.xlsx", "changes": changes}),
+    );
+    assert!(!erreur, "{texte}");
+    assert_eq!(
+        texte,
+        "Wrote docs/calc.xlsx: 5 changes.\nStats!B2 = 2\nStats!B3 = 3\nStats!B4 = 5\nNotes!A1 = 4\nStats!C1 = 8"
+    );
+    assert!(s.projet.join("docs/calc.xlsx").is_file());
+    let (erreur, texte) = c.appeler(
+        "spreadsheet_read",
+        json!({"path": "docs/calc.xlsx", "range": "B4:C4"}),
+    );
+    assert!(!erreur, "{texte}");
+    let lu: Value = serde_json::from_str(&texte).unwrap();
+    assert_eq!(lu["sheets"], json!(["Stats", "Notes"]));
+    assert_eq!(lu["range"], "B4:C4");
+    assert_eq!(
+        lu["cells"],
+        json!([{"cell": "B4", "input": "=SUM(B2:B3)", "value": 5}])
+    );
+    // Un refus : `isError`, avec la cause que reçoit un agent.
+    let avant = std::fs::read(s.projet.join("docs/calc.xlsx")).unwrap();
+    let (erreur, texte) = c.appeler(
+        "spreadsheet_write",
+        json!({"path": "docs/calc.xlsx", "changes": [{"cell": "A1", "input": "x"}, {"cell": "ZZ", "input": "1"}]}),
+    );
+    assert!(erreur);
+    assert_eq!(texte, "changes[1]: Invalid cell reference: \"ZZ\".");
+    assert_eq!(
+        std::fs::read(s.projet.join("docs/calc.xlsx")).unwrap(),
+        avant
+    );
+    let (erreur, texte) = c.appeler("spreadsheet_read", json!({"path": "calc.csv"}));
+    assert!(erreur);
+    assert_eq!(texte, "The path must end with .xlsx or .ods.");
+}
+
+#[test]
 fn REQ214_AC1_AC6_kanban_par_le_serveur_mcp() {
     let s = nouvelle("ac214");
     let (adresse, recues) = faux_provider();
