@@ -1,5 +1,63 @@
 // C-021 « Redimensionner » (REQ-269) : séparations des en-têtes, glisser pour changer la largeur d'une colonne ou la hauteur d'une ligne, trait de la future limite.
+import { COLONNES, INTERLIGNE, LIGNES, largeurTexte, MARGE, policeCellule } from "./classeur-cellule.js";
+
 const TAILLE_MIN = 10;
+const BORD = 1; // trait de quadrillage du bord droit et du bord bas d'une cellule
+
+// Nombre de lignes d'un texte dans `largeur` px : retours à la ligne du texte, puis mots (ou caractères d'un mot trop long) renvoyés.
+function lignesDe(texte, police, largeur) {
+  let total = 0;
+  for (const paragraphe of texte.split("\n")) {
+    let n = 1;
+    let courante = "";
+    for (const mot of paragraphe.split(/(?<= )/)) {
+      if (largeurTexte(courante + mot, police) <= largeur || courante === "") courante += mot;
+      else {
+        n++;
+        courante = mot;
+      }
+      while (largeurTexte(courante, police) > largeur && [...courante].length > 1) {
+        const signes = [...courante];
+        let k = signes.length - 1;
+        while (k > 1 && largeurTexte(signes.slice(0, k).join(""), police) > largeur) k--;
+        courante = signes.slice(k).join("");
+        n++;
+      }
+    }
+    total += n;
+  }
+  return total;
+}
+
+/**
+ * Taille qu'un double-clic donne à la colonne ou à la ligne `indice` (`axe` « colonne » ou « ligne ») de `feuille` : la largeur du texte affiché le plus long,
+ * ou la hauteur du contenu le plus haut, plus la marge des cellules ; les fusions sur plusieurs colonnes (ou lignes) sont ignorées, rien de non vide : le défaut de la feuille.
+ */
+export function tailleAjustee(modele, feuille, axe, indice) {
+  const colonne = axe === "colonne";
+  // La largeur de la dernière colonne et la hauteur de la dernière ligne servent de défauts de la feuille.
+  const defaut = colonne ? modele.getColumnWidth(feuille, COLONNES) : modele.getRowHeight(feuille, LIGNES);
+  const fusions = modele.getMergedCells(feuille);
+  const autres = colonne ? modele.getRowsWithData(feuille, indice) : modele.getColumnsWithData(feuille, indice);
+  let mesure = 0;
+  for (const autre of autres) {
+    const [l, c] = colonne ? [autre, indice] : [indice, autre];
+    const texte = modele.getFormattedCellValue(feuille, l, c);
+    if (texte === "") continue;
+    const f = fusions.find((m) => l >= m.row && l < m.row + m.height && c >= m.column && c < m.column + m.width);
+    if (f && (colonne ? f.width : f.height) > 1) continue;
+    const { font, alignment } = modele.getCellStyle(feuille, l, c).style;
+    const police = policeCellule(font);
+    if (colonne) mesure = Math.max(mesure, ...texte.split("\n").map((t) => largeurTexte(t, police) + 2 * MARGE + BORD));
+    else {
+      let largeur = modele.getColumnWidth(feuille, c);
+      if (f) for (let k = 1; k < f.width; k++) largeur += modele.getColumnWidth(feuille, c + k);
+      const n = alignment?.wrap_text === true ? lignesDe(texte, police, largeur - 2 * MARGE) : texte.split("\n").length;
+      mesure = Math.max(mesure, n * police.taille * INTERLIGNE + BORD);
+    }
+  }
+  return mesure === 0 ? defaut : Math.max(TAILLE_MIN, Math.ceil(mesure));
+}
 
 /** Zone de prise (6 px, `aria-hidden`, sans rôle) du bord droit d'un en-tête de colonne (`axe` « colonne ») ou du bord bas d'un en-tête de ligne (« ligne »). */
 export function separation(axe, indice) {

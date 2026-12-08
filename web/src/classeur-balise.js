@@ -1,6 +1,6 @@
 // Balise d'un classeur dans un document markdown, `![[calc.xlsx:Stats:A1:C12]]` (REQ-266) : lecture de la balise et plage à dessiner.
-const COLONNES = 16384;
-const LIGNES = 1048576;
+import { COLONNES, LIGNES } from "./ui/classeur-cellule.js";
+
 /** Au-delà, la balise reste du texte (la page doit rester fluide). */
 const CELLULES_MAX = 10000;
 

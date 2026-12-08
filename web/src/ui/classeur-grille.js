@@ -1,12 +1,10 @@
 // C-021 : grille d'une feuille de classeur, virtualisée (REQ-262, REQ-263) : seules les lignes et colonnes visibles sont dans la page, jusqu'à XFD et 1 048 576.
-import { cellule, diagonalesSvg } from "./classeur-cellule.js";
+import { cellule, COLONNES, diagonalesSvg, LIGNES } from "./classeur-cellule.js";
 import { abonnerContour, copieContour, copieCourante, effacerContour, effacerContourDe, memoriserCopie } from "./classeur-copie.js";
 import { noterPas, pasHistorique } from "./classeur-historique.js";
 import { champSaisie } from "./classeur-saisie.js";
-import { decaler, glisser, separation, trait } from "./classeur-taille.js";
+import { decaler, glisser, separation, tailleAjustee, trait } from "./classeur-taille.js";
 
-const COLONNES = 16384;
-const LIGNES = 1048576;
 const HAUTEUR_ENTETE = 22;
 const LARGEUR_ENTETE = 40;
 const PX_PAR_CHIFFRE = 8;
@@ -535,6 +533,24 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
     });
   });
   zone.addEventListener("dblclick", (e) => {
+    const prise = e.target instanceof Element ? e.target.closest(".ya-classeur-separation") : null;
+    if (prise) {
+      // Ajustement automatique (REQ-269) : un seul pas d'historique, seulement si la taille change.
+      const colonne = prise.dataset.axe === "colonne";
+      const indice = Number(prise.dataset.indice);
+      const t = tailleAjustee(modele, etat.feuille, prise.dataset.axe, indice);
+      if (t !== (colonne ? modele.getColumnWidth(etat.feuille, indice) : modele.getRowHeight(etat.feuille, indice))) {
+        if (colonne) modele.setColumnsWidth(etat.feuille, indice, indice, t);
+        else modele.setRowsHeight(etat.feuille, indice, indice, t);
+        noterPas(modele);
+        surChangement?.();
+        mesurer();
+        cle = "";
+        dessiner();
+      }
+      focaliser();
+      return;
+    }
     if (!celluleDe(e.target) || saisie) return;
     ouvrirSaisie(contenu(etat.active.ligne, etat.active.colonne));
   });

@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { initSync, Model } from "@ironcalc/wasm-xlsx";
 import { classeur } from "./classeur.js";
+import { MARGE } from "./classeur-cellule.js";
 import { copieContour, effacerContour } from "./classeur-copie.js";
 
 beforeAll(() => initSync({ module: readFileSync(createRequire(import.meta.url).resolve("@ironcalc/wasm-xlsx/wasm_bg.wasm")) }));
@@ -264,4 +265,94 @@ test("REQ269_AC8_sans_bouger_rien_focus_selection_saisie_et_contour_de_copie", (
   const ordre = arrets();
   glisser(c, "ligne", 2, 0, 12);
   expect(arrets()).toEqual(ordre);
+});
+
+// Double-clic sur une séparation : appui et relâcher sans bouger, puis `dblclick`.
+const doubleClic = (c, axe, indice) => {
+  appuyer(c, axe, indice);
+  relacher(c, 0);
+  prise(c, axe, indice).dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, button: 0 }));
+};
+const style = (m, ligne, colonne, chemin, valeur) => m.updateRangeStyle({ sheet: 0, row: ligne, column: colonne, width: 1, height: 1 }, chemin, valeur);
+
+test("REQ269_AC3_double_clic_ajuste_la_largeur_au_texte_en_un_seul_pas", () => {
+  const m = ouvrir();
+  const surChangement = vi.fn();
+  const c = monter(m, "calc.xlsx", surChangement);
+  const defaut = m.getColumnWidth(0, 16384);
+  const texte = "Un texte bien plus long que la colonne";
+  m.setUserInput(0, 1, 1, texte);
+  // Une cellule non vide hors de la zone visible, la plus longue, compte aussi.
+  m.setUserInput(0, 5000, 1, `${texte} et encore plus long`);
+  const avant = m.getColumnWidth(0, 1);
+  doubleClic(c, "colonne", 1);
+  const largeur = m.getColumnWidth(0, 1);
+  const attendu = [...`${texte} et encore plus long`].length * (11 * 4 / 3) * 0.55; // estimation sans canvas, police du fichier
+  expect(largeur).toBeGreaterThan(avant);
+  expect(largeur).toBeGreaterThanOrEqual(attendu + 2 * MARGE);
+  expect(largeur).toBeLessThanOrEqual(attendu + 20);
+  expect(surChangement).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(active(c));
+  expect(gauche(c, 1, 2)).toBe(gauche(c, 1, 1) + largeur);
+  // Un nombre qui montrait « ### » : le texte entier.
+  m.setColumnsWidth(0, 2, 2, 40);
+  m.setUserInput(0, 2, 2, "123456789");
+  c.querySelector('[role="grid"]').dispatchEvent(new Event("scroll"));
+  doubleClic(c, "colonne", 2);
+  expect(m.getColumnWidth(0, 2)).toBeGreaterThan(40);
+  expect(cell(c, 2, 2).textContent).toBe("123456789");
+  // Colonne vide de 200 px : la largeur par défaut.
+  m.setColumnsWidth(0, 4, 4, 200);
+  doubleClic(c, "colonne", 4);
+  expect(m.getColumnWidth(0, 4)).toBe(defaut);
+  // Déjà ajustée : rien ne change, pas de point.
+  const appels = surChangement.mock.calls.length;
+  doubleClic(c, "colonne", 4);
+  expect(surChangement).toHaveBeenCalledTimes(appels);
+  // Un seul Ctrl+Z défait un double-clic.
+  touche(document.activeElement, "z", { ctrlKey: true });
+  expect(m.getColumnWidth(0, 4)).toBe(200);
+  expect(m.getColumnWidth(0, 2)).toBeGreaterThan(40);
+});
+
+test("REQ269_AC3_fusion_sur_plusieurs_colonnes_ignoree", () => {
+  const m = ouvrir();
+  const c = monter(m);
+  m.setUserInput(0, 5, 5, "Un texte très très long dans une fusion");
+  m.mergeCells({ sheet: 0, row: 5, column: 5, width: 2, height: 1 });
+  m.setColumnsWidth(0, 5, 5, 200);
+  doubleClic(c, "colonne", 5);
+  expect(m.getColumnWidth(0, 5)).toBe(m.getColumnWidth(0, 16384));
+});
+
+test("REQ269_AC4_double_clic_ajuste_la_hauteur_au_contenu", () => {
+  const m = ouvrir();
+  const surChangement = vi.fn();
+  const c = monter(m, "calc.xlsx", surChangement);
+  const defaut = m.getRowHeight(0, 1048576);
+  // Taille 24 : plus haute que la ligne 3, et le texte (24 pt = 32 px × 1,25) tient.
+  style(m, 2, 1, "font.size", "24");
+  doubleClic(c, "ligne", 2);
+  expect(m.getRowHeight(0, 2)).toBeGreaterThan(m.getRowHeight(0, 3));
+  expect(m.getRowHeight(0, 2)).toBeGreaterThanOrEqual(32 * 1.25);
+  expect(surChangement).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(active(c));
+  expect(haut(c, 3)).toBe(haut(c, 2) + m.getRowHeight(0, 2));
+  // Renvoi à la ligne : un texte sur trois lignes dans une colonne étroite.
+  m.setColumnsWidth(0, 3, 3, 100);
+  m.setUserInput(0, 3, 3, "aaaaaaaaaa bbbbbbbbbb cccccccccc");
+  style(m, 3, 3, "alignment.wrap_text", "true");
+  m.setRowsHeight(0, 3, 3, 25);
+  doubleClic(c, "ligne", 3);
+  const police = 11 * 4 / 3;
+  expect(m.getRowHeight(0, 3)).toBeGreaterThanOrEqual(3 * police * 1.25);
+  expect(m.getRowHeight(0, 3)).toBeLessThan(4 * police * 1.25);
+  // Ligne vide de 60 px : la hauteur par défaut.
+  m.setRowsHeight(0, 9, 9, 60);
+  doubleClic(c, "ligne", 9);
+  expect(m.getRowHeight(0, 9)).toBe(defaut);
+  // Un seul Ctrl+Z par double-clic.
+  touche(document.activeElement, "z", { ctrlKey: true });
+  expect(m.getRowHeight(0, 9)).toBe(60);
+  expect(m.getRowHeight(0, 3)).toBeGreaterThan(25);
 });

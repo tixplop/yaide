@@ -1,7 +1,12 @@
 // C-021 : style et texte d'une cellule de classeur, du moteur (DEC-162) vers le CSS ; commun à la grille et au dessin d'une plage (REQ-262, REQ-263, REQ-264).
 const PX_PAR_PT = 4 / 3;
+/** Dimensions d'une feuille : colonnes (A à XFD) et lignes. */
+export const COLONNES = 16384;
+export const LIGNES = 1048576;
 /** Marge intérieure de chaque côté d'une cellule, en px (design : marges de 0 et 3 px). */
 export const MARGE = 3;
+/** Hauteur d'une ligne de texte en multiple de la taille de police (`line-height` de `.ya-classeur-cellule`). */
+export const INTERLIGNE = 1.25;
 const TYPE_TEXTE = 2;
 const TYPE_NOMBRE = 1;
 const DEBORDEMENT_MAX = 30;
@@ -36,6 +41,11 @@ export function largeurTexte(texte, { taille, famille: pile, gras = false, itali
   if (!contexteMesure) return [...texte].length * taille * 0.55;
   contexteMesure.font = `${italique ? "italic" : "normal"} ${gras ? "bold" : "normal"} ${taille}px ${pile}`;
   return contexteMesure.measureText(texte).width;
+}
+
+/** Police d'une cellule (`font` du style du moteur) pour `largeurTexte` : taille en px, pile, gras, italique. */
+export function policeCellule(font) {
+  return { taille: +(font.sz * PX_PAR_PT).toFixed(2), famille: famille(font.name), gras: !!font.b, italique: !!font.i };
 }
 
 function couleur(modele, valeur) {
@@ -106,8 +116,8 @@ export function cellule(modele, feuille, ligne, colonne, { largeur = modele.getC
   const { font, border, fill } = style;
   const enveloppe = style.alignment?.wrap_text === true;
   const aligne = alignement(style.alignment?.horizontal, type);
-  const taille = +(font.sz * PX_PAR_PT).toFixed(2);
-  const pile = famille(font.name);
+  const police = policeCellule(font);
+  const { taille, famille: pile } = police;
   const css = {
     "font-family": pile,
     "font-size": `${taille}px`,
@@ -127,7 +137,6 @@ export function cellule(modele, feuille, ligne, colonne, { largeur = modele.getC
   const texteCss = {};
   const lignesDiagonales = diagonales(modele, border);
   const disponible = largeur - 2 * MARGE;
-  const police = { taille, famille: pile, gras: !!font.b, italique: !!font.i };
   const necessaire = largeurTexte(texte, police);
   if (type === TYPE_NOMBRE && necessaire > disponible) {
     texte = "#".repeat(Math.max(1, Math.floor(disponible / largeurTexte("#", police))));
