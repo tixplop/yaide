@@ -1,7 +1,7 @@
 // C-021 : style et texte d'une cellule de classeur, du moteur (DEC-162) vers le CSS ; commun à la grille et au dessin d'une plage (REQ-262, REQ-263, REQ-264).
 const PX_PAR_PT = 4 / 3;
 /** Marge intérieure de chaque côté d'une cellule, en px (design : marges de 0 et 3 px). */
-const MARGE = 3;
+export const MARGE = 3;
 const TYPE_TEXTE = 2;
 const TYPE_NOMBRE = 1;
 const DEBORDEMENT_MAX = 30;
