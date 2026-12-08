@@ -1,12 +1,14 @@
 // C-021 : classeur `.xlsx` ou `.ods` dans un onglet (REQ-262 à REQ-264) : barre de formule et grille, d'après le `Model` du moteur (DEC-162).
+import { feuilles } from "./classeur-feuilles.js";
 import { barreFormule } from "./classeur-formule.js";
 import { grille, referenceChoix } from "./classeur-grille.js";
+import { menusLignesColonnes } from "./classeur-menus.js";
 import { indication } from "./indication.js";
 
 /**
  * `classeur({ nom, modele, elementsNonAffiches, etat, surChangement })` → `<div class="ya-classeur">`.
  * `modele` : le `Model` du moteur, `null` si le fichier ne se lit pas ; `etat` : voir `grille` (`{ feuille, active, plage, defilement }`, propre à l'onglet).
- * `surChangement()` est appelée après chaque saisie validée, effacement ou annulation. `rafraichir()` redessine après un changement du modèle ;
+ * `surChangement()` est appelée après chaque saisie validée, effacement, annulation, feuille, ligne ou colonne. `rafraichir()` redessine après un changement du modèle ;
  * `choisirFeuille(indice)` change de feuille en gardant la cellule active, la plage et le défilement de chacune. `elementsNonAffiches` servira avec les messages.
  */
 export function classeur({ nom, modele, etat = {}, surChangement }) {
@@ -20,7 +22,9 @@ export function classeur({ nom, modele, etat = {}, surChangement }) {
   }
   etat.feuille ??= 0;
   etat.active ??= { ligne: 1, colonne: 1 };
-  const parFeuille = new Map();
+  const parFeuille = new Map(); // par `sheet_id` : les feuilles ajoutées ou retirées ne décalent rien
+  const idDe = (indice) => modele.getWorksheetsProperties()[indice].sheet_id;
+  let idCourant = idDe(etat.feuille);
   const afficher = () => barre.afficher(referenceChoix(etat), modele.getCellContent(etat.feuille, etat.active.ligne, etat.active.colonne));
   const barre = barreFormule({
     surBrouillon: (texte) => g.definirBrouillon(texte),
@@ -31,16 +35,41 @@ export function classeur({ nom, modele, etat = {}, surChangement }) {
       g.focaliser();
     },
   });
-  const g = grille({ nom, modele, etat, surChangement, surEtat: afficher, surFrappe: (texte) => barre.afficherContenu(texte) });
-  racine.append(barre, g);
+  const apresChangement = () => {
+    onglets.synchroniser();
+    surChangement?.();
+  };
+  const g = grille({
+    nom,
+    modele,
+    etat,
+    surChangement: apresChangement,
+    surHistorique: apresChangement,
+    surEtat: afficher,
+    surFrappe: (texte) => barre.afficherContenu(texte),
+    surFeuille: (pas) => {
+      onglets.activer(etat.feuille + pas);
+      g.focaliser();
+    },
+  });
+  // Ajout, renommage, suppression, ligne ou colonne : le moteur a changé, la grille et la barre se redessinent.
+  const modifie = () => {
+    onglets.synchroniser();
+    surChangement?.();
+    racine.rafraichir();
+  };
+  const onglets = feuilles({ modele, etat, aller: (indice) => racine.choisirFeuille(indice), modifie, focaliserGrille: () => g.focaliser() });
+  menusLignesColonnes({ zone: g, modele, etat, modifie });
+  racine.append(barre, g, onglets.element);
   afficher();
   racine.rafraichir = () => {
     g.rafraichir();
     afficher();
   };
   racine.choisirFeuille = (indice) => {
-    parFeuille.set(etat.feuille, { active: etat.active, plage: etat.plage, defilement: etat.defilement });
-    const { active = { ligne: 1, colonne: 1 }, plage = null, defilement } = parFeuille.get(indice) ?? {};
+    parFeuille.set(idCourant, { active: etat.active, plage: etat.plage, defilement: etat.defilement });
+    idCourant = idDe(indice);
+    const { active = { ligne: 1, colonne: 1 }, plage = null, defilement } = parFeuille.get(idCourant) ?? {};
     Object.assign(etat, { feuille: indice, active, plage, defilement });
     g.changerFeuille();
     afficher();

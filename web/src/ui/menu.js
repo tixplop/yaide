@@ -84,6 +84,26 @@ function surEchap(e) {
 
 const surPerteDeFocus = () => ouvert?.fermer();
 
+/**
+ * Le navigateur envoie aussi `contextmenu` après la touche Menu ou Maj+F10 : une seule ouverture.
+ * `marquer()` à l'ouverture par la touche ; `ignorer(ev)` dans `contextmenu` (vrai pour cet envoi en double) ; `reinitialiser()` au `pointerdown`.
+ */
+export function ouvertureParTouche() {
+  let recente = false;
+  let minuteur;
+  return {
+    marquer() {
+      recente = true;
+      clearTimeout(minuteur);
+      minuteur = setTimeout(() => (recente = false), 500);
+    },
+    ignorer: (ev) => recente && ev.button !== 2,
+    reinitialiser() {
+      recente = false;
+    },
+  };
+}
+
 // `ancre` : bouton d'en-tête qui ouvre le menu ; sans `position`, le menu s'ouvre 4 px sous lui, sur son bord gauche.
 // `zone` : élément (surface d'un whiteboard) qui porte le menu ; `position` est alors au pointeur, et le menu reste dans la zone.
 // `alignement: "droite"` (avec `ancre`) : le bord droit du menu est sur le bord droit du bouton, REQ-204.

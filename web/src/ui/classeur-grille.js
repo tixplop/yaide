@@ -1,5 +1,6 @@
 // C-021 : grille d'une feuille de classeur, virtualisée (REQ-262, REQ-263) : seules les lignes et colonnes visibles sont dans la page, jusqu'à XFD et 1 048 576.
 import { cellule, diagonalesSvg } from "./classeur-cellule.js";
+import { noterPas, pasHistorique } from "./classeur-historique.js";
 import { champSaisie } from "./classeur-saisie.js";
 
 const COLONNES = 16384;
@@ -54,14 +55,21 @@ export function referenceChoix({ active, plage }) {
   return `${reference(plage.ligne1, plage.colonne1)}:${reference(plage.ligne2, plage.colonne2)}`;
 }
 
+/** Cellule `{ ligne, colonne }` sous un élément de la grille, `null` hors d'une cellule. */
+export function celluleDe(cible) {
+  const cel = cible instanceof Element ? cible.closest('[role="gridcell"]') : null;
+  return cel && { ligne: Number(cel.parentElement.getAttribute("aria-rowindex")) - 1, colonne: Number(cel.getAttribute("aria-colindex")) - 1 };
+}
+
 /**
- * `grille({ nom, modele, etat, surChangement, surEtat, surFrappe })` → `<div role="grid">` en thème clair, quel que soit le thème de Yaide (règle d'usage des couleurs d'un classeur).
+ * `grille({ nom, modele, etat, surChangement, surEtat, surFrappe, surFeuille, surHistorique })` → `<div role="grid">` en thème clair, quel que soit le thème de Yaide (règle d'usage des couleurs d'un classeur).
  * `etat` : `{ feuille (indice), active: { ligne, colonne }, plage: { ligne1, colonne1, ligne2, colonne2 }, defilement: { x, y } }` ; la grille écrit `active`, `plage` et `defilement`.
  * `rafraichir()` relit le modèle et `etat` (après un style, un changement de feuille) ; `changerFeuille()` en plus rend le défilement de la feuille.
  * `surChangement()` : après chaque saisie validée, effacement, annulation ; `surEtat()` : la cellule active, la plage ou le contenu ont changé ; `surFrappe(texte)` : frappe dans la saisie.
+ * `surHistorique()` : après un Ctrl+Z ou Ctrl+Y (le modèle a changé sans que ce soit une saisie). `surFeuille(pas)` : Ctrl+Page précédente (-1) ou suivante (1). `activer(ligne, colonne)` rend la cellule active, plage vidée.
  * `appliquer(texte, dl, dc)` valide `texte` dans la cellule active puis la déplace ; `definirBrouillon(texte)` montre dans la cellule une saisie faite ailleurs ; `focaliser()`.
  */
-export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe }) {
+export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, surFeuille, surHistorique }) {
   const zone = element("div", "ya-classeur-grille", "grid");
   zone.dataset.theme = "light";
   zone.setAttribute("aria-multiselectable", "true");
@@ -294,6 +302,7 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe })
     const { ligne, colonne } = etat.active;
     if (texte !== contenu(ligne, colonne)) {
       modele.setUserInput(etat.feuille, ligne, colonne, texte);
+      noterPas(modele);
       surChangement?.();
     }
     cle = "";
@@ -316,15 +325,15 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe })
   function effacer() {
     const p = etat.plage ?? { ligne1: etat.active.ligne, colonne1: etat.active.colonne, ligne2: etat.active.ligne, colonne2: etat.active.colonne };
     modele.rangeClearContents(etat.feuille, p.ligne1, p.colonne1, p.ligne2, p.colonne2);
+    noterPas(modele);
     surChangement?.();
     changerEtat(etat.active);
   }
 
   function historique(annuler) {
     if (!(annuler ? modele.canUndo() : modele.canRedo())) return;
-    if (annuler) modele.undo();
-    else modele.redo();
-    surChangement?.();
+    pasHistorique(modele, annuler);
+    surHistorique?.();
     mesurer();
     changerEtat(etat.active);
   }
@@ -353,12 +362,13 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe })
 
   const TOUCHES = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
   zone.addEventListener("keydown", (e) => {
-    if (e.target.classList.contains("ya-classeur-saisie")) return;
+    if (e.target.classList.contains("ya-classeur-saisie") || e.target.closest('[role="menu"]')) return;
     const { key, shiftKey } = e;
     const altGr = e.ctrlKey && e.altKey;
     if ((e.ctrlKey || e.metaKey) && !altGr) {
       const k = key.toLowerCase();
-      if (k === "z" || k === "y") historique(k === "z" && !shiftKey);
+      if (key === "PageUp" || key === "PageDown") surFeuille?.(key === "PageDown" ? 1 : -1);
+      else if (k === "z" || k === "y") historique(k === "z" && !shiftKey);
       else if (!["f", "h", "c", "v"].includes(k)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -380,10 +390,6 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe })
     }
   });
 
-  const celluleDe = (cible) => {
-    const cel = cible instanceof Element ? cible.closest('[role="gridcell"]') : null;
-    return cel && { ligne: Number(cel.parentElement.getAttribute("aria-rowindex")) - 1, colonne: Number(cel.getAttribute("aria-colindex")) - 1 };
-  };
   zone.addEventListener("mousedown", (e) => {
     const cible = celluleDe(e.target);
     if (e.button !== 0 || !cible) return;
@@ -421,6 +427,7 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe })
     zone.scrollTop = etat.defilement?.y ?? 0;
   };
   zone.appliquer = appliquer;
+  zone.activer = choisir;
   zone.focaliser = focaliser;
   zone.definirBrouillon = (texte) => {
     brouillon = texte;

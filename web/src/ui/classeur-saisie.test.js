@@ -197,7 +197,7 @@ test("REQ263_AC9_entree_tab_frappe_dans_la_barre_role_textbox_et_focus_rendu", (
   const tab = touche(active(c), "Tab");
   const majTab = touche(active(c), "Tab", { shiftKey: true });
   expect([tab.defaultPrevented, majTab.defaultPrevented]).toEqual([false, false]);
-  expect([...c.querySelectorAll('[tabindex="0"]')]).toEqual([cell(c, 3, 2)]);
+  expect([...c.querySelectorAll('[role="grid"] [tabindex="0"]')]).toEqual([cell(c, 3, 2)]);
   clic(c, 2, 2);
   touche(active(c), "x");
   ecrire(saisie(c), "xy");

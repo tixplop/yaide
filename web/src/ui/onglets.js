@@ -3,16 +3,18 @@ import { bouton } from "./bouton.js";
 import { compteur } from "./compteur.js";
 import { icone } from "./icones.js";
 import { infoBulle } from "./info-bulle.js";
+import { champ } from "./champ.js";
+import { ouvertureParTouche } from "./menu.js";
 
 const ORIENTATIONS = ["horizontale", "verticale"];
 const TEINTES = ["jaune", "sarcelle", "orange", "rose", "vert", "violet"];
-const PRESENTATIONS = { fichiers: "ya-tabs", shells: "ya-term-tabs", rail: "ya-activity", sections: "ya-sections" };
+const PRESENTATIONS = { fichiers: "ya-tabs", shells: "ya-term-tabs", rail: "ya-activity", sections: "ya-sections", feuilles: "ya-feuilles-liste" };
 export const TYPE_SHELL = "application/x-yaide-shell";
 let compteurSections = 0;
 // Mot dit par le nom accessible pour chaque statut git d'un onglet.
 const STATUTS = { M: "modifié", A: "ajouté", U: "nouveau" };
 
-export function onglets({ presentation, orientation = "horizontale", onglets: liste, actif, actionsDroite = [], surChoix, surFermer, surMenu, nomBarre, courant = true, surGlisser, insertion, panneaux }) {
+export function onglets({ presentation, orientation = "horizontale", onglets: liste, actif, actionsDroite = [], surChoix, surFermer, surMenu, nomBarre, courant = true, surGlisser, insertion, panneaux, surAjouter, surRenommer }) {
   if (!ORIENTATIONS.includes(orientation)) throw new Error(`onglets : orientation inconnue « ${orientation} »`);
   // `orientation` est l'ancienne option : verticale = rail.
   presentation ??= orientation === "verticale" ? "rail" : "fichiers";
@@ -32,21 +34,21 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
   const prefixe = `sections-${++compteurSections}`;
   const fichiers = presentation === "fichiers";
   const shells = presentation === "shells";
+  const feuilles = presentation === "feuilles";
   const vertical = orientation === "verticale";
   const racine = document.createElement("div");
   racine.className = `onglets onglets-${orientation} ${PRESENTATIONS[presentation]}`;
   // Le rôle tablist est porté par la racine : les actions de droite en font partie.
   racine.setAttribute("role", "tablist");
   racine.setAttribute("aria-orientation", vertical ? "vertical" : "horizontal");
-  if ((fichiers || sections) && nomBarre) racine.setAttribute("aria-label", nomBarre);
+  if ((fichiers || sections || feuilles) && nomBarre) racine.setAttribute("aria-label", nomBarre);
   if (fichiers && !courant) racine.dataset.courant = "false";
 
   const elements = new Map();
   // `surMenu` vaut pour les onglets de fichiers et de shells.
-  const avecMenu = (presentation === "fichiers" || presentation === "shells") && typeof surMenu === "function";
+  const avecMenu = (presentation === "fichiers" || presentation === "shells" || feuilles) && typeof surMenu === "function";
   // Le navigateur envoie aussi `contextmenu` après la touche Menu ou Maj+F10 : une seule ouverture.
-  let cleRecente = false;
-  let minuteur;
+  const parTouche = ouvertureParTouche();
   // Le nombre n'entre pas dans le nom accessible : il est masqué aux lecteurs d'écran.
   const neutres = new Set(liste.filter((o) => o.compteurNeutre).map((o) => o.id));
   function definirCompteur(id, valeur) {
@@ -112,6 +114,7 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
     t.setAttribute("aria-label", nom + (o.statut ? `, ${STATUTS[o.statut]}` : "") + (o.modifie ? ", non sauvegardé" : "") + (o.question ? ", question en attente" : ""));
     t.addEventListener("click", () => choisir(o.id, true));
     t.addEventListener("keydown", (e) => touche(e, o));
+    if (feuilles && surRenommer) t.addEventListener("dblclick", () => renommer(o.id));
     cellule.append(t);
     if (fichiers && typeof surGlisser === "function") {
       t.draggable = true;
@@ -144,7 +147,7 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
       // La cellule couvre l'onglet, sa croix et son point.
       cellule.addEventListener("contextmenu", (e) => {
         e.preventDefault();
-        if (cleRecente && e.button !== 2) return;
+        if (parTouche.ignorer(e)) return;
         surMenu(o.id, { x: e.clientX, y: e.clientY });
       });
     }
@@ -172,6 +175,79 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
       barre.append(racine, d);
     } else racine.append(d);
   }
+  // `feuilles` : « Ajouter une feuille » est hors de la tablist, qui défile seule ; la barre est positionnée pour la bulle de refus.
+  if (feuilles) {
+    barre = document.createElement("div");
+    barre.className = "ya-feuilles";
+    const ajouter = bouton({ icone: "plus", nomAccessible: "Ajouter une feuille", positionInfoBulle: "dessus" });
+    ajouter.addEventListener("click", () => surAjouter?.());
+    barre.append(ajouter.enveloppe, racine);
+  }
+
+  // Renommage d'une feuille (REQ-262) : le champ prend la place de l'onglet ; `surRenommer(id, nom)` rend le motif du refus, ou rien si le nom est pris.
+  function renommer(id) {
+    const t = elements.get(id);
+    const cellule = t.parentElement;
+    const ancien = liste.find((o) => o.id === id).libelle;
+    const c = champ({ libelle: "Nom de la feuille", libelleMasque: true, valeur: ancien });
+    c.classList.add("ya-feuille-nom");
+    const saisie = c.querySelector("input");
+    let bulle = null;
+    let clos = false;
+    const retirerBulle = () => {
+      bulle?.remove();
+      bulle = null;
+      saisie.removeAttribute("aria-invalid");
+    };
+    const fermer = (nom) => {
+      if (clos) return;
+      clos = true;
+      retirerBulle();
+      if (nom !== undefined) {
+        t.setAttribute("aria-label", nom);
+        t.querySelector(".onglet-nom").textContent = nom;
+        liste.find((o) => o.id === id).libelle = nom;
+      }
+      const avaitFocus = cellule.contains(document.activeElement);
+      c.remove();
+      t.hidden = false;
+      if (avaitFocus) t.focus();
+    };
+    const valider = () => {
+      const nom = saisie.value.trim();
+      const refus = surRenommer(id, nom);
+      if (!refus) return fermer(nom);
+      retirerBulle();
+      saisie.setAttribute("aria-invalid", "true");
+      bulle = document.createElement("div");
+      bulle.className = "ya-feuille-bulle";
+      bulle.setAttribute("role", "alert");
+      bulle.append(icone("circle-alert-plein"), document.createTextNode(refus));
+      barre.append(bulle);
+      bulle.style.left = `${racine.offsetLeft - racine.scrollLeft + cellule.offsetLeft}px`;
+      saisie.focus();
+    };
+    saisie.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        valider();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        fermer();
+      } else e.stopPropagation();
+    });
+    // Un clic dehors applique le nom ; refusé, le champ se ferme sur l'ancien nom.
+    saisie.addEventListener("blur", () => {
+      if (clos) return;
+      if (saisie.hasAttribute("aria-invalid") || surRenommer(id, saisie.value.trim())) fermer();
+      else fermer(saisie.value.trim());
+    });
+    t.hidden = true;
+    cellule.append(c);
+    saisie.focus();
+    saisie.select();
+  }
 
   function choisir(id, notifier = false) {
     for (const [i, t] of elements) {
@@ -195,9 +271,7 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
     else if (e.key === "End") cible = ids[ids.length - 1];
     else if (avecMenu && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
       e.preventDefault();
-      cleRecente = true;
-      clearTimeout(minuteur);
-      minuteur = setTimeout(() => (cleRecente = false), 500);
+      parTouche.marquer();
       surMenu(o.id, null);
       return;
     } else if (e.key === "Delete") {
@@ -211,6 +285,7 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
 
   // L'onglet actif n'est rendu visible qu'une fois la racine insérée : appeler choisir(actif) après l'insertion.
   racine.choisir = (id) => choisir(id);
+  racine.renommer = renommer;
   // Mise à jour : à zéro, le nombre est absent (et non seulement masqué).
   racine.definirCompteur = (id, valeur) => {
     elements.get(id)?.querySelector(".ya-badge")?.remove();
@@ -256,11 +331,11 @@ export function onglets({ presentation, orientation = "horizontale", onglets: li
     poserMarque();
   };
   if (fichiers || shells) racine.definirInsertion(insertion);
-  if (avecMenu) racine.addEventListener("pointerdown", () => (cleRecente = false));
+  if (avecMenu) racine.addEventListener("pointerdown", () => parTouche.reinitialiser());
   const premier = liste[0]?.id;
   choisir(elements.has(actif) ? actif : premier);
   if (barre !== racine) {
-    for (const m of ["choisir", "definirCompteur", "definirCourant", "definirInsertion"]) barre[m] = racine[m];
+    for (const m of ["choisir", "definirCompteur", "definirCourant", "definirInsertion", "renommer"]) barre[m] = racine[m];
     barre.tablist = racine;
   }
   return barre;

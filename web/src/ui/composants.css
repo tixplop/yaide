@@ -1475,6 +1475,20 @@ h3.ya-kanban-tete { display: block; padding: 3px 0; text-align: center; }
 .ya-classeur-reference { box-sizing: border-box; flex: none; width: 72px; height: 100%; font-family: var(--font-mono); font-size: 12.5px; line-height: var(--space-8); color: var(--ink); border-right: 1px solid var(--line); }
 .ya-classeur-barre .champ { flex: 1; min-width: 0; }
 .ya-classeur-barre .champ-saisie { height: var(--space-6); font: var(--texte-base) var(--font-mono); }
+.ya-classeur-entete-colonne.ya-classeur-entete-menu, .ya-classeur-entete-ligne.ya-classeur-entete-menu { background: var(--bg-400); color: var(--ink); }
+/* C-005 `feuilles` (REQ-262) : barre des feuilles sous la grille ; « Ajouter une feuille » hors de la tablist, qui défile seule. */
+.ya-feuilles { position: relative; flex: none; display: flex; align-items: stretch; box-sizing: border-box; height: 30px; background: var(--bg-100); border-top: var(--trait) solid var(--line); }
+.ya-feuilles > .bouton-enveloppe { flex: none; align-items: center; padding: 0 3px; border-right: var(--trait) solid var(--line); }
+.ya-feuilles-liste { flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; font-size: 12.5px; }
+.ya-feuilles-liste::-webkit-scrollbar { display: none; }
+.ya-feuilles-liste .onglet-cellule { border-right: var(--trait) solid var(--line); }
+.ya-feuilles-liste .onglet { height: 100%; }
+.ya-feuilles-liste .onglet[aria-selected="true"] { color: var(--ink); }
+.ya-feuilles-liste .onglet-cellule:has(> .onglet[aria-selected="true"]) { background: var(--bg-200); box-shadow: inset 0 var(--trait-fort) 0 var(--accent-fg); }
+.ya-feuille-nom { align-self: center; margin: 0 var(--space-1); }
+.ya-feuille-nom .champ-saisie { box-sizing: border-box; height: 22px; min-width: 80px; font-size: 12.5px; }
+.ya-feuille-bulle { position: absolute; bottom: calc(100% + var(--space-1)); z-index: 4; display: flex; align-items: center; gap: var(--space-1); padding: 3px var(--space-2); background: var(--bg-300); color: var(--ink); border-radius: var(--radius-md); box-shadow: var(--shadow-popover); font: 12.5px/18px var(--font-sans); white-space: nowrap; }
+.ya-feuille-bulle svg { flex: none; width: 14px; height: 14px; color: var(--danger); }
 .zone-code {
   display: flex;
   height: 100%;

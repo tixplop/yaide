@@ -990,3 +990,27 @@ test("REQ249_AC6_actionsDroite_des_shells_hors_de_la_tablist_qui_defile_et_apres
   expect(seule.getAttribute("role")).toBe("tablist");
   expect(seule.tablist).toBeUndefined();
 });
+
+test("REQ262_AC10_AC11_feuilles_tablist_nommee_bouton_ajouter_hors_de_la_liste_et_un_seul_arret_de_tab", () => {
+  const surAjouter = vi.fn();
+  const surChoix = vi.fn();
+  const b = onglets({ presentation: "feuilles", nomBarre: "Feuilles", actif: "1", surAjouter, surChoix, onglets: [{ id: "0", libelle: "Stats" }, { id: "1", libelle: "Notes" }, { id: "2", libelle: "Feuil1" }] });
+  document.body.replaceChildren(b);
+  expect(b.className).toBe("ya-feuilles");
+  const liste = b.querySelector('[role="tablist"]');
+  expect(liste.getAttribute("aria-label")).toBe("Feuilles");
+  expect(b.firstElementChild.querySelector("button").getAttribute("aria-label")).toBe("Ajouter une feuille");
+  expect(liste.contains(b.querySelector('button[aria-label="Ajouter une feuille"]'))).toBe(false);
+  b.querySelector('button[aria-label="Ajouter une feuille"]').click();
+  expect(surAjouter).toHaveBeenCalledTimes(1);
+  expect([...liste.querySelectorAll('[role="tab"]')].map((t) => [t.textContent, t.tabIndex, t.getAttribute("aria-selected")])).toEqual([["Stats", -1, "false"], ["Notes", 0, "true"], ["Feuil1", -1, "false"]]);
+  // Activation automatique : Droite change de feuille, le focus suit l'onglet.
+  tab(b, 1).focus();
+  touche(tab(b, 1), "ArrowRight");
+  expect(surChoix).toHaveBeenLastCalledWith("2");
+  expect(document.activeElement).toBe(tab(b, 2));
+  touche(tab(b, 2), "Home");
+  expect(surChoix).toHaveBeenLastCalledWith("0");
+  expect(regle(".ya-feuilles")).toContain("background: var(--bg-100)");
+  expect(regle(".ya-feuilles-liste .onglet-cellule:has(> .onglet[aria-selected=\"true\"])")).toContain("box-shadow: inset 0 var(--trait-fort) 0 var(--accent-fg)");
+});

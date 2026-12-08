@@ -1,3 +1,4 @@
+import { ouvertureParTouche } from "./menu.js";
 import { bouton } from "./bouton.js";
 import { champ as champDe } from "./champ.js";
 import { compteur as compteurDe } from "./compteur.js";
@@ -1049,15 +1050,10 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
   }
 
   // Le navigateur envoie aussi `contextmenu` après la touche Menu ou Maj+F10 : une seule ouverture.
-  let cleRecente = false;
-  let minuteur;
-  function ignorerContextmenu(ev) {
-    return cleRecente && ev.button !== 2;
-  }
+  const parTouche = ouvertureParTouche();
+  const ignorerContextmenu = (ev) => parTouche.ignorer(ev);
   if (surMenu) {
-    racine.addEventListener("pointerdown", () => {
-      cleRecente = false;
-    });
+    racine.addEventListener("pointerdown", () => parTouche.reinitialiser());
     // Partie vide de la liste : la ligne est absente. Une ligne qui a déjà traité l'événement l'a annulé.
     racine.addEventListener("contextmenu", (ev) => {
       if (ev.defaultPrevented) return;
@@ -1079,9 +1075,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
     else if (e.key === "End") cible = ids[ids.length - 1];
     else if (surMenu && !donnees[i].sansMenu && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
       e.preventDefault();
-      cleRecente = true;
-      clearTimeout(minuteur);
-      minuteur = setTimeout(() => (cleRecente = false), 500);
+      parTouche.marquer();
       garder(id);
       const el = elements.get(id);
       el.focus();
