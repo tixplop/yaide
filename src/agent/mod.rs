@@ -1,5 +1,6 @@
 pub mod agents;
 pub mod classeur;
+mod classeur_styles;
 pub mod conversation;
 pub mod declencheurs;
 pub mod jdiag;

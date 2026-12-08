@@ -3,6 +3,7 @@
 
 use super::agents::{Agents, COULEURS};
 use super::classeur;
+use super::classeur_styles::{self, CLES_STYLE};
 use super::jdiag;
 use super::jdiag_controle;
 use super::jdiag_couches;
@@ -95,8 +96,17 @@ const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontal
 
 const DESCRIPTION_KANBAN: &str = "Create or replace a kanban file (.jkbn), with its parent folders. The kanban is refused, and nothing written, if it is not valid. Keys: version (1), numbering (optional text, the pattern of the card identifiers: {n} is replaced by the card number, T-{n} gives T-12, a pattern without {n} gets the number at the end; omit it or leave it empty for no numbering), columns (from left to right), lanes (swimlanes, from top to bottom; optional, omit it for no swimlanes) and cards. Column and swimlane: id, name. Card: id, number (optional integer >= 1, unique, never changes; when the kanban has a numbering, each card without number gets the greatest number plus 1, in the order of cards, on write), column (the id of its column), lane (the id of its swimlane; required if and only if the kanban has lanes), name, description (optional text, lines separated by \\n), color (optional, one of none | blue | green | yellow | orange | red | purple; none by default), complexity (optional, one of XS | S | M | L | XL | XXL; omit it for none), due (optional due date, YYYY-MM-DD, a day that exists in the calendar; omit it for none). Ids are unique across all objects: col<n> for columns, lane<n> for swimlanes, card<n> for cards, n starting at 1 (the smallest free integer). The order of the cards of a same cell (a column, or a column in a swimlane) is their order in cards, from top to bottom. To change a kanban, read it with kanban_read, then write it whole.";
 
-const DESCRIPTION_SPREADSHEET_READ: &str = "Read a spreadsheet file (.xlsx or .ods) of the project. Returns a JSON object: sheets (the sheet names, in order), sheet (the sheet read: the one named by sheet, else the first), range (the cells read, like A1:C12: the range argument, else the smallest rectangle that holds every filled cell of the sheet) and cells (only the filled cells of the range, from left to right then from top to bottom, each with cell, input = what was typed, formula included, and value = the calculated value: a number, a text, a boolean, or the text of the error such as #DIV/0!). An empty file is a spreadsheet with one empty sheet named Feuil1.";
-const DESCRIPTION_SPREADSHEET_WRITE: &str = "Change a spreadsheet file (.xlsx or .ods) of the project; a missing file is created, with its parent folders, in the format of its extension, with one sheet named after the first sheet given, else Feuil1. changes is a list applied in order; if one change is invalid, the call fails with the cause and nothing is written. Each change names a sheet (absent: the first sheet; a name that does not exist creates the sheet, last) and does one or more of these: cell and input (the content, as typed in a spreadsheet: a number, a text, or a formula; an empty text empties the cell), rename (the new name of the sheet), delete (true deletes the sheet). Formulas are Excel formulas written in English, starting with =, with , between arguments and . as decimal mark, for example =SUM(B2:B3) or =IF(A1>2,\"big\",\"small\"); a cell of another sheet is Notes!A1 (or 'My notes'!A1 when the name has spaces). A sheet name has at most 31 characters, none of [ ] : * ? / \\, and is unique; the last sheet cannot be deleted. Renaming a sheet updates the formulas that cite it. The result names the file, the number of changes and the calculated value of each cell written, like Stats!B4 = 5; an error value such as #DIV/0! is not a failure.";
+fn description_spreadsheet_read() -> String {
+    format!("Read a spreadsheet file (.xlsx or .ods) of the project. Returns a JSON object: sheets (the sheet names, in order), sheet (the sheet read: the one named by sheet, else the first), range (the cells read, like A1:C12: the range argument, else the smallest rectangle that holds every filled cell of the sheet) and cells (only the filled cells of the range, from left to right then from top to bottom, each with cell, input = what was typed, formula included, and value = the calculated value: a number, a text, a boolean, or the text of the error such as #DIV/0!), styles (for each cell of the range that has a style other than the default: cell and only the style keys that differ from the default: {CLES_STYLE}) and merged (the merged ranges of the range, like A6:C6; without range: those of the sheet). An empty file is a spreadsheet with one empty sheet named Feuil1.")
+}
+fn description_spreadsheet_write() -> String {
+    format!(
+        "Change a spreadsheet file (.xlsx or .ods) of the project; a missing file is created, with its parent folders, in the format of its extension, with one sheet named after the first sheet given, else Feuil1. changes is a list applied in order; if one change is invalid, the call fails with the cause and nothing is written. Each change names a sheet (absent: the first sheet; a name that does not exist creates the sheet, last) and does one or more of these: cell and input (the content, as typed in a spreadsheet: a number, a text, or a formula; an empty text empties the cell), range (or cell) and style (an object of style keys, only the keys given change, null resets a key to its default: {CLES_STYLE} (booleans: bold, italic, underline, strike, wrap; font is a name; color and fill are #RRGGBB; size a number; format a number format; border has the sides top, right, bottom, left, diagonal_up, diagonal_down, each {{style, color}} or null); align is one of {}; valign one of {}; a border style is one of {}), range and merge (true merges the range, false unmerges), rename (the new name of the sheet), delete (true deletes the sheet). Formulas are Excel formulas written in English, starting with =, with , between arguments and . as decimal mark, for example =SUM(B2:B3) or =IF(A1>2,\"big\",\"small\"); a cell of another sheet is Notes!A1 (or 'My notes'!A1 when the name has spaces). A sheet name has at most 31 characters, none of [ ] : * ? / \\, and is unique; the last sheet cannot be deleted. Renaming a sheet updates the formulas that cite it. The result names the file, the number of changes and the calculated value of each cell written, like Stats!B4 = 5; an error value such as #DIV/0! is not a failure.",
+        classeur_styles::valeurs_horizontales(),
+        classeur_styles::valeurs_verticales(),
+        classeur_styles::valeurs_bordures()
+    )
+}
 
 fn valeurs_texte(style: &jdiag::Style) -> String {
     style
@@ -120,6 +130,15 @@ fn description_whiteboard_write() -> String {
     )
 }
 
+fn style_spreadsheet() -> String {
+    format!(
+        "Style keys to change (the other keys keep their value; null resets a key to its default): {CLES_STYLE}; size is 1 to 409, color and fill #RRGGBB, format a number format like 0.00, 0%, general, align ({}), valign ({}), border: an object with the sides top, right, bottom, left, diagonal_up, diagonal_down, each {{\"style\": one of {}, \"color\": \"#RRGGBB\"}} or null",
+        classeur_styles::valeurs_horizontales(),
+        classeur_styles::valeurs_verticales(),
+        classeur_styles::valeurs_bordures()
+    )
+}
+
 fn schema_spreadsheet_changes() -> Value {
     json!({
         "type": "array",
@@ -130,6 +149,9 @@ fn schema_spreadsheet_changes() -> Value {
                 "sheet": {"type": "string", "description": "Sheet name; absent: the first sheet; unknown: the sheet is created, last"},
                 "cell": {"type": "string", "description": "Cell to write, like B4; goes with input"},
                 "input": {"type": "string", "description": "Content of the cell, as typed: number, text or formula starting with =; empty text empties the cell"},
+                "range": {"type": "string", "description": "Range like A1:C12 (or a single cell) for style or merge"},
+                "style": {"type": "object", "description": style_spreadsheet(), "additionalProperties": true},
+                "merge": {"type": "boolean", "description": "true merges the range, false unmerges the merged cells it touches"},
                 "rename": {"type": "string", "description": "New name of the sheet"},
                 "delete": {"type": "boolean", "description": "true deletes the sheet"}
             }
@@ -316,13 +338,13 @@ pub fn definitions() -> Vec<DefOutil> {
         ),
         def(
             "spreadsheet_read",
-            DESCRIPTION_SPREADSHEET_READ,
+            &description_spreadsheet_read(),
             json!({"path": texte("Spreadsheet path, relative to the project, ending with .xlsx or .ods"), "sheet": texte("Sheet name; absent: the first sheet"), "range": texte("Cells to read, like A1:C12; absent: the filled cells of the sheet")}),
             &["path"],
         ),
         def(
             "spreadsheet_write",
-            DESCRIPTION_SPREADSHEET_WRITE,
+            &description_spreadsheet_write(),
             json!({"path": texte("Spreadsheet path, relative to the project, ending with .xlsx or .ods"), "changes": schema_spreadsheet_changes()}),
             &["path", "changes"],
         ),
@@ -1525,6 +1547,19 @@ mod tests {
                 argument_principal(outil, &json!({"path": "docs/calc.xlsx"})),
                 "docs/calc.xlsx"
             );
+        }
+    }
+
+    #[test]
+    fn REQ265_AC4_la_description_de_spreadsheet_write_liste_les_valeurs_permises() {
+        let d = description_spreadsheet_write();
+        for mot in [
+            "centerContinuous",
+            "mediumdashdotdot",
+            "diagonal_down",
+            "strike",
+        ] {
+            assert!(d.contains(mot), "{mot}");
         }
     }
 

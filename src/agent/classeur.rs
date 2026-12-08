@@ -1,6 +1,7 @@
 //! Outils `spreadsheet_read` et `spreadsheet_write` (REQ-265) : lecture et écriture des classeurs `.xlsx` et `.ods`
 //! par `src/classeur/` (mêmes formats, même moteur de calcul qu'à l'onglet, DEC-162). Messages en anglais, comme les autres outils.
 
+use super::classeur_styles as styles;
 use super::outils::{phrase, requis};
 use crate::{classeur, fichiers};
 use ironcalc::base::cell::CellValue;
@@ -11,7 +12,9 @@ use serde_json::{json, Map, Value};
 use std::path::Path;
 
 const DERNIERE_LIGNE: i32 = 1_048_576;
-const CLES: [&str; 5] = ["sheet", "cell", "input", "rename", "delete"];
+const CLES: [&str; 8] = [
+    "sheet", "cell", "input", "range", "style", "merge", "rename", "delete",
+];
 
 /// Zone de cellules : (ligne, colonne) du coin haut gauche et du coin bas droit.
 type Zone = (i32, i32, i32, i32);
@@ -64,7 +67,8 @@ fn feuille_de(m: &Model, nom: &str) -> Option<u32> {
 fn cellule(s: &str) -> Option<(i32, i32)> {
     let s = s.trim().to_uppercase();
     let (lettres, chiffres) = s.split_at(s.find(|c: char| c.is_ascii_digit())?);
-    if !chiffres.chars().all(|c| c.is_ascii_digit()) {
+    // Trois lettres au plus (XFD) : plus long ferait déborder le calcul de la colonne.
+    if lettres.len() > 3 || !chiffres.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
     let ligne: i32 = chiffres.parse().ok()?;
@@ -148,8 +152,47 @@ pub fn lire(projet: &Path, a: &Value) -> Result<String, String> {
         .collect();
     let plage = zone.map(|z| format!("{}:{}", nom_cellule(z.0, z.1), nom_cellule(z.2, z.3)));
     let nom = noms(&m).swap_remove(feuille as usize);
+    // Styles et fusions : ceux de la plage demandée, sinon ceux de toute la feuille.
+    let dans = |l: i32, c: i32| {
+        demandee.is_none_or(|z| (z.0..=z.2).contains(&l) && (z.1..=z.3).contains(&c))
+    };
+    let defaut = styles::style_defaut(&m, feuille);
+    let mut stylees: Vec<(i32, i32)> = m
+        .get_all_cells()
+        .into_iter()
+        .filter(|c| c.index == feuille && dans(c.row, c.column))
+        .map(|c| (c.row, c.column))
+        .collect();
+    stylees.sort_unstable();
+    let styles_lus: Vec<Value> = stylees
+        .into_iter()
+        .filter_map(|(l, c)| {
+            let s = m.get_style_for_cell(feuille, l, c).ok()?;
+            let mut cles = styles::lire_style(&s, &defaut, &m);
+            if cles.is_empty() {
+                return None;
+            }
+            cles.insert("cell".into(), json!(nom_cellule(l, c)));
+            Some(Value::Object(cles))
+        })
+        .collect();
+    let fusions: Vec<String> = m
+        .get_merged_cells(feuille)?
+        .iter()
+        .filter(|f| match demandee {
+            None => true,
+            Some(z) => f.intersects(z.0, z.1, z.3 - z.1 + 1, z.2 - z.0 + 1),
+        })
+        .map(|f| {
+            format!(
+                "{}:{}",
+                nom_cellule(f.row, f.column),
+                nom_cellule(f.last_row(), f.last_column())
+            )
+        })
+        .collect();
     serde_json::to_string_pretty(
-        &json!({"sheets": noms(&m), "sheet": nom, "range": plage, "cells": cellules}),
+        &json!({"sheets": noms(&m), "sheet": nom, "range": plage, "cells": cellules, "styles": styles_lus, "merged": fusions}),
     )
     .map_err(|e| e.to_string())
 }
@@ -179,8 +222,10 @@ fn appliquer(m: &mut Model, c: &Value, ecrites: &mut Vec<(String, String)>) -> R
         Some(_) => return Err("sheet must be text.".into()),
     };
     let nom = noms(m).swap_remove(feuille as usize);
+    let veut_style = o.contains_key("style") || o.contains_key("merge");
     match (o.get("cell"), o.get("input")) {
         (None, None) => {}
+        (Some(_), None) if veut_style => {}
         (Some(cel), Some(saisie)) => {
             let ref_ = cel.as_str().unwrap_or_default();
             let (l, col) =
@@ -194,6 +239,25 @@ fn appliquer(m: &mut Model, c: &Value, ecrites: &mut Vec<(String, String)>) -> R
             ecrites.push((nom.clone(), nom_cellule(l, col)));
         }
         _ => return Err("cell and input go together.".into()),
+    }
+    if veut_style {
+        if o.contains_key("range") && o.contains_key("cell") {
+            return Err("give range or cell for style and merge, not both.".into());
+        }
+        let cible = o
+            .get("range")
+            .or(o.get("cell"))
+            .ok_or("style and merge need a range or a cell.")?;
+        let texte = cible.as_str().unwrap_or_default();
+        let aire = styles::aire(feuille, zone(texte)?)?;
+        if let Some(st) = o.get("style") {
+            styles::styler(m, &aire, st)?;
+        }
+        if let Some(f) = o.get("merge") {
+            styles::fusionner(m, &aire, f)?;
+        }
+    } else if o.contains_key("range") {
+        return Err("range goes with style or merge.".into());
     }
     let mut nom = nom;
     match o.get("rename") {
@@ -440,7 +504,7 @@ mod tests {
         let r = lire_json(&d, json!({"path": "vide.xlsx"}));
         assert_eq!(
             r,
-            json!({"sheets": ["Feuil1"], "sheet": "Feuil1", "range": null, "cells": []})
+            json!({"sheets": ["Feuil1"], "sheet": "Feuil1", "range": null, "cells": [], "styles": [], "merged": []})
         );
     }
 
@@ -521,11 +585,15 @@ mod tests {
                 json!({"cell": "A1", "input": null}),
                 "changes[1]: input must be text.",
             ),
+            (json!({"gras": true}), "changes[1]: unknown key: gras."),
             (
-                json!({"style": {"gras": true}, "range": "A1"}),
-                "changes[1]: unknown key: range.",
+                json!({"range": "A1"}),
+                "changes[1]: range goes with style or merge.",
             ),
-            (json!({"merge": true}), "changes[1]: unknown key: merge."),
+            (
+                json!({"merge": true}),
+                "changes[1]: style and merge need a range or a cell.",
+            ),
             (
                 json!({"sheet": "Stats", "rename": "Notes"}),
                 "changes[1]: Sheet already exists: 'Notes'.",
@@ -595,5 +663,178 @@ mod tests {
         let relu = lire_json(&d, json!({"path": "CALC.XLSX"}));
         assert_eq!(relu["sheets"], json!(["Stats", "Remarques"]));
         assert!(cases(&relu).contains(&("C1", "=Remarques!A1*2", &json!(8))));
+    }
+
+    #[test]
+    fn REQ265_AC5_cellule_a_trop_de_lettres_refusee_sans_panique() {
+        assert_eq!(cellule("XFD1"), Some((1, 16_384)));
+        assert_eq!(cellule("XFE1"), None);
+        assert_eq!(cellule("ABCDEFGHIJKLMNOP1"), None);
+    }
+
+    #[test]
+    fn REQ265_AC4_styles_et_fusion_ecrits_puis_rendus_en_xlsx_et_en_ods() {
+        let d = dossier("ac4");
+        for chemin in ["calc.xlsx", "calc.ods"] {
+            ecrire_calc(&d, chemin);
+            let r = ecrire(
+                &d,
+                &json!({"path": chemin, "changes": [
+                    {"sheet": "Stats", "range": "A1:B1", "style": {"bold": true, "fill": "#FFFF00", "border": {"bottom": {"style": "thick", "color": "#000000"}}}},
+                    {"range": "A6:C6", "merge": true},
+                    {"cell": "A2", "style": {"italic": true, "underline": true, "strike": true, "color": "#ff0000", "size": 14, "font": "Arial", "align": "center", "valign": "top", "wrap": true, "format": "0.00"}},
+                    {"sheet": "Notes", "rename": "Remarques"}
+                ]}),
+            )
+            .unwrap();
+            assert!(r.starts_with(&format!("Wrote {chemin}: 4 changes.")), "{r}");
+            let r = lire_json(&d, json!({"path": chemin}));
+            let st = |c: &str| {
+                r["styles"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|s| s["cell"] == c)
+                    .cloned()
+            };
+            let bord = json!({"bottom": {"style": "thick", "color": "#000000"}});
+            for c in ["A1", "B1"] {
+                let s = st(c).unwrap_or_else(|| panic!("{chemin} {c}: {r}"));
+                assert_eq!(s["bold"], true, "{chemin} {c}");
+                assert_eq!(s["fill"], "#FFFF00", "{chemin} {c}");
+                assert_eq!(s["border"], bord, "{chemin} {c}");
+                assert!(s.get("italic").is_none(), "{chemin} {c}");
+            }
+            let s = st("A2").unwrap_or_else(|| panic!("{chemin} A2: {r}"));
+            for (k, v) in [
+                ("italic", json!(true)),
+                ("underline", json!(true)),
+                ("strike", json!(true)),
+                ("color", json!("#FF0000")),
+                ("size", json!(14)),
+                ("font", json!("Arial")),
+                ("align", json!("center")),
+                ("valign", json!("top")),
+                ("wrap", json!(true)),
+                ("format", json!("0.00")),
+            ] {
+                assert_eq!(s[k], v, "{chemin} A2 {k}: {s}");
+            }
+            assert!(st("A3").is_none() && st("C1").is_none(), "{chemin}");
+            assert_eq!(r["merged"], json!(["A6:C6"]), "{chemin}");
+            // Une plage qui ne touche pas la fusion ne la rend pas ; celle qui la touche, oui.
+            let r = lire_json(&d, json!({"path": chemin, "range": "A1:B1"}));
+            assert_eq!(r["merged"], json!([]));
+            assert_eq!(r["styles"].as_array().unwrap().len(), 2);
+            let r = lire_json(&d, json!({"path": chemin, "range": "B5:B6"}));
+            assert_eq!(r["merged"], json!(["A6:C6"]));
+            // Le renommage met la formule de Stats!C1 à jour.
+            let r = lire_json(&d, json!({"path": chemin}));
+            assert_eq!(r["sheets"], json!(["Stats", "Remarques"]));
+            assert!(cases(&r).contains(&("C1", "=Remarques!A1*2", &json!(8))));
+            // `null` remet le défaut, `merge: false` défait.
+            ecrire(
+                &d,
+                &json!({"path": chemin, "changes": [
+                    {"range": "A1:B1", "style": {"bold": null, "fill": null, "border": null}},
+                    {"cell": "A2", "style": {"italic": null}},
+                    {"range": "A6:C6", "merge": false}
+                ]}),
+            )
+            .unwrap();
+            let r = lire_json(&d, json!({"path": chemin}));
+            assert_eq!(r["merged"], json!([]), "{chemin}");
+            assert!(st_absent(&r, "A1") && st_absent(&r, "B1"), "{chemin}: {r}");
+            let a2 = r["styles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["cell"] == "A2")
+                .unwrap();
+            assert!(
+                a2.get("italic").is_none() && a2["underline"] == true,
+                "{a2}"
+            );
+        }
+    }
+
+    fn st_absent(r: &Value, c: &str) -> bool {
+        r["styles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["cell"] != c)
+    }
+
+    #[test]
+    fn REQ265_AC5_styles_et_fusions_invalides_rien_n_est_ecrit() {
+        let d = dossier("ac5e");
+        ecrire_calc(&d, "calc.xlsx");
+        let avant = fs::read(d.join("calc.xlsx")).unwrap();
+        let bon = json!({"sheet": "Stats", "range": "A1", "style": {"bold": true}});
+        let refus = [
+            (
+                json!({"range": "A1", "style": {"gras": true}}),
+                "changes[1]: Unknown style key: gras. Allowed: bold,",
+            ),
+            (
+                json!({"range": "A1", "style": {"fill": "jaune"}}),
+                "changes[1]: Invalid value for fill: \"jaune\". Expected a color like #RRGGBB.",
+            ),
+            (
+                json!({"range": "A1", "style": {"color": "#FFF"}}),
+                "changes[1]: Invalid value for color:",
+            ),
+            (
+                json!({"range": "A1", "style": {"bold": "oui"}}),
+                "changes[1]: Invalid value for bold:",
+            ),
+            (
+                json!({"range": "A1", "style": {"size": 0}}),
+                "changes[1]: Invalid value for size:",
+            ),
+            (
+                json!({"range": "A1", "style": {"align": "milieu"}}),
+                "changes[1]: Invalid value for align: \"milieu\". Allowed: general, left,",
+            ),
+            (
+                json!({"range": "A1", "style": {"border": {"bottom": {"style": "fat"}}}}),
+                "changes[1]: Invalid value for border.bottom.style:",
+            ),
+            (
+                json!({"range": "A1", "style": {"border": {"dessous": null}}}),
+                "changes[1]: Unknown border side: dessous.",
+            ),
+            (
+                json!({"range": "A1", "style": {}}),
+                "changes[1]: style must be a non-empty object.",
+            ),
+            (
+                json!({"range": "A1:ZZ", "style": {"bold": true}}),
+                "changes[1]: Invalid range: A1:ZZ.",
+            ),
+            (
+                json!({"range": "A1:XFD1048576", "style": {"bold": true}}),
+                "changes[1]: The range is larger than",
+            ),
+            (
+                json!({"range": "A1:B2", "merge": "oui"}),
+                "changes[1]: merge must be true or false.",
+            ),
+            (
+                json!({"range": "A1", "merge": true}),
+                "changes[1]: Cannot merge a single cell",
+            ),
+            (
+                json!({"range": "A1:B2", "cell": "A1", "style": {"bold": true}}),
+                "changes[1]: give range or cell for style and merge, not both.",
+            ),
+        ];
+        for (mauvais, cause) in refus {
+            let r = ecrire(&d, &json!({"path": "calc.xlsx", "changes": [bon, mauvais]}));
+            let e = r.unwrap_err();
+            assert!(e.starts_with(cause), "{e} / {cause}");
+            assert_eq!(fs::read(d.join("calc.xlsx")).unwrap(), avant, "{cause}");
+        }
     }
 }

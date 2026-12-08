@@ -93,7 +93,8 @@ fn copier_feuille(m: &mut Model, ods: &WorkBook, idx: u32, feuille: &Sheet) -> R
             .style()
             .map(|nom| style_vers_moteur(ods, nom.as_str(), &base))
             .filter(|s| *s != base);
-        if formule.is_none() && matches!(valeur, Value::Empty) && style.is_none() {
+        let fusionnee = cellule.col_span() > 1 || cellule.row_span() > 1;
+        if formule.is_none() && matches!(valeur, Value::Empty) && style.is_none() && !fusionnee {
             continue;
         }
         let repetition = cellule.repeat().clamp(1, REPETITION_MAX);
@@ -106,7 +107,7 @@ fn copier_feuille(m: &mut Model, ods: &WorkBook, idx: u32, feuille: &Sheet) -> R
             ecrire_cellule(m, idx, ligne, colonne, formule.as_deref(), valeur)
                 .map_err(|_| Erreur::Illisible)?;
         }
-        if cellule.col_span() > 1 || cellule.row_span() > 1 {
+        if fusionnee {
             fusions.push(Area {
                 sheet: idx,
                 row: l as i32 + 1,
