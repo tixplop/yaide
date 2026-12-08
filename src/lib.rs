@@ -3,6 +3,7 @@ use std::io::Write;
 mod agent;
 mod apercu;
 mod auth;
+mod classeur;
 mod cli;
 mod config;
 #[allow(dead_code)]

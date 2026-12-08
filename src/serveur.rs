@@ -7,8 +7,8 @@ use crate::decoupage::Decoupage;
 use crate::environnements;
 use crate::journal::{self, Journal, Severite};
 use crate::{
-    auth, commande_mise_a_jour, config, connaissance, depot, fichiers, git, lsp, opencode,
-    raccourcis, recherche, shells, version, windows,
+    auth, classeur, commande_mise_a_jour, config, connaissance, depot, fichiers, git, lsp,
+    opencode, raccourcis, recherche, shells, version, windows,
 };
 use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
+const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
 
 struct Etat {
     config: PathBuf,
@@ -102,6 +102,8 @@ fn est_publique(m: &Method, chemin: &str) -> bool {
         chemin,
         "/" | "/main.js"
             | "/mermaid.js"
+            | "/classeur.js"
+            | "/classeur.wasm"
             | "/pdf.js"
             | "/guide.js"
             | "/main.css"
@@ -927,6 +929,80 @@ async fn ecrire_fichier(State(etat): State<Partage>, Query(q): Requete, corps: B
     }
 }
 
+/// Réponse d'une erreur de classeur (REQ-262) ; la taille suit les erreurs des fichiers.
+fn erreur_classeur(e: classeur::Erreur) -> Response {
+    let (code, cause, message) = match e {
+        classeur::Erreur::TropGros => return erreur_fichier(fichiers::Erreur::TropGros),
+        classeur::Erreur::Illisible => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "illisible",
+            "Ce n'est pas un classeur lisible.",
+        ),
+        classeur::Erreur::NonPris => (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "non-pris-en-charge",
+            "Ce format de classeur n'est pas pris en charge.",
+        ),
+    };
+    json_rep(
+        code,
+        serde_json::json!({ "cause": cause, "message": message }),
+    )
+}
+
+async fn lire_classeur(State(etat): State<Partage>, Query(q): Requete) -> Response {
+    let rel = param(&q, "chemin").to_string();
+    let lu = sur_disque(&etat, move |p| {
+        let (octets, version) = fichiers::lire_octets(p, &rel)?;
+        Ok((classeur::lire(&rel, &octets), version))
+    })
+    .await;
+    match lu {
+        Ok((Ok(lu), version)) => (
+            [
+                (
+                    header::CONTENT_TYPE,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
+                ),
+                (header::HeaderName::from_static("x-version"), version),
+                (
+                    header::HeaderName::from_static("x-elements"),
+                    u8::from(lu.elements).to_string(),
+                ),
+            ],
+            lu.octets,
+        )
+            .into_response(),
+        Ok((Err(e), _)) => erreur_classeur(e),
+        Err(e) => erreur_fichier(e),
+    }
+}
+
+async fn ecrire_classeur(State(etat): State<Partage>, Query(q): Requete, corps: Bytes) -> Response {
+    let rel = param(&q, "chemin").to_string();
+    let base = q.get("version").cloned();
+    let ecrit = sur_disque(&etat, move |p| match classeur::ecrire(&rel, &corps) {
+        Ok(octets) => fichiers::ecrire(p, &rel, base.as_deref(), &octets).map(Ok),
+        Err(e) => Ok(Err(e)),
+    })
+    .await;
+    match ecrit {
+        Ok(Ok(version)) => (
+            [
+                (header::CONTENT_TYPE, "application/json".to_string()),
+                (
+                    header::HeaderName::from_static("x-version"),
+                    version.clone(),
+                ),
+            ],
+            format!("{{\"version\":{}}}", json_texte(&version)),
+        )
+            .into_response(),
+        Ok(Err(e)) => erreur_classeur(e),
+        Err(e) => erreur_fichier(e),
+    }
+}
+
 async fn creer_fichier(State(etat): State<Partage>, Query(q): Requete) -> Response {
     let rel = param(&q, "chemin").to_string();
     let dossier = match param(&q, "type") {
@@ -1429,6 +1505,8 @@ async fn version_maj(State(etat): State<Partage>) -> Response {
 const INDEX: &[u8] = include_bytes!("../web/dist/index.html");
 const MAIN_JS: &[u8] = include_bytes!("../web/dist/main.js");
 const MERMAID_JS: &[u8] = include_bytes!("../web/dist/mermaid.js");
+const CLASSEUR_JS: &[u8] = include_bytes!("../web/dist/classeur.js");
+const CLASSEUR_WASM: &[u8] = include_bytes!("../web/dist/classeur.wasm");
 const PDF_JS: &[u8] = include_bytes!("../web/dist/pdf.js");
 const GUIDE_JS: &[u8] = include_bytes!("../web/dist/guide.js");
 
@@ -1500,6 +1578,17 @@ async fn mermaid_js() -> impl IntoResponse {
         [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
         MERMAID_JS,
     )
+}
+
+async fn classeur_js() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        CLASSEUR_JS,
+    )
+}
+
+async fn classeur_wasm() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "application/wasm")], CLASSEUR_WASM)
 }
 
 async fn pdf_js() -> impl IntoResponse {
@@ -2918,6 +3007,8 @@ pub async fn servir(
         .route("/", get(index))
         .route("/main.js", get(main_js))
         .route("/mermaid.js", get(mermaid_js))
+        .route("/classeur.js", get(classeur_js))
+        .route("/classeur.wasm", get(classeur_wasm))
         .route("/pdf.js", get(pdf_js))
         .route("/guide.js", get(guide_js))
         .route("/main.css", get(|| async { css(MAIN_CSS) }))
@@ -2984,6 +3075,12 @@ pub async fn servir(
             get(lire_fichier)
                 .put(ecrire_fichier)
                 .delete(supprimer_fichier)
+                .layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/classeur",
+            get(lire_classeur)
+                .put(ecrire_classeur)
                 .layer(DefaultBodyLimit::disable()),
         )
         .route("/api/fichiers/creer", post(creer_fichier))

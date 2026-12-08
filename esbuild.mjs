@@ -69,6 +69,17 @@ const mm = await build({
   write: false,
 });
 for (const f of mm.outputFiles) ecrire(f.path, f.contents);
+// Moteur de calcul des classeurs (REQ-262, DEC-162) : le bundle et son `.wasm`, chargés au premier classeur.
+const classeur = await build({
+  entryPoints: ["web/src/classeur.js"],
+  bundle: true,
+  minify: true,
+  format: "iife",
+  outfile: "web/dist/classeur.js",
+  write: false,
+});
+for (const f of classeur.outputFiles) ecrire(f.path, f.contents);
+copier("node_modules/@ironcalc/wasm-xlsx/wasm_bg.wasm", "web/dist/classeur.wasm");
 const pdf = await build({
   entryPoints: ["web/src/pdf.js"],
   bundle: true,

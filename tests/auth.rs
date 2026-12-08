@@ -386,7 +386,7 @@ fn req006_ac2_origine_etrangere_refusee() {
 #[test]
 fn req029_ac3_csp_sur_les_pages() {
     let (_, _, s) = prete("csp");
-    let attendu = "content-security-policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
+    let attendu = "content-security-policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
     for chemin in ["/", "/main.js"] {
         let r = requete(s.port, "GET", chemin, "", &[]);
         assert_eq!(r.code, 200);

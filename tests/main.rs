@@ -1,6 +1,7 @@
 mod agent;
 mod apercu;
 mod auth;
+mod classeur;
 mod claude;
 mod commun;
 mod connaissance;

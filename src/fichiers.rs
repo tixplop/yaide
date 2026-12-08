@@ -158,8 +158,8 @@ pub fn lister(racine: &Path, rel: &str) -> Result<Vec<Entree>, Erreur> {
     Ok(entrees)
 }
 
-/// Contenu (UTF-8) et version.
-pub fn lire(racine: &Path, rel: &str) -> Result<(String, String), Erreur> {
+/// Octets du fichier (5 Mo au plus) et version.
+pub fn lire_octets(racine: &Path, rel: &str) -> Result<(Vec<u8>, String), Erreur> {
     let (racine, rel) = aiguiller(racine, rel, &mut None)?;
     let (racine, rel) = (racine.as_path(), rel.as_str());
     let chemin = resoudre(racine, rel)?;
@@ -176,11 +176,17 @@ pub fn lire(racine: &Path, rel: &str) -> Result<(String, String), Erreur> {
     if octets.len() as u64 > TAILLE_MAX {
         return Err(Erreur::TropGros);
     }
+    Ok((octets, version_de(&meta)))
+}
+
+/// Contenu (UTF-8) et version.
+pub fn lire(racine: &Path, rel: &str) -> Result<(String, String), Erreur> {
+    let (octets, version) = lire_octets(racine, rel)?;
     if octets.contains(&0) {
         return Err(Erreur::Binaire);
     }
     let texte = String::from_utf8(octets).map_err(|_| Erreur::NonUtf8)?;
-    Ok((texte, version_de(&meta)))
+    Ok((texte, version))
 }
 
 /// Écrit par fichier temporaire puis renommage, en gardant les droits.
