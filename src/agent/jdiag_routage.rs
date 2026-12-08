@@ -1244,35 +1244,9 @@ pub(crate) mod tests {
         wb(boites, liens, json!({}))
     }
 
+    /// Les mêmes 50 whiteboards (même graine) servent REQ-242 AC15 et REQ-245 AC4 : chacun est tiré et routé une fois.
     #[test]
-    fn REQ242_AC15_cinquante_whiteboards_serres_aucun_lien_sur_une_boite_et_idempotent() {
-        let mut a = Alea(0x9E3779B97F4A7C15);
-        for _ in 0..50 {
-            let nb = 5 + a.suivant(26) as usize;
-            let nl = 5 + a.suivant(36) as usize;
-            let w = serre(&mut a, nb, nl);
-            let (r, _) = router(&w);
-            assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
-            for l in r["links"].as_array().unwrap() {
-                if l.get("route").and_then(Value::as_str) == Some("orthogonal") {
-                    let t = trace(
-                        r["boxes"].as_array().unwrap(),
-                        r["links"].as_array().unwrap(),
-                        l,
-                    );
-                    assert!(
-                        t.windows(2).all(|s| s[0].0 == s[1].0 || s[0].1 == s[1].1),
-                        "{l} {t:?}"
-                    );
-                }
-            }
-            bouts_des_coudes(&r);
-            assert_eq!(router(&r).0, r);
-        }
-    }
-
-    #[test]
-    fn REQ245_AC4_cinquante_whiteboards_serres_routes_sans_marche_sauf_sur_une_boite() {
+    fn REQ242_AC15_REQ245_AC4_cinquante_whiteboards_serres_routes_une_fois() {
         let mut a = Alea(0x9E3779B97F4A7C15);
         let mut avec_points = 0;
         for _ in 0..50 {
@@ -1280,6 +1254,7 @@ pub(crate) mod tests {
             let nl = 5 + a.suivant(36) as usize;
             let w = serre(&mut a, nb, nl);
             let (r, _) = router(&w);
+            assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
             let boites = r["boxes"].as_array().unwrap();
             let liens = r["links"].as_array().unwrap();
             let rects: Vec<Rect> = boites.iter().map(rect).collect();
@@ -1291,6 +1266,10 @@ pub(crate) mod tests {
                 avec_points += usize::from(l.get("points").is_some());
                 let (de, vers) = (pos(l, "from"), pos(l, "to"));
                 let t = trace(boites, liens, l);
+                assert!(
+                    t.windows(2).all(|s| s[0].0 == s[1].0 || s[0].1 == s[1].1),
+                    "{l} {t:?}"
+                );
                 let f = fusionner_marches(t.clone());
                 let defaut = |t: &[Point]| {
                     (0..rects.len()).any(|i| {
@@ -1302,7 +1281,7 @@ pub(crate) mod tests {
                 };
                 assert!(f == t || defaut(&f), "marche restante {l} {t:?}");
             }
-            assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
+            bouts_des_coudes(&r);
             assert_eq!(router(&r).0, r);
         }
         assert!(avec_points > 0);
