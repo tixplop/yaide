@@ -1,6 +1,7 @@
 //! Classeurs `.xlsx` et `.ods` (REQ-262, DEC-162, DEC-163) lus et écrits par IronCalc, communs aux routes et aux outils de l'agent.
 mod formules_ods;
 mod ods;
+mod ods_styles;
 
 use crate::fichiers::TAILLE_MAX;
 use ironcalc::base::Model;
@@ -90,7 +91,7 @@ pub fn lire(chemin: &str, octets: &[u8]) -> Result<Lu, Erreur> {
     if ods {
         return Ok(Lu {
             octets: ods::vers_xlsx(octets)?,
-            elements: false,
+            elements: ods::contient_des_elements(octets),
         });
     }
     verifier(octets)?;
