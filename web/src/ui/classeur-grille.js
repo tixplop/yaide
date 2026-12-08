@@ -1,5 +1,6 @@
 // C-021 : grille d'une feuille de classeur, virtualisée (REQ-262, REQ-263) : seules les lignes et colonnes visibles sont dans la page, jusqu'à XFD et 1 048 576.
 import { cellule, diagonalesSvg } from "./classeur-cellule.js";
+import { champSaisie } from "./classeur-saisie.js";
 
 const COLONNES = 16384;
 const LIGNES = 1048576;
@@ -44,12 +45,23 @@ function chercher(cumul, n, valeur) {
   return bas;
 }
 
+/** Référence d'une cellule (2, 4 → « D2 »). */
+export const reference = (ligne, colonne) => `${nomColonne(colonne)}${ligne}`;
+
+/** Référence de la plage choisie (« A1:B1 »), ou de la cellule active si la plage est vide ou d'une cellule. */
+export function referenceChoix({ active, plage }) {
+  if (!plage || (plage.ligne1 === plage.ligne2 && plage.colonne1 === plage.colonne2)) return reference(active.ligne, active.colonne);
+  return `${reference(plage.ligne1, plage.colonne1)}:${reference(plage.ligne2, plage.colonne2)}`;
+}
+
 /**
- * `grille({ nom, modele, etat })` → `<div role="grid">` en thème clair, quel que soit le thème de Yaide (règle d'usage des couleurs d'un classeur).
- * `etat` : `{ feuille (indice), active: { ligne, colonne }, plage: { ligne1, colonne1, ligne2, colonne2 }, defilement: { x, y } }` ; seul `defilement` est écrit.
- * `rafraichir()` relit le modèle et `etat` (après une saisie, un style, un changement de feuille).
+ * `grille({ nom, modele, etat, surChangement, surEtat, surFrappe })` → `<div role="grid">` en thème clair, quel que soit le thème de Yaide (règle d'usage des couleurs d'un classeur).
+ * `etat` : `{ feuille (indice), active: { ligne, colonne }, plage: { ligne1, colonne1, ligne2, colonne2 }, defilement: { x, y } }` ; la grille écrit `active`, `plage` et `defilement`.
+ * `rafraichir()` relit le modèle et `etat` (après un style, un changement de feuille) ; `changerFeuille()` en plus rend le défilement de la feuille.
+ * `surChangement()` : après chaque saisie validée, effacement, annulation ; `surEtat()` : la cellule active, la plage ou le contenu ont changé ; `surFrappe(texte)` : frappe dans la saisie.
+ * `appliquer(texte, dl, dc)` valide `texte` dans la cellule active puis la déplace ; `definirBrouillon(texte)` montre dans la cellule une saisie faite ailleurs ; `focaliser()`.
  */
-export function grille({ nom, modele, etat }) {
+export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe }) {
   const zone = element("div", "ya-classeur-grille", "grid");
   zone.dataset.theme = "light";
   zone.setAttribute("aria-multiselectable", "true");
@@ -59,6 +71,12 @@ export function grille({ nom, modele, etat }) {
   let lignes;
   let fusions;
   let cle = "";
+  let fin = null; // extrémité mobile de la plage (la cellule active est l'autre)
+  let saisie = null; // { input, ligne, colonne }
+  let brouillon = null;
+  let redessin = false;
+  let glisse = false;
+  let geometrie = { entete: LARGEUR_ENTETE, decalage: 0 };
 
   function mesurer() {
     const feuille = etat.feuille;
@@ -89,9 +107,11 @@ export function grille({ nom, modele, etat }) {
     }
     const chiffres = String(l1).length;
     const entete = LARGEUR_ENTETE + Math.max(0, chiffres - 4) * PX_PAR_CHIFFRE;
-    const clef = [feuille, l0, l1, c0, c1, entete, Math.round(decalage), etat.active.ligne, etat.active.colonne, JSON.stringify(etat.plage ?? null)].join(",");
+    const clef = [feuille, l0, l1, c0, c1, entete, Math.round(decalage), etat.active.ligne, etat.active.colonne, JSON.stringify(etat.plage ?? null), brouillon].join(",");
     if (clef === cle) return;
     cle = clef;
+    geometrie = { entete, decalage };
+    const avaitFocus = zone.contains(document.activeElement);
 
     const fond = element("div", "ya-classeur-fond");
     fond.style.width = `${entete + colonnes[COLONNES]}px`;
@@ -102,6 +122,7 @@ export function grille({ nom, modele, etat }) {
     coin.setAttribute("aria-hidden", "true");
     coin.style.width = `${entete}px`;
     haut.append(coin);
+    const { plage } = etat;
     const visibles = [];
     for (let c = c0; c <= c1; c++) {
       const largeur = colonnes[c] - colonnes[c - 1];
@@ -110,6 +131,7 @@ export function grille({ nom, modele, etat }) {
       const e = element("div", "ya-classeur-entete-colonne", "columnheader");
       e.setAttribute("aria-colindex", String(c + 1));
       e.textContent = nomColonne(c);
+      if (plage ? c >= plage.colonne1 && c <= plage.colonne2 : c === etat.active.colonne) e.classList.add("ya-classeur-entete-choisi");
       e.style.left = `${entete + colonnes[c - 1]}px`;
       e.style.width = `${largeur}px`;
       haut.append(e);
@@ -122,7 +144,6 @@ export function grille({ nom, modele, etat }) {
       fusionDe.set(`${f.row},${f.column}`, f);
       for (let l = f.row; l < f.row + f.height; l++) for (let c = f.column; c < f.column + f.width; c++) if (l !== f.row || c !== f.column) couvertes.add(`${l},${c}`);
     }
-    const { plage } = etat;
     for (let l = l0; l <= l1; l++) {
       const hauteur = lignes[l] - lignes[l - 1];
       if (hauteur === 0) continue;
@@ -134,6 +155,7 @@ export function grille({ nom, modele, etat }) {
       const numero = element("div", "ya-classeur-entete-ligne", "rowheader");
       numero.setAttribute("aria-colindex", "1");
       numero.textContent = String(l);
+      if (plage ? l >= plage.ligne1 && l <= plage.ligne2 : l === etat.active.ligne) numero.classList.add("ya-classeur-entete-choisi");
       numero.style.width = `${entete}px`;
       ligne.append(numero);
       for (const c of visibles) {
@@ -160,7 +182,7 @@ export function grille({ nom, modele, etat }) {
           if (!actif) e.classList.add("ya-classeur-plage");
         }
         const t = element("span", "ya-classeur-texte");
-        t.textContent = texte;
+        t.textContent = actif && brouillon !== null ? brouillon : texte;
         for (const [propriete, valeur] of Object.entries(texteCss)) t.style.setProperty(propriete, valeur);
         e.append(t);
         if (diagonales.length) e.append(diagonalesSvg(diagonales));
@@ -168,7 +190,55 @@ export function grille({ nom, modele, etat }) {
       }
       fond.append(ligne);
     }
+    if (plage && (plage.ligne1 !== plage.ligne2 || plage.colonne1 !== plage.colonne2)) {
+      const contour = element("div", "ya-classeur-contour-plage");
+      contour.style.left = `${entete + colonnes[plage.colonne1 - 1]}px`;
+      contour.style.top = `${HAUTEUR_ENTETE + lignes[plage.ligne1 - 1] + decalage}px`;
+      contour.style.width = `${colonnes[plage.colonne2] - colonnes[plage.colonne1 - 1]}px`;
+      contour.style.height = `${lignes[plage.ligne2] - lignes[plage.ligne1 - 1]}px`;
+      fond.append(contour);
+    }
+    redessin = true;
+    if (saisie) placerSaisie(fond);
+    const debut = saisie?.input.selectionStart;
+    const finSel = saisie?.input.selectionEnd;
     zone.replaceChildren(fond);
+    if (saisie && avaitFocus) {
+      saisie.input.focus({ preventScroll: true });
+      saisie.input.setSelectionRange(debut, finSel);
+    } else if (avaitFocus) focaliser();
+    redessin = false;
+  }
+
+  function placerSaisie(fond) {
+    const { input, ligne, colonne } = saisie;
+    const { entete, decalage } = geometrie;
+    input.style.left = `${entete + colonnes[colonne - 1]}px`;
+    input.style.top = `${HAUTEUR_ENTETE + lignes[ligne - 1] + decalage}px`;
+    input.style.width = `${colonnes[colonne] - colonnes[colonne - 1]}px`;
+    input.style.height = `${lignes[ligne] - lignes[ligne - 1]}px`;
+    fond.append(input);
+  }
+
+  function focaliser() {
+    zone.querySelector(".ya-classeur-active")?.focus({ preventScroll: true });
+  }
+
+  // Défile juste assez pour montrer la cellule.
+  function montrer(ligne, colonne) {
+    const largeurVue = zone.clientWidth || VUE_PAR_DEFAUT.largeur;
+    const hauteurVue = zone.clientHeight || VUE_PAR_DEFAUT.hauteur;
+    const { entete } = geometrie;
+    if (colonnes[colonne - 1] < zone.scrollLeft) zone.scrollLeft = colonnes[colonne - 1];
+    else if (entete + colonnes[colonne] > zone.scrollLeft + largeurVue) zone.scrollLeft = entete + colonnes[colonne] - largeurVue;
+    const hauteurTotale = lignes[LIGNES];
+    const defileMax = HAUTEUR_ENTETE + Math.min(hauteurTotale, HAUTEUR_MAX) - hauteurVue;
+    const echelle = defileMax > 0 ? (HAUTEUR_ENTETE + hauteurTotale - hauteurVue) / defileMax : 1;
+    const hautLogique = zone.scrollTop * echelle;
+    const visible = hauteurVue - HAUTEUR_ENTETE;
+    if (lignes[ligne - 1] < hautLogique) zone.scrollTop = lignes[ligne - 1] / echelle;
+    else if (lignes[ligne] > hautLogique + visible) zone.scrollTop = (lignes[ligne] - visible) / echelle;
+    etat.defilement = { x: zone.scrollLeft, y: zone.scrollTop };
   }
 
   function rafraichir() {
@@ -177,11 +247,186 @@ export function grille({ nom, modele, etat }) {
     dessiner();
   }
 
+  const contenu = (l, c) => modele.getCellContent(etat.feuille, l, c);
+  const normaliser = (a, b) => ({ ligne1: Math.min(a.ligne, b.ligne), colonne1: Math.min(a.colonne, b.colonne), ligne2: Math.max(a.ligne, b.ligne), colonne2: Math.max(a.colonne, b.colonne) });
+
+  // Cellule voisine dans le sens `pas`, sans boucler aux bords ; les lignes et colonnes masquées sont sautées.
+  function voisin(cumul, n, i, pas) {
+    let j = i + pas;
+    while (j >= 1 && j <= n && cumul[j] === cumul[j - 1]) j += pas;
+    return j >= 1 && j <= n ? j : i;
+  }
+
+  function changerEtat(cible) {
+    cle = "";
+    montrer(cible.ligne, cible.colonne);
+    dessiner();
+    surEtat?.();
+  }
+
+  function choisir(ligne, colonne) {
+    etat.active = { ligne, colonne };
+    etat.plage = null;
+    fin = null;
+    brouillon = null;
+    changerEtat(etat.active);
+  }
+
+  function etendre(ligne, colonne) {
+    fin = { ligne, colonne };
+    etat.plage = normaliser(etat.active, fin);
+    changerEtat(fin);
+  }
+
+  function deplacer(dl, dc, plus = false) {
+    const base = plus ? (fin ?? etat.active) : etat.active;
+    const ligne = dl ? voisin(lignes, LIGNES, base.ligne, dl) : base.ligne;
+    const colonne = dc ? voisin(colonnes, COLONNES, base.colonne, dc) : base.colonne;
+    if (plus) etendre(ligne, colonne);
+    else choisir(ligne, colonne);
+  }
+
+  function appliquer(texte, dl = 0, dc = 0, rendreFocus = true) {
+    const ancienne = saisie;
+    saisie = null;
+    ancienne?.input.remove();
+    brouillon = null;
+    const { ligne, colonne } = etat.active;
+    if (texte !== contenu(ligne, colonne)) {
+      modele.setUserInput(etat.feuille, ligne, colonne, texte);
+      surChangement?.();
+    }
+    cle = "";
+    if (dl || dc) deplacer(dl, dc);
+    else changerEtat(etat.active);
+    if (rendreFocus) focaliser();
+  }
+
+  function abandonner() {
+    const ancienne = saisie;
+    saisie = null;
+    ancienne?.input.remove();
+    brouillon = null;
+    cle = "";
+    dessiner();
+    focaliser();
+    surEtat?.();
+  }
+
+  function effacer() {
+    const p = etat.plage ?? { ligne1: etat.active.ligne, colonne1: etat.active.colonne, ligne2: etat.active.ligne, colonne2: etat.active.colonne };
+    modele.rangeClearContents(etat.feuille, p.ligne1, p.colonne1, p.ligne2, p.colonne2);
+    surChangement?.();
+    changerEtat(etat.active);
+  }
+
+  function historique(annuler) {
+    if (!(annuler ? modele.canUndo() : modele.canRedo())) return;
+    if (annuler) modele.undo();
+    else modele.redo();
+    surChangement?.();
+    mesurer();
+    changerEtat(etat.active);
+  }
+
+  function ouvrirSaisie(texte) {
+    const { ligne, colonne } = etat.active;
+    const { css } = cellule(modele, etat.feuille, ligne, colonne);
+    const input = champSaisie({
+      reference: reference(ligne, colonne),
+      texte,
+      css,
+      surFrappe,
+      surPerte: () => !redessin && saisie?.input === input && appliquer(input.value, 0, 0, false),
+      surValider: (dl, dc) => appliquer(input.value, dl, dc),
+      surAbandon: abandonner,
+    });
+    saisie = { input, ligne, colonne };
+    cle = "";
+    montrer(ligne, colonne);
+    dessiner();
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(texte.length, texte.length);
+    surFrappe?.(texte);
+    return input;
+  }
+
+  const TOUCHES = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+  zone.addEventListener("keydown", (e) => {
+    if (e.target.classList.contains("ya-classeur-saisie")) return;
+    const { key, shiftKey } = e;
+    const altGr = e.ctrlKey && e.altKey;
+    if ((e.ctrlKey || e.metaKey) && !altGr) {
+      const k = key.toLowerCase();
+      if (k === "z" || k === "y") historique(k === "z" && !shiftKey);
+      else if (!["f", "h", "c", "v"].includes(k)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    } else if (TOUCHES[key]) {
+      e.preventDefault();
+      deplacer(...TOUCHES[key], shiftKey);
+    } else if (key === "Enter") {
+      e.preventDefault();
+      deplacer(shiftKey ? -1 : 1, 0);
+    } else if (key === "F2") {
+      e.preventDefault();
+      ouvrirSaisie(contenu(etat.active.ligne, etat.active.colonne));
+    } else if (key === "Delete") {
+      e.preventDefault();
+      effacer();
+    } else if (key.length === 1 && (!e.altKey || altGr)) {
+      e.preventDefault();
+      ouvrirSaisie(key);
+    }
+  });
+
+  const celluleDe = (cible) => {
+    const cel = cible instanceof Element ? cible.closest('[role="gridcell"]') : null;
+    return cel && { ligne: Number(cel.parentElement.getAttribute("aria-rowindex")) - 1, colonne: Number(cel.getAttribute("aria-colindex")) - 1 };
+  };
+  zone.addEventListener("mousedown", (e) => {
+    const cible = celluleDe(e.target);
+    if (e.button !== 0 || !cible) return;
+    e.preventDefault();
+    if (saisie) appliquer(saisie.input.value);
+    if (e.shiftKey) etendre(cible.ligne, cible.colonne);
+    else {
+      choisir(cible.ligne, cible.colonne);
+      glisse = true;
+      document.addEventListener("mouseup", () => (glisse = false), { once: true });
+    }
+    focaliser();
+  });
+  zone.addEventListener("mouseover", (e) => {
+    const cible = celluleDe(e.target);
+    if (glisse && cible && (cible.ligne !== (fin ?? etat.active).ligne || cible.colonne !== (fin ?? etat.active).colonne)) etendre(cible.ligne, cible.colonne);
+  });
+  zone.addEventListener("dblclick", (e) => {
+    if (!celluleDe(e.target) || saisie) return;
+    ouvrirSaisie(contenu(etat.active.ligne, etat.active.colonne));
+  });
+
   zone.addEventListener("scroll", () => {
     etat.defilement = { x: zone.scrollLeft, y: zone.scrollTop };
     dessiner();
   });
   zone.rafraichir = rafraichir;
+  zone.changerFeuille = () => {
+    saisie?.input.remove();
+    saisie = null;
+    brouillon = null;
+    fin = null;
+    rafraichir();
+    zone.scrollLeft = etat.defilement?.x ?? 0;
+    zone.scrollTop = etat.defilement?.y ?? 0;
+  };
+  zone.appliquer = appliquer;
+  zone.focaliser = focaliser;
+  zone.definirBrouillon = (texte) => {
+    brouillon = texte;
+    if (saisie && texte !== null) saisie.input.value = texte;
+    dessiner();
+  };
   rafraichir();
   // Une fois dans la page : la taille de la vue est connue, le défilement de l'onglet peut être rendu.
   if (typeof ResizeObserver === "function") {

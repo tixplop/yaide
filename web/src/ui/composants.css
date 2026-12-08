@@ -1465,6 +1465,16 @@ h3.ya-kanban-tete { display: block; padding: 3px 0; text-align: center; }
 .ya-classeur-active { outline: 2px solid var(--accent-fg); outline-offset: -2px; }
 .ya-classeur-plage { box-shadow: inset 0 0 0 100vmax var(--accent-soft); }
 .ya-classeur-diagonale { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+.ya-classeur-contour-plage { position: absolute; box-sizing: border-box; border: 2px solid var(--accent-fg); pointer-events: none; z-index: 1; }
+.ya-classeur-entete-choisi { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-100); color: var(--ink); font-weight: 600; }
+.ya-classeur-entete-colonne.ya-classeur-entete-choisi { border-bottom: 2px solid var(--accent-fg); }
+.ya-classeur-entete-ligne.ya-classeur-entete-choisi { border-right: 2px solid var(--accent-fg); }
+.ya-classeur-saisie { position: absolute; z-index: 1; box-sizing: border-box; margin: 0; padding: 0 3px; border: 0; outline: 2px solid var(--accent-fg); outline-offset: -2px; background: var(--classeur-papier); color: var(--classeur-encre); caret-color: var(--accent-fg); text-align: left; font-size: inherit; }
+.ya-classeur-saisie::selection { background: var(--selection); }
+.ya-classeur-barre { flex: none; box-sizing: border-box; display: flex; align-items: center; gap: var(--space-2); height: var(--space-8); padding: 0 var(--space-2); background: var(--bg-200); border-bottom: 1px solid var(--line); }
+.ya-classeur-reference { box-sizing: border-box; flex: none; width: 72px; height: 100%; font-family: var(--font-mono); font-size: 12.5px; line-height: var(--space-8); color: var(--ink); border-right: 1px solid var(--line); }
+.ya-classeur-barre .champ { flex: 1; min-width: 0; }
+.ya-classeur-barre .champ-saisie { height: var(--space-6); font: var(--texte-base) var(--font-mono); }
 .zone-code {
   display: flex;
   height: 100%;
