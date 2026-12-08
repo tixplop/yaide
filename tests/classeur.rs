@@ -2,6 +2,7 @@
 use ironcalc::base::Model;
 use ironcalc::export::save_xlsx_to_writer;
 use ironcalc::import::load_from_xlsx;
+use spreadsheet_ods::{read_ods, Value};
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -248,7 +249,7 @@ fn req262_ac2_put_refuse_hors_projet_et_plus_de_5_mo() {
     assert!(r.texte().contains("\"cause\":\"trop-gros\""));
     assert_eq!(s.lire("absent.xlsx").code, 404);
     assert_eq!(s.lire("../dehors.xlsx").code, 403);
-    assert_eq!(s.ecrire("calc.ods", None, &valide).code, 415);
+    assert_eq!(s.ecrire("vieux.xls", None, &valide).code, 415);
 }
 
 #[test]
@@ -300,4 +301,120 @@ fn req262_ac5_en_tete_des_elements_non_gardes() {
     let m = relire(&s.projet.join("relu.xlsx"));
     assert_eq!(m.get_formatted_cell_value(0, 4, 2).unwrap(), "5");
     assert_eq!(s.lire("calc.xlsx").entete("x-elements"), "0");
+}
+
+/// Le `.xlsx` rendu par GET d'un `.ods`, relu par IronCalc.
+fn lire_en_modele(s: &Serveur, chemin: &str) -> (Model<'static>, Vec<u8>) {
+    let r = s.lire(chemin);
+    assert_eq!(r.code, 200, "{}", r.texte());
+    std::fs::write(s.projet.join("relu.xlsx"), &r.corps).unwrap();
+    (relire(&s.projet.join("relu.xlsx")), r.corps)
+}
+
+/// Le classeur modifié par la page, renvoyé en `.xlsx`.
+fn envoi_modifie(xlsx: &[u8], s: &Serveur, modifs: &[(u32, i32, i32, &str)]) -> Vec<u8> {
+    std::fs::write(s.projet.join("envoi.xlsx"), xlsx).unwrap();
+    let mut m = relire(&s.projet.join("envoi.xlsx"));
+    for (f, l, c, v) in modifs {
+        m.set_user_input(*f, *l, *c, v.to_string()).unwrap();
+    }
+    m.evaluate();
+    save_xlsx_to_writer(&m, Cursor::new(Vec::new()))
+        .unwrap()
+        .into_inner()
+}
+
+#[test]
+fn req263_ac3_ods_formules_lues_puis_reecrites_en_openformula() {
+    let s = lancer("ac3-ods");
+    s.poser("calc.ods", "calc.ods");
+    let (m, xlsx) = lire_en_modele(&s, "calc.ods");
+    assert_eq!(noms_des_feuilles(&m), ["Stats", "Notes"]);
+    assert_eq!(
+        m.get_cell_formula(0, 4, 2).unwrap().as_deref(),
+        Some("=SUM(B2:B3)")
+    );
+    assert_eq!(
+        m.get_cell_formula(0, 1, 3).unwrap().as_deref(),
+        Some("=Notes!A1*2")
+    );
+    assert_eq!(m.get_formatted_cell_value(0, 4, 2).unwrap(), "5");
+    assert_eq!(m.get_formatted_cell_value(0, 1, 3).unwrap(), "8");
+    assert_eq!(m.get_formatted_cell_value(0, 1, 1).unwrap(), "Produit");
+
+    let version = s.lire("calc.ods").entete("x-version");
+    let envoi = envoi_modifie(&xlsx, &s, &[(0, 1, 3, "=Notes!A1*3")]);
+    let r = s.ecrire("calc.ods", Some(&version), &envoi);
+    assert_eq!(r.code, 200, "{}", r.texte());
+    let ods = read_ods(s.projet.join("calc.ods")).unwrap();
+    let stats = ods.sheet(ods.sheet_idx("Stats").unwrap());
+    assert_eq!(
+        stats.formula(0, 2).map(String::as_str),
+        Some("of:=[$Notes.A1]*3")
+    );
+    assert_eq!(
+        stats.formula(3, 1).map(String::as_str),
+        Some("of:=SUM([.B2:.B3])")
+    );
+}
+
+#[test]
+fn req262_ac2_ods_enregistre_reste_un_ods() {
+    let s = lancer("ac2-ods");
+    s.poser("calc.ods", "docs/calc.ods");
+    let (_, xlsx) = lire_en_modele(&s, "docs/calc.ods");
+    let envoi = envoi_modifie(&xlsx, &s, &[(0, 2, 2, "4")]);
+    let r = s.ecrire("docs/calc.ods", None, &envoi);
+    assert_eq!(r.code, 200, "{}", r.texte());
+    let octets = std::fs::read(s.projet.join("docs/calc.ods")).unwrap();
+    let mut z = zip::ZipArchive::new(Cursor::new(&octets)).unwrap();
+    let mut mimetype = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("mimetype").unwrap(), &mut mimetype).unwrap();
+    assert_eq!(mimetype, "application/vnd.oasis.opendocument.spreadsheet");
+    let ods = read_ods(s.projet.join("docs/calc.ods")).unwrap();
+    assert_eq!(ods.num_sheets(), 2);
+    let stats = ods.sheet(0);
+    assert_eq!(stats.name(), "Stats");
+    assert_eq!(stats.value(1, 1), &Value::Number(4.0));
+    assert_eq!(stats.value(0, 0), &Value::Text("Produit".into()));
+    assert_eq!(ods.sheet(1).name(), "Notes");
+    assert_eq!(ods.sheet(1).value(0, 0), &Value::Number(4.0));
+    assert_eq!(stats.value(3, 1), &Value::Number(7.0));
+    // Relu par Yaide, le fichier réécrit donne la même grille.
+    let (m, _) = lire_en_modele(&s, "docs/calc.ods");
+    assert_eq!(m.get_formatted_cell_value(0, 4, 2).unwrap(), "7");
+}
+
+#[test]
+fn req262_ac4_ods_vide_et_illisible() {
+    let s = lancer("ac4-ods");
+    s.poser("vide.ods", "vide.ods");
+    std::fs::write(s.projet.join("casse.ods"), b"bonjour").unwrap();
+    let (m, xlsx) = lire_en_modele(&s, "vide.ods");
+    assert_eq!(noms_des_feuilles(&m), ["Feuil1"]);
+    assert_eq!(m.get_formatted_cell_value(0, 1, 1).unwrap(), "");
+    assert_eq!(
+        std::fs::metadata(s.projet.join("vide.ods")).unwrap().len(),
+        0
+    );
+
+    let envoi = envoi_modifie(&xlsx, &s, &[(0, 1, 1, "Bonjour")]);
+    assert_eq!(s.ecrire("vide.ods", None, &envoi).code, 200);
+    let ods = read_ods(s.projet.join("vide.ods")).unwrap();
+    assert_eq!(ods.num_sheets(), 1);
+    assert_eq!(ods.sheet(0).name(), "Feuil1");
+    assert_eq!(ods.sheet(0).value(0, 0), &Value::Text("Bonjour".into()));
+
+    let c = s.lire("casse.ods");
+    assert_eq!(c.code, 422);
+    assert!(
+        c.texte().contains("\"cause\":\"illisible\""),
+        "{}",
+        c.texte()
+    );
+    assert_eq!(s.ecrire("casse.ods", None, b"bonjour").code, 422);
+    assert_eq!(
+        std::fs::read(s.projet.join("casse.ods")).unwrap(),
+        b"bonjour"
+    );
 }

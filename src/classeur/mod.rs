@@ -1,4 +1,7 @@
-//! Classeurs `.xlsx` lus et écrits par IronCalc (REQ-262, DEC-162), communs aux routes et aux outils de l'agent.
+//! Classeurs `.xlsx` et `.ods` (REQ-262, DEC-162, DEC-163) lus et écrits par IronCalc, communs aux routes et aux outils de l'agent.
+mod formules_ods;
+mod ods;
+
 use crate::fichiers::TAILLE_MAX;
 use ironcalc::base::Model;
 use ironcalc::export::save_xlsx_to_writer;
@@ -9,7 +12,7 @@ use std::io::Cursor;
 pub enum Erreur {
     /// Le contenu n'est pas un classeur que le moteur sait lire.
     Illisible,
-    /// Un autre format que `.xlsx` (le `.ods` viendra avec DEC-163).
+    /// Ni `.xlsx` ni `.ods`.
     NonPris,
     TropGros,
 }
@@ -30,9 +33,13 @@ const ELEMENTS: [&str; 5] = [
     "xl/vbaProject.bin",
 ];
 
-fn est_xlsx(chemin: &str) -> Result<(), Erreur> {
-    if chemin.to_lowercase().ends_with(".xlsx") {
-        Ok(())
+/// Le format du classeur, d'après l'extension ; `true` pour `.ods`.
+fn est_ods(chemin: &str) -> Result<bool, Erreur> {
+    let c = chemin.to_lowercase();
+    if c.ends_with(".xlsx") {
+        Ok(false)
+    } else if c.ends_with(".ods") {
+        Ok(true)
     } else {
         Err(Erreur::NonPris)
     }
@@ -44,13 +51,23 @@ fn verifier(octets: &[u8]) -> Result<(), Erreur> {
         .map_err(|_| Erreur::Illisible)
 }
 
-/// Classeur neuf d'une feuille vide `Feuil1`.
-fn neuf() -> Result<Vec<u8>, Erreur> {
+/// Classeur neuf (modèle) d'une feuille vide `Feuil1`.
+fn modele_neuf() -> Result<Model<'static>, Erreur> {
     let mut m = Model::new_empty("classeur", "en", "UTC", "en").map_err(|_| Erreur::Illisible)?;
     m.rename_sheet_by_index(0, "Feuil1")
         .map_err(|_| Erreur::Illisible)?;
-    let ecrit = save_xlsx_to_writer(&m, Cursor::new(Vec::new())).map_err(|_| Erreur::Illisible)?;
+    Ok(m)
+}
+
+/// Octets `.xlsx` d'un modèle.
+fn en_xlsx(m: &Model) -> Result<Vec<u8>, Erreur> {
+    let ecrit = save_xlsx_to_writer(m, Cursor::new(Vec::new())).map_err(|_| Erreur::Illisible)?;
     Ok(ecrit.into_inner())
+}
+
+/// Classeur neuf d'une feuille vide `Feuil1`.
+fn neuf() -> Result<Vec<u8>, Erreur> {
+    en_xlsx(&modele_neuf()?)
 }
 
 fn contient_des_elements(octets: &[u8]) -> bool {
@@ -63,10 +80,16 @@ fn contient_des_elements(octets: &[u8]) -> bool {
 
 /// Lit le fichier `chemin` de contenu `octets` : 0 octet, un classeur neuf ; illisible, `Illisible`.
 pub fn lire(chemin: &str, octets: &[u8]) -> Result<Lu, Erreur> {
-    est_xlsx(chemin)?;
+    let ods = est_ods(chemin)?;
     if octets.is_empty() {
         return Ok(Lu {
             octets: neuf()?,
+            elements: false,
+        });
+    }
+    if ods {
+        return Ok(Lu {
+            octets: ods::vers_xlsx(octets)?,
             elements: false,
         });
     }
@@ -78,11 +101,15 @@ pub fn lire(chemin: &str, octets: &[u8]) -> Result<Lu, Erreur> {
 }
 
 /// Octets à écrire pour le classeur `.xlsx` envoyé par la page : refuse ce que le moteur ne relit pas.
-pub fn ecrire(chemin: &str, octets: &[u8]) -> Result<Vec<u8>, Erreur> {
-    est_xlsx(chemin)?;
+/// Pour un `.ods`, `existant` est le contenu actuel du fichier, dont on garde ce que la crate conserve.
+pub fn ecrire(chemin: &str, octets: &[u8], existant: Option<&[u8]>) -> Result<Vec<u8>, Erreur> {
+    let ods = est_ods(chemin)?;
     if octets.len() as u64 > TAILLE_MAX {
         return Err(Erreur::TropGros);
     }
     verifier(octets)?;
+    if ods {
+        return ods::depuis_xlsx(octets, existant);
+    }
     Ok(octets.to_vec())
 }

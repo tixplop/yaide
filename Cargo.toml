@@ -24,6 +24,7 @@ flate2 = "1"
 tar = { version = "0.4", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 ironcalc = "=0.9.1"
+spreadsheet-ods = "=1.0.4"
 
 [profile.dev.package."*"]
 opt-level = 2

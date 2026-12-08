@@ -981,9 +981,16 @@ async fn lire_classeur(State(etat): State<Partage>, Query(q): Requete) -> Respon
 async fn ecrire_classeur(State(etat): State<Partage>, Query(q): Requete, corps: Bytes) -> Response {
     let rel = param(&q, "chemin").to_string();
     let base = q.get("version").cloned();
-    let ecrit = sur_disque(&etat, move |p| match classeur::ecrire(&rel, &corps) {
-        Ok(octets) => fichiers::ecrire(p, &rel, base.as_deref(), &octets).map(Ok),
-        Err(e) => Ok(Err(e)),
+    let ecrit = sur_disque(&etat, move |p| {
+        let existant = if rel.to_lowercase().ends_with(".ods") {
+            fichiers::lire_octets(p, &rel).ok().map(|(o, _)| o)
+        } else {
+            None
+        };
+        match classeur::ecrire(&rel, &corps, existant.as_deref()) {
+            Ok(octets) => fichiers::ecrire(p, &rel, base.as_deref(), &octets).map(Ok),
+            Err(e) => Ok(Err(e)),
+        }
     })
     .await;
     match ecrit {
