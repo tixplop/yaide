@@ -34,3 +34,19 @@ Appuyez sur Ctrl+F. Tapez le texte : les cellules qui le contiennent sont marqu�
 ## Thème du tableur
 
 Le bouton « Thème clair du tableur », à droite des onglets, passe tous les tableurs en clair ou en sombre, quel que soit le thème de Yaide. Cliquez de nouveau pour revenir en arrière.
+
+## Les classeurs Excel et OpenOffice
+
+Un fichier `.xlsx` (Excel) ou `.ods` (OpenOffice, LibreOffice) s'ouvre en double-cliquant dessus dans la vue « Fichiers », ou avec Ctrl+P, dans un onglet à lui, avec sa première feuille. Les onglets en bas de la grille sont les feuilles : cliquez sur l'un d'eux pour changer de feuille, sur « + » pour en ajouter une.
+
+![Un classeur ouvert dans son onglet : la barre « Mise en forme des cellules », la barre de formule, la grille de la feuille « Stats » et les onglets des feuilles « Stats » et « Notes ».](images/classeur-grille.png)
+
+Cliquez sur une cellule et tapez : Entrée valide. La barre de formule montre ce que la cellule contient. Une formule commence par `=` et utilise les fonctions d'Excel et de LibreOffice : `=SUM(B2:B3)`, `=IF(A1>2,"grand","petit")` ; une cellule d'une autre feuille s'écrit `Notes!A1`. Le résultat est recalculé à chaque frappe. Les changements restent dans l'onglet jusqu'à Ctrl+S : le fichier n'est écrit qu'à ce moment.
+
+La barre « Mise en forme des cellules » règle la police, la taille, le gras, l'italique, le souligné, le barré, les couleurs, les bordures, les alignements, le renvoi à la ligne et le format des nombres. La grille reste sur fond blanc, même en thème sombre, pour que les couleurs du fichier restent celles que les autres tableurs montrent.
+
+Les agents lisent et modifient les classeurs avec deux outils, `spreadsheet_read` et `spreadsheet_write`.
+
+### Un classeur dans un markdown
+
+Écrivez `![[calc.xlsx]]` dans un document markdown : l'aperçu et le mode hybride montrent en lecture seule les cellules de la première feuille à la place de la balise. Après le nom du fichier, `#` ou `:` choisit la partie à montrer : `![[calc.xlsx:Stats]]` la feuille « Stats », `![[calc.xlsx:Stats:A1:C12]]` les cellules de A1 à C12, `![[calc.xlsx:Stats:A3]]` de A3 à la dernière cellule remplie, `![[calc.xlsx#A1:C12]]` la plage de la première feuille. Yaide cherche le fichier comme une image. Le dessin est celui du fichier enregistré : après un changement dans l'onglet du classeur, faites Ctrl+S pour le voir dans le document. Si le fichier, la feuille ou la plage n'existe pas, ou si la plage est vide ou dépasse 10 000 cellules, la balise reste du texte. Le PDF et le HTML exportés contiennent aussi le dessin.

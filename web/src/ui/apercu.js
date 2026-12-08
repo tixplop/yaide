@@ -1,6 +1,7 @@
 import MarkdownIt from "markdown-it";
 import { highlightCode } from "@lezer/highlight";
 import { couleurs } from "./couleurs-code.js";
+import { separerNom } from "../images-md.js";
 import { lienDeDocument, identifiantTitre } from "../references.js";
 import { langagePourMot, supportLangage } from "./langages.js";
 import { chargerMermaid, adresseDiagramme, dessinerTexte } from "./diagramme.js";
@@ -420,14 +421,14 @@ export function apercu({ document: cheminDocument, surLien, surCase, images, cha
       const img = chargees.get(src);
       if (img) {
         const e = el.contains(img) ? img.cloneNode() : img;
-        e.alt = span.dataset.nom;
+        e.alt = separerNom(span.dataset.nom).fichier;
         span.replaceWith(e);
       } else if (!enChargement.has(src) && !echecs.has(src)) {
         enChargement.add(src);
         const neuve = new Image();
         neuve.className = "ya-image-md";
         neuve.draggable = false;
-        neuve.alt = span.dataset.nom;
+        neuve.alt = separerNom(span.dataset.nom).fichier;
         neuve.onload = () => {
           enChargement.delete(src);
           chargees.set(src, neuve);

@@ -28,8 +28,8 @@ import { lister as listerWorktrees } from "../worktree.js";
 import { workflow } from "../ui/workflow.js";
 import { ZOOM_MAX, ZOOM_MIN, cadrer, zoomer } from "../workflow.js";
 import { vueAgent } from "./agent.js";
-import { resoudreImage } from "../images-md.js";
-import { dessinerFichier, estDessin } from "../ui/dessin-md.js";
+import { resoudreImage, separerNom } from "../images-md.js";
+import { dessinerClasseurFichier, dessinerFichier, estClasseurMd, estDessin } from "../ui/dessin-md.js";
 import { adresseDiagramme } from "../ui/diagramme.js";
 import { depuisProjet, lienDeDocument, ligneDuTitre } from "../references.js";
 import { depotOnglets } from "./depot-onglets.js";
@@ -584,13 +584,16 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       });
   }
   // Whiteboard `![[plan.jdiag]]` ou kanban `![[suivi.jkbn]]` (REQ-179, REQ-261) : le fichier enregistré est lu par la route de l'aperçu ; `o.dessins` garde chemin → adresse `data:` du dessin (`null` : ne se lit pas ou sans objet). La balise reste en texte jusqu'à la lecture.
-  function lireDessin(o, chemin) {
-    if (!jetonImages || o.lectures?.has(chemin)) return;
-    (o.lectures ??= new Set()).add(chemin);
-    fetch(adresseApercu(jetonImages, chemin), { credentials: "same-origin" })
+  // Un classeur `![[calc.xlsx:Stats]]` (REQ-266) : clé `chemin` + `\0` + suite de la balise, lu par la route des classeurs.
+  function lireDessin(o, cle) {
+    if (!jetonImages || o.lectures?.has(cle)) return;
+    (o.lectures ??= new Set()).add(cle);
+    const [chemin, suite = ""] = cle.split("\0");
+    (estClasseurMd(chemin) ? Promise.resolve(null) : fetch(adresseApercu(jetonImages, chemin), { credentials: "same-origin" }))
       .then(async (r) => {
         let d = null;
-        if (r.ok) {
+        if (!r) d = await dessinerClasseurFichier(chemin, suite);
+        else if (r.ok) {
           try {
             d = dessinerFichier(chemin, await r.text());
           } catch {
@@ -599,20 +602,21 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
         }
         const adresse = d ? adresseDiagramme(d.svg) : null;
         o.dessins ??= new Map();
-        if (o.dessins.has(chemin) && o.dessins.get(chemin) === adresse) return;
-        o.dessins.set(chemin, adresse);
+        if (o.dessins.has(cle) && o.dessins.get(cle) === adresse) return;
+        o.dessins.set(cle, adresse);
         o.zone?.majImages?.();
       })
       .catch(() => {}) // coupure : le dessin déjà connu reste, la lecture reprend au prochain retour sur l'onglet
-      .finally(() => o.lectures.delete(chemin));
+      .finally(() => o.lectures.delete(cle));
   }
   const adresseImage = (o) => (nom) => {
     chargerImages();
     const chemin = jetonImages ? resoudreImage(nom, o.chemin, fichiersProjet) : null;
     if (!chemin) return null;
     if (!estDessin(chemin)) return adresseApercu(jetonImages, chemin);
-    if (!o.dessins?.has(chemin)) lireDessin(o, chemin);
-    return o.dessins?.get(chemin) ?? null;
+    const cle = estClasseurMd(chemin) ? `${chemin}\0${separerNom(nom).suite}` : chemin;
+    if (!o.dessins?.has(cle)) lireDessin(o, cle);
+    return o.dessins?.get(cle) ?? null;
   };
 
   function creer({ chemin, contenu, version, texte, elements = false, apercu = false, hybride = false }) {

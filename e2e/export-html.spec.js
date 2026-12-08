@@ -32,6 +32,7 @@ const depot = (source) => {
   fs.writeFileSync(path.join(dossier, "docs", "logo.png"), logo(160));
   fs.writeFileSync(path.join(dossier, "docs", "plan.jdiag"), PLAN);
   fs.writeFileSync(path.join(dossier, "docs", "suivi.jkbn"), JSON.stringify({ version: 1, columns: [{ id: "c1", name: "À faire" }, { id: "c2", name: "Fait" }], cards: [{ id: "k1", column: "c1", name: "Écrire", description: "", color: "none" }] }));
+  fs.copyFileSync(path.join("tests", "classeurs", "calc.xlsx"), path.join(dossier, "docs", "calc.xlsx"));
   fs.writeFileSync(path.join(dossier, "docs", "vide.jkbn"), JSON.stringify({ version: 1, columns: [], cards: [] }));
   fs.mkdirSync(path.join(dossier, ".yaide"), { recursive: true });
   fs.writeFileSync(path.join(dossier, ".yaide", "markdown.json"), JSON.stringify({ clair: { titre1: { couleur: "#aa0000" } }, sombre: { titre1: { couleur: "#ff8800" } } }));
@@ -93,8 +94,8 @@ const mesures = (seule) =>
     };
   });
 
-test("REQ260_AC1_AC2_AC3_AC4_AC5_AC8_AC14_REQ261_AC8_parcours_P220_export_en_html_avec_options", async ({ page }) => {
-  const source = "# Titre\n\nDu **gras**.\n\n```mermaid\ngraph TD; A[Début] --> B[Fin]\n```\n\n![[logo.png]]\n\n![[plan.jdiag]]\n\n![[suivi.jkbn]]\n\n![[vide.jkbn]]\n\n![[absent.jkbn]]\n\n![[absent.png]]\n\n```mermaid\ngraph TD; A -->\n```\n\n[site](https://exemple.org)\n";
+test("REQ260_AC1_AC2_AC3_AC4_AC5_AC8_AC14_REQ261_AC8_REQ266_AC8_parcours_P220_export_en_html_avec_options", async ({ page }) => {
+  const source = "# Titre\n\nDu **gras**.\n\n```mermaid\ngraph TD; A[Début] --> B[Fin]\n```\n\n![[logo.png]]\n\n![[plan.jdiag]]\n\n![[suivi.jkbn]]\n\n![[calc.xlsx:Stats]]\n\n![[vide.jkbn]]\n\n![[absent.jkbn]]\n\n![[absent.xlsx]]\n\n![[absent.png]]\n\n```mermaid\ngraph TD; A -->\n```\n\n[site](https://exemple.org)\n";
   const dossier = depot(source);
   const yaide = await lancerYaide({ dossier });
   try {
@@ -125,12 +126,13 @@ test("REQ260_AC1_AC2_AC3_AC4_AC5_AC8_AC14_REQ261_AC8_parcours_P220_export_en_htm
     expect(html).toContain("![[absent.png]]");
     expect(html).toContain("![[vide.jkbn]]"); // AC-261-8 : rien à dessiner, la balise reste du texte
     expect(html).toContain("![[absent.jkbn]]");
+    expect(html).toContain("![[absent.xlsx]]"); // AC-266-8
     expect(html).toContain("graph TD; A --&gt;");
     expect(html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">'); // AC-260-14
     await expect(page.locator(".ya-toasts [role=alert]")).toHaveCount(0);
 
     const clair = await ouvrirFichier(page, fichier);
-    expect(await clair.seule.locator("img").evaluateAll((l) => l.map((i) => [i.getAttribute("alt"), i.src.slice(0, 5)]))).toEqual([["Diagramme", "data:"], ["logo.png", "data:"], ["plan.jdiag", "data:"], ["suivi.jkbn", "data:"]]);
+    expect(await clair.seule.locator("img").evaluateAll((l) => l.map((i) => [i.getAttribute("alt"), i.src.slice(0, 5)]))).toEqual([["Diagramme", "data:"], ["logo.png", "data:"], ["plan.jdiag", "data:"], ["suivi.jkbn", "data:"], ["calc.xlsx", "data:"]]);
     await expect(clair.seule.locator("h1")).toHaveText("Titre");
     await expect(clair.seule.locator("strong")).toHaveText("gras");
     await expect(clair.seule.locator("a")).toHaveAttribute("href", "https://exemple.org");
@@ -157,7 +159,7 @@ test("REQ260_AC1_AC2_AC3_AC4_AC5_AC8_AC14_REQ261_AC8_parcours_P220_export_en_htm
     expect(m2.texte).not.toBe(m1.texte);
     expect(sombre.requetes).toHaveLength(1);
     // AC-261-8 : « Sombre », le kanban reste une image `data:` sur fond blanc.
-    expect(await sombre.seule.locator("img").evaluateAll((l) => l.map((i) => [i.getAttribute("alt"), i.src.slice(0, 5)]))).toEqual([["Diagramme", "data:"], ["logo.png", "data:"], ["plan.jdiag", "data:"], ["suivi.jkbn", "data:"]]);
+    expect(await sombre.seule.locator("img").evaluateAll((l) => l.map((i) => [i.getAttribute("alt"), i.src.slice(0, 5)]))).toEqual([["Diagramme", "data:"], ["logo.png", "data:"], ["plan.jdiag", "data:"], ["suivi.jkbn", "data:"], ["calc.xlsx", "data:"]]);
     expect(await sombre.seule.locator('img[alt="suivi.jkbn"]').evaluate((i) => {
       const c = document.createElement("canvas");
       c.width = i.naturalWidth;
@@ -165,6 +167,15 @@ test("REQ260_AC1_AC2_AC3_AC4_AC5_AC8_AC14_REQ261_AC8_parcours_P220_export_en_htm
       const g = c.getContext("2d");
       g.drawImage(i, 0, 0);
       return [...g.getImageData(2, 2, 1, 1).data];
+    })).toEqual([255, 255, 255, 255]);
+    // AC-266-8 : le classeur aussi, sur fond blanc.
+    expect(await sombre.seule.locator('img[alt="calc.xlsx"]').evaluate((i) => {
+      const c = document.createElement("canvas");
+      c.width = i.naturalWidth;
+      c.height = i.naturalHeight;
+      const g = c.getContext("2d");
+      g.drawImage(i, 0, 0);
+      return [...g.getImageData(c.width - 4, c.height - 4, 1, 1).data];
     })).toEqual([255, 255, 255, 255]);
     await sombre.seule.close();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");

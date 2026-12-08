@@ -3,6 +3,7 @@ import { StateEffect, StateField } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
 import { rendreMarkdown } from "./apercu.js";
+import { separerNom } from "../images-md.js";
 import { estMac, lienDeDocument } from "../references.js";
 import { bouton } from "./bouton.js";
 import { correspond } from "../raccourcis.js";
@@ -76,7 +77,7 @@ class ImageMd extends WidgetType {
   }
   toDOM(vue) {
     const img = this.modele.cloneNode();
-    img.alt = this.nom;
+    img.alt = separerNom(this.nom).fichier;
     img.draggable = false;
     img.removeAttribute("title");
     img.addEventListener("mousedown", (e) => {

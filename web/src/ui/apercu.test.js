@@ -541,3 +541,20 @@ test("REQ261_AC1_AC3_dessin_a_la_place_de_la_balise_et_texte_exact_sans_dessin",
   expect(el.textContent.trim()).toBe("![[vide.jkbn]] ![[casse.jkbn]] ![[absent.jkbn]] ![[suivi.jkbn|300]] ![[suivi.jkbn]]");
   el.remove();
 });
+
+// Classeur `![[calc.xlsx:Stats]]` (REQ-266) : le dessin remplace la balise, `alt` est le nom du fichier.
+test("REQ266_AC3_dessin_alt_nom_du_fichier_et_texte_exact_sans_dessin", () => {
+  const creees = imagesSimulees();
+  const el = apercu({ document: "docs/guide.md", images: (nom) => (nom.startsWith("calc.xlsx") && !nom.includes("|") ? `data:image/svg+xml,${encodeURIComponent(nom)}` : null) });
+  document.body.append(el);
+  el.maj("avant\n\n![[calc.xlsx:Stats:A1:C4]]\n\nfin");
+  creees[0].dispatchEvent(new Event("load"));
+  const imgs = el.querySelectorAll("img");
+  expect(imgs.length).toBe(1);
+  expect(imgs[0].className).toBe("ya-image-md");
+  expect(imgs[0].getAttribute("alt")).toBe("calc.xlsx");
+  el.maj("![[calc.xlsx|300]] `![[calc.xlsx]]` ![[absent.xlsx]]");
+  expect(el.querySelector("img")).toBeNull();
+  expect(el.textContent.trim()).toBe("![[calc.xlsx|300]] ![[calc.xlsx]] ![[absent.xlsx]]");
+  el.remove();
+});

@@ -1,11 +1,11 @@
 // Parties communes des exports PDF (REQ-177) et HTML (REQ-260, DEC-159) côté navigateur : valeurs d'un thème, images et diagrammes
 // du markdown rassemblés, téléchargement, un seul export à la fois et ses toasts.
 import { adresseApercu, jetonApercu, listerChemins } from "./api.js";
-import { resoudreImage } from "./images-md.js";
+import { resoudreImage, separerNom } from "./images-md.js";
 import { jetonsMarkdown } from "./ui/apercu.js";
 import { adresseDiagramme, chargerMermaid, dessinerTexte } from "./ui/diagramme.js";
 import { afficher, retirer } from "./ui/toasts.js";
-import { dessinerFichier, estDessin } from "./ui/dessin-md.js";
+import { dessinerClasseurFichier, dessinerFichier, estClasseurMd, estDessin } from "./ui/dessin-md.js";
 
 export const COUPURE = "connexion perdue";
 const ATTENTE = 1000;
@@ -91,6 +91,18 @@ export async function rassembler(chemin, texte, { html = false } = {}) {
     for (const nom of noms) {
       const fichier = resoudreImage(nom, chemin, liste.chemins);
       if (!fichier) continue;
+      if (estClasseurMd(fichier)) {
+        // Classeur (REQ-266) : la plage dessinée comme celle de l'aperçu, en PNG à l'échelle 2.
+        let d;
+        try {
+          d = await dessinerClasseurFichier(fichier, separerNom(nom).suite);
+        } catch {
+          throw coupure();
+        }
+        const dessin = d && (await chargerImage(adresseDiagramme(d.svg)));
+        if (dessin) images[nom] = enPng(dessin, d.largeur, d.hauteur, ECHELLE_DIAGRAMME);
+        continue;
+      }
       let r;
       try {
         r = await fetch(adresseApercu(jeton, fichier), { credentials: "same-origin" });

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, ouvrirPourEcrire } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, ouvrirPourEcrire, ecrireClasseurLarge } from "./aides.js";
 
 // P-140 (whiteboard dans l'aperçu d'un markdown) puis P-141 (réduction à la largeur, export en PDF) : REQ-179.
 const ligne = (page, nom) => page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne(nom) });
@@ -47,7 +47,7 @@ const texteDuPdf = (pdf) => [...pdf.matchAll(/<([0-9a-f]+)>/g)].map((m) => Buffe
 // Le SVG `data:` d'une image de l'aperçu, en texte.
 const svgDe = (img) => img.evaluate((i) => decodeURIComponent(i.src.replace(/^data:image\/svg\+xml;charset=utf-8,/, "")));
 
-test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_parcours_P141_whiteboard_dans_le_markdown_et_le_pdf", async ({ page }) => {
+test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_REQ266_AC8_parcours_P141_whiteboard_dans_le_markdown_et_le_pdf", async ({ page }) => {
   const dossier = depotExemple();
   const ecrire = (nom, texte) => {
     fs.mkdirSync(path.dirname(path.join(dossier, nom)), { recursive: true });
@@ -67,7 +67,9 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_parcours_P1
   ecrire("docs/huit.jkbn", kanban(8, []));
   ecrire("docs/vide.jkbn", kanban(0, []));
   ecrire("docs/logo.png", logo(160));
-  ecrire("docs/notes.md", "# Notes\n\n![[pdf.jdiag]]\n\n```mermaid\ngraph TD; A[Début] --> B[Fin]\n```\n\n![[logo.png]]\n\n![[large.jdiag]]\n\n![[vide.jdiag]]\n\n![[absent.jdiag]]\n\n![[suivi.jkbn]]\n\n![[huit.jkbn]]\n\n![[vide.jkbn]]\n\n![[absent.jkbn]]\n");
+  fs.copyFileSync(path.join("tests", "classeurs", "calc.xlsx"), path.join(dossier, "docs", "calc.xlsx"));
+  ecrireClasseurLarge(path.join(dossier, "docs", "large.xlsx"));
+  ecrire("docs/notes.md", "# Notes\n\n![[pdf.jdiag]]\n\n```mermaid\ngraph TD; A[Début] --> B[Fin]\n```\n\n![[logo.png]]\n\n![[large.jdiag]]\n\n![[vide.jdiag]]\n\n![[absent.jdiag]]\n\n![[suivi.jkbn]]\n\n![[huit.jkbn]]\n\n![[vide.jkbn]]\n\n![[absent.jkbn]]\n\n![[calc.xlsx:Stats]]\n\n![[large.xlsx]]\n\n![[absent.xlsx]]\n");
   const yaide = await lancerYaide({ dossier });
   try {
     const autres = [];
@@ -264,7 +266,7 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_parcours_P1
     await telechargement.saveAs(fichier);
     const pdf = fs.readFileSync(fichier).toString("latin1");
     expect(pdf.startsWith("%PDF")).toBe(true);
-    expect(pdf.match(/\/SMask \d+ 0 R/g)).toHaveLength(6); // REQ-261 : le kanban de deux colonnes (AC-261-7) et celui de huit colonnes
+    expect(pdf.match(/\/SMask \d+ 0 R/g)).toHaveLength(8); // REQ-261 : le kanban de deux colonnes (AC-261-7) et celui de huit colonnes ; REQ-266 : deux classeurs
     expect(pdf).toContain("300 0 0 -150 56.692913 ");
     expect(pdf).toContain("120 0 0 -120 56.692913 ");
     const images = await page.evaluate(async () => {
@@ -288,7 +290,7 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_parcours_P1
         }),
       );
     });
-    expect(images).toHaveLength(6);
+    expect(images).toHaveLength(8);
     expect([images[0].largeur, images[0].hauteur]).toEqual([300, 150]);
     expect(images[2].largeur).toBe(120);
     proche(images[3].largeur, (170 * 72) / 25.4, 0.01);
@@ -298,7 +300,13 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_parcours_P1
     proche(images[4].hauteur, (images[4].largeur * images[4].naturelle[1]) / images[4].naturelle[0], 0.01);
     proche(images[5].largeur, (170 * 72) / 25.4, 0.01);
     proche(images[5].hauteur, (images[5].largeur * images[5].naturelle[1]) / images[5].naturelle[0], 0.01);
+    // AC-266-8 : `![[calc.xlsx:Stats]]` à 0,75 pt par px ; `![[large.xlsx]]` (plus de 900 px), réduit à 170 mm ; dans l'ordre du document.
+    proche(images[6].largeur, (images[6].naturelle[0] / 2) * 0.75, 0.01);
+    proche(images[6].hauteur, (images[6].largeur * images[6].naturelle[1]) / images[6].naturelle[0], 0.01);
+    proche(images[7].largeur, (170 * 72) / 25.4, 0.01);
+    proche(images[7].hauteur, (images[7].largeur * images[7].naturelle[1]) / images[7].naturelle[0], 0.01);
     const ecrit = texteDuPdf(pdf);
+    expect(ecrit).toContain("![[absent.xlsx]]");
     expect(ecrit).toContain("![[vide.jkbn]]");
     expect(ecrit).toContain("![[absent.jkbn]]");
     expect(ecrit).toContain("![[vide.jdiag]]");

@@ -8,6 +8,8 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { initSync, Model } from "@ironcalc/wasm-xlsx";
 
 function portLibre() {
   return new Promise((res) => {
@@ -327,3 +329,13 @@ export async function retarder(page, chemin) {
 }
 
 export { fauxClaude, fauxOpencode } from "./faux-binaires.js";
+
+/** Écrit `chemin` : un classeur dont la colonne A fait 900 px, plus large que la colonne du PDF et de la page (REQ-266). */
+export function ecrireClasseurLarge(chemin) {
+  initSync({ module: fs.readFileSync(createRequire(import.meta.url).resolve("@ironcalc/wasm-xlsx/wasm_bg.wasm")) });
+  const m = new Model("large", "en", "UTC", "en");
+  m.setUserInput(0, 1, 1, "Large");
+  m.setColumnsWidth(0, 1, 1, 900);
+  m.evaluate();
+  fs.writeFileSync(chemin, m.toXlsx());
+}

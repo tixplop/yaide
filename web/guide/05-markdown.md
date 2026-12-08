@@ -32,7 +32,7 @@ Dans l'aperçu, cliquez sur un lien pour le suivre. En mode hybride, un clic pla
 
 ## Les images et les whiteboards
 
-Écrivez `![[logo.png]]` pour afficher l'image `logo.png` du projet. Écrivez `![[plan.jdiag]]` pour afficher un whiteboard. Yaide cherche d'abord à côté du document, puis dans tout le projet. Le PDF exporté contient les images et les whiteboards.
+Écrivez `![[logo.png]]` pour afficher l'image `logo.png` du projet. Écrivez `![[plan.jdiag]]` pour afficher un whiteboard, `![[calc.xlsx]]` pour afficher les cellules d'un classeur (voir le chapitre « Les fichiers CSV en tableur »). Yaide cherche d'abord à côté du document, puis dans tout le projet. Le PDF exporté contient les images, les whiteboards, les kanbans et les classeurs.
 
 ## Les diagrammes mermaid
 

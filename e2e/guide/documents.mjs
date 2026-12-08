@@ -1,4 +1,5 @@
-// Captures des chapitres 8 à 10 : « Les fichiers CSV en tableur », « Les whiteboards », « Les kanbans » (REQ-217, DEC-135).
+// Captures des chapitres 8 à 10 : « Les fichiers CSV en tableur » (et les classeurs), « Les whiteboards », « Les kanbans » (REQ-217, DEC-135).
+import fs from "node:fs";
 import { clipHaut, ecrireFichier, reunir } from "./commun.mjs";
 
 const CLIENTS = "nom,ville,montant\nAlice,Paris,12\nBob,Lyon,30\nChloé,Nantes,18\n";
@@ -8,9 +9,10 @@ const SUIVI =
   '{\n  "version": 1,\n  "numbering": "T-{n}",\n  "columns": [\n    {"id": "col1", "name": "à faire"},\n    {"id": "col2", "name": "en cours"},\n    {"id": "col3", "name": "fait"}\n  ],\n  "lanes": [\n    {"id": "lane1", "name": "Équipe A"},\n    {"id": "lane2", "name": "Équipe B"}\n  ],\n  "cards": [\n    {"id": "card1", "number": 1, "column": "col1", "lane": "lane1", "name": "Écrire la doc", "description": "Partie 1\\nPartie 2", "color": "blue", "complexity": "M", "due": "2026-03-12"},\n    {"id": "card2", "number": 2, "column": "col3", "lane": "lane2", "name": "Relire"},\n    {"id": "card3", "number": 3, "column": "col2", "lane": "lane1", "name": "Tester", "complexity": "L"}\n  ]\n}\n';
 
 export const tableur = {
-  noms: ["tableur-grille", "tableur-recherche"],
+  noms: ["tableur-grille", "tableur-recherche", "classeur-grille"],
   async jouer({ page, yaide, ecrire, ouvrir }) {
     ecrireFichier(yaide, "clients.csv", CLIENTS);
+    ecrireFichier(yaide, "calc.xlsx", fs.readFileSync("tests/classeurs/calc.xlsx"));
     await ouvrir();
     await page.getByRole("treeitem", { name: "clients.csv" }).dblclick();
     const grille = page.getByRole("grid", { name: "Tableur clients.csv" });
@@ -23,6 +25,12 @@ export const tableur = {
     await panneau.waitFor();
     await page.keyboard.type("a");
     await ecrire("tableur-recherche", { clip: await boite(page, grille, panneau) });
+    // Un classeur dans son onglet (REQ-262).
+    await page.keyboard.press("Escape");
+    await page.getByRole("treeitem", { name: "calc.xlsx" }).dblclick();
+    await page.getByRole("grid", { name: "Feuille Stats de calc.xlsx" }).waitFor();
+    await page.getByRole("gridcell", { name: "8" }).first().click();
+    await ecrire("classeur-grille");
   },
 };
 

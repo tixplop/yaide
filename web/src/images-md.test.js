@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { resoudreImage } from "./images-md.js";
+import { resoudreImage, separerNom } from "./images-md.js";
 
 test("REQ175_AC2_dossier_du_document_d_abord", () => {
   const chemins = ["docs/logo.png", "img/logo.png"];
@@ -63,4 +63,20 @@ test("REQ261_AC1_jkbn_cherche_comme_une_image_casse_ignoree", () => {
   expect(resoudreImage("suivi.jkbn", "../wt/docs/guide.md", ["projet/suivi.jkbn"])).toBe("../wt/docs/suivi.jkbn");
   expect(resoudreImage("suivi.jkbn|300", "a.md", chemins)).toBe(null);
   expect(resoudreImage("suivi.jkbnx", "a.md", chemins)).toBe(null);
+});
+
+test("REQ266_AC1_classeur_xlsx_ods_casse_et_suite_ignores_pour_la_recherche", () => {
+  const chemins = ["docs/guide.md", "calc.xlsx", "calc.ods"];
+  for (const nom of ["calc.xlsx", "../calc.xlsx", "calc.xlsx#Notes", "calc.xlsx:Stats:A1:B2", "calc.xlsx#Stats:A1:B:2", "calc.xlsx:Stats:A3"]) {
+    expect(resoudreImage(nom, "docs/guide.md", chemins), nom).toBe("calc.xlsx");
+  }
+  expect(resoudreImage("CALC.XLSX", "docs/guide.md", chemins)).toBe("calc.xlsx");
+  expect(resoudreImage("calc.ods:Stats", "docs/guide.md", chemins)).toBe("calc.ods");
+  expect(resoudreImage("CALC.XLSX", "docs/guide.md", ["CALC.XLSX"])).toBe("CALC.XLSX");
+  expect(resoudreImage("absent.xlsx", "docs/guide.md", chemins)).toBe(null);
+  expect(resoudreImage("calc.xlsx|300", "docs/guide.md", chemins)).toBe(null);
+  expect(resoudreImage("calc.xlsx:Stats|300", "docs/guide.md", chemins)).toBe(null);
+  expect(separerNom("calc.xlsx:Stats:A1")).toEqual({ fichier: "calc.xlsx", suite: ":Stats:A1" });
+  expect(separerNom("calc.ods#Notes")).toEqual({ fichier: "calc.ods", suite: "#Notes" });
+  expect(separerNom("logo.png")).toEqual({ fichier: "logo.png", suite: "" });
 });

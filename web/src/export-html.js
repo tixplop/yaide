@@ -1,6 +1,7 @@
 // Export en HTML : le document, sans DOM de Yaide (REQ-260, DEC-159). `export-html-page.js` rassemble les images et télécharge le fichier.
 import { couleurs as couleursCode } from "./ui/couleurs-code.js";
 import { rendreMarkdown } from "./ui/apercu.js";
+import { separerNom } from "./images-md.js";
 
 const LARGEURS = { etroite: "40em", moyenne: "50em", pleine: "none" };
 const TAILLES = { petite: 14, normale: 16, grande: 18 };
@@ -82,7 +83,7 @@ function contenu(texte, nom, images) {
     .replace(/<input type="checkbox" class="ya-coche" data-ligne="\d+"( checked)?>/g, '<input type="checkbox" disabled$1>')
     .replace(/<span data-image-md="[^"]*" data-nom="([^"]*)">[^<]*<\/span>/g, (_, ecrit) => {
       const n = desechapper(ecrit);
-      return balise(images[n].png, n, images[n]);
+      return balise(images[n].png, separerNom(n).fichier, images[n]);
     })
     .replace(/<pre data-diagramme="\d+">(<code>([\s\S]*?)<\/code><\/pre>)/g, (_, reste, code) => {
       const image = images[desechapper(code)];

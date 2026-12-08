@@ -148,3 +148,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-639 : Les sessions Claude et opencode ouvertes dans Yaide n'ont les outils de Yaide que si vous cochez la case prévue dans Configuration.
 - T-641 : Exportez un markdown en PDF au format Lettre US, en paysage ou avec des marges étroites ou larges.
 - T-644 : Un kanban s'insère dans un markdown avec son nom entre doubles crochets, et s'exporte en PDF et en HTML.
+- T-657 : Les classeurs Excel et OpenOffice s'ouvrent et se modifient dans Yaide, avec formules et styles, et s'insèrent dans un markdown.
