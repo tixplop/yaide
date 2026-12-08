@@ -500,9 +500,9 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
     const prise = e.target instanceof Element ? e.target.closest(".ya-classeur-separation") : null;
     if (e.button !== 0 || !prise || taille) return;
     e.preventDefault();
-    if (saisie) appliquer(saisie.input.value);
     const axe = prise.dataset.axe;
     const indice = Number(prise.dataset.indice);
+    if (saisie) appliquer(saisie.input.value);
     const cumul = axe === "colonne" ? colonnes : lignes;
     const base = cumul[indice] - cumul[indice - 1];
     taille = { axe, indice, base, courante: base };
@@ -514,10 +514,12 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
       surMouvement: (t) => {
         decaler(cumul, axe === "colonne" ? COLONNES : LIGNES, indice, t - taille.courante);
         taille.courante = t;
+        taille.deplace = true;
         cle = "";
         dessiner();
       },
       surFin: (t, valide) => {
+        const deplace = taille.deplace === true;
         taille = null;
         if (valide && t !== base) {
           if (axe === "colonne") modele.setColumnsWidth(etat.feuille, indice, indice, t);
@@ -525,15 +527,19 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
           noterPas(modele);
           surChangement?.();
         }
-        mesurer();
-        cle = "";
-        dessiner();
+        // Appui puis relâcher sans bouger : la grille n'est pas redessinée, pour que le double-clic qui suit arrive sur la même séparation.
+        if (deplace) {
+          mesurer();
+          cle = "";
+          dessiner();
+        }
         focaliser();
       },
     });
   });
   zone.addEventListener("dblclick", (e) => {
-    const prise = e.target instanceof Element ? e.target.closest(".ya-classeur-separation") : null;
+    // Le glisser capture le pointeur : dans un vrai navigateur, la cible du double-clic est la zone ; on retrouve la séparation sous le pointeur.
+    const prise = document.elementsFromPoint?.(e.clientX, e.clientY).find((x) => x.classList.contains("ya-classeur-separation")) ?? (e.target instanceof Element ? e.target.closest(".ya-classeur-separation") : null);
     if (prise) {
       // Ajustement automatique (REQ-269) : un seul pas d'historique, seulement si la taille change.
       const colonne = prise.dataset.axe === "colonne";

@@ -151,3 +151,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-657 : Les classeurs Excel et OpenOffice s'ouvrent et se modifient dans Yaide, avec formules et styles, et s'insèrent dans un markdown.
 - T-659 : Créez un classeur OpenOffice depuis le menu « Nouveau… » de l'arborescence, avec « Nouveau classeur ».
 - T-662 : Copiez et collez des cellules d'un classeur avec Ctrl+C et Ctrl+V, formules ajustées, entre classeurs et avec les autres tableurs.
+- T-665 : Glissez le bord d'un en-tête de classeur pour changer une colonne ou une ligne, ou double-cliquez pour l'ajuster.

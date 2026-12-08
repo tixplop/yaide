@@ -45,16 +45,19 @@ function depotClasseurs() {
   fs.copyFileSync(classeurs("calc.xlsx"), path.join(dossier, "docs", "calc.xlsx"));
   return dossier;
 }
+/** Le classeur des octets `.xlsx`, chargé par la bibliothèque du format (DEC-162). */
+function modeleDe(octets) {
+  initSync({ module: fs.readFileSync(createRequire(import.meta.url).resolve("@ironcalc/wasm-xlsx/wasm_bg.wasm")) });
+  return Model.fromXlsx(new Uint8Array(octets), "relu", "en", "UTC", "en");
+}
 /** Le fichier relu par la bibliothèque du format (DEC-162) : `{ valeur, contenu }` d'une cellule de la première feuille. */
 function relire(fichier) {
-  initSync({ module: fs.readFileSync(createRequire(import.meta.url).resolve("@ironcalc/wasm-xlsx/wasm_bg.wasm")) });
-  const m = Model.fromXlsx(new Uint8Array(fs.readFileSync(fichier)), "relu", "en", "UTC", "en");
+  const m = modeleDe(fs.readFileSync(fichier));
   return (ligne, colonne, feuille = 0) => ({ valeur: m.getFormattedCellValue(feuille, ligne, colonne), contenu: m.getCellContent(feuille, ligne, colonne) });
 }
 /** `calc.xlsx` avec B2 changée, écrit par un autre programme que Yaide. */
 function classeurModifie(valeur) {
-  initSync({ module: fs.readFileSync(createRequire(import.meta.url).resolve("@ironcalc/wasm-xlsx/wasm_bg.wasm")) });
-  const m = Model.fromXlsx(new Uint8Array(fs.readFileSync(classeurs("calc.xlsx"))), "calc", "en", "UTC", "en");
+  const m = modeleDe(fs.readFileSync(classeurs("calc.xlsx")));
   m.setUserInput(0, 2, 2, String(valeur));
   m.evaluate();
   return m.toXlsx();
@@ -422,5 +425,169 @@ test("REQ268_AC1_AC6_AC7_parcours_P233_et_REQ268_AC3_AC4_AC8_parcours_P234_copie
     await page.emulateMedia({ forcedColors: "active" });
     await expect(contour).toHaveCSS("outline-style", "dashed");
     await expect(contour).toHaveCSS("outline-width", "2px");
+  });
+});
+
+// P-235 et P-236 : redimensionner colonnes et lignes avec la vraie souris, enregistrer, rouvrir ; ajuster par double-clic (mesure réelle du texte).
+test("REQ269_AC1_AC2_parcours_P235_et_REQ269_AC3_AC4_AC7_parcours_P236_taille_des_colonnes_et_des_lignes", async ({ page }) => {
+  const dossier = depotClasseurs();
+  yaide = await lancerYaide({ dossier });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await ligne(page, "docs").click();
+  const entete = (colonne) => page.getByRole("grid").locator(`[role="columnheader"][aria-colindex="${colonne + 1}"]`);
+  const enteteLigne = (l) => page.getByRole("grid").locator(`[role="row"][aria-rowindex="${l + 1}"] [role="rowheader"]`);
+  const largeur = async (c) => (await entete(c).boundingBox()).width;
+  const hauteur = async (l) => (await enteteLigne(l).boundingBox()).height;
+  const prise = (axe, indice) => page.getByRole("grid").locator(`.ya-classeur-separation[data-axe="${axe}"][data-indice="${indice}"]`);
+  const trait = page.getByRole("grid").locator(".ya-classeur-trait-taille");
+  const centre = async (l) => {
+    const b = await l.boundingBox();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  /** Vrai glisser de la séparation de la colonne ou de la ligne `indice`, `ecart` px ; renvoie sans relâcher si `relacher` est faux. */
+  const glisser = async (axe, indice, ecart, relacher = true) => {
+    const p = await centre(prise(axe, indice));
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x + (axe === "colonne" ? ecart : 0), p.y + (axe === "ligne" ? ecart : 0), { steps: 5 });
+    if (relacher) await page.mouse.up();
+    return p;
+  };
+  const doubleClic = async (axe, indice) => {
+    const p = await centre(prise(axe, indice));
+    await page.mouse.dblclick(p.x, p.y);
+  };
+  const proche = (a, b) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+  const lireModele = async (chemin) => {
+    const r = await page.request.get(`${yaide.origine}/api/classeur?chemin=${encodeURIComponent(chemin)}`);
+    expect(r.ok()).toBe(true);
+    return modeleDe(await r.body());
+  };
+
+  for (const [nom, chemin, ouvrir] of [["calc.ods", "calc.ods", () => ligne(page, "calc.ods").click()], ["calc.xlsx", "docs/calc.xlsx", () => ligne(page, "calc.xlsx").click()]]) {
+    await test.step(`REQ269_AC1_AC2_${nom}_glisser_B_C_et_sous_2_Ctrl_S_relire_rouvrir`, async () => {
+      await ouvrir();
+      await expect(page.getByRole("grid", { name: `Feuille Stats de ${nom}` })).toBeVisible();
+      await expect(cellule(page, 2, 4)).toHaveText("5");
+      await expect(entete(3)).toBeVisible();
+      const [bAvant, cAvant, cX, l2Avant, l3Avant] = [await largeur(2), await largeur(3), (await entete(3).boundingBox()).x, await hauteur(2), await hauteur(3)];
+      await glisser("colonne", 2, 60);
+      await expect(onglet(page, nom)).toHaveAttribute("data-modifie", /./);
+      proche(await largeur(2), bAvant + 60);
+      proche(await largeur(3), cAvant);
+      proche((await entete(3).boundingBox()).x, cX + 60);
+      await glisser("ligne", 2, 30);
+      proche(await hauteur(2), l2Avant + 30);
+      proche(await hauteur(3), l3Avant);
+      await page.keyboard.press("Control+z"); // un seul pas pour la ligne
+      proche(await hauteur(2), l2Avant);
+      proche(await largeur(2), bAvant + 60);
+      await page.keyboard.press("Control+y");
+      proche(await hauteur(2), l2Avant + 30);
+      await page.keyboard.press("Control+s");
+      await expect(onglet(page, nom)).not.toHaveAttribute("data-modifie", /./);
+      const relu = await lireModele(chemin);
+      proche(relu.getColumnWidth(0, 2), bAvant + 60);
+      proche(relu.getRowHeight(0, 2), l2Avant + 30);
+      await page.getByRole("button", { name: `Fermer ${nom}` }).click();
+      await expect(onglet(page, nom)).toHaveCount(0);
+      await ouvrir();
+      await expect(page.getByRole("grid", { name: `Feuille Stats de ${nom}` })).toBeVisible();
+      await expect(cellule(page, 2, 4)).toHaveText("5");
+      proche(await largeur(2), bAvant + 60);
+      proche(await largeur(3), cAvant);
+      proche(await hauteur(2), l2Avant + 30);
+      proche(await hauteur(3), l3Avant);
+    });
+  }
+
+  await test.step("REQ269_AC7_pendant_le_glisser_curseur_trait_de_4_px_et_Echap", async () => {
+    const bAvant = await largeur(2);
+    const b = await entete(2).boundingBox();
+    const grille = await page.getByRole("grid").boundingBox();
+    await expect(onglet(page, "calc.xlsx")).not.toHaveAttribute("data-modifie", /./);
+    await glisser("colonne", 2, 25, false);
+    expect(await page.evaluate(() => getComputedStyle(document.body).cursor)).toBe("col-resize");
+    await expect(trait).toHaveCount(1);
+    await expect(trait).toHaveAttribute("aria-hidden", "true");
+    const t = await trait.boundingBox();
+    proche(t.width, 4);
+    proche(t.x + t.width / 2, b.x + bAvant + 25);
+    proche(t.y, b.y);
+    expect(t.y + t.height).toBeGreaterThan(grille.y + grille.height - 30);
+    await expect(onglet(page, "calc.xlsx")).not.toHaveAttribute("data-modifie", /./);
+    await page.keyboard.press("Escape");
+    await expect(trait).toHaveCount(0);
+    proche(await largeur(2), bAvant);
+    await page.mouse.up();
+    await expect(onglet(page, "calc.xlsx")).not.toHaveAttribute("data-modifie", /./);
+    // Une ligne : trait de 4 px de haut sur toute la largeur visible.
+    const l3 = await enteteLigne(3).boundingBox();
+    await glisser("ligne", 3, 20, false);
+    expect(await page.evaluate(() => getComputedStyle(document.body).cursor)).toBe("row-resize");
+    const tl = await trait.boundingBox();
+    proche(tl.height, 4);
+    proche(tl.y + tl.height / 2, l3.y + l3.height + 20);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect(trait).toHaveCount(0);
+    proche(await hauteur(3), l3.height);
+  });
+
+  await test.step("REQ269_AC3_double_clic_sur_les_colonnes_texte_long_et_diese_et_colonne_vide", async () => {
+    await cellule(page, 1, 1).click();
+    await page.keyboard.type("Un texte bien plus long que la colonne");
+    await page.keyboard.press("Enter");
+    await doubleClic("colonne", 1);
+    const mesure = () => cellule(page, 1, 1).evaluate((c) => {
+      const r = document.createRange();
+      r.selectNodeContents(c);
+      return { texte: r.getBoundingClientRect().width, cellule: c.getBoundingClientRect().width, coupe: c.scrollWidth > c.clientWidth };
+    });
+    await expect.poll(async () => (await mesure()).cellule).toBeGreaterThan(150);
+    const m = await mesure();
+    expect(m.cellule).toBeGreaterThanOrEqual(m.texte);
+    expect(m.cellule).toBeLessThanOrEqual(m.texte + 20);
+    expect(m.coupe).toBe(false);
+    // B2 = 123456789 dans une colonne de 40 px : `###`, puis tout le nombre.
+    await cellule(page, 2, 2).click();
+    await page.keyboard.type("123456789");
+    await page.keyboard.press("Enter");
+    await glisser("colonne", 2, 40 - (await largeur(2)));
+    proche(await largeur(2), 40);
+    await expect(cellule(page, 2, 2)).toHaveText(/^#+$/);
+    await doubleClic("colonne", 2);
+    await expect(cellule(page, 2, 2)).toHaveText("123456789");
+    await page.keyboard.press("Control+z");
+    await expect.poll(async () => Math.abs((await largeur(2)) - 40)).toBeLessThanOrEqual(1);
+    await expect(cellule(page, 2, 2)).toHaveText(/^#+$/);
+    // Colonne G vide de 200 px (H reste à la largeur par défaut) : la largeur par défaut, celle d'une autre colonne vide.
+    await glisser("colonne", 7, 200 - (await largeur(7)));
+    proche(await largeur(7), 200);
+    await doubleClic("colonne", 7);
+    await expect.poll(async () => Math.abs((await largeur(7)) - (await largeur(8)))).toBeLessThanOrEqual(1);
+  });
+
+  await test.step("REQ269_AC4_double_clic_sur_les_lignes_taille_24_et_ligne_vide", async () => {
+    await cellule(page, 1, 2).click();
+    await page.getByRole("toolbar", { name: "Mise en forme des cellules" }).getByLabel("Taille de la police").selectOption("24");
+    // La ligne 2 avait gagné 30 px plus haut : on la ramène à 10 px, plus basse que la ligne 3, avec A2 coupée.
+    const coupee = () => cellule(page, 1, 2).evaluate((c) => {
+      const r = document.createRange();
+      r.selectNodeContents(c);
+      return r.getBoundingClientRect().height > c.getBoundingClientRect().height + 1;
+    });
+    await glisser("ligne", 2, 10 - (await hauteur(2)));
+    proche(await hauteur(2), 10);
+    expect(await hauteur(2)).toBeLessThan(await hauteur(3));
+    expect(await coupee()).toBe(true);
+    await doubleClic("ligne", 2);
+    await expect.poll(async () => (await hauteur(2)) - (await hauteur(3))).toBeGreaterThan(0);
+    expect(await coupee()).toBe(false);
+    await glisser("ligne", 9, 60);
+    expect(await hauteur(9)).toBeGreaterThan(70);
+    await doubleClic("ligne", 9);
+    await expect.poll(async () => Math.abs((await hauteur(9)) - (await hauteur(12)))).toBeLessThanOrEqual(1);
   });
 });
