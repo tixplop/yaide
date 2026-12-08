@@ -20,17 +20,22 @@ function portLibre() {
   });
 }
 
-/** Crée un petit dépôt git d'exemple dans le dossier de test. */
+let modeleDepot;
+/** Crée un petit dépôt git d'exemple dans le dossier de test : le modèle est créé une fois par processus, chaque appel en copie le dossier. */
 export function depotExemple(nom = "projet") {
-  const racine = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), "depot-"));
-  const dossier = path.join(racine, nom);
-  fs.mkdirSync(path.join(dossier, "src"), { recursive: true });
-  fs.writeFileSync(path.join(dossier, "src", "main.rs"), 'fn main() {\n    println!("salut");\n}\n');
-  fs.writeFileSync(path.join(dossier, "README.md"), "# Titre\n\nDu texte.\n");
-  const git = (...args) => spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=t@example.org", ...args], { cwd: dossier });
-  git("init", "-q");
-  git("add", "-A");
-  git("commit", "-q", "-m", "départ");
+  const tmp = process.env.TMPDIR || os.tmpdir();
+  if (!modeleDepot) {
+    modeleDepot = fs.mkdtempSync(path.join(tmp, "modele-depot-"));
+    fs.mkdirSync(path.join(modeleDepot, "src"), { recursive: true });
+    fs.writeFileSync(path.join(modeleDepot, "src", "main.rs"), 'fn main() {\n    println!("salut");\n}\n');
+    fs.writeFileSync(path.join(modeleDepot, "README.md"), "# Titre\n\nDu texte.\n");
+    const git = (...args) => spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=t@example.org", ...args], { cwd: modeleDepot });
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-q", "-m", "départ");
+  }
+  const dossier = path.join(fs.mkdtempSync(path.join(tmp, "depot-")), nom);
+  fs.cpSync(modeleDepot, dossier, { recursive: true });
   return dossier;
 }
 
