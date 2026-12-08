@@ -1,5 +1,6 @@
 // C-021 : grille d'une feuille de classeur, virtualisée (REQ-262, REQ-263) : seules les lignes et colonnes visibles sont dans la page, jusqu'à XFD et 1 048 576.
 import { cellule, diagonalesSvg } from "./classeur-cellule.js";
+import { abonnerContour, copieContour, copieCourante, effacerContour, effacerContourDe, memoriserCopie } from "./classeur-copie.js";
 import { noterPas, pasHistorique } from "./classeur-historique.js";
 import { champSaisie } from "./classeur-saisie.js";
 
@@ -67,9 +68,10 @@ export function celluleDe(cible) {
  * `rafraichir()` relit le modèle et `etat` (après un style, un changement de feuille) ; `changerFeuille()` en plus rend le défilement de la feuille.
  * `surChangement()` : après chaque saisie validée, effacement, annulation ; `surEtat()` : la cellule active, la plage ou le contenu ont changé ; `surFrappe(texte)` : frappe dans la saisie.
  * `surHistorique()` : après un Ctrl+Z ou Ctrl+Y (le modèle a changé sans que ce soit une saisie). `surFeuille(pas)` : Ctrl+Page précédente (-1) ou suivante (1). `activer(ligne, colonne)` rend la cellule active, plage vidée.
+ * `surAnnonce(texte)` : « A2:B3 copiée. », « Collé en E2:F3. » (REQ-268) ; `detruire()` quand l'onglet ferme.
  * `appliquer(texte, dl, dc)` valide `texte` dans la cellule active puis la déplace ; `definirBrouillon(texte)` montre dans la cellule une saisie faite ailleurs ; `focaliser()`.
  */
-export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, surFeuille, surHistorique }) {
+export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, surFeuille, surHistorique, surAnnonce }) {
   const zone = element("div", "ya-classeur-grille", "grid");
   zone.dataset.theme = "light";
   zone.setAttribute("aria-multiselectable", "true");
@@ -115,7 +117,10 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
     }
     const chiffres = String(l1).length;
     const entete = LARGEUR_ENTETE + Math.max(0, chiffres - 4) * PX_PAR_CHIFFRE;
-    const clef = [feuille, l0, l1, c0, c1, entete, Math.round(decalage), etat.active.ligne, etat.active.colonne, JSON.stringify(etat.plage ?? null), brouillon].join(",");
+    const sheetId = modele.getWorksheetsProperties()[feuille].sheet_id;
+    const copiee = copieContour();
+    const contourCopie = copiee?.modele === modele && copiee.feuille === sheetId ? copiee.range : null;
+    const clef = [feuille, contourCopie, l0, l1, c0, c1, entete, Math.round(decalage), etat.active.ligne, etat.active.colonne, JSON.stringify(etat.plage ?? null), brouillon].join(",");
     if (clef === cle) return;
     cle = clef;
     geometrie = { entete, decalage };
@@ -205,6 +210,15 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
       contour.style.width = `${colonnes[plage.colonne2] - colonnes[plage.colonne1 - 1]}px`;
       contour.style.height = `${lignes[plage.ligne2] - lignes[plage.ligne1 - 1]}px`;
       fond.append(contour);
+    }
+    if (contourCopie) {
+      const [l1c, c1c, l2c, c2c] = contourCopie;
+      const tirets = element("div", "ya-classeur-contour-copie");
+      tirets.style.left = `${entete + colonnes[c1c - 1]}px`;
+      tirets.style.top = `${HAUTEUR_ENTETE + lignes[l1c - 1] + decalage}px`;
+      tirets.style.width = `${colonnes[c2c] - colonnes[c1c - 1]}px`;
+      tirets.style.height = `${lignes[l2c] - lignes[l1c - 1]}px`;
+      fond.append(tirets);
     }
     redessin = true;
     if (saisie) placerSaisie(fond);
@@ -299,6 +313,7 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
     saisie = null;
     ancienne?.input.remove();
     brouillon = null;
+    effacerContour();
     const { ligne, colonne } = etat.active;
     if (texte !== contenu(ligne, colonne)) {
       modele.setUserInput(etat.feuille, ligne, colonne, texte);
@@ -338,6 +353,59 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
     changerEtat(etat.active);
   }
 
+  // Copier (REQ-268) : le moteur copie la plage choisie du modèle ; une cellule fusionnée compte pour toute sa surface.
+  function copier(e) {
+    const { ligne, colonne } = etat.active;
+    const fusion = etat.plage ? null : fusions.find((f) => ligne >= f.row && ligne < f.row + f.height && colonne >= f.column && colonne < f.column + f.width);
+    const p = etat.plage ?? (fusion ? { ligne1: fusion.row, colonne1: fusion.column, ligne2: fusion.row + fusion.height - 1, colonne2: fusion.column + fusion.width - 1 } : normaliser(etat.active, etat.active));
+    modele.setSelectedSheet(etat.feuille);
+    modele.setSelectedCell(ligne, colonne);
+    modele.setSelectedRange(p.ligne1, p.colonne1, p.ligne2, p.colonne2);
+    const { csv, data, range } = modele.copyToClipboard();
+    e.clipboardData.setData("text/plain", csv);
+    memoriserCopie({ texte: csv, data, range, modele, feuille: modele.getWorksheetsProperties()[etat.feuille].sheet_id });
+    surAnnonce?.(`${referenceChoix({ active: { ligne: p.ligne1, colonne: p.colonne1 }, plage: p })} copiée.`);
+  }
+
+  // Coller (REQ-268) : une copie de Yaide (même texte) garde formules décalées et styles ; un texte d'ailleurs est saisi valeur par valeur.
+  function coller(e) {
+    const texte = e.clipboardData?.getData("text/plain") ?? "";
+    if (texte === "") return;
+    const { ligne, colonne } = etat.active;
+    modele.setSelectedSheet(etat.feuille);
+    modele.setSelectedCell(ligne, colonne);
+    const copiee = copieCourante();
+    const lf = (t) => t.replace(/\r\n/g, "\n");
+    let range;
+    if (copiee && lf(copiee.texte) === lf(texte)) {
+      const source = copiee.modele.getWorksheetsProperties().findIndex((f) => f.sheet_id === copiee.feuille);
+      // Le moteur ne coupe pas : la zone copiée et ses cellules sont rognées à XFD et 1 048 576.
+      const [l1, c1, l2, c2] = copiee.range;
+      const rogne = [l1, c1, Math.min(l2, l1 + LIGNES - ligne), Math.min(c2, c1 + COLONNES - colonne)];
+      const data = new Map();
+      for (const [l, cellules] of copiee.data) if (l <= rogne[2]) data.set(l, new Map([...cellules].filter(([c]) => c <= rogne[3])));
+      modele.pasteFromClipboard(source < 0 ? 0 : source, rogne, data, false);
+      range = modele.getSelectedView().range;
+    } else {
+      const rangees = lf(texte).split("\n");
+      if (rangees[rangees.length - 1] === "") rangees.pop();
+      if (!rangees.length) return;
+      const hauteur = Math.min(rangees.length, LIGNES - ligne + 1);
+      const largeur = Math.min(Math.max(...rangees.map((r) => r.split("\t").length)), COLONNES - colonne + 1);
+      modele.pasteCsvText({ sheet: etat.feuille, row: ligne, column: colonne, width: largeur, height: hauteur }, rangees.slice(0, hauteur).map((r) => r.split("\t").slice(0, largeur).join("\t")).join("\n"));
+      range = [ligne, colonne, ligne + hauteur - 1, colonne + largeur - 1];
+    }
+    const p = { ligne1: range[0], colonne1: range[1], ligne2: range[2], colonne2: range[3] };
+    noterPas(modele);
+    surChangement?.();
+    etat.plage = p.ligne1 === p.ligne2 && p.colonne1 === p.colonne2 ? null : p;
+    fin = null;
+    brouillon = null;
+    mesurer();
+    changerEtat(etat.active);
+    surAnnonce?.(`Collé en ${referenceChoix(etat)}.`);
+  }
+
   function ouvrirSaisie(texte) {
     const { ligne, colonne } = etat.active;
     const { css } = cellule(modele, etat.feuille, ligne, colonne);
@@ -369,7 +437,7 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
       const k = key.toLowerCase();
       if (key === "PageUp" || key === "PageDown") surFeuille?.(key === "PageDown" ? 1 : -1);
       else if (k === "z" || k === "y") historique(k === "z" && !shiftKey);
-      else if (!["f", "h", "c", "v"].includes(k)) return;
+      else if (!["f", "h"].includes(k)) return; // Ctrl+C et Ctrl+V : les événements `copy` et `paste` du navigateur, plus bas
       e.preventDefault();
       e.stopPropagation();
     } else if (TOUCHES[key]) {
@@ -381,6 +449,8 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
     } else if (key === "F2") {
       e.preventDefault();
       ouvrirSaisie(contenu(etat.active.ligne, etat.active.colonne));
+    } else if (key === "Escape") {
+      effacerContour();
     } else if (key === "Delete") {
       e.preventDefault();
       effacer();
@@ -389,6 +459,16 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
       ouvrirSaisie(key);
     }
   });
+
+  // Hors saisie : dans une saisie ou un menu, Ctrl+C et Ctrl+V copient et collent du texte comme partout.
+  const dansCellules = (e) => !e.target.classList.contains("ya-classeur-saisie") && !e.target.closest('[role="menu"]');
+  for (const [type, action] of [["copy", copier], ["paste", coller]]) {
+    zone.addEventListener(type, (e) => {
+      if (!dansCellules(e)) return;
+      e.preventDefault();
+      action(e);
+    });
+  }
 
   zone.addEventListener("mousedown", (e) => {
     const cible = celluleDe(e.target);
@@ -416,6 +496,14 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
     etat.defilement = { x: zone.scrollLeft, y: zone.scrollTop };
     dessiner();
   });
+  const desabonner = abonnerContour(() => {
+    cle = "";
+    if (zone.isConnected) dessiner();
+  });
+  zone.detruire = () => {
+    desabonner();
+    effacerContourDe(modele);
+  };
   zone.rafraichir = rafraichir;
   zone.changerFeuille = () => {
     saisie?.input.remove();

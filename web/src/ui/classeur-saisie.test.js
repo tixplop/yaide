@@ -231,7 +231,7 @@ test("REQ263_AC10_nombre_trop_large_en_dieses_contenu_dans_la_barre_et_raccourci
   clic(c, 2, 2);
   expect(valeur(c, 2, 2)).toBe("###");
   expect(barre(c).value).toBe("123456789");
-  for (const k of ["f", "h", "c", "v"]) {
+  for (const k of ["f", "h"]) {
     const e = touche(active(c), k, { ctrlKey: true });
     expect(e.defaultPrevented).toBe(true);
   }

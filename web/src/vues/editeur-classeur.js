@@ -48,6 +48,7 @@ export function zoneClasseur({ nom, texte, surTexte }) {
     // La feuille active suit son nom ; si elle a disparu, la première s'affiche, cellule A1 active.
     const feuille = modele?.getWorksheetsProperties()[etat.feuille]?.name;
     if (racine && z.contains(document.activeElement)) focusDemande = true;
+    racine?.detruire?.();
     racine = null;
     modele = null;
     if (courantTexte === "") return poser(classeur({ nom, modele: null }));
@@ -85,6 +86,7 @@ export function zoneClasseur({ nom, texte, surTexte }) {
   construire();
   z.detruire = () => {
     generation++;
+    racine?.detruire?.();
     fermerPopovers(z);
   };
   // L'onglet n'est plus affiché : ses popovers (ils sont dans la page, hors de la zone) se ferment.

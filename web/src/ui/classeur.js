@@ -40,6 +40,9 @@ export function classeur({ nom, modele, etat = {}, surChangement }) {
       g.focaliser();
     },
   });
+  const annonce = document.createElement("div"); // zone d'annonce, jamais focalisée (REQ-268)
+  annonce.className = "ya-sr";
+  annonce.setAttribute("role", "status");
   const apresChangement = () => {
     onglets.synchroniser();
     surChangement?.();
@@ -52,6 +55,10 @@ export function classeur({ nom, modele, etat = {}, surChangement }) {
     surHistorique: apresChangement,
     surEtat: afficher,
     surFrappe: (texte) => barre.afficherContenu(texte),
+    surAnnonce: (texte) => {
+      annonce.textContent = "";
+      annonce.textContent = texte;
+    },
     surFeuille: (pas) => {
       onglets.activer(etat.feuille + pas);
       g.focaliser();
@@ -66,12 +73,13 @@ export function classeur({ nom, modele, etat = {}, surChangement }) {
   const onglets = feuilles({ modele, etat, aller: (indice) => racine.choisirFeuille(indice), modifie, focaliserGrille: () => g.focaliser() });
   menusLignesColonnes({ zone: g, modele, etat, modifie });
   outils = barreCellules({ modele, etat, grille: g, surChangement: modifie });
-  racine.append(outils, barre, g, onglets.element);
+  racine.append(outils, barre, g, annonce, onglets.element);
   afficher();
   racine.rafraichir = () => {
     g.rafraichir();
     afficher();
   };
+  racine.detruire = g.detruire;
   racine.focaliser = () => g.focaliser();
   racine.validerSaisie = () => g.validerSaisie();
   racine.choisirFeuille = (indice) => {

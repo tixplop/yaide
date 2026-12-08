@@ -1,5 +1,6 @@
 // C-021 « Feuilles » (REQ-262, REQ-263) : les onglets des feuilles d'un classeur (C-005 `feuilles`), leur menu, leur renommage et la confirmation d'une suppression.
 import { bouton } from "./bouton.js";
+import { effacerContourDe } from "./classeur-copie.js";
 import { noterPas } from "./classeur-historique.js";
 import { dialogue } from "./dialogue.js";
 import { menu } from "./menu.js";
@@ -121,6 +122,7 @@ export function feuilles({ modele, etat, aller, modifie, focaliserGrille }) {
     annuler.addEventListener("click", annulation);
     supprimer.addEventListener("click", () => {
       dlg.fermer({ rendreFocus: false });
+      effacerContourDe(modele, modele.getWorksheetsProperties()[indice].sheet_id);
       modele.deleteSheet(indice);
       noterPas(modele);
       // La feuille d'avant devient active, la suivante pour la première.

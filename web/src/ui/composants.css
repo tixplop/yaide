@@ -1470,6 +1470,8 @@ h3.ya-kanban-tete { display: block; padding: 3px 0; text-align: center; }
 .ya-classeur-plage { box-shadow: inset 0 0 0 100vmax var(--accent-soft); }
 .ya-classeur-diagonale { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
 .ya-classeur-contour-plage { position: absolute; box-sizing: border-box; border: 2px solid var(--accent-fg); pointer-events: none; z-index: 1; }
+.ya-classeur-contour-copie { position: absolute; box-sizing: border-box; pointer-events: none; z-index: 1; background: repeating-linear-gradient(90deg, var(--classeur-encre) 0 4px, var(--classeur-papier) 4px 8px) top / 100% 2px no-repeat, repeating-linear-gradient(90deg, var(--classeur-encre) 0 4px, var(--classeur-papier) 4px 8px) bottom / 100% 2px no-repeat, repeating-linear-gradient(180deg, var(--classeur-encre) 0 4px, var(--classeur-papier) 4px 8px) left / 2px 100% no-repeat, repeating-linear-gradient(180deg, var(--classeur-encre) 0 4px, var(--classeur-papier) 4px 8px) right / 2px 100% no-repeat; }
+@media (forced-colors: active) { .ya-classeur-contour-copie { background: none; outline: 2px dashed CanvasText; outline-offset: -2px; } }
 .ya-classeur-entete-choisi { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-100); color: var(--ink); font-weight: 600; }
 .ya-classeur-entete-colonne.ya-classeur-entete-choisi { border-bottom: 2px solid var(--accent-fg); }
 .ya-classeur-entete-ligne.ya-classeur-entete-choisi { border-right: 2px solid var(--accent-fg); }
