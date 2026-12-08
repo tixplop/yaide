@@ -289,3 +289,138 @@ test("REQ267_AC1_AC4_AC6_AC7_parcours_P231_nouveau_classeur_cree_ouvert_sur_A1_p
   expect(dansOds(fichier, "mimetype")).toBe("application/vnd.oasis.opendocument.spreadsheet");
   expect(dansOds(fichier, "content.xml")).toContain("<text:p>Bonjour</text:p>");
 });
+
+// P-233 et P-234 : copier et coller de cellules avec les vrais Ctrl+C et Ctrl+V, en Yaide et avec un autre programme.
+test("REQ268_AC1_AC6_AC7_parcours_P233_et_REQ268_AC3_AC4_AC8_parcours_P234_copier_coller", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const dossier = depotClasseurs();
+  yaide = await lancerYaide({ dossier });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await ligne(page, "docs").click();
+  await ligne(page, "calc.xlsx").click();
+  await expect(cellule(page, 2, 4)).toHaveText("5");
+  const annonce = page.locator('[role="status"]').filter({ hasText: /copiée|Collé/ });
+  const contour = page.locator(".ya-classeur-contour-copie");
+  const formule = page.getByRole("textbox", { name: "Contenu de la cellule" });
+  const lirePresse = () => page.evaluate(() => navigator.clipboard.readText());
+  const plage = async (c1, l1, c2, l2) => {
+    await cellule(page, c1, l1).click();
+    for (let i = c1; i < c2; i++) await page.keyboard.press("Shift+ArrowRight");
+    for (let i = l1; i < l2; i++) await page.keyboard.press("Shift+ArrowDown");
+  };
+
+  await test.step("REQ268_AC6_AC7_copie_A2_B3_contour_en_tirets_et_annonce", async () => {
+    await plage(1, 2, 2, 3);
+    await expect(page.getByLabel("Cellule active")).toHaveText("A2:B3");
+    await expect(contour).toHaveCount(0);
+    await page.keyboard.press("Control+c");
+    await expect(annonce).toHaveText("A2:B3 copiée.");
+    await expect(contour).toHaveCount(1);
+    // Les tirets : un dégradé répété noir et blanc posé sur A2:B3.
+    await expect(contour).toHaveCSS("background-image", /repeating-linear-gradient\(90deg, rgb\(0, 0, 0\) 0px, rgb\(0, 0, 0\) 4px, rgb\(255, 255, 255\) 4px, rgb\(255, 255, 255\) 8px\)/);
+    const [c, a2, b3] = await Promise.all([contour, cellule(page, 1, 2), cellule(page, 2, 3)].map((l) => l.boundingBox()));
+    expect(Math.abs(c.x - a2.x)).toBeLessThan(2);
+    expect(Math.abs(c.y - a2.y)).toBeLessThan(2);
+    expect(Math.abs(c.x + c.width - (b3.x + b3.width))).toBeLessThan(2);
+    expect(Math.abs(c.y + c.height - (b3.y + b3.height))).toBeLessThan(2);
+  });
+  await test.step("REQ268_AC7_collage_en_E2_plage_choisie_annonce_et_contour_gardé", async () => {
+    await cellule(page, 5, 2).click();
+    await page.keyboard.press("Control+v");
+    await expect(annonce).toHaveText("Collé en E2:F3.");
+    await expect(page.getByLabel("Cellule active")).toHaveText("E2:F3");
+    for (const [c, l, t] of [[5, 2, "Pomme"], [6, 2, "2"], [5, 3, "Poire"], [6, 3, "3"]]) {
+      await expect(cellule(page, c, l)).toHaveText(t);
+      await expect(cellule(page, c, l)).toHaveAttribute("aria-selected", "true");
+    }
+    await expect(cellule(page, 5, 2)).toBeFocused();
+    await expect(contour).toHaveCount(1);
+  });
+  await test.step("REQ268_AC1_B4_vers_C4_formule_décalée_et_annulation", async () => {
+    await cellule(page, 2, 4).click();
+    await page.keyboard.press("Control+c");
+    await expect(annonce).toHaveText("B4 copiée.");
+    await cellule(page, 3, 4).click();
+    await page.keyboard.press("Control+v");
+    await expect(annonce).toHaveText("Collé en C4.");
+    await expect(formule).toHaveValue("=SUM(C2:C3)");
+    await expect(cellule(page, 3, 4)).toHaveText("0");
+    await page.keyboard.press("Control+z");
+    await expect(cellule(page, 3, 4)).toHaveText("");
+    await page.keyboard.press("Control+y");
+    await expect(formule).toHaveValue("=SUM(C2:C3)");
+  });
+  await test.step("REQ268_AC6_AC7_contour_gardé_après_changement_de_feuille_puis_effacé", async () => {
+    await plage(1, 2, 2, 3);
+    await page.keyboard.press("Control+c");
+    await expect(contour).toHaveCount(1);
+    await page.getByRole("tab", { name: "Notes", exact: true }).click();
+    await expect(page.getByRole("grid", { name: "Feuille Notes de calc.xlsx" })).toBeVisible();
+    await expect(contour).toHaveCount(0);
+    await page.getByRole("tab", { name: "Stats", exact: true }).click();
+    await expect(contour).toHaveCount(1);
+    await cellule(page, 1, 2).click();
+    await page.keyboard.press("Escape");
+    await expect(contour).toHaveCount(0);
+    // Échap a retiré le contour, pas la copie : Ctrl+V la colle encore.
+    await cellule(page, 8, 1).click();
+    await page.keyboard.press("Control+v");
+    await expect(cellule(page, 8, 1)).toHaveText("Pomme");
+    // Une saisie validée efface le contour d'une nouvelle copie.
+    await plage(1, 2, 2, 3);
+    await page.keyboard.press("Control+c");
+    await expect(contour).toHaveCount(1);
+    await cellule(page, 8, 6).click();
+    await page.keyboard.type("7");
+    await page.keyboard.press("Enter");
+    await expect(cellule(page, 8, 6)).toHaveText("7");
+    await expect(contour).toHaveCount(0);
+  });
+  await test.step("REQ268_AC3_presse_papiers_du_système_après_Ctrl_C", async () => {
+    await plage(1, 2, 2, 4);
+    await page.keyboard.press("Control+c");
+    await expect(annonce).toHaveText("A2:B4 copiée.");
+    expect((await lirePresse()).replace(/\r\n/g, "\n").replace(/\n$/, "")).toBe("Pomme\t2\nPoire\t3\n\t5");
+  });
+  await test.step("REQ268_AC4_texte_d_un_autre_programme_collé_en_cellules_puis_annulé", async () => {
+    await page.evaluate(() => navigator.clipboard.writeText("Nom\tPrix\r\nThé\t3.5\r\nCafé\t=I10*2\r\n"));
+    await cellule(page, 8, 9).click(); // H9
+    await page.keyboard.press("Control+v");
+    await expect(annonce).toHaveText("Collé en H9:I11.");
+    await expect(cellule(page, 8, 9)).toHaveText("Nom");
+    await expect(cellule(page, 9, 9)).toHaveText("Prix");
+    await expect(cellule(page, 8, 10)).toHaveText("Thé");
+    await expect(cellule(page, 9, 10)).toHaveText("3.5");
+    await expect(cellule(page, 9, 10)).toHaveCSS("text-align", "right");
+    await cellule(page, 9, 11).click();
+    await expect(formule).toHaveValue("=I10*2");
+    await expect(cellule(page, 9, 11)).toHaveText("7");
+    await page.keyboard.press("Control+z");
+    for (const [c, l] of [[8, 9], [9, 9], [8, 10], [9, 10], [8, 11], [9, 11]]) await expect(cellule(page, c, l)).toHaveText("");
+  });
+  await test.step("REQ268_AC8_une_image_dans_le_presse_papiers_ne_change_rien", async () => {
+    await page.evaluate(async () => {
+      const toile = document.createElement("canvas");
+      toile.width = toile.height = 4;
+      const png = await new Promise((r) => toile.toBlob(r, "image/png"));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    });
+    await cellule(page, 8, 12).click();
+    await expect(cellule(page, 8, 12)).toHaveText("");
+    const avant = await annonce.textContent();
+    await page.keyboard.press("Control+v");
+    await expect(cellule(page, 8, 12)).toHaveText("");
+    await expect(annonce).toHaveText(avant);
+    // Aucun pas d'annulation de plus : Ctrl+Z défait la saisie de H6 « 7 » (le pas d'avant), pas un collage.
+    await page.keyboard.press("Control+z");
+    await expect(cellule(page, 8, 6)).toHaveText("");
+  });
+  await test.step("REQ268_AC8_contour_sous_forced_colors_en_tirets_de_2_px", async () => {
+    await plage(1, 2, 2, 3);
+    await page.keyboard.press("Control+c");
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(contour).toHaveCSS("outline-style", "dashed");
+    await expect(contour).toHaveCSS("outline-width", "2px");
+  });
+});

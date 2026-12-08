@@ -150,3 +150,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-644 : Un kanban s'insère dans un markdown avec son nom entre doubles crochets, et s'exporte en PDF et en HTML.
 - T-657 : Les classeurs Excel et OpenOffice s'ouvrent et se modifient dans Yaide, avec formules et styles, et s'insèrent dans un markdown.
 - T-659 : Créez un classeur OpenOffice depuis le menu « Nouveau… » de l'arborescence, avec « Nouveau classeur ».
+- T-662 : Copiez et collez des cellules d'un classeur avec Ctrl+C et Ctrl+V, formules ajustées, entre classeurs et avec les autres tableurs.
