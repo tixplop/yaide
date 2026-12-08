@@ -1449,6 +1449,10 @@ h3.ya-kanban-tete { display: block; padding: 3px 0; text-align: center; }
 .ya-lecture .dialogue-actions { flex: none; padding: var(--space-2) var(--space-4) var(--space-4); }
 
 /* C-021 : grille d'un classeur (REQ-262, REQ-263), toujours en thème clair : papier blanc, couleurs du fichier. */
+.ya-classeur-zone { box-sizing: border-box; flex: 1; height: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ya-classeur-zone[hidden] { display: none; }
+.ya-classeur-zone > .ya-classeur { flex: 1; }
+.ya-classeur-zone > .indication { flex: 1; }
 .ya-classeur { box-sizing: border-box; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; background: var(--bg-200); color: var(--ink); font-family: var(--font-sans); }
 .ya-classeur > .indication { flex: 1; }
 .ya-classeur-grille { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--bg-100); color: var(--ink); font: var(--texte-petit) var(--font-sans); cursor: cell; }

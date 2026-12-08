@@ -8,6 +8,11 @@ import { NUANCIER } from "./palettes.js";
 const MESSAGE_CODE = "Code invalide : # puis six chiffres ou lettres de A à F.";
 const ouverts = []; // les popovers ouverts : un seul à la fois, sauf celui qu'un autre ouvre depuis son propre contenu
 
+/** Ferme les popovers ouverts depuis `zone` (l'onglet du classeur se ferme ou n'est plus affiché), sans rendre le focus. */
+export function fermerPopovers(zone) {
+  for (const o of [...ouverts]) if (zone.contains(o.ancre)) o.fermer(false);
+}
+
 /** Le popover ouvert depuis `ancre`, s'il y en a un. */
 export const popoverOuvert = (ancre) => ouverts.find((p) => p.ancre === ancre);
 

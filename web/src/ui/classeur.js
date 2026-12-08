@@ -10,7 +10,7 @@ import { indication } from "./indication.js";
  * `classeur({ nom, modele, elementsNonAffiches, etat, surChangement })` → `<div class="ya-classeur">`.
  * `modele` : le `Model` du moteur, `null` si le fichier ne se lit pas ; `etat` : voir `grille` (`{ feuille, active, plage, defilement }`, propre à l'onglet).
  * `surChangement()` est appelée après chaque saisie validée, effacement, annulation, feuille, ligne ou colonne. `rafraichir()` redessine après un changement du modèle ;
- * `choisirFeuille(indice)` change de feuille en gardant la cellule active, la plage et le défilement de chacune. `elementsNonAffiches` servira avec les messages.
+ * `focaliser()` met le focus sur la cellule active, `validerSaisie()` valide une saisie en cours ; `choisirFeuille(indice)` change de feuille en gardant la cellule active, la plage et le défilement de chacune. `elementsNonAffiches` servira avec les messages.
  */
 export function classeur({ nom, modele, etat = {}, surChangement }) {
   if (!nom) throw new Error("classeur : nom requis");
@@ -72,6 +72,8 @@ export function classeur({ nom, modele, etat = {}, surChangement }) {
     g.rafraichir();
     afficher();
   };
+  racine.focaliser = () => g.focaliser();
+  racine.validerSaisie = () => g.validerSaisie();
   racine.choisirFeuille = (indice) => {
     parFeuille.set(idCourant, { active: etat.active, plage: etat.plage, defilement: etat.defilement });
     idCourant = idDe(indice);

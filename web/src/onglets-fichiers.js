@@ -15,6 +15,9 @@ export const estWhiteboard = (chemin) => /\.jdiag$/i.test(chemin);
 /** Vrai si `chemin` est un kanban (REQ-210), par son extension `.jkbn`, sans tenir compte de la casse. */
 export const estKanban = (chemin) => /\.jkbn$/i.test(chemin);
 
+/** Vrai si `chemin` est un classeur (REQ-262), par son extension `.xlsx` ou `.ods`, sans tenir compte de la casse. `.xls`, `.xlsb` et `.xlsm` ne sont pas pris en charge. */
+export const estClasseur = (chemin) => /\.(xlsx|ods)$/i.test(chemin);
+
 /** Chemin du fichier d'un workflow (REQ-191), qui sert d'identifiant à son onglet ; il ne se lit ni ne s'écrit par la route des fichiers. */
 export const cheminWorkflow = (fichier) => `.yaide/workflows/${fichier}.json`;
 

@@ -1,9 +1,9 @@
-import { adresseApercu, arreterWorkflow, ouvrirClaude as relancerClaude, depublierWorkflow, ecrireFichier, ecrireWorkflow, executionWorkflow, fermerShell, jetonApercu, lireFichier, lireWorkflow, listerAgents, listerChemins, oublierJetonApercu, listeShells, publierWorkflow, versionsFichiers } from "../api.js";
+import { adresseApercu, arreterWorkflow, ouvrirClaude as relancerClaude, depublierWorkflow, ecrireFichier, ecrireWorkflow, executionWorkflow, fermerShell, jetonApercu, ecrireClasseurTexte, lireClasseurTexte, lireFichier, lireWorkflow, listerAgents, listerChemins, oublierJetonApercu, listeShells, publierWorkflow, versionsFichiers } from "../api.js";
 import { decider, texteAttente } from "../brouillons.js";
 import { decisionDisque } from "../disque.js";
 import { formatable, formater as formaterTexte } from "../formatage.js";
 import { couper, feuilles, poserADroite, poserPart, retirerGroupe } from "../disposition.js";
-import { apresFermeture, cheminWorkflow, estImage, estKanban, estSous, estWhiteboard, garder, libelles, nomDe, plusPetitNumeroLibre, retrouver, suivreRenommage } from "../onglets-fichiers.js";
+import { apresFermeture, cheminWorkflow, estClasseur, estImage, estKanban, estSous, estWhiteboard, garder, libelles, nomDe, plusPetitNumeroLibre, retrouver, suivreRenommage } from "../onglets-fichiers.js";
 import { bouton } from "../ui/bouton.js";
 import { dialogue } from "../ui/dialogue.js";
 import { indication } from "../ui/indication.js";
@@ -37,6 +37,7 @@ import { vueClaude } from "./claude.js";
 import { vueOpencode } from "./opencode.js";
 import { renommerOnglet } from "./renommer-onglet.js";
 import { ouvrirCarte } from "./carte-kanban.js";
+import { messageElements, zoneClasseur } from "./editeur-classeur.js";
 import { estMarkdown } from "../export-commun.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
@@ -384,7 +385,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       return surActif({});
     }
     const grille = o !== diff && o.zone?.grilleAffichee?.();
-    const etat = o.image || o.whiteboard || o.kanban || grille ? undefined : (o === diff ? diff.el : o.zone).vue?.state;
+    const etat = o.image || o.whiteboard || o.kanban || o.classeur || grille ? undefined : (o === diff ? diff.el : o.zone).vue?.state;
     let position;
     if (etat) {
       const tete = etat.selection.main.head;
@@ -392,7 +393,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       position = `Ln ${l.number}, Col ${tete - l.from + 1}`;
     }
     surCourant(o === diff ? null : o.chemin);
-    surActif({ position, langage: o === diff || o.image || o.whiteboard || o.kanban || grille ? undefined : nomLangage(nomDe(o.chemin)) });
+    surActif({ position, langage: o === diff || o.image || o.whiteboard || o.kanban || o.classeur || grille ? undefined : nomLangage(nomDe(o.chemin)) });
   }
 
   // Seuls M, A et U colorent un onglet.
@@ -502,7 +503,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const gardee = commandeFocus?.match(/^(Router les liens|Réorganiser les boîtes)/) ? ongl.querySelector(`.onglets-droite button[aria-label="${commandeFocus}"]`) : null;
     if (gardee) gardee.focus();
     else if (avaitLeFocus) ongl.querySelector("[role=tab][aria-selected=true]")?.focus();
-    const enfants = [o.alerteCsv, o.avis, o.erreurWf].filter(Boolean);
+    const enfants = [o.alerteCsv, o.elements, o.avis, o.erreurWf].filter(Boolean);
     const presents = [...g.questionOnglet.childNodes];
     if (enfants.length !== presents.length || enfants.some((e, i) => e !== presents[i])) g.questionOnglet.replaceChildren(...enfants);
     return o;
@@ -522,6 +523,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
         const z = x === diff ? diff.el : x.zone;
         if (z.parentNode !== g.code) g.code.append(z);
         z.hidden = x !== rendus.get(g);
+        if (z.hidden) z.masquer?.();
       }
     }
     for (const g of groupes.values()) {
@@ -613,7 +615,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     return o.dessins?.get(chemin) ?? null;
   };
 
-  function creer({ chemin, contenu, version, texte, apercu = false, hybride = false }) {
+  function creer({ chemin, contenu, version, texte, elements = false, apercu = false, hybride = false }) {
     const o = { chemin, groupe: courant, disque: contenu, version, apercu, hybride, modifie: false };
     const surChangement = (t) => {
       const m = t !== o.disque;
@@ -629,7 +631,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       o.alerteTexte = o.alerteCsv.querySelector(".message-texte");
       o.alerteTexte.textContent = "";
     }
-    o.zone = estKanban(chemin) ? zoneKanban(o, texte ?? contenu, surChangement) : estWhiteboard(chemin) ? zoneWhiteboard(o, texte ?? contenu, surChangement) : zoneCode({
+    o.zone = estClasseur(chemin) ? zoneClasseurOnglet(o, texte ?? contenu, elements, surChangement) : estKanban(chemin) ? zoneKanban(o, texte ?? contenu, surChangement) : estWhiteboard(chemin) ? zoneWhiteboard(o, texte ?? contenu, surChangement) : zoneCode({
       contenu: texte ?? contenu,
       langage: langagePourFichier(nomDe(chemin)) ?? undefined,
       nom: nomDe(chemin),
@@ -677,6 +679,19 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     o.modifie = o.zone.contenu() !== contenu;
     liste.push(o);
     return o;
+  }
+
+  /** La zone d'un onglet de classeur (REQ-262) : C-021 à la place de la zone de code, avec le même texte courant (les octets en base64). */
+  function zoneClasseurOnglet(o, texteInitial, elements, surTexte) {
+    o.classeur = true;
+    majElements(o, elements);
+    return zoneClasseur({ nom: nomDe(o.chemin), texte: texteInitial, surTexte });
+  }
+
+  /** Le message des éléments non affichés (REQ-262) : posé avec les messages de l'onglet, retiré quand il n'a plus lieu d'être. */
+  function majElements(o, oui) {
+    if (oui && !o.elements) o.elements = messageElements();
+    else if (!oui && o.elements) o.elements = null;
   }
 
   /**
@@ -1268,9 +1283,22 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     suiteOuverture({ chemin, geste, sansFocus });
   }
 
-  /** `geste` : valeur rendue par `lecture(true)`. Sans valeur, l'ouverture est elle-même un geste. Une image ne se lit pas : `contenu` est absent, la suite est asynchrone. */
+  /** Un classeur ne se lit pas comme un texte : il se lit par sa route (REQ-262) ; un refus est dit, comme pour un texte. */
+  async function ouvrirClasseurFichier(chemin, geste, sansFocus) {
+    const lecture = await lireClasseurTexte(chemin);
+    if (detruit) return;
+    if (lecture.contenu === undefined) {
+      dire({ texte: texteRefusLecture(lecture, nomDe(chemin)), variante: "alerte", fermable: true });
+      return;
+    }
+    if (!trouver(chemin)) creer({ chemin, contenu: lecture.contenu, version: lecture.version, elements: lecture.elements });
+    suiteOuverture({ chemin, geste, sansFocus });
+  }
+
+  /** `geste` : valeur rendue par `lecture(true)`. Sans valeur, l'ouverture est elle-même un geste. Une image ou un classeur ne se lit pas ici : `contenu` est absent, la suite est asynchrone. */
   function ouvrir({ chemin, contenu, version, ligne, colonne, geste = ++dernierGeste, nouveau = false, sansFocus = false }) {
     if (estImage(chemin) && !trouver(chemin)) return ouvrirImage(chemin, geste, sansFocus);
+    if (estClasseur(chemin) && !trouver(chemin)) return ouvrirClasseurFichier(chemin, geste, sansFocus);
     if (!trouver(chemin)) creer({ chemin, contenu, version, hybride: avecHybride(chemin) && !estHtml(chemin), apercu: /\.(html?|svg|mmd)$/i.test(chemin) });
     suiteOuverture({ chemin, ligne, colonne, geste, nouveau, sansFocus });
   }
@@ -1285,10 +1313,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     }
     activer(chemin);
     afficher();
-    if (Number.isInteger(ligne) && !trouver(chemin).image && !trouver(chemin).whiteboard && !trouver(chemin).kanban) trouver(chemin).zone.aller(ligne, colonne);
+    if (Number.isInteger(ligne) && !trouver(chemin).image && !trouver(chemin).whiteboard && !trouver(chemin).kanban && !trouver(chemin).classeur) trouver(chemin).zone.aller(ligne, colonne);
     // Un menu ouvert hors de l'éditeur (arborescence) garde le focus : la lecture tardive ne le reprend pas.
     const menu = document.activeElement?.closest?.("[role=menu]");
-    if (!sansFocus && (!menu || code.contains(menu))) {
+    if ((!sansFocus || trouver(chemin).classeur) && (!menu || code.contains(menu))) { // un classeur ouvert par l'arborescence a le focus sur sa cellule active (AC-262-7)
       const o = trouver(chemin);
       // « Nouveau kanban » (REQ-209) : le focus va sur « Ajouter une colonne ».
       const ajout = nouveau && o.kanban ? o.zone.querySelector('[data-cle="ajouter-colonne"]') : null;
@@ -1326,7 +1354,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
         renommerImage(o);
         continue;
       }
-      if (o.whiteboard || o.kanban) {
+      if (o.whiteboard || o.kanban || o.classeur) {
         o.zone.definirNom(nomDe(nouveau));
         continue;
       }
@@ -1430,7 +1458,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (chemin === undefined) return `${ecrit} est un dossier. Yaide ne l'ouvre pas.`;
     const ouvert = trouver(chemin);
     let lecture = {};
-    if (!ouvert && !estImage(chemin)) {
+    if (!ouvert && !estImage(chemin) && !estClasseur(chemin)) {
       lecture = await lireFichier(chemin);
       if (lecture.coupure || lecture.cause) return texteRefusLecture(lecture, ecrit);
     }
@@ -1458,13 +1486,13 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (chemin === undefined) return refuser(`${ecrit} est un dossier. Yaide ne l'ouvre pas.`);
     const ouvert = trouver(chemin);
     let lecture = {};
-    if (!ouvert && !estImage(chemin)) {
+    if (!ouvert && !estImage(chemin) && !estClasseur(chemin)) {
       lecture = await lireFichier(chemin);
       if (lecture.coupure) return refuser(TEXTE_COUPURE);
       if (lecture.cause) return refuser(texteRefusLecture(lecture, ecrit));
     }
     if (!liste.includes(o)) return; // l'onglet a été fermé pendant la lecture
-    if (deDocument && !estImage(chemin)) ligne = ref.ancre ? (ligneDuTitre(ouvert && estTexte(ouvert) ? ouvert.zone.contenu() : lecture.contenu, ref.ancre) ?? 1) : (ref.ligne ?? 1);
+    if (deDocument && !estImage(chemin) && !estClasseur(chemin)) ligne = ref.ancre ? (ligneDuTitre(ouvert && estTexte(ouvert) ? ouvert.zone.contenu() : lecture.contenu, ref.ancre) ?? 1) : (ref.ligne ?? 1);
     passerA(o.groupe);
     await ouvrir({ chemin, contenu: lecture.contenu, version: lecture.version, ligne });
   }
@@ -1696,8 +1724,11 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
 
   // ---- Sauvegarde et fermeture ----
 
+  /** Lit le fichier `chemin` : le texte d'un fichier, ou les octets en base64 d'un classeur (REQ-262). */
+  const lire = (chemin) => (estClasseur(chemin) ? lireClasseurTexte(chemin) : lireFichier(chemin));
+
   async function ecrire(o, texte) {
-    o.ecriture = ecrireFichier(o.chemin, texte, o.version);
+    o.ecriture = (o.classeur ? ecrireClasseurTexte : ecrireFichier)(o.chemin, texte, o.version);
     const r = await o.ecriture;
     // La version de base change avant la fin de l'écriture : une sauvegarde qui attendait part avec la bonne.
     if (!r.cause && !r.coupure) changerBase(o, texte, r.version);
@@ -1714,12 +1745,12 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     // Une écriture en cours finit d'abord : la suivante part avec la version qu'elle rend.
     while (o.ecriture) await o.ecriture;
     if (o.question) return SANS_SUITE;
-    if ((o.whiteboard || o.kanban) && o.zone.illisible()) return SANS_SUITE; // Yaide n'écrit jamais dans un whiteboard ou un kanban illisible
+    if ((o.whiteboard || o.kanban || o.classeur) && o.zone.illisible()) return SANS_SUITE; // Yaide n'écrit jamais dans un whiteboard, un kanban ou un classeur illisible
     const texte = o.whiteboard ? o.zone.pourEcriture() : o.zone.contenu();
     let r = await ecrire(o, texte);
     if (r.cause === "conflit" && !detruit) {
       // Le disque a changé depuis la version de base : jamais d'écrasement sans question.
-      const lecture = await lireFichier(o.chemin);
+      const lecture = await lire(o.chemin);
       if (detruit) return "";
       if (lecture.coupure) return TEXTE_COUPURE;
       const d = decisionDisque(o, lecture);
@@ -1767,12 +1798,13 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (o.question) {
       o.question.version = lecture.version;
       o.question.contenu = lecture.contenu;
+      o.question.elements = lecture.elements;
       return;
     }
     o.supprime = false;
     const garderMa = bouton({ libelle: "Garder ma version", variante: "secondaire" });
     const prendre = bouton({ libelle: "Prendre celle du disque", variante: "secondaire" });
-    const q = { version: lecture.version, contenu: lecture.contenu, garder: garderMa };
+    const q = { version: lecture.version, contenu: lecture.contenu, elements: lecture.elements, garder: garderMa };
     o.question = q;
     o.avis = message({ texte: `${nomDe(o.chemin)} a changé sur le disque. Quelle version garder ?`, variante: "alerte", actions: [garderMa, prendre] });
     garderMa.addEventListener("click", () => {
@@ -1786,6 +1818,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     prendre.addEventListener("click", () => {
       changerBase(o, q.contenu, q.version);
       effacerAvis(o);
+      if (o.classeur) majElements(o, q.elements);
       o.zone.remplacer(q.contenu);
       o.modifie = false;
       afficher();
@@ -1808,6 +1841,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     } else if (decision === "recharger") {
       changerBase(o, lecture.contenu, lecture.version);
       effacerAvis(o);
+      if (o.classeur) majElements(o, lecture.elements);
       o.zone.remplacer(lecture.contenu);
       o.modifie = false;
     } else if (decision === "demander") {
@@ -1868,7 +1902,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
           afficher();
         }
         if (v === o.version || v === o.question?.version) continue;
-        const lecture = await lireFichier(o.chemin);
+        const lecture = await lire(o.chemin);
         if (detruit || !inchange(o)) continue;
         appliquer(o, lecture, deciderDisque(o, lecture));
       }
@@ -1928,13 +1962,13 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   // REQ-118 : le formatage ne s'applique qu'à un fichier de l'éditeur dont le type sait se formater.
   const langageFormatable = () => {
     const o = trouver(actif);
-    if (!o || !estTexte(o) || o.whiteboard || o.kanban) return null;
+    if (!o || !estTexte(o) || o.whiteboard || o.kanban || o.classeur) return null;
     const langage = langagePourFichier(nomDe(o.chemin));
     return formatable(langage) ? langage : null;
   };
   const ongletExportable = () => {
     const o = trouver(actif);
-    return o && estTexte(o) && !o.whiteboard && !o.kanban ? o : null;
+    return o && estTexte(o) && !o.whiteboard && !o.kanban && !o.classeur ? o : null;
   };
   const ongletMarkdown = () => {
     const o = ongletExportable();
@@ -2307,7 +2341,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   /** Lit le fichier d'un onglet gardé ; tant que le serveur ne répond pas, on réessaie : rien n'est effacé. */
   async function lireGarde(g) {
     for (;;) {
-      const lecture = await lireFichier(g.chemin);
+      const lecture = await lire(g.chemin);
       if (detruit || decider(g, lecture) !== "reessayer") return lecture;
       await attendre(1500);
     }
@@ -2402,7 +2436,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       if (decision === "creer") {
         // Un brouillon garde sa version de base : si le disque a changé pendant l'absence, la question est posée.
         const brouillon = typeof g.texte === "string" && typeof g.base === "string" && typeof g.version === "string" && g.texte !== r.contenu;
-        o = creer({ chemin: g.chemin, contenu: brouillon ? g.base : r.contenu, version: brouillon ? g.version : r.version, texte: g.texte, apercu, hybride });
+        o = creer({ chemin: g.chemin, contenu: brouillon ? g.base : r.contenu, version: brouillon ? g.version : r.version, texte: g.texte, elements: r.elements, apercu, hybride });
       } else if (decision === "recreer") o = creer({ chemin: g.chemin, contenu: "", texte: g.texte, apercu, hybride });
       if (o) aVerifier.push([o, r]);
       if (o && g.attente) attente.add(o);

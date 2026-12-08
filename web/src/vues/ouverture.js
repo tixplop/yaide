@@ -1,7 +1,7 @@
 import { nomDeSorte } from "../lsp.js";
 import { correspond } from "../raccourcis.js";
 import { listerChemins, lireFichier } from "../api.js";
-import { estImage } from "../onglets-fichiers.js";
+import { estClasseur, estImage } from "../onglets-fichiers.js";
 import { champ } from "../ui/champ.js";
 import { commandesCode } from "./menu-code.js";
 import { dialogue } from "../ui/dialogue.js";
@@ -185,7 +185,7 @@ export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}
     async function ouvrirFichier(chemin) {
       const nom = nomDe(chemin);
       const geste = surLecture(true);
-      if (estImage(chemin)) {
+      if (estImage(chemin) || estClasseur(chemin)) {
         if (dlg) fermer(false);
         await surOuvrir({ chemin, geste });
         return surLecture(false);

@@ -35,3 +35,12 @@ export async function lireClasseur(chemin) {
     version: r.headers.get("x-version"),
   };
 }
+
+/** Octets en base64, par morceaux (un grand tableau ne passe pas d'un coup à `String.fromCharCode`). */
+export function enBase64(octets) {
+  let binaire = "";
+  for (let i = 0; i < octets.length; i += 0x8000) binaire += String.fromCharCode(...octets.subarray(i, i + 0x8000));
+  return btoa(binaire);
+}
+
+export const depuisBase64 = (texte) => Uint8Array.from(atob(texte), (c) => c.charCodeAt(0));

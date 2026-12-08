@@ -1,3 +1,4 @@
+import { depuisBase64, enBase64 } from "./classeur-moteur.js";
 import { choisi } from "./worktree.js";
 
 async function appeler(chemin, options) {
@@ -125,6 +126,31 @@ export async function lireFichier(chemin) {
       return { coupure: true };
     }
   }
+  return erreurServeur(r);
+}
+
+/**
+ * Un classeur (REQ-262) pour l'éditeur : `{ contenu, version, elements }`, le contenu étant les octets `.xlsx` en base64 (le texte de l'onglet) ;
+ * `{ contenu: "", elements: false }` si le fichier ne se lit pas (422) ; sinon `{ cause, message }` ou `{ coupure: true }`.
+ */
+export async function lireClasseurTexte(chemin) {
+  const r = await appeler(`/api/classeur?chemin=${q(chemin)}`);
+  if (!r) return { coupure: true };
+  if (r.status === 422) return { contenu: "", elements: false };
+  if (!r.ok) return erreurServeur(r);
+  try {
+    return { contenu: enBase64(new Uint8Array(await r.arrayBuffer())), version: r.headers.get("x-version"), elements: r.headers.get("x-elements") === "1" };
+  } catch {
+    return { coupure: true };
+  }
+}
+
+/** Écrit un classeur (texte en base64) : `{ version }`, `{ cause, message }` ou `{ coupure: true }`. */
+export async function ecrireClasseurTexte(chemin, contenu, version) {
+  const v = version ? `&version=${q(version)}` : "";
+  const r = await appeler(`/api/classeur?chemin=${q(chemin)}${v}`, { method: "PUT", body: depuisBase64(contenu) });
+  if (!r) return { coupure: true };
+  if (r.ok) return r.json();
   return erreurServeur(r);
 }
 

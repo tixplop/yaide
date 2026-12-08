@@ -6,7 +6,7 @@ import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
 import { menu } from "../ui/menu.js";
 import { message } from "../ui/message.js";
-import { avecExtension, estImage } from "../onglets-fichiers.js";
+import { avecExtension, estClasseur, estImage } from "../onglets-fichiers.js";
 import { REFUS_LECTURE, lireElements } from "./explorateur.js";
 import { ecrireJdiag } from "../jdiag.js";
 import { ecrireJkbn } from "../jkbn.js";
@@ -370,7 +370,7 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
   async function ouvrirFichier(chemin, nouveau = false, sansFocus = false) {
     const nom = nomDe(chemin);
     const geste = surLecture(true);
-    if (estImage(chemin)) {
+    if (estImage(chemin) || estClasseur(chemin)) {
       await surOuvrir({ chemin, geste, sansFocus });
       return surLecture(false);
     }

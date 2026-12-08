@@ -429,6 +429,7 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
   zone.appliquer = appliquer;
   zone.activer = choisir;
   zone.focaliser = focaliser;
+  zone.validerSaisie = () => saisie && appliquer(saisie.input.value, 0, 0, false);
   zone.definirBrouillon = (texte) => {
     brouillon = texte;
     if (saisie && texte !== null) saisie.input.value = texte;
