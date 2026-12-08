@@ -1,4 +1,5 @@
 // C-021 : classeur `.xlsx` ou `.ods` dans un onglet (REQ-262 à REQ-264) : barre de formule et grille, d'après le `Model` du moteur (DEC-162).
+import { barreCellules } from "./classeur-barre.js";
 import { feuilles } from "./classeur-feuilles.js";
 import { barreFormule } from "./classeur-formule.js";
 import { grille, referenceChoix } from "./classeur-grille.js";
@@ -25,7 +26,11 @@ export function classeur({ nom, modele, etat = {}, surChangement }) {
   const parFeuille = new Map(); // par `sheet_id` : les feuilles ajoutées ou retirées ne décalent rien
   const idDe = (indice) => modele.getWorksheetsProperties()[indice].sheet_id;
   let idCourant = idDe(etat.feuille);
-  const afficher = () => barre.afficher(referenceChoix(etat), modele.getCellContent(etat.feuille, etat.active.ligne, etat.active.colonne));
+  let outils; // barre « Mise en forme des cellules », créée après la grille
+  const afficher = () => {
+    barre.afficher(referenceChoix(etat), modele.getCellContent(etat.feuille, etat.active.ligne, etat.active.colonne));
+    outils?.afficher();
+  };
   const barre = barreFormule({
     surBrouillon: (texte) => g.definirBrouillon(texte),
     surValider: (texte, dl, dc) => g.appliquer(texte, dl, dc),
@@ -60,7 +65,8 @@ export function classeur({ nom, modele, etat = {}, surChangement }) {
   };
   const onglets = feuilles({ modele, etat, aller: (indice) => racine.choisirFeuille(indice), modifie, focaliserGrille: () => g.focaliser() });
   menusLignesColonnes({ zone: g, modele, etat, modifie });
-  racine.append(barre, g, onglets.element);
+  outils = barreCellules({ modele, etat, grille: g, surChangement: modifie });
+  racine.append(outils, barre, g, onglets.element);
   afficher();
   racine.rafraichir = () => {
     g.rafraichir();
