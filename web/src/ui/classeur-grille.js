@@ -3,6 +3,7 @@ import { cellule, diagonalesSvg } from "./classeur-cellule.js";
 import { abonnerContour, copieContour, copieCourante, effacerContour, effacerContourDe, memoriserCopie } from "./classeur-copie.js";
 import { noterPas, pasHistorique } from "./classeur-historique.js";
 import { champSaisie } from "./classeur-saisie.js";
+import { decaler, glisser, separation, trait } from "./classeur-taille.js";
 
 const COLONNES = 16384;
 const LIGNES = 1048576;
@@ -86,6 +87,7 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
   let brouillon = null;
   let redessin = false;
   let glisse = false;
+  let taille = null; // glisser d'une séparation (REQ-269) : { axe, indice, base, courante }
   let geometrie = { entete: LARGEUR_ENTETE, decalage: 0 };
 
   function mesurer() {
@@ -120,7 +122,7 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
     const sheetId = modele.getWorksheetsProperties()[feuille].sheet_id;
     const copiee = copieContour();
     const contourCopie = copiee?.modele === modele && copiee.feuille === sheetId ? copiee.range : null;
-    const clef = [feuille, contourCopie, l0, l1, c0, c1, entete, Math.round(decalage), etat.active.ligne, etat.active.colonne, JSON.stringify(etat.plage ?? null), brouillon].join(",");
+    const clef = [feuille, contourCopie, l0, l1, c0, c1, entete, Math.round(decalage), taille?.courante, etat.active.ligne, etat.active.colonne, JSON.stringify(etat.plage ?? null), brouillon].join(",");
     if (clef === cle) return;
     cle = clef;
     geometrie = { entete, decalage };
@@ -144,6 +146,7 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
       const e = element("div", "ya-classeur-entete-colonne", "columnheader");
       e.setAttribute("aria-colindex", String(c + 1));
       e.textContent = nomColonne(c);
+      e.append(separation("colonne", c));
       if (plage ? c >= plage.colonne1 && c <= plage.colonne2 : c === etat.active.colonne) e.classList.add("ya-classeur-entete-choisi");
       e.style.left = `${entete + colonnes[c - 1]}px`;
       e.style.width = `${largeur}px`;
@@ -171,6 +174,9 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
       if (plage ? l >= plage.ligne1 && l <= plage.ligne2 : l === etat.active.ligne) numero.classList.add("ya-classeur-entete-choisi");
       numero.style.width = `${entete}px`;
       ligne.append(numero);
+      const bas = separation("ligne", l);
+      bas.style.width = `${entete}px`;
+      ligne.append(bas);
       for (const c of visibles) {
         if (couvertes.has(`${l},${c}`)) continue;
         const f = fusionDe.get(`${l},${c}`);
@@ -219,6 +225,10 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
       tirets.style.width = `${colonnes[c2c] - colonnes[c1c - 1]}px`;
       tirets.style.height = `${lignes[l2c] - lignes[l1c - 1]}px`;
       fond.append(tirets);
+    }
+    if (taille) {
+      const colonne = taille.axe === "colonne";
+      fond.append(colonne ? trait("colonne", entete + colonnes[taille.indice], zone.scrollTop, hauteurVue) : trait("ligne", HAUTEUR_ENTETE + lignes[taille.indice] + decalage, zone.scrollLeft, largeurVue));
     }
     redessin = true;
     if (saisie) placerSaisie(fond);
@@ -486,6 +496,43 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
   zone.addEventListener("mouseover", (e) => {
     const cible = celluleDe(e.target);
     if (glisse && cible && (cible.ligne !== (fin ?? etat.active).ligne || cible.colonne !== (fin ?? etat.active).colonne)) etendre(cible.ligne, cible.colonne);
+  });
+  // Glisser une séparation d'en-tête (REQ-269) : la taille n'est qu'affichée jusqu'au relâcher.
+  zone.addEventListener("pointerdown", (e) => {
+    const prise = e.target instanceof Element ? e.target.closest(".ya-classeur-separation") : null;
+    if (e.button !== 0 || !prise || taille) return;
+    e.preventDefault();
+    if (saisie) appliquer(saisie.input.value);
+    const axe = prise.dataset.axe;
+    const indice = Number(prise.dataset.indice);
+    const cumul = axe === "colonne" ? colonnes : lignes;
+    const base = cumul[indice] - cumul[indice - 1];
+    taille = { axe, indice, base, courante: base };
+    glisser({
+      zone,
+      debut: e,
+      axe,
+      base,
+      surMouvement: (t) => {
+        decaler(cumul, axe === "colonne" ? COLONNES : LIGNES, indice, t - taille.courante);
+        taille.courante = t;
+        cle = "";
+        dessiner();
+      },
+      surFin: (t, valide) => {
+        taille = null;
+        if (valide && t !== base) {
+          if (axe === "colonne") modele.setColumnsWidth(etat.feuille, indice, indice, t);
+          else modele.setRowsHeight(etat.feuille, indice, indice, t);
+          noterPas(modele);
+          surChangement?.();
+        }
+        mesurer();
+        cle = "";
+        dessiner();
+        focaliser();
+      },
+    });
   });
   zone.addEventListener("dblclick", (e) => {
     if (!celluleDe(e.target) || saisie) return;
