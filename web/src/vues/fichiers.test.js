@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
 import { vueEditeur } from "./editeur.js";
 import { vueFichiers } from "./fichiers.js";
+import { avecExtension } from "../onglets-fichiers.js";
 
 const tokens = readFileSync("web/src/ui/tokens.css", "utf8");
 for (const [, nom, val] of tokens.matchAll(/(--[\w-]+):\s*([^;]+);/g)) document.documentElement.style.setProperty(nom, val.trim());
@@ -420,7 +421,7 @@ const sousNouveau = (menu, trouve) => {
 };
 const commande = (menu, debut) => [...menu.querySelectorAll("[role=menuitem]")].find((i) => i.textContent.startsWith(debut)) ?? (debut.startsWith("Nouveau ") ? sousNouveau(menu, (i) => i.textContent.startsWith(debut)) : undefined);
 const textesSousMenu = () => [...document.querySelectorAll("[role=menu][aria-labelledby] [role=menuitem]")].map((i) => i.textContent);
-const SOUS = ["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard", "Nouveau kanban"];
+const SOUS = ["Nouveau fichier", "Nouveau dossier", "Nouveau whiteboard", "Nouveau kanban", "Nouveau classeur"];
 
 test("REQ034_AC1_AC14_REQ104_AC1_REQ049_AC13_menu_a_quatre_groupes_dont_la_base_de_connaissance", async () => {
   const { vue } = await monter({ "": [f("a.txt")] }, { estDepot: () => true, agents: true });
@@ -2771,4 +2772,133 @@ test("REQ010_AC11_AC12_au_dela_de_10_noms_la_liste_prend_tabindex_et_defile", as
   expect(ul.getAttribute("aria-label")).toBe("Éléments à supprimer");
   expect(nomsDlg()).toEqual(noms14);
   expect([...ul.querySelectorAll("li")].every((li) => li.title === li.textContent)).toBe(true);
+});
+
+// ---- REQ-267 : « Nouveau classeur » ----
+
+const creations = (appels) => appels.filter((u) => typeof u === "string" && u.includes("/api/fichiers/creer")).map((u) => decodeURIComponent(u.split("chemin=")[1]));
+
+test("REQ267_AC6_REQ034_AC1_AC2_AC14_derniere_commande_sans_touche_ni_aria_disabled_Droite_Fin_Entree_ouvre_le_dialogue", async () => {
+  const { vue } = await monter({ "": [f("a.md")] }, { estDepot: () => false, agents: false });
+  const m = menuSur(vue, "a.md");
+  frappeMenu(document.activeElement, "ArrowRight");
+  expect(textesSousMenu()).toEqual(SOUS);
+  expect(document.activeElement.textContent).toBe("Nouveau fichier");
+  frappeMenu(document.activeElement, "End");
+  const c = document.activeElement;
+  expect(c.textContent).toBe("Nouveau classeur");
+  expect(c.getAttribute("role")).toBe("menuitem");
+  expect(c.hasAttribute("aria-disabled")).toBe(false);
+  expect(c.querySelector("[aria-hidden]")).toBeNull();
+  frappeMenu(c, "Enter");
+  expect(document.querySelector("[role=menu]")).toBeNull();
+  expect(m.isConnected).toBe(false);
+  expect(dialogue().getAttribute("role") ?? "dialog").toBe("dialog");
+  expect(dialogue().querySelector(`#${dialogue().getAttribute("aria-labelledby")}`).textContent).toBe("Nouveau classeur");
+  expect(vue.entete.querySelector("button[aria-label='Nouveau classeur']")).toBeNull();
+  expect(vue.entete.textContent).not.toContain("Nouveau classeur");
+  // Partie vide : même sous-menu.
+  dialogue().dispatchEvent(new Event("cancel", { cancelable: true }));
+  await attendre();
+  commandeMenu(menuDe(vue.corps.querySelector(".fichiers-arbre")), "Nouveau…").click();
+  expect(textesSousMenu()).toEqual(SOUS);
+});
+
+test("REQ267_AC5_dialogue_nomme_champ_chemin_aide_reliee_boutons_Annuler_et_Echap_rendent_le_focus", async () => {
+  const { vue, appels } = await montrerWhiteboard({ "": [d("docs")], docs: [f("a.md")] });
+  ligne(vue, "docs").click();
+  await attendre();
+  for (const fermer of ["Annuler", "Echap"]) {
+    commandeMenu(menuDe(ligne(vue, "docs/a.md")), "Nouveau classeur").click();
+    const dlg = dialogue();
+    expect(dlg.querySelector(`#${dlg.getAttribute("aria-labelledby")}`).textContent).toBe("Nouveau classeur");
+    const saisie = dlg.querySelector("input");
+    expect(saisie.value).toBe("docs/");
+    expect(document.activeElement).toBe(saisie);
+    expect(saisie.selectionStart).toBe(5);
+    expect(dlg.querySelector("label").textContent).toBe("Chemin");
+    const aide = dlg.querySelector(".champ-aide");
+    expect(aide.textContent).toBe("L'extension .ods s'ajoute si elle manque.");
+    expect(saisie.getAttribute("aria-describedby")).toContain(aide.id);
+    expect([...dlg.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Annuler", "Créer"]);
+    if (fermer === "Annuler") [...dlg.querySelectorAll("button")].find((b) => b.textContent === "Annuler").click();
+    else dlg.dispatchEvent(new Event("cancel", { cancelable: true }));
+    await attendre();
+    expect(dialogue()?.open ?? false).toBe(false);
+    expect(document.activeElement).toBe(ligne(vue, "docs/a.md"));
+  }
+  expect(creations(appels)).toEqual([]);
+});
+
+test("REQ267_AC2_partie_vide_champ_vide_extension_ajoutee_ou_gardee_un_seul_appel_au_serveur_sans_ecriture", async () => {
+  const { vue, appels, ecritures, surOuvrir } = await montrerWhiteboard({ "": [f("a.md")] });
+  for (const saisi of ["budget.ods", "Budget.ODS", "notes.v2"]) {
+    commandeMenu(menuDe(vue.corps.querySelector(".fichiers-arbre")), "Nouveau classeur").click();
+    expect(dialogue().querySelector("input").value).toBe("");
+    saisir(saisi);
+    await attendre();
+    await attendre();
+    await attendre();
+  }
+  expect(appels.filter((u) => typeof u === "string" && u.includes("/api/fichiers/creer")).map((u) => decodeURIComponent(u))).toEqual([
+    "/api/fichiers/creer?chemin=budget.ods&type=classeur",
+    "/api/fichiers/creer?chemin=Budget.ODS&type=classeur",
+    "/api/fichiers/creer?chemin=notes.v2.ods&type=classeur",
+  ]);
+  expect(ecritures.length).toBe(0);
+  expect(surOuvrir).toHaveBeenCalledWith(expect.objectContaining({ chemin: "notes.v2.ods" }));
+});
+
+test("REQ267_AC2_worktree_essai_cree_le_classeur_dans_le_worktree", async () => {
+  const { vue } = await montrerWorktree({ "../essai": [f("x.rs")] });
+  const requetes = [];
+  const base = fetch;
+  vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+    if (init?.method === "POST") requetes.push(decodeURIComponent(String(url)));
+    return base(url, init);
+  }));
+  commandeMenu(menuDe(vue.corps.querySelector(".fichiers-arbre")), "Nouveau classeur").click();
+  expect(dialogue().querySelector("input").value).toBe("");
+  saisir("suivi");
+  await attendre();
+  await attendre();
+  await attendre();
+  expect(requetes.some((u) => u.includes("chemin=../essai/suivi.ods&type=classeur"))).toBe(true);
+});
+
+test("REQ267_AC3_AC7_nom_pris_refus_en_alerte_entre_champ_et_aide_puis_coupure_dialogue_ouvert_champ_garde", async () => {
+  const disque = { "": [d("docs")], docs: [f("budget.ods")] };
+  const { vue, surOuvrir } = await montrerWhiteboard(disque);
+  ligne(vue, "docs").click();
+  await attendre();
+  commandeMenu(menuDe(ligne(vue, "docs/budget.ods")), "Nouveau classeur").click();
+  disque.refus = true;
+  saisir("docs/budget");
+  await attendre();
+  await attendre();
+  const dlg = dialogue();
+  const saisie = dlg.querySelector("input");
+  expect(document.activeElement).toBe(saisie);
+  expect(saisie.getAttribute("aria-invalid")).toBe("true");
+  expect(saisie.value).toBe("docs/budget");
+  const alerte = dlg.querySelector("[role=alert]");
+  expect(alerte.textContent).toBe("Ce nom est déjà pris. Choisissez-en un autre.");
+  expect(alerte.compareDocumentPosition(dlg.querySelector(".champ-aide")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(saisie.compareDocumentPosition(alerte) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  disque.refus = false;
+  disque.coupure = true;
+  saisie.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await attendre();
+  await attendre();
+  const apres = dialogue();
+  expect(apres.open).toBe(true);
+  expect(apres.querySelector("[role=alert]").textContent).toBe("Connexion perdue. Réessayez au retour.");
+  expect(apres.querySelector("input").value).toBe("docs/budget");
+  expect(document.activeElement).toBe(apres.querySelector("input"));
+  expect(surOuvrir).not.toHaveBeenCalled();
+});
+
+test("REQ267_AC2_une_extension_ods_en_majuscules_est_gardee", () => {
+  expect(avecExtension("Budget.ODS", ".ods")).toBe("Budget.ODS");
+  expect(avecExtension("notes.v2", ".ods")).toBe("notes.v2.ods");
 });

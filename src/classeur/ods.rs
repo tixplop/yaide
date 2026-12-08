@@ -193,6 +193,13 @@ fn ecrire_cellule(
     }
 }
 
+/// Octets d'un classeur `.ods` neuf : une seule feuille `Feuil1`, sans cellule.
+pub fn vide() -> Result<Vec<u8>, Erreur> {
+    let mut ods = WorkBook::new_empty();
+    ods.push_sheet(Sheet::new("Feuil1"));
+    write_ods_buf(&mut ods, Vec::new()).map_err(|_| Erreur::Illisible)
+}
+
 /// Octets `.ods` pour le classeur `.xlsx` de la page ; `existant` : le `.ods` du disque, dont on garde ce que `spreadsheet-ods` conserve.
 pub fn depuis_xlsx(xlsx: &[u8], existant: Option<&[u8]>) -> Result<Vec<u8>, Erreur> {
     let wb = load_from_xlsx_bytes(xlsx, "classeur", "en", "UTC").map_err(|_| Erreur::Illisible)?;

@@ -237,3 +237,55 @@ test("REQ262_AC5_AC12_parcours_P229_elements_non_affiches_et_fichier_illisible",
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(fs.readFileSync(path.join(dossier, "casse.xlsx")).equals(casse)).toBe(true);
 });
+
+/** Un fichier du `.ods` posé sur le disque, lu par `unzip` (le `.ods` est une archive zip). */
+const dansOds = (fichier, membre) => spawnSync("unzip", ["-p", fichier, membre], { encoding: "utf8" }).stdout;
+
+// P-231 : créer un classeur depuis le menu de l'arborescence, saisir en A1, enregistrer.
+test("REQ267_AC1_AC4_AC6_AC7_parcours_P231_nouveau_classeur_cree_ouvert_sur_A1_puis_enregistre", async ({ page }) => {
+  const dossier = depotExemple();
+  fs.mkdirSync(path.join(dossier, "docs"));
+  fs.writeFileSync(path.join(dossier, "docs/a.md"), "# A\n");
+  yaide = await lancerYaide({ dossier });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await ligne(page, "docs").click();
+  await ligne(page, "a.md").click();
+  await ligne(page, "a.md").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Nouveau…" }).click();
+  await page.getByRole("menuitem", { name: "Nouveau classeur" }).click();
+  const dialogue = page.getByRole("dialog", { name: "Nouveau classeur" });
+  await expect(dialogue.getByRole("textbox", { name: "Chemin" })).toHaveValue("docs/");
+  await page.keyboard.type("budget");
+  await page.keyboard.press("Enter");
+  const fichier = path.join(dossier, "docs/budget.ods");
+  await expect.poll(() => fs.existsSync(fichier)).toBe(true);
+  // AC-267-1 : un vrai classeur ODS d'une feuille vide.
+  expect(dansOds(fichier, "mimetype")).toBe("application/vnd.oasis.opendocument.spreadsheet");
+  const contenu = dansOds(fichier, "content.xml");
+  expect([...contenu.matchAll(/<table:table /g)].length).toBe(1);
+  expect(contenu).toContain('table:name="Feuil1"');
+  expect(contenu).not.toContain("<text:p");
+  // AC-267-7 : onglet actif, fil d'Ariane, grille, feuilles, arbre et sélection.
+  await expect(onglet(page, "budget.ods")).toHaveAttribute("aria-selected", "true");
+  await expect(onglet(page, "budget.ods")).not.toHaveAttribute("data-modifie", /./);
+  // Le séparateur « › » est dessiné en CSS : le texte des segments se suit sans lui.
+  await expect(page.locator(".ya-crumbs:visible")).toHaveText("docsbudget.ods");
+  await expect(page.getByRole("grid", { name: "Feuille Feuil1 de budget.ods" })).toBeVisible();
+  const feuilles = page.getByRole("tablist", { name: "Feuilles" }).getByRole("tab");
+  await expect(feuilles).toHaveText(["Feuil1"]);
+  await expect(feuilles).toHaveAttribute("aria-selected", "true");
+  await expect(ligne(page, "budget.ods")).toBeVisible();
+  await expect(arbre(page).locator('[role=treeitem][aria-selected="true"]')).toHaveCount(1);
+  await expect(ligne(page, "a.md")).toHaveAttribute("aria-selected", "true");
+  // AC-267-6 : le focus est sur A1.
+  await expect(cellule(page, 1, 1)).toBeFocused();
+  // AC-267-4 : « Bonjour » en A1, Ctrl+S.
+  await page.keyboard.type("Bonjour");
+  await page.keyboard.press("Enter");
+  await expect(onglet(page, "budget.ods")).toHaveAttribute("data-modifie", /./);
+  await page.keyboard.press("Control+s");
+  await expect(onglet(page, "budget.ods")).not.toHaveAttribute("data-modifie", /./);
+  expect(dansOds(fichier, "mimetype")).toBe("application/vnd.oasis.opendocument.spreadsheet");
+  expect(dansOds(fichier, "content.xml")).toContain("<text:p>Bonjour</text:p>");
+});

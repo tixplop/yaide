@@ -245,7 +245,13 @@ pub fn ecrire(
     Ok(version_de(&fs::metadata(&chemin)?))
 }
 
-pub fn creer(racine: &Path, rel: &str, dossier: bool) -> Result<(), Erreur> {
+/// Crée un dossier, ou un fichier qui contient `contenu` (vide si `None`).
+pub fn creer(
+    racine: &Path,
+    rel: &str,
+    dossier: bool,
+    contenu: Option<&[u8]>,
+) -> Result<(), Erreur> {
     let (racine, rel) = aiguiller(racine, rel, &mut None)?;
     let (racine, rel) = (racine.as_path(), rel.as_str());
     let chemin = resoudre(racine, rel)?;
@@ -261,10 +267,17 @@ pub fn creer(racine: &Path, rel: &str, dossier: bool) -> Result<(), Erreur> {
     if dossier {
         fs::create_dir(&chemin)?;
     } else {
-        fs::OpenOptions::new()
+        let mut f = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&chemin)?;
+        if let Some(c) = contenu {
+            if let Err(e) = f.write_all(c) {
+                drop(f);
+                let _ = fs::remove_file(&chemin);
+                return Err(e.into());
+            }
+        }
     }
     Ok(())
 }

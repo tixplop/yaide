@@ -60,6 +60,11 @@ fn modele_neuf() -> Result<Model<'static>, Erreur> {
     Ok(m)
 }
 
+/// Octets d'un classeur `.ods` neuf (REQ-267).
+pub fn ods_vide() -> Result<Vec<u8>, Erreur> {
+    ods::vide()
+}
+
 /// Octets `.xlsx` d'un modèle.
 pub fn en_xlsx(m: &Model) -> Result<Vec<u8>, Erreur> {
     let ecrit = save_xlsx_to_writer(m, Cursor::new(Vec::new())).map_err(|_| Erreur::Illisible)?;

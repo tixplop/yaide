@@ -1012,16 +1012,24 @@ async fn ecrire_classeur(State(etat): State<Partage>, Query(q): Requete, corps: 
 
 async fn creer_fichier(State(etat): State<Partage>, Query(q): Requete) -> Response {
     let rel = param(&q, "chemin").to_string();
-    let dossier = match param(&q, "type") {
-        "dossier" => true,
-        "fichier" => false,
+    let (dossier, contenu) = match param(&q, "type") {
+        "dossier" => (true, None),
+        "fichier" => (false, None),
+        "classeur" => match classeur::ods_vide() {
+            Ok(octets) => (false, Some(octets)),
+            Err(e) => return erreur_classeur(e),
+        },
         _ => {
             return erreur_fichier(fichiers::Erreur::Invalide(
-                "Le type doit être « fichier » ou « dossier ».",
+                "Le type doit être « fichier », « dossier » ou « classeur ».",
             ))
         }
     };
-    match sur_disque(&etat, move |p| fichiers::creer(p, &rel, dossier)).await {
+    match sur_disque(&etat, move |p| {
+        fichiers::creer(p, &rel, dossier, contenu.as_deref())
+    })
+    .await
+    {
         Ok(()) => StatusCode::CREATED.into_response(),
         Err(e) => erreur_fichier(e),
     }

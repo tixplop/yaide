@@ -604,3 +604,102 @@ fn req262_ac5_ods_en_tete_des_elements_non_gardes() {
     assert_eq!(m.get_formatted_cell_value(0, 4, 2).unwrap(), "5");
     assert_eq!(s.lire("calc.ods").entete("x-elements"), "0");
 }
+
+fn creer_classeur(s: &Serveur, chemin: &str) -> Rep {
+    s.appel(
+        "POST",
+        &format!("/api/fichiers/creer?chemin={}&type=classeur", enc(chemin)),
+        b"",
+    )
+}
+
+#[test]
+fn req267_ac1_ac2_creer_ecrit_un_ods_vide_d_une_feuille_relu_par_la_bibliotheque_et_par_yaide() {
+    let s = lancer("ac267-1");
+    let r = creer_classeur(&s, "docs/budget.ods");
+    assert_eq!(r.code, 201, "{}", r.texte());
+    let chemin = s.projet.join("docs/budget.ods");
+    let octets = std::fs::read(&chemin).unwrap();
+    let mut z = zip::ZipArchive::new(Cursor::new(&octets)).unwrap();
+    let mut mimetype = String::new();
+    std::io::Read::read_to_string(&mut z.by_name("mimetype").unwrap(), &mut mimetype).unwrap();
+    assert_eq!(mimetype, "application/vnd.oasis.opendocument.spreadsheet");
+    let ods = read_ods(&chemin).unwrap();
+    assert_eq!(ods.num_sheets(), 1);
+    assert_eq!(ods.sheet(0).name(), "Feuil1");
+    assert_eq!(ods.sheet(0).iter().count(), 0);
+    let (m, _) = lire_en_modele(&s, "docs/budget.ods");
+    assert_eq!(noms_des_feuilles(&m), ["Feuil1"]);
+    assert_eq!(m.get_formatted_cell_value(0, 1, 1).unwrap(), "");
+}
+
+#[test]
+fn req267_ac2_creer_dans_un_worktree_ecrit_dans_son_dossier() {
+    let s = lancer("ac267-wt");
+    let git = |args: &[&str]| {
+        let sortie = Command::new("git")
+            .args(args)
+            .current_dir(&s.projet)
+            .env("GIT_CEILING_DIRECTORIES", s.projet.parent().unwrap())
+            .output()
+            .unwrap();
+        assert!(sortie.status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&[
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "i",
+    ]);
+    git(&["worktree", "add", "-q", "-b", "essai", "../essai"]);
+    let r = creer_classeur(&s, "../essai/suivi.ods");
+    assert_eq!(r.code, 201, "{}", r.texte());
+    let ods = read_ods(s.projet.parent().unwrap().join("essai/suivi.ods")).unwrap();
+    assert_eq!(ods.sheet(0).name(), "Feuil1");
+    assert!(!s.projet.join("suivi.ods").exists());
+}
+
+#[test]
+fn req267_ac3_nom_pris_refuse_et_fichier_inchange_type_inconnu_refuse() {
+    let s = lancer("ac267-3");
+    s.poser("calc.ods", "docs/budget.ods");
+    let avant = std::fs::read(s.projet.join("docs/budget.ods")).unwrap();
+    let r = creer_classeur(&s, "docs/budget.ods");
+    assert_eq!(r.code, 409, "{}", r.texte());
+    assert!(r.texte().contains("\"existe\""), "{}", r.texte());
+    assert_eq!(
+        std::fs::read(s.projet.join("docs/budget.ods")).unwrap(),
+        avant
+    );
+    let r = s.appel("POST", "/api/fichiers/creer?chemin=x&type=autre", b"");
+    assert_eq!(r.code, 400, "{}", r.texte());
+    assert!(
+        r.texte()
+            .contains("Le type doit être « fichier », « dossier » ou « classeur »."),
+        "{}",
+        r.texte()
+    );
+    assert!(!s.projet.join("x").exists());
+    let r = creer_classeur(&s, "../../hors.ods");
+    assert!(r.code >= 400, "{}", r.texte());
+}
+
+#[test]
+fn req267_ac4_ecriture_apres_creation_garde_un_ods_avec_bonjour_en_a1() {
+    let s = lancer("ac267-4");
+    assert_eq!(creer_classeur(&s, "budget.ods").code, 201);
+    let (_, xlsx) = lire_en_modele(&s, "budget.ods");
+    let envoi = envoi_modifie(&xlsx, &s, &[(0, 1, 1, "Bonjour")]);
+    let r = s.ecrire("budget.ods", None, &envoi);
+    assert_eq!(r.code, 200, "{}", r.texte());
+    let ods = read_ods(s.projet.join("budget.ods")).unwrap();
+    assert_eq!(ods.num_sheets(), 1);
+    assert_eq!(ods.sheet(0).name(), "Feuil1");
+    assert_eq!(ods.sheet(0).value(0, 0), &Value::Text("Bonjour".into()));
+}

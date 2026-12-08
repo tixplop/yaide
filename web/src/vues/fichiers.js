@@ -36,6 +36,7 @@ function texteErreur(r) {
 }
 
 const WHITEBOARD = { titre: "Nouveau whiteboard", extension: ".jdiag", contenu: () => ecrireJdiag({ boxes: [], links: [] }) };
+const CLASSEUR = { titre: "Nouveau classeur", extension: ".ods", type: "classeur" };
 const KANBAN = { titre: "Nouveau kanban", extension: ".jkbn", nouveau: true, contenu: () => ecrireJkbn({ columns: [], lanes: [], cards: [] }) };
 
 /**
@@ -733,6 +734,7 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
               { libelle: "Nouveau dossier", surChoix: () => ouvrirCreation(true, base) },
               { libelle: "Nouveau whiteboard", surChoix: () => ouvrirFormat(base, WHITEBOARD) },
               { libelle: "Nouveau kanban", surChoix: () => ouvrirFormat(base, KANBAN) },
+              { libelle: "Nouveau classeur", surChoix: () => ouvrirFormat(base, CLASSEUR) },
             ],
           },
         ],
@@ -919,8 +921,8 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
     });
   }
 
-  /** « Nouveau whiteboard » et « Nouveau kanban » : même dialogue, titre, extension et contenu vide propres au format. */
-  function ouvrirFormat(depuisMenu, { titre, extension, contenu, nouveau }) {
+  /** « Nouveau whiteboard », « Nouveau kanban » et « Nouveau classeur » : même dialogue, titre, extension et contenu vide propres au format ; sans `contenu`, le serveur écrit le fichier du `type`. */
+  function ouvrirFormat(depuisMenu, { titre, extension, contenu, nouveau, type }) {
     origineArbre = false;
     const rel = worktree.dansWorktree(depuisMenu);
     formulaire({
@@ -931,10 +933,10 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
       aide: `L'extension ${extension} s'ajoute si elle manque.`,
       async envoyer(brut, dlg) {
         const chemin = avecExtension(brut, extension);
-        const r = await creerChemin(chemin, "fichier");
+        const r = await creerChemin(chemin, type ?? "fichier");
         if (r.coupure || r.cause) return r;
         // Une coupure ici laisse un fichier vide, qui s'ouvre comme un document vide.
-        await ecrireFichier(chemin, contenu());
+        if (contenu) await ecrireFichier(chemin, contenu());
         montrerChemin(chemin);
         dlg.fermer({ rendreFocus: false });
         await rafraichir();
