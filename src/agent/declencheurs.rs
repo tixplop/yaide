@@ -622,17 +622,32 @@ fn verifier_un(
             )
         });
     }
+    relever_fichier(&mut etat.fichiers, cle, projet, chemin).map(|c| texte_fichier(chemin, c))
+}
+
+/// Le texte d'un évènement de fichier, donné aux agents et aux workflows (REQ-165, REQ-279).
+pub(crate) fn texte_fichier(chemin: &str, sorte: &str) -> String {
+    format!("Évènement : fichier `{chemin}` {sorte}.")
+}
+
+/// Un fichier surveillé : ce qui lui est arrivé (« créé », « modifié », « supprimé ») depuis la
+/// dernière vérification ; la première ne note que son état.
+pub(crate) fn relever_fichier(
+    fichiers: &mut HashMap<(String, String), Option<Empreinte>>,
+    cle: (String, String),
+    projet: &Path,
+    chemin: &str,
+) -> Option<&'static str> {
     let complet = projet.join(chemin);
-    match etat.fichiers.get(&cle) {
-        // Premier regard : l'état du moment, sans évènement.
+    match fichiers.get(&cle) {
         None => {
-            etat.fichiers.insert(cle, empreinte(&complet));
+            fichiers.insert(cle, empreinte(&complet));
             None
         }
         Some(ancien) => {
             let (n, c) = observer(&complet, ancien);
-            etat.fichiers.insert(cle, n);
-            c.map(|c| format!("Évènement : fichier `{chemin}` {c}."))
+            fichiers.insert(cle, n);
+            c
         }
     }
 }

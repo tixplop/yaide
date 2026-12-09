@@ -4,7 +4,8 @@ use super::{Noeud, Workflow, Workflows};
 use crate::agent::agents::{chemin_du_projet, Agents};
 use crate::agent::conversation::Gestionnaire;
 use crate::agent::declencheurs::{
-    differences, parcourir, relever_kanban, relever_planification, Empreinte, SuiviKanban,
+    differences, parcourir, relever_fichier, relever_kanban, relever_planification, texte_fichier,
+    Empreinte, SuiviKanban,
 };
 use crate::agent::outils::Resultat;
 use crate::agent::outils_config::lire_interface;
@@ -37,6 +38,8 @@ pub struct Etat {
     minutes: HashMap<(String, String), NaiveDateTime>,
     /// (fichier du workflow, chemin) → kanban surveillé (REQ-215).
     kanbans: HashMap<(String, String), SuiviKanban>,
+    /// (fichier du workflow, chemin) → fichier surveillé à la dernière vérification (REQ-279).
+    fichiers: HashMap<(String, String), Option<Empreinte>>,
     /// Workflows en cours d'exécution, par fichier : nœud qui tourne et signal d'arrêt (DEC-128).
     en_cours: HashMap<String, Execution>,
     /// Adresse du serveur MCP de Yaide, donnée aux sessions Claude des workflows (REQ-257).
@@ -154,6 +157,33 @@ fn evenement_dossier(
     })
 }
 
+/// L'évènement du fichier surveillé, s'il est coché.
+fn evenement_fichier(
+    etat: &mut Etat,
+    projet: &Path,
+    fichier: &str,
+    d: &Noeud,
+    vivantes: &mut HashSet<(String, String)>,
+) -> Option<String> {
+    let chemin = reglage(d, "chemin");
+    if !chemin_du_projet(chemin) {
+        return None;
+    }
+    let cle = (fichier.to_string(), chemin.to_string());
+    vivantes.insert(cle.clone());
+    let sorte = relever_fichier(&mut etat.fichiers, cle, projet, chemin)?;
+    let coche = match sorte {
+        "créé" => "cree",
+        "modifié" => "modifie",
+        _ => "supprime",
+    };
+    d.reglages["evenements"]
+        .as_array()?
+        .iter()
+        .any(|e| e.as_str() == Some(coche))
+        .then(|| texte_fichier(chemin, sorte))
+}
+
 /// Une vérification : les exécutions à lancer, (fichier, workflow, entrée). Les évènements d'un
 /// workflow en cours, ou tous si la fonction `agents` est inactive, sont vus puis ignorés.
 pub fn verifier(
@@ -173,6 +203,8 @@ pub fn verifier(
         let muet = !actif || etat.en_cours.contains_key(fichier);
         let evenement = if d.genre == "dossier" {
             evenement_dossier(etat, projet, fichier, d, &mut vivantes)
+        } else if d.genre == "surveille" {
+            evenement_fichier(etat, projet, fichier, d, &mut vivantes)
         } else if d.genre == "kanban" {
             let chemin = reglage(d, "chemin");
             let cle = (fichier.clone(), chemin.to_string());
@@ -190,6 +222,7 @@ pub fn verifier(
     }
     etat.dossiers.retain(|k, _| vivantes.contains(k));
     etat.kanbans.retain(|k, _| vivantes.contains(k));
+    etat.fichiers.retain(|k, _| vivantes.contains(k));
     etat.minutes.retain(|k, _| expressions.contains(k));
     sortie
 }
@@ -586,6 +619,14 @@ fn demarrer(
                 let cle = (fichier.clone(), chemin.to_string());
                 let a = parcourir(&projet, chemin, e.dossiers.get(&cle));
                 e.dossiers.insert(cle, a);
+            }
+        }
+        if let Some(d) = declencheur(&w).filter(|d| d.genre == "surveille") {
+            let chemin = reglage(d, "chemin");
+            if chemin_du_projet(chemin) {
+                let cle = (fichier.clone(), chemin.to_string());
+                e.fichiers.remove(&cle);
+                relever_fichier(&mut e.fichiers, cle, &projet, chemin);
             }
         }
         if let Some(d) = declencheur(&w).filter(|d| d.genre == "kanban") {

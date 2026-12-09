@@ -74,8 +74,13 @@ const CHEMIN: &str = "donnez un chemin dans le projet.";
 fn probleme(n: &Noeud) -> Option<String> {
     let manque = |champ: &str, msg: &str| texte(n, champ).is_empty().then(|| msg.to_string());
     match n.genre.as_str() {
-        "dossier" => {
-            if !chemin_du_projet(texte(n, "dossier")) {
+        "dossier" | "surveille" => {
+            let champ = if n.genre == "surveille" {
+                "chemin"
+            } else {
+                "dossier"
+            };
+            if !chemin_du_projet(texte(n, champ)) {
                 return Some(CHEMIN.into());
             }
             let coche = n
@@ -115,5 +120,43 @@ fn probleme(n: &Noeud) -> Option<String> {
             }
         }
         _ => Some("type de nœud inconnu.".into()),
+    }
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn verifier_surveille(chemin: &str, evenements: serde_json::Value) -> Vec<String> {
+        let w: Workflow = serde_json::from_value(json!({
+            "nom": "W", "publie": false,
+            "noeuds": [
+                { "id": "t", "type": "surveille", "titre": "Fichier surveillé 1", "x": 0.0, "y": 0.0,
+                  "reglages": { "chemin": chemin, "evenements": evenements } },
+                { "id": "a", "type": "shell", "titre": "Commande shell 1", "x": 0.0, "y": 1.0,
+                  "reglages": { "commande": "ls" } }
+            ],
+            "liens": [{ "de": "t", "vers": "a" }]
+        }))
+        .unwrap();
+        verifier(&w)
+    }
+
+    #[test]
+    fn REQ279_AC3_chemin_et_evenements_refuses() {
+        for chemin in ["", "/etc/x", "../x", "a/../../b"] {
+            assert_eq!(
+                verifier_surveille(chemin, json!(["cree"])),
+                ["« Fichier surveillé 1 » : donnez un chemin dans le projet."],
+                "{chemin}"
+            );
+        }
+        assert_eq!(
+            verifier_surveille("docs/a.md", json!([])),
+            ["« Fichier surveillé 1 » : cochez au moins un évènement."]
+        );
+        assert!(verifier_surveille("docs/absent.md", json!(["cree"])).is_empty());
     }
 }

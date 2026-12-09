@@ -2081,3 +2081,113 @@ fn REQ257_AC4_ports_mcp_occupes_claude_workflow_et_opencode_se_lancent_sans_bran
         let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
     }
 }
+
+// ---- Déclencheur « Fichier surveillé » (REQ-279) ----
+
+fn surveille(chemin: &str, evenements: Value) -> Value {
+    noeud(
+        "t",
+        "surveille",
+        "Fichier surveillé 1",
+        json!({ "chemin": chemin, "evenements": evenements }),
+    )
+}
+
+fn publier_surveille(s: &Serveur, nom: &str, evenements: Value, action: Value) {
+    let f = creer(
+        s,
+        nom,
+        json!([surveille("docs/a.md", evenements), action]),
+        json!([{ "de": "t", "vers": "a" }]),
+    );
+    publier(s, &f);
+    attendre_passes(s, 2);
+}
+
+fn ecrire_entree() -> Value {
+    fichier_op(
+        "a",
+        "Fichier 1",
+        1.0,
+        json!({ "operation": "ecrire", "chemin": "r.txt", "contenu": "{{entree}}" }),
+    )
+}
+
+#[test]
+fn REQ279_AC1_creation_modification_suppression_donnent_le_texte_et_le_reste_rien() {
+    let racine = preparer("surv1");
+    let s = demarrer(&racine, "p");
+    publier_surveille(
+        &s,
+        "W",
+        json!(["cree", "modifie", "supprime"]),
+        ecrire_entree(),
+    );
+    ecrire_projet(&s, "docs/a.md", "1");
+    attendre_termine(&s, "W", 1);
+    assert_eq!(
+        lire_projet(&s, "r.txt"),
+        "Évènement : fichier `docs/a.md` créé."
+    );
+    laisser_passer(&s);
+    ecrire_projet(&s, "docs/a.md", "22");
+    attendre_termine(&s, "W", 2);
+    assert_eq!(
+        lire_projet(&s, "r.txt"),
+        "Évènement : fichier `docs/a.md` modifié."
+    );
+    laisser_passer(&s);
+    std::fs::remove_file(s.projet.join("docs/a.md")).unwrap();
+    attendre_termine(&s, "W", 3);
+    assert_eq!(
+        lire_projet(&s, "r.txt"),
+        "Évènement : fichier `docs/a.md` supprimé."
+    );
+    // Réécriture à l'identique, autre fichier : rien.
+    ecrire_projet(&s, "docs/a.md", "1");
+    attendre_termine(&s, "W", 4);
+    ecrire_projet(&s, "docs/a.md", "1");
+    ecrire_projet(&s, "docs/b.md", "x");
+    ecrire_projet(&s, "docs/b.md", "yy");
+    laisser_passer(&s);
+    attendre_passes(&s, 3);
+    assert_eq!(lignes_du_journal(&s, "Workflow « W » terminé."), 4);
+}
+
+#[test]
+fn REQ279_AC2_supprime_seul_ignore_la_modification() {
+    let racine = preparer("surv2");
+    let s = demarrer(&racine, "p");
+    ecrire_projet(&s, "docs/a.md", "1");
+    publier_surveille(&s, "W", json!(["supprime"]), ecrire_entree());
+    ecrire_projet(&s, "docs/a.md", "22");
+    laisser_passer(&s);
+    attendre_passes(&s, 3);
+    assert_eq!(lignes_du_journal(&s, "Workflow « W » terminé."), 0);
+    assert_eq!(lire_projet(&s, "r.txt"), "");
+    std::fs::remove_file(s.projet.join("docs/a.md")).unwrap();
+    attendre_termine(&s, "W", 1);
+    assert_eq!(
+        lire_projet(&s, "r.txt"),
+        "Évènement : fichier `docs/a.md` supprimé."
+    );
+}
+
+#[test]
+fn REQ279_AC4_l_action_qui_ecrit_le_fichier_surveille_ne_relance_rien() {
+    let racine = preparer("surv4");
+    let s = demarrer(&racine, "p");
+    let action = fichier_op(
+        "a",
+        "Fichier 1",
+        1.0,
+        json!({ "operation": "ecrire", "chemin": "docs/a.md", "contenu": "sortie du workflow" }),
+    );
+    publier_surveille(&s, "W", json!(["cree", "modifie", "supprime"]), action);
+    ecrire_projet(&s, "docs/a.md", "1");
+    attendre_termine(&s, "W", 1);
+    assert_eq!(lire_projet(&s, "docs/a.md"), "sortie du workflow");
+    laisser_passer(&s);
+    attendre_passes(&s, 3);
+    assert_eq!(lignes_du_journal(&s, "Workflow « W » lancé."), 1);
+}

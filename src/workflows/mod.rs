@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Types de déclencheur ; les autres types connus sont des actions.
-pub const DECLENCHEURS: [&str; 4] = ["dossier", "planification", "appel", "kanban"];
+pub const DECLENCHEURS: [&str; 5] = ["dossier", "planification", "appel", "kanban", "surveille"];
 const ACTIONS: [&str; 5] = ["agent", "shell", "claude", "fichier", "trace"];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
