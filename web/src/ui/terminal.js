@@ -37,7 +37,7 @@ const POLICE = '12.5px "JetBrains Mono"';
 
 const CTRL_MAJ_F = (e) => e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "f";
 
-export function terminal({ flux, connecte = true, nom, arrete, surTaille, theme } = {}) {
+export function terminal({ flux, connecte = true, nom, arrete, surTaille, theme, codesClaude = false } = {}) {
   if (!flux) throw new Error("terminal : flux requis");
   if (!nom) throw new Error("terminal : nom requis");
   const racine = document.createElement("div");
@@ -102,6 +102,15 @@ export function terminal({ flux, connecte = true, nom, arrete, surTaille, theme 
   // Hors macOS, Ctrl+C avec sélection et Ctrl+V vont au navigateur (événements copy et paste, que xterm traite).
   term.attachCustomKeyEventHandler((e) => {
     if (CTRL_MAJ_F(e)) return false;
+    // Session Claude (REQ-278) : Maj+Entrée envoie Ctrl+J (nouvelle ligne), Ctrl+Retour arrière envoie Alt+Retour arrière (supprime le mot).
+    if (codesClaude && e.type === "keydown" && !e.altKey && !e.metaKey) {
+      const code = e.key === "Enter" && e.shiftKey && !e.ctrlKey ? "\n" : e.key === "Backspace" && e.ctrlKey && !e.shiftKey ? "\x1b\x7f" : null;
+      if (code) {
+        e.preventDefault();
+        flux.send(code);
+        return false;
+      }
+    }
     if (e.type === "keydown" && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && !estMac()) {
       const touche = e.key.toLowerCase();
       if (touche === "v" || (touche === "c" && term.hasSelection())) return false;

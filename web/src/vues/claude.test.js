@@ -9,13 +9,14 @@ vi.mock("../api.js", () => ({ listeShells: vi.fn(async () => ({ instance: "i", s
 // Terminal factice : l'API de C-009 que la vue utilise, sans xterm.
 const terminaux = [];
 vi.mock("../ui/terminal.js", () => ({
-  terminal: ({ flux, nom, connecte, surTaille }) => {
+  terminal: ({ flux, nom, connecte, surTaille, codesClaude }) => {
     const racine = document.createElement("div");
     const t = {
       racine,
       flux,
       nom,
       surTaille,
+      codesClaude,
       connecte,
       arrete: false,
       attente: !connecte,
@@ -195,4 +196,10 @@ test("detruire_ferme_sans_reprise", async () => {
   await vi.advanceTimersByTimeAsync(5000);
   expect(FauxWebSocket.tous).toHaveLength(1);
   expect(surFin).not.toHaveBeenCalled();
+});
+
+test("REQ278_AC1_AC2_la_vue_claude_active_les_codes_de_claude_du_terminal", async () => {
+  terminaux.length = 0;
+  await vueClaude({ id: "c1", nom: "Claude 1", surFin: () => {} });
+  expect(terminaux.at(-1).codesClaude).toBe(true);
 });

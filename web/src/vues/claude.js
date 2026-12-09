@@ -19,6 +19,7 @@ export function vueClaude({ id, nom, surFin }) {
   const term = terminal({
     flux: s.flux,
     nom,
+    codesClaude: true,
     connecte: false,
     theme: themeClaude() ?? undefined,
     surTaille: (c, l) => s.ws?.readyState === 1 && s.ws.send(`taille ${c} ${l}`),

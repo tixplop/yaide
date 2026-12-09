@@ -395,3 +395,30 @@ test("REQ248_AC5_REQ249_AC5_le_theme_xterm_est_lu_sur_la_zone_et_suit_chaque_cha
   t.definirTheme("dark");
   expect(t.term.options.theme.background).toBe("#fedcba");
 });
+
+// ---- Maj+Entrée et Ctrl+Retour arrière d'une session Claude (REQ-278)
+const entree = (t, init = {}) => clavier(t, { key: "Enter", code: "Enter", keyCode: 13, ...init });
+const retour = (t, init = {}) => clavier(t, { key: "Backspace", code: "Backspace", keyCode: 8, ...init });
+
+test("REQ278_AC1_maj_entree_envoie_lf_seul_dans_claude_entree_reste_cr", () => {
+  const { flux, t } = monter({ codesClaude: true });
+  entree(t, { shiftKey: true });
+  expect(flux.envoyes).toEqual(["\n"]);
+  entree(t);
+  expect(flux.envoyes).toEqual(["\n", "\r"]);
+});
+
+test("REQ278_AC2_ctrl_retour_arriere_envoie_alt_retour_arriere_seul_dans_claude", () => {
+  const { flux, t } = monter({ codesClaude: true });
+  retour(t, { ctrlKey: true });
+  expect(flux.envoyes).toEqual(["\x1b\x7f"]);
+  retour(t);
+  expect(flux.envoyes).toEqual(["\x1b\x7f", "\x7f"]);
+});
+
+test("REQ278_AC3_shell_garde_les_codes_d_avant", () => {
+  const { flux, t } = monter();
+  entree(t, { shiftKey: true });
+  retour(t, { ctrlKey: true });
+  expect(flux.envoyes).toEqual(["\r", "\x08"]);
+});
