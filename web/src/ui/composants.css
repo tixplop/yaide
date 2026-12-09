@@ -680,8 +680,10 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .git-branche .bouton-enveloppe { flex: none; }
 .git-commit, .git-commit .bouton-enveloppe, .git-commit .bouton { display: flex; width: 100%; box-sizing: border-box; align-items: center; justify-content: center; gap: var(--space-1); }
 .git-liste { flex: 1 1 0; min-height: 0; overflow: auto; }
-.git-liste > .indication, .git-liste > .message { margin: var(--space-2) var(--space-3); }
-.git-corps .ya-row .liste-groupe { display: flex; align-items: center; height: var(--size-row); padding: 0 var(--space-3); color: var(--ink); font-family: var(--font-sans); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.git-changements > .indication, .git-changements > .message, .git-historique > .indication { margin: var(--space-2) var(--space-3); }
+.git-historique[hidden] { display: none; }
+.git-historique-titre, .git-corps .ya-row .liste-groupe { display: flex; align-items: center; height: var(--size-row); padding: 0 var(--space-3); color: var(--ink); font-family: var(--font-sans); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.git-historique-titre { margin: 0; }
 .git-corps .ya-row .liste-groupe .liste-compteur { margin-left: auto; }
 /* Un dossier parent long se coupe avant le nom, qui garde sa place avec la lettre de statut. */
 .git-corps .ya-row .liste-libelle { flex: 0 1 auto; }

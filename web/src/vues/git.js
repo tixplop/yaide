@@ -1,7 +1,8 @@
-import { gitBranche, gitCommit, gitDiff, gitEtat, gitIndexer, gitPull, gitPush, gitSupprimerBranche, gitSupprimerWorktree } from "../api.js";
+import { gitBranche, gitCommit, gitDiff, gitEtat, gitHistorique, gitIndexer, gitPull, gitPush, gitSupprimerBranche, gitSupprimerWorktree } from "../api.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
 import { dialogue } from "../ui/dialogue.js";
+import { voies } from "../ui/graphe-git.js";
 import { icone } from "../ui/icones.js";
 import { indication } from "../ui/indication.js";
 import { iconeDe, liste, STATUTS } from "../ui/liste.js";
@@ -16,10 +17,13 @@ const dossierDe = (chemin) => chemin.split("/").slice(0, -1).join("/");
 /**
  * V-005. Rappels : `surBranche({ branche, detachee } | null)`, `surDiff({ chemin, texte, avis })`,
  * `diffOuvert()` (chemin du diff ouvert ou null), `fermerDiff()`, `surDisque()` (le disque a peut-être changé),
- * `surEtat(etat | null)` (à chaque lecture, panneau masqué ou non ; `null` hors d'un dépôt ou sans lecture possible).
+ * `surEtat(etat | null)` (à chaque lecture, panneau masqué ou non ; `null` hors d'un dépôt ou sans lecture possible),
+ * `ouvrirComparaison(hash)` (ouvre ou met à jour l'onglet de comparaison, REQ-276), `comparaisonOuverte()` (hash du commit de l'onglet ouvert ou null).
  * Rend `{ corps, rafraichir(), relire() (silencieuse), montrer(oui), detruire() }`.
  */
-export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOuvert = () => null, fermerDiff = () => {}, surDisque = () => {}, surEtat = () => {} }) {
+let compteurVues = 0;
+
+export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOuvert = () => null, fermerDiff = () => {}, surDisque = () => {}, surEtat = () => {}, ouvrirComparaison = () => {}, comparaisonOuverte = () => null }) {
   const corps = document.createElement("div");
   corps.className = "git-corps";
   corps.hidden = true;
@@ -49,6 +53,20 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
   const zoneMessage = document.createElement("div");
   const zoneListe = document.createElement("div");
   zoneListe.className = "git-liste";
+  const zoneChangements = document.createElement("div"); // sections de changements, ou l'état de la vue
+  zoneChangements.className = "git-changements";
+  const zoneHistorique = document.createElement("section"); // « Historique » (REQ-275), relu avec l'état git
+  zoneHistorique.className = "git-historique";
+  zoneHistorique.hidden = true;
+  const titreHistorique = document.createElement("h3");
+  titreHistorique.id = `git-historique-${++compteurVues}`;
+  titreHistorique.className = "git-historique-titre";
+  titreHistorique.textContent = "Historique";
+  zoneHistorique.append(titreHistorique);
+  zoneListe.append(zoneChangements, zoneHistorique);
+  let listeHistorique = null; // liste des commits, refaite à l'affichage de la vue et au changement de worktree
+  let historique = null; // dernière réponse de `gitHistorique` : { commits, head, limite }
+  let sequenceHistorique = 0;
   const zoneWorktree = document.createElement("div"); // ligne « Worktree » (REQ-086), seulement avec deux worktrees ou plus
   zoneWorktree.hidden = true;
   let cleWorktree = null;
@@ -75,6 +93,7 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
 
   async function rafraichir() {
     const n = ++sequence;
+    const h = gitHistorique();
     const r = await gitEtat();
     if (detruit || n !== sequence) return;
     if (r.coupure) {
@@ -86,17 +105,53 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
       surBranche(etat ? { branche: etat.branche, detachee: etat.detachee } : null);
       surEtat(etat);
       afficher();
-    } else appliquer(r);
+    } else {
+      appliquer(r);
+      if (etat) await appliquerHistorique(h);
+    }
   }
 
   /** Relecture silencieuse (toutes les 3 s) : ni message, ni « Chargement… », et rien n'est redessiné sans changement. */
   async function relire() {
     if (occupe) return;
     const n = sequence;
+    const h = gitHistorique();
     const r = await gitEtat();
     if (detruit || occupe || n !== sequence || r.coupure || (r.cause && r.cause !== "pas-depot" && r.cause !== "worktree")) return;
-    if (JSON.stringify(r) === derniere) return;
-    appliquer(r);
+    if (JSON.stringify(r) !== derniere) appliquer(r);
+    if (etat && n === sequence) await appliquerHistorique(h);
+  }
+
+  /** Affiche la réponse de `gitHistorique` ; refusée ou perdue, le dernier affichage reste. */
+  async function appliquerHistorique(promesse) {
+    const m = ++sequenceHistorique;
+    const r = await promesse;
+    if (detruit || m !== sequenceHistorique || !etat || r.cause || r.coupure || !Array.isArray(r.commits)) return;
+    historique = r;
+    afficherHistorique();
+  }
+
+  function afficherHistorique() {
+    zoneHistorique.hidden = !etat || !historique;
+    if (zoneHistorique.hidden) return zoneHistorique.replaceChildren();
+    const commits = historique.commits.map((c) => ({ id: c.hash, hashCourt: c.hashCourt, parents: c.parents, branches: c.branches, tags: c.tags, head: c.hash === historique.head, auteur: c.auteur, date: c.date, message: c.message }));
+    if (commits.length === 0) {
+      listeHistorique = null;
+      return zoneHistorique.replaceChildren(titreHistorique, indication({ texte: "Aucun commit." }));
+    }
+    const lesVoies = voies(commits);
+    if (listeHistorique && zoneHistorique.contains(listeHistorique)) return listeHistorique.mettreAJour(commits, lesVoies, historique.limite);
+    listeHistorique = liste({
+      variante: "historique",
+      lignes: commits,
+      voies: lesVoies,
+      limite: historique.limite,
+      nomId: titreHistorique.id,
+      selection: comparaisonOuverte() ?? historique.head ?? undefined,
+      courant: comparaisonOuverte() ?? undefined,
+      surOuverture: ouvrirComparaison,
+    });
+    zoneHistorique.replaceChildren(titreHistorique, listeHistorique);
   }
 
   /** Vrai si la liste a fait revenir le choix au projet : la relecture est déjà repartie. */
@@ -131,7 +186,7 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
 
   // ---- Affichage ----
 
-  const ligneDe = (chemin) => [...corps.querySelectorAll("[data-chemin]")].find((e) => e.dataset.chemin === chemin);
+  const ligneDe = (chemin) => [...zoneChangements.querySelectorAll("[data-chemin]")].find((e) => e.dataset.chemin === chemin);
 
   function ligneChangement(c) {
     const nom = nomDe(c.chemin);
@@ -193,6 +248,8 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
       const f = document.activeElement;
       if (disparu && (zoneWorktree.contains(f) || zoneListe.contains(f))) focusPremiere = true;
       selection = null;
+      listeHistorique = null;
+      historique = null;
       if (diffOuvert()) fermerDiff();
       zoneMessage.replaceChildren();
       rafraichir();
@@ -204,7 +261,7 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
     if (detruit) return;
     afficherWorktree();
     const f = document.activeElement;
-    const listeAvant = zoneListe.querySelector("[role=listbox]");
+    const listeAvant = zoneChangements.querySelector("[role=listbox]");
     const avait = listeAvant?.contains(f);
     const focusChemin = avait ? (f.closest("[data-chemin]")?.dataset.chemin ?? selection) : null;
     const ligneFocus = avait ? f.closest("[data-chemin]") : null;
@@ -215,9 +272,12 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
     formulaire.hidden = !etat;
     if (!etat) {
       cleHaut = null;
-      if (!refus) return zoneListe.replaceChildren(indication({ texte: "Chargement…", variante: "chargement" }));
-      if (refus.pasDepot) return zoneListe.replaceChildren(indication({ texte: "Ce dossier n'est pas un dépôt git." }));
-      return zoneListe.replaceChildren(message({ texte: refus.texte, detail: refus.detail, variante: "erreur" }));
+      zoneHistorique.hidden = true;
+      zoneHistorique.replaceChildren();
+      listeHistorique = null;
+      if (!refus) return zoneChangements.replaceChildren(indication({ texte: "Chargement…", variante: "chargement" }));
+      if (refus.pasDepot) return zoneChangements.replaceChildren(indication({ texte: "Ce dossier n'est pas un dépôt git." }));
+      return zoneChangements.replaceChildren(message({ texte: refus.texte, detail: refus.detail, variante: "erreur" }));
     }
     const cle = JSON.stringify([etat.branche, etat.branches, etat.detachee, occupe, enCours]);
     if (cle !== cleHaut) {
@@ -265,7 +325,7 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
         if (occupe) for (const plus of e.querySelectorAll("button")) plus.disabled = true;
       });
     }
-    zoneListe.replaceChildren(contenu);
+    zoneChangements.replaceChildren(contenu);
     zoneListe.scrollTop = defilement;
     if (focusApresDisparition) {
       focusApresDisparition = false;
@@ -274,7 +334,7 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
     }
     if (focusPremiere) {
       focusPremiere = false;
-      (zoneListe.querySelector("[role=option]") ?? saisie()).focus({ preventScroll: true });
+      (zoneChangements.querySelector("[role=option]") ?? saisie()).focus({ preventScroll: true });
       return;
     }
     if (avait) {
@@ -515,7 +575,13 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
     focuserMessage: () => saisie().focus(),
     /** Affiche ou cache le panneau ; l'afficher relit l'état. */
     montrer(oui) {
+      const etaitCache = corps.hidden;
       corps.hidden = !oui;
+      // À chaque affichage, la sélection de « Historique » revient sur HEAD (ou sur le commit comparé).
+      if (oui && etaitCache) {
+        listeHistorique = null;
+        afficherHistorique();
+      }
       if (oui) rafraichir();
     },
     detruire() {

@@ -33,7 +33,7 @@ async function monter(reponses = {}, options = {}) {
   vi.stubGlobal("fetch", vi.fn(async (url, opts = {}) => {
     const chemin = url.split("?")[0];
     appels.push({ url, methode: opts.method ?? "GET", corps: opts.body });
-    const r = reponses[chemin] ?? (chemin === "/api/git/etat" ? ETAT : null);
+    const r = reponses[chemin] ?? (chemin === "/api/git/etat" ? ETAT : chemin === "/api/git/historique" ? { commits: [], head: null, limite: false } : null);
     const v = await (typeof r === "function" ? r() : r);
     if (v === null || v === undefined) return { ok: true, status: 204 };
     if (v.status) return json(v.corps, v.status);
@@ -489,10 +489,11 @@ test("REQ045_AC6_sans_changement_rien_n_est_redessine_et_la_liste_Branche_reste_
   const lignes = [...vue.corps.querySelectorAll("[role=option]")];
   const select = vue.corps.querySelector("select");
   select.focus();
-  const n = appels.length;
+  const etats = () => appels.filter((a) => a.url === "/api/git/etat").length;
+  const n = etats();
   await vue.relire();
   await vue.relire();
-  expect(appels.length).toBe(n + 2);
+  expect(etats()).toBe(n + 2);
   expect([...vue.corps.querySelectorAll("[role=option]")].every((e, i) => e === lignes[i])).toBe(true);
   expect(vue.corps.querySelector("select")).toBe(select);
   expect(document.activeElement).toBe(select);
@@ -1115,4 +1116,109 @@ test("REQ099_AC2_AC4_HEAD_detachee_corbeille_desactivee_sans_branche_sinon_le_di
   expect(corbeilleBranche(avec.vue).disabled).toBe(false);
   corbeilleBranche(avec.vue).click();
   expect([...dlg().querySelector("select").options].map((o) => o.value)).toEqual(["main", "travail"]);
+});
+
+// ---- « Historique » (REQ-275) ----
+
+const commit = (hash, extra = {}) => ({ hash, hashCourt: hash.slice(0, 7), parents: [], branches: [], tags: [], auteur: "Marie Dupont", date: "2026-12-09T10:42:00", message: `Message ${hash}`, ...extra });
+const HIST = {
+  head: "dddddd4",
+  limite: false,
+  commits: [
+    commit("dddddd4", { parents: ["bbbbbb2"], branches: ["essai"] }),
+    commit("cccccc3", { parents: ["bbbbbb2"], branches: ["main"] }),
+    commit("bbbbbb2", { parents: ["aaaaaa1"] }),
+    commit("aaaaaa1", { tags: ["v1"] }),
+  ],
+};
+const optionsHist = (vue) => [...vue.corps.querySelectorAll(".git-historique [role=option]")];
+
+test("REQ275_AC1_AC8_quatre_lignes_avec_branches_tags_et_marque_head_sous_les_changements", async () => {
+  const { vue } = await monter({ "/api/git/historique": HIST });
+  const section = vue.corps.querySelector(".git-historique");
+  expect(section.querySelector("h3").textContent).toBe("Historique");
+  expect(vue.corps.querySelector(".git-liste").lastElementChild).toBe(section);
+  expect(vue.corps.querySelector(".git-changements").compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const lignes = optionsHist(vue);
+  expect(lignes).toHaveLength(4);
+  expect(lignes.map((l) => l.getAttribute("aria-label"))).toEqual(["Message dddddd4, essai, HEAD", "Message cccccc3, main", "Message bbbbbb2", "Message aaaaaa1, v1"]);
+  expect(lignes.map((l) => !!l.querySelector(".ya-ref-head"))).toEqual([true, false, false, false]);
+  expect(section.querySelector("[role=listbox]").getAttribute("aria-labelledby")).toBe(section.querySelector("h3").id);
+});
+
+test("REQ275_AC3_relecture_avec_l_etat_et_apres_une_action_git", async () => {
+  let hist = HIST;
+  const { vue, appels } = await monter({ "/api/git/historique": () => hist, "/api/git/commit": {} });
+  const nb = () => appels.filter((a) => a.url === "/api/git/historique").length;
+  const n0 = nb();
+  expect(n0).toBeGreaterThan(0);
+  hist = { ...HIST, commits: [commit("eeeeee5", { parents: ["dddddd4"], tags: ["v2"] }), ...HIST.commits] };
+  await vue.relire();
+  expect(nb()).toBe(n0 + 1);
+  expect(optionsHist(vue)).toHaveLength(5);
+  expect(optionsHist(vue)[0].getAttribute("aria-label")).toBe("Message eeeeee5, v2");
+  vue.corps.querySelector("textarea").value = "m";
+  bouton(vue, "Commit").click();
+  await attendre();
+  await attendre();
+  expect(nb()).toBeGreaterThan(n0 + 1);
+});
+
+test("REQ275_AC4_au_dela_de_500_commits_une_ligne_le_dit", async () => {
+  const { vue } = await monter({ "/api/git/historique": { ...HIST, limite: true } });
+  const section = vue.corps.querySelector(".git-historique");
+  expect(section.querySelector(".indication").textContent).toBe("Seuls les 500 derniers commits sont affichés.");
+  expect(section.querySelector("[role=listbox] .indication")).toBeNull();
+  const sans = await monter({ "/api/git/historique": HIST });
+  expect(sans.vue.corps.querySelector(".git-historique .indication")).toBeNull();
+});
+
+test("REQ275_AC5_sans_commit_aucun_commit_et_hors_depot_pas_de_section", async () => {
+  const { vue } = await monter();
+  expect(vue.corps.querySelector(".git-historique h3").textContent).toBe("Historique");
+  expect(vue.corps.querySelector(".git-historique .indication").textContent).toBe("Aucun commit.");
+  expect(optionsHist(vue)).toHaveLength(0);
+  const hors = await monter({ "/api/git/etat": { cause: "pas-depot", message: "x" } });
+  expect(hors.vue.corps.querySelector(".git-historique").hidden).toBe(true);
+  expect(hors.vue.corps.textContent).toContain("Ce dossier n'est pas un dépôt git.");
+});
+
+test("REQ275_AC6_worktree_choisi_relit_l_historique_avec_sa_head", async () => {
+  worktree.mettreAJour(W);
+  const { vue, appels } = await monter({
+    "/api/git/etat": { ...ETAT, worktrees: W },
+    "/api/git/historique": () => (worktree.choisi() ? { ...HIST, head: "cccccc3" } : HIST),
+  });
+  expect(optionsHist(vue).map((l) => !!l.querySelector(".ya-ref-head"))).toEqual([true, false, false, false]);
+  worktree.choisir("../essai");
+  await attendre();
+  await attendre();
+  expect(appels.some((a) => a.url.startsWith("/api/git/historique?worktree="))).toBe(true);
+  expect(optionsHist(vue).map((l) => !!l.querySelector(".ya-ref-head"))).toEqual([false, true, false, false]);
+  expect(optionsHist(vue)[1].getAttribute("aria-selected")).toBe("true");
+});
+
+test("REQ275_AC9_a_l_affichage_la_ligne_de_head_ou_du_commit_compare_est_selectionnee_et_entree_ouvre", async () => {
+  const ouvrirComparaison = vi.fn();
+  const { vue } = await monter({ "/api/git/historique": HIST }, { ouvrirComparaison });
+  expect(optionsHist(vue).map((l) => l.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false"]);
+  const boite = vue.corps.querySelector(".git-historique [role=listbox]");
+  boite.focus();
+  boite.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  expect(optionsHist(vue)[1].getAttribute("aria-selected")).toBe("true");
+  expect(ouvrirComparaison).not.toHaveBeenCalled();
+  boite.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  expect(ouvrirComparaison).toHaveBeenCalledWith("cccccc3");
+  expect(optionsHist(vue)[1].getAttribute("aria-current")).toBe("true");
+  expect(document.activeElement).toBe(boite);
+  optionsHist(vue)[3].click();
+  expect(ouvrirComparaison).toHaveBeenLastCalledWith("aaaaaa1");
+  // Réaffichage : la sélection revient sur HEAD, ou sur le commit de l'onglet de comparaison ouvert.
+  vue.montrer(false);
+  vue.montrer(true);
+  await attendre();
+  expect(optionsHist(vue).map((l) => l.getAttribute("aria-selected"))).toEqual(["true", "false", "false", "false"]);
+  const ouvert = await monter({ "/api/git/historique": HIST }, { comparaisonOuverte: () => "bbbbbb2" });
+  expect(optionsHist(ouvert.vue).map((l) => l.getAttribute("aria-selected"))).toEqual(["false", "false", "true", "false"]);
+  expect(optionsHist(ouvert.vue).map((l) => l.getAttribute("aria-current"))).toEqual([null, null, "true", null]);
 });
