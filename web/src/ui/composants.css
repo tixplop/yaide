@@ -797,6 +797,27 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-reglages-liste .dialogue-contenu { overflow: hidden; }
 .ya-reglages-liste .dialogue-contenu > .ya-objets { flex: 1 1 auto; min-height: 0; }
 .ya-reglages-liste .dialogue-contenu > .indication-centre { flex: 1 1 auto; margin: var(--space-6) 0; }
+/* C-007 `reglages`, variante « Graphique » (V-024, REQ-273, REQ-274) : la tête et le pied restent visibles, le corps défile seul. */
+.ya-reglages-graphique { padding: 0; max-width: calc(100vw - 2 * var(--space-4)); }
+.ya-reglages-graphique .dialogue-titre { margin: var(--space-4) var(--space-4) var(--space-1); }
+.ya-reglages-graphique > .ya-aide-dialogue { margin: 0 var(--space-4); }
+.ya-reglages-graphique .dialogue-contenu { padding: var(--space-3) var(--space-4); }
+.ya-reglages-graphique .dialogue-resultat { margin: 0 var(--space-4) var(--space-3); }
+.ya-reglages-graphique .dialogue-actions { margin: 0; padding: 0 var(--space-4) var(--space-4); }
+.ya-graphique-rangee { display: grid; grid-template-columns: 1fr 2fr; gap: var(--space-3); align-items: start; }
+.ya-graphique-rangee-fichier { grid-template-columns: 96px 1fr; }
+.ya-graphique-rangee > .champ { min-width: 0; }
+.ya-graphique-series { display: flex; flex-direction: column; gap: var(--space-2); }
+.ya-graphique-series-tete { display: flex; align-items: center; justify-content: space-between; min-height: 26px; }
+.ya-graphique-series-titre { margin: 0; font: 600 13px/20px var(--font-sans); color: var(--ink); }
+.ya-graphique-ajout svg { width: 14px; height: 14px; }
+.ya-graphique-series-lignes { display: flex; flex-direction: column; gap: var(--space-2); }
+.ya-graphique-series-aide { margin: 0; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
+.ya-serie { display: grid; grid-template-columns: 128px 112px 1fr auto; gap: var(--space-2); align-items: end; }
+.ya-serie > .champ, .ya-serie-source { min-width: 0; }
+.ya-serie-fonction { display: grid; grid-template-columns: 1fr 56px 56px; gap: var(--space-2); align-items: end; }
+.ya-serie-fonction > .champ { min-width: 0; }
+.ya-mono .ya-input { font-family: var(--font-mono); font-size: 12.5px; }
 /* C-006 « Ligne de template » et C-007 « Choix dans une liste » (REQ-253). */
 .ya-tpl { flex: 1 1 auto; min-height: 0; overflow-y: auto; box-sizing: border-box; margin: 2px 0 4px; padding: 2px 4px 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: transparent; }
 .ya-tpl:focus { outline: none; }

@@ -118,7 +118,7 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
   if (type === "cron") {
     cron = ligneCron(saisie, n, lectureSeule, desactive);
     racine.append(label, cron.ligne);
-  } else if (type === "date") racine.append(label, ligneDate(saisie, racine, n, desactive));
+  } else if (type === "date") racine.append(label, ligneDate(saisie, racine, desactive));
   else if (type === "case") racine.append(saisie, label);
   else racine.append(label, saisie);
   if (aide && presentation !== "barre") {
@@ -150,20 +150,13 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
 }
 
 // C-002, `date` : « Vider l'échéance » (REQ-218). L'erreur n'apparaît qu'à `racine.valider()`, appelée par la validation du formulaire.
-function ligneDate(saisie, racine, n, desactive) {
+function ligneDate(saisie, racine, desactive) {
   const vider = bouton({ icone: "x", nomAccessible: "Vider l'échéance", desactive: true });
   const ligne = document.createElement("div");
   ligne.className = "ya-date-ligne";
   ligne.append(saisie, vider.enveloppe);
   const majVider = () => { vider.disabled = desactive || (saisie.value === "" && !saisie.validity.badInput); };
-  const effacerErreur = () => {
-    racine.querySelector(".champ-erreur")?.remove();
-    saisie.removeAttribute("aria-invalid");
-    const aide = racine.querySelector(".champ-aide");
-    if (aide) saisie.setAttribute("aria-describedby", aide.id);
-    else saisie.removeAttribute("aria-describedby");
-  };
-  const maj = () => { effacerErreur(); majVider(); };
+  const maj = () => { erreurChamp(racine, ""); majVider(); };
   majVider();
   saisie.addEventListener("input", maj);
   saisie.addEventListener("change", maj);
@@ -178,11 +171,7 @@ function ligneDate(saisie, racine, n, desactive) {
     majVider();
     const v = saisie.validity;
     if (!v.badInput && !v.rangeUnderflow && !v.rangeOverflow) return true;
-    if (!racine.querySelector(".champ-erreur")) {
-      const e = messageErreur(saisie, n, "Date incomplète ou impossible. Videz le champ ou corrigez-la.");
-      ligne.after(e);
-      saisie.setAttribute("aria-describedby", [saisie.getAttribute("aria-describedby"), e.id].filter(Boolean).join(" "));
-    }
+    if (!racine.querySelector(".champ-erreur")) erreurChamp(racine, "Date incomplète ou impossible. Videz le champ ou corrigez-la.");
     saisie.focus();
     return false;
   };
@@ -418,6 +407,21 @@ function champCodeCouleur({ libelle, valeur, erreur, desactive, n, presentation,
 }
 
 // Message d'erreur d'un champ : `role="alert"`, et `aria-invalid` sur la saisie.
+// Pose (ou, sans texte, retire) l'erreur d'un champ C-002 déjà construit : sous la saisie, avant l'aide, `aria-invalid` et `aria-describedby`.
+export function erreurChamp(racine, texte) {
+  const saisie = racine.querySelector("input, select, textarea");
+  racine.querySelector(".champ-erreur")?.remove();
+  saisie.removeAttribute("aria-invalid");
+  const aide = racine.querySelector(".champ-aide");
+  if (aide) saisie.setAttribute("aria-describedby", aide.id);
+  else saisie.removeAttribute("aria-describedby");
+  if (!texte) return;
+  const e = messageErreur(saisie, saisie.id.replace(/^champ-/, ""), texte);
+  if (aide) aide.before(e);
+  else racine.append(e);
+  saisie.setAttribute("aria-describedby", [e.id, aide?.id].filter(Boolean).join(" "));
+}
+
 function messageErreur(saisie, n, texte, classe = "champ-erreur") {
   const e = document.createElement("div");
   e.className = classe;
