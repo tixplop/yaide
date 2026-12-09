@@ -175,7 +175,7 @@ test("REQ056_parcours_19_regler_l_agent_et_corriger_un_fichier", async ({ page }
   expect(premiere.chemin).toBe("/v1/messages");
   expect(premiere.entetes["x-api-key"]).toBe("sk-test");
   expect(JSON.stringify(premiere.corps)).toContain("regle-maison-42");
-  expect(premiere.corps.tools.map((t) => t.name).sort()).toEqual(["bash", "chart_read", "chart_refresh", "chart_write", "edit", "get_config", "glob", "grep", "kanban_read", "kanban_write", "list_agent_templates", "list_agents", "lsp_code_actions", "lsp_definition", "lsp_diagnostics", "lsp_format", "lsp_hover", "lsp_implementation", "lsp_references", "lsp_rename", "lsp_symbols", "read", "run_workflow", "save_agent", "save_interface", "save_mcp_server", "save_profile", "save_provider", "spreadsheet_read", "spreadsheet_write", "subagent", "webfetch", "websearch", "whiteboard_layout", "whiteboard_read", "whiteboard_write", "write"]);
+  expect(premiere.corps.tools.map((t) => t.name).sort()).toEqual(["bash", "chart_read", "chart_refresh", "chart_write", "edit", "get_config", "glob", "grep", "kanban_read", "kanban_write", "list_agent_templates", "list_agents", "lsp_code_actions", "lsp_definition", "lsp_diagnostics", "lsp_format", "lsp_hover", "lsp_implementation", "lsp_references", "lsp_rename", "lsp_symbols", "markdown_export", "read", "run_workflow", "save_agent", "save_interface", "save_mcp_server", "save_profile", "save_provider", "spreadsheet_read", "spreadsheet_write", "subagent", "webfetch", "websearch", "whiteboard_layout", "whiteboard_read", "whiteboard_write", "write"]);
   expect(JSON.stringify(faux.recues[1].corps.messages)).toContain("Exit code: 101");
   expect(faux.recues).toHaveLength(4);
 });
