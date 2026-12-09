@@ -55,6 +55,14 @@ export function referenceChoix({ active, plage }) {
   return `${reference(plage.ligne1, plage.colonne1)}:${reference(plage.ligne2, plage.colonne2)}`;
 }
 
+/** Zone copiée et données du moteur, coupées à `hauteur` lignes et `largeur` colonnes : le moteur ne coupe pas. */
+function rognerCopie({ range: [l1, c1, l2, c2], data }, hauteur, largeur) {
+  const rogne = [l1, c1, Math.min(l2, l1 + hauteur - 1), Math.min(c2, c1 + largeur - 1)];
+  const gardees = new Map();
+  for (const [l, cellules] of data) if (l <= rogne[2]) gardees.set(l, new Map([...cellules].filter(([c]) => c <= rogne[3])));
+  return [rogne, gardees, false];
+}
+
 /** Cellule `{ ligne, colonne }` sous un élément de la grille, `null` hors d'une cellule. */
 export function celluleDe(cible) {
   const cel = cible instanceof Element ? cible.closest('[role="gridcell"]') : null;
@@ -375,26 +383,35 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
     surAnnonce?.(`${referenceChoix({ active: { ligne: p.ligne1, colonne: p.colonne1 }, plage: p })} copiée.`);
   }
 
-  // Coller (REQ-268) : une copie de Yaide (même texte) garde formules décalées et styles ; un texte d'ailleurs est saisi valeur par valeur.
+  // Coller (REQ-268) : une copie de Yaide (même texte) garde formules décalées et styles, et se répète pour remplir une plage choisie plus grande ; un texte d'ailleurs est saisi valeur par valeur, à sa taille.
   function coller(e) {
     const texte = e.clipboardData?.getData("text/plain") ?? "";
     if (texte === "") return;
-    const { ligne, colonne } = etat.active;
+    const { ligne, colonne } = etat.plage ? { ligne: etat.plage.ligne1, colonne: etat.plage.colonne1 } : etat.active;
     modele.setSelectedSheet(etat.feuille);
-    modele.setSelectedCell(ligne, colonne);
     const copiee = copieCourante();
     const lf = (t) => t.replace(/\r\n/g, "\n");
     let range;
+    let pas = 1;
     if (copiee && lf(copiee.texte) === lf(texte)) {
       const source = copiee.modele.getWorksheetsProperties().findIndex((f) => f.sheet_id === copiee.feuille);
-      // Le moteur ne coupe pas : la zone copiée et ses cellules sont rognées à XFD et 1 048 576.
       const [l1, c1, l2, c2] = copiee.range;
-      const rogne = [l1, c1, Math.min(l2, l1 + LIGNES - ligne), Math.min(c2, c1 + COLONNES - colonne)];
-      const data = new Map();
-      for (const [l, cellules] of copiee.data) if (l <= rogne[2]) data.set(l, new Map([...cellules].filter(([c]) => c <= rogne[3])));
-      modele.pasteFromClipboard(source < 0 ? 0 : source, rogne, data, false);
-      range = modele.getSelectedView().range;
+      const hc = l2 - l1 + 1;
+      const lc = c2 - c1 + 1;
+      // La zone : la taille de la plage choisie si elle est plus grande que la copie, rognée au bord de la feuille.
+      const hz = Math.min(Math.max(etat.plage ? etat.plage.ligne2 - ligne + 1 : 1, hc), LIGNES - ligne + 1);
+      const lz = Math.min(Math.max(etat.plage ? etat.plage.colonne2 - colonne + 1 : 1, lc), COLONNES - colonne + 1);
+      pas = 0;
+      for (let dl = 0; dl < hz; dl += hc) {
+        for (let dc = 0; dc < lz; dc += lc) {
+          modele.setSelectedCell(ligne + dl, colonne + dc);
+          modele.pasteFromClipboard(source < 0 ? 0 : source, ...rognerCopie(copiee, hz - dl, lz - dc));
+          pas++;
+        }
+      }
+      range = [ligne, colonne, ligne + hz - 1, colonne + lz - 1];
     } else {
+      modele.setSelectedCell(ligne, colonne);
       const rangees = lf(texte).split("\n");
       if (rangees[rangees.length - 1] === "") rangees.pop();
       if (!rangees.length) return;
@@ -404,9 +421,11 @@ export function grille({ nom, modele, etat, surChangement, surEtat, surFrappe, s
       range = [ligne, colonne, ligne + hauteur - 1, colonne + largeur - 1];
     }
     const p = { ligne1: range[0], colonne1: range[1], ligne2: range[2], colonne2: range[3] };
-    noterPas(modele);
+    noterPas(modele, pas);
     surChangement?.();
     etat.plage = p.ligne1 === p.ligne2 && p.colonne1 === p.colonne2 ? null : p;
+    const { active } = etat;
+    if (active.ligne < p.ligne1 || active.ligne > p.ligne2 || active.colonne < p.colonne1 || active.colonne > p.colonne2) etat.active = { ligne: p.ligne1, colonne: p.colonne1 };
     fin = null;
     brouillon = null;
     mesurer();

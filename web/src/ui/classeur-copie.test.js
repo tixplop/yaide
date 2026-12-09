@@ -321,6 +321,102 @@ test("REQ268_AC2_AC4_collage_coupe_a_la_derniere_colonne_et_a_la_derniere_ligne"
   expect(bas.querySelector('[role="status"]').textContent).toBe("Collé en A1048576.");
 });
 
+const grisee = (c, l1, c1, l2, c2) => {
+  const sel = [];
+  for (let l = l1 - 1; l <= l2 + 1; l++) for (let col = c1 - 1; col <= c2 + 1; col++) if (cell(c, l, col)?.getAttribute("aria-selected") === "true") sel.push(`${l},${col}`);
+  return sel;
+};
+
+test("REQ268_AC9_copie_repetee_sur_la_plage_formules_decalees_et_un_seul_pas", () => {
+  nouvelle();
+  const m = ouvrir("calc.xlsx");
+  m.setUserInput(0, 1, 4, "=$B$2+B$2+$B2+B2");
+  const c = monter(m);
+  const clip = faux();
+  aller(c, 4, 2);
+  copier(c, clip);
+  choisir(c, 4, 3, 4, 5);
+  coller(c, clip);
+  expect([3, 4, 5].map((col) => m.getCellContent(0, 4, col))).toEqual(["=SUM(C2:C3)", "=SUM(D2:D3)", "=SUM(E2:E3)"]);
+  expect(reference(c)).toBe("C4:E4");
+  expect(annonce(c)).toBe("Collé en C4:E4.");
+  touche(active(c), "z", { ctrlKey: true });
+  for (const col of [3, 4, 5]) expect(m.getCellContent(0, 4, col)).toBe("");
+  aller(c, 1, 4);
+  copier(c, clip);
+  aller(c, 5, 6);
+  touche(active(c), "ArrowUp", { shiftKey: true });
+  touche(active(c), "ArrowUp", { shiftKey: true });
+  coller(c, clip);
+  expect(m.getCellContent(0, 3, 6)).toBe("=$B$2+D$2+$B4+D4");
+  expect(m.getCellContent(0, 5, 6)).toBe("=$B$2+D$2+$B6+D6");
+});
+
+test("REQ268_AC10_zone_remplie_derniere_repetition_coupee_et_texte_externe_a_sa_taille", () => {
+  nouvelle();
+  const m = ouvrir("calc.xlsx");
+  m.updateRangeStyle({ sheet: 0, row: 2, column: 1, width: 1, height: 1 }, "font.b", "true");
+  const c = monter(m);
+  const clip = faux();
+  choisir(c, 2, 1, 3, 2);
+  copier(c, clip);
+  choisir(c, 2, 5, 6, 7);
+  coller(c, clip);
+  const val = (l, col) => cell(c, l, col).textContent;
+  for (const l of [2, 4, 6]) expect([val(l, 5), val(l, 6), val(l, 7)]).toEqual(["Pomme", "2", "Pomme"]);
+  for (const l of [3, 5]) expect([val(l, 5), val(l, 6), val(l, 7)]).toEqual(["Poire", "3", "Poire"]);
+  expect(cell(c, 6, 7).style.fontWeight).toBe("bold");
+  expect(cell(c, 2, 8).textContent).toBe("");
+  expect(cell(c, 7, 5).textContent).toBe("");
+  expect(reference(c)).toBe("E2:G6");
+  // Plage d'une ligne : la zone prend la hauteur de la copie.
+  choisir(c, 1, 8, 1, 11);
+  coller(c, clip);
+  expect([[1, 8], [1, 9], [1, 10], [1, 11], [2, 8], [2, 9], [2, 10], [2, 11]].map(([l, col]) => val(l, col))).toEqual(["Pomme", "2", "Pomme", "2", "Poire", "3", "Poire", "3"]);
+  expect(reference(c)).toBe("H1:K2");
+  // Texte d'un autre programme : sa taille, sans répétition.
+  clip.texte = "x\ty";
+  choisir(c, 2, 5, 6, 7);
+  coller(c, clip);
+  expect([m.getCellContent(0, 2, 5), m.getCellContent(0, 2, 6), m.getCellContent(0, 2, 7), m.getCellContent(0, 3, 5)]).toEqual(["x", "y", "Pomme", "Poire"]);
+});
+
+test("REQ268_AC11_annonces_cellule_active_focus_selection_et_contour_sur_la_copie", () => {
+  nouvelle();
+  const m = ouvrir("calc.xlsx");
+  m.setUserInput(0, 1, 4, "=$B$2+B$2+$B2+B2");
+  const c = monter(m);
+  const clip = faux();
+  choisir(c, 2, 1, 3, 2);
+  copier(c, clip);
+  choisir(c, 1, 8, 1, 11);
+  coller(c, clip);
+  expect(annonce(c)).toBe("Collé en H1:K2.");
+  expect(reference(c)).toBe("H1:K2");
+  expect(document.activeElement).toBe(cell(c, 1, 8));
+  expect(grisee(c, 1, 8, 2, 11)).toHaveLength(8);
+  expect(cell(c, 1, 12).getAttribute("aria-selected")).toBeNull();
+  expect(cell(c, 3, 8).getAttribute("aria-selected")).toBeNull();
+  expect(contours(c)).toHaveLength(1);
+  expect(contours(c)[0].style.left).toBe(cell(c, 2, 1).style.left);
+  aller(c, 1, 4);
+  copier(c, clip);
+  aller(c, 5, 6);
+  touche(active(c), "ArrowUp", { shiftKey: true });
+  touche(active(c), "ArrowUp", { shiftKey: true });
+  coller(c, clip);
+  expect(document.activeElement).toBe(cell(c, 5, 6));
+  expect(reference(c)).toBe("F3:F5");
+  expect(annonce(c)).toBe("Collé en F3:F5.");
+  // Texte externe : seule sa zone est choisie.
+  clip.texte = "x\ty";
+  choisir(c, 2, 5, 6, 7);
+  coller(c, clip);
+  expect(annonce(c)).toBe("Collé en E2:F2.");
+  expect(reference(c)).toBe("E2:F2");
+  expect(grisee(c, 2, 5, 2, 7)).toEqual(["2,5", "2,6"]);
+});
+
 test("REQ268_AC8_image_ou_vide_ne_change_rien_hors_de_la_grille_rien_et_aucune_commande", () => {
   nouvelle();
   const m = ouvrir("calc.xlsx");
