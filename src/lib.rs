@@ -13,6 +13,8 @@ mod depot;
 mod environnements;
 mod fichiers;
 mod git;
+#[allow(dead_code)]
+mod graphique;
 mod journal;
 mod lsp;
 mod opencode;
