@@ -10,7 +10,8 @@ pub mod png;
 mod secteurs;
 pub mod svg;
 
-use serde::Deserialize;
+use crate::fichiers;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
 
@@ -87,15 +88,42 @@ impl<'de> Deserialize<'de> for Source {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+impl Serialize for Source {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut m = s.serialize_map(None)?;
+        match self {
+            Source::Values { values } => m.serialize_entry("values", values)?,
+            Source::File { file, sheet, range } => {
+                m.serialize_entry("file", file)?;
+                if let Some(f) = sheet {
+                    m.serialize_entry("sheet", f)?;
+                }
+                if let Some(r) = range {
+                    m.serialize_entry("range", r)?;
+                }
+            }
+            Source::Function { function, from, to } => {
+                m.serialize_entry("function", function)?;
+                m.serialize_entry("from", from)?;
+                m.serialize_entry("to", to)?;
+            }
+            Source::Plusieurs => {}
+        }
+        m.end()
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Serie {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(flatten)]
     pub source: Source,
 }
 
 /// Catégories : une liste de valeurs, ou une source.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Categories {
     Liste(Vec<Value>),
@@ -106,15 +134,24 @@ fn vrai() -> bool {
     true
 }
 
-#[derive(Debug, Clone, Deserialize)]
+fn est_vrai(b: &bool) -> bool {
+    *b
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Parametres {
     #[serde(rename = "type")]
     pub type_: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub x_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub y_label: Option<String>,
-    #[serde(default = "vrai")]
+    /// Gardée seulement quand elle est fausse : vrai est la valeur par défaut.
+    #[serde(default = "vrai", skip_serializing_if = "est_vrai")]
     pub legend: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub categories: Option<Categories>,
     #[serde(default)]
     pub series: Vec<Serie>,
@@ -144,6 +181,11 @@ const TYPES: [(&str, Type); 9] = [
     ("pie", Type::Pie),
     ("donut", Type::Donut),
 ];
+
+/// Noms des types, tels qu'écrits dans les outils.
+pub fn noms_des_types() -> Vec<&'static str> {
+    TYPES.iter().map(|(n, _)| *n).collect()
+}
 
 impl Type {
     fn depuis_nom(nom: &str) -> Option<Type> {
@@ -476,6 +518,109 @@ pub fn sources_absentes(projet: &Path, p: &Parametres) -> Vec<String> {
         }
     }
     absents
+}
+
+/// Échec d'une écriture, d'une lecture ou d'un rafraîchissement.
+pub enum Echec {
+    Refus(Erreur),
+    Fichier(fichiers::Erreur),
+    /// Le chemin existe déjà et `remplacer` est faux.
+    Existe,
+    /// L'image n'a pas de réglages de Yaide.
+    NonGraphique,
+    /// Les fichiers sources ont disparu : les réglages sont retirés (nom de l'image).
+    SourcesPerdues(String),
+}
+
+impl Echec {
+    /// Message anglais (outils des agents).
+    pub fn en(self) -> String {
+        match self {
+            Echec::Refus(e) => e.en(),
+            Echec::Fichier(e) => crate::agent::outils::phrase(e),
+            Echec::Existe => "The file already exists.".into(),
+            Echec::NonGraphique => "The image is not a Yaide chart.".into(),
+            Echec::SourcesPerdues(nom) => {
+                format!("The sources of {nom} no longer exist: it is now a plain image.")
+            }
+        }
+    }
+
+    /// Message français (routes, interface).
+    pub fn fr(self) -> String {
+        match self {
+            Echec::Refus(e) => e.fr(),
+            Echec::Fichier(_) => "Le fichier n'a pas pu être lu ou écrit.".into(),
+            Echec::Existe => "Ce nom est déjà pris.".into(),
+            Echec::NonGraphique => "Cette image n'est pas un graphique de Yaide.".into(),
+            Echec::SourcesPerdues(nom) => {
+                format!("Les sources de {nom} n'existent plus : c'est maintenant une simple image.")
+            }
+        }
+    }
+}
+
+fn dessin(projet: &Path, chemin: &str, p: &Parametres) -> Result<(String, Vec<u8>), Echec> {
+    let (chemin, format) = format_du_chemin(chemin).map_err(Echec::Refus)?;
+    let svg = svg::dessiner(&resoudre(projet, p).map_err(Echec::Refus)?);
+    let json = serde_json::to_string(p)
+        .map_err(|e| Echec::Fichier(fichiers::Erreur::Autre(e.to_string())))?;
+    let autre = |m: String| Echec::Fichier(fichiers::Erreur::Autre(m));
+    let octets = match format {
+        Format::Svg => metadonnees::ecrire_svg(&svg, &json)
+            .map_err(autre)?
+            .into_bytes(),
+        Format::Png => {
+            metadonnees::ecrire_png(&png::rendre(&svg).map_err(autre)?, &json).map_err(autre)?
+        }
+    };
+    Ok((chemin, octets))
+}
+
+/// Dessine le graphique et l'écrit avec ses réglages, dossiers parents compris ; rend le chemin
+/// écrit. Rien n'est écrit en cas de refus. `remplacer` faux : refus si le chemin existe.
+pub fn ecrire(
+    projet: &Path,
+    chemin: &str,
+    p: &Parametres,
+    remplacer: bool,
+) -> Result<String, Echec> {
+    let (chemin, octets) = dessin(projet, chemin, p)?;
+    if !remplacer {
+        match fichiers::lire_octets(projet, &chemin) {
+            Ok(_) => return Err(Echec::Existe),
+            Err(fichiers::Erreur::Interdit) => {
+                return Err(Echec::Fichier(fichiers::Erreur::Interdit))
+            }
+            Err(_) => {}
+        }
+    }
+    fichiers::ecrire(projet, &chemin, None, &octets).map_err(Echec::Fichier)?;
+    Ok(chemin)
+}
+
+/// Réglages gardés dans l'image. Si les fichiers sources ont disparu, les retire (le dessin
+/// reste) et rend `SourcesPerdues`.
+pub fn lire(projet: &Path, chemin: &str) -> Result<Parametres, Echec> {
+    let (octets, _) = fichiers::lire_octets(projet, chemin).map_err(Echec::Fichier)?;
+    let p: Parametres = metadonnees::lire(&octets)
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .ok_or(Echec::NonGraphique)?;
+    if !sources_absentes(projet, &p).is_empty() {
+        if let Some(sans) = metadonnees::retirer(&octets) {
+            fichiers::ecrire(projet, chemin, None, &sans).map_err(Echec::Fichier)?;
+        }
+        let nom = chemin.rsplit('/').next().unwrap_or(chemin);
+        return Err(Echec::SourcesPerdues(nom.into()));
+    }
+    Ok(p)
+}
+
+/// Redessine l'image d'après ses réglages et les sources du moment ; rend les réglages.
+pub fn rafraichir(projet: &Path, chemin: &str) -> Result<Parametres, Echec> {
+    let p = lire(projet, chemin)?;
+    ecrire(projet, chemin, &p, true)?;
+    Ok(p)
 }
 
 #[cfg(test)]

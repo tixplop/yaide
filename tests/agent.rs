@@ -1601,7 +1601,8 @@ fn REQ214_AC1_outils_kanban_offerts_sans_agent_avec_agents_et_au_sous_agent() {
 }
 
 #[test]
-fn REQ265_AC1_outils_classeur_offerts_sans_agent_avec_agents_et_au_sous_agent() {
+fn REQ265_AC1_REQ272_AC1_outils_classeur_et_graphique_offerts_sans_agent_avec_agents_et_au_sous_agent(
+) {
     let (adresse, recues) = faux_provider(vec![
         rep_texte("a"),
         rep_texte("b"),
@@ -1639,6 +1640,51 @@ fn REQ265_AC1_outils_classeur_offerts_sans_agent_avec_agents_et_au_sous_agent() 
             d.contains("=SUM(B2:B3)") && d.contains("Notes!A1") && d.contains("English"),
             "{d}"
         );
+        let ecriture = outil_de(c, "chart_write").expect("chart_write offert");
+        assert_eq!(
+            ecriture["parameters"]["required"],
+            json!(["path", "type", "series"])
+        );
+        for cle in [
+            "path",
+            "type",
+            "title",
+            "x_label",
+            "y_label",
+            "legend",
+            "categories",
+            "series",
+        ] {
+            assert!(
+                ecriture["parameters"]["properties"][cle].is_object(),
+                "{cle}"
+            );
+        }
+        let d = ecriture["description"].as_str().unwrap();
+        for mot in [
+            "line",
+            "scatter",
+            "area",
+            "bar",
+            "barh",
+            "stacked_bar",
+            "histogram",
+            "pie",
+            "donut",
+            "values",
+            "file",
+            "function",
+            "sin(x)*2",
+            "constants pi and e",
+            "sqrt",
+        ] {
+            assert!(d.contains(mot), "{mot} : {d}");
+        }
+        for nom in ["chart_read", "chart_refresh"] {
+            let o = outil_de(c, nom).unwrap_or_else(|| panic!("{nom} offert"));
+            assert_eq!(o["parameters"]["required"], json!(["path"]), "{nom}");
+            assert!(!o["description"].as_str().unwrap().is_empty());
+        }
     };
     // Sans agent personnalisé.
     attendre_fin(&s, &message(&s, &p, "un"));

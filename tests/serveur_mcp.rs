@@ -99,17 +99,25 @@ fn racine(nom: &str) -> PathBuf {
 
 /// Lance Yaide sur le port `port` et lit sa sortie jusqu'à la ligne du serveur MCP.
 fn lancer(racine: &Path, port: u16) -> Inst {
+    lancer_avec_path(racine, port, None)
+}
+
+/// Comme `lancer`, avec `PATH` remplacé si `path` est donné.
+fn lancer_avec_path(racine: &Path, port: u16, path: Option<&str>) -> Inst {
     let projet = racine.join("projet");
     std::fs::create_dir_all(&projet).unwrap();
-    let mut child = Command::new(EXE)
+    let mut commande = Command::new(EXE);
+    commande
         .arg(&projet)
         .args(["--port", &port.to_string()])
         .env("XDG_CONFIG_HOME", racine.join("cfg"))
         .env("HOME", racine)
         .env("GIT_CEILING_DIRECTORIES", racine)
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stdout(Stdio::piped());
+    if let Some(p) = path {
+        commande.env("PATH", p);
+    }
+    let mut child = commande.spawn().unwrap();
     let sortie: ChildStdout = child.stdout.take().unwrap();
     let mut lecteur = BufReader::new(sortie);
     let mut lignes = vec![];
@@ -581,6 +589,178 @@ fn REQ265_AC1_AC6_classeurs_par_le_serveur_mcp() {
     let (erreur, texte) = c.appeler("spreadsheet_read", json!({"path": "calc.csv"}));
     assert!(erreur);
     assert_eq!(texte, "The path must end with .xlsx or .ods.");
+}
+
+/// Le SVG sans son élément `<metadata id="yaide-graphique">`.
+fn sans_reglages(svg: &str) -> String {
+    let d = svg.find("<metadata id=\"yaide-graphique\">").unwrap();
+    let f = d + svg[d..].find("</metadata>").unwrap() + "</metadata>".len();
+    format!("{}{}", &svg[..d], &svg[f..])
+}
+
+fn contient_octets(h: &[u8], aiguille: &[u8]) -> bool {
+    h.windows(aiguille.len()).any(|w| w == aiguille)
+}
+
+#[test]
+fn REQ272_AC1_AC2_AC3_REQ270_AC4_REQ274_AC1_AC4_graphiques_par_le_serveur_mcp() {
+    // `PATH` vide : le dessin, PNG compris, ne dépend d'aucun programme de la machine.
+    let s = lancer_avec_path(&racine("ac272"), port_yaide(), Some(""));
+    let (adresse, recues) = faux_provider();
+    let profil = configurer(&s, &adresse, "sk-x");
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let outils = c.outils();
+    let noms: Vec<&str> = outils.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    for nom in ["chart_write", "chart_read", "chart_refresh"] {
+        assert!(noms.contains(&nom), "{nom} : {noms:?}");
+    }
+    comparer(&conversation(&s, &profil, &recues), &outils);
+    let ventes = s.projet.join("ventes.csv");
+    std::fs::write(&ventes, "mois,ventes\njan,10\nfév,20\nmar,15\n").unwrap();
+    let params = json!({
+        "type": "line", "title": "Bilan",
+        "categories": ["jan", "fév", "mar"],
+        "series": [
+            {"name": "Ventes", "file": "ventes.csv", "range": "B2:B4"},
+            {"name": "Sinus", "function": "sin(x)", "from": 0.5, "to": 6.5}
+        ]
+    });
+    let avec_chemin = |chemin: &str| {
+        let mut a = params.clone();
+        a["path"] = json!(chemin);
+        a
+    };
+    let (erreur, texte) = c.appeler("chart_write", avec_chemin("g/v.svg"));
+    assert!(!erreur, "{texte}");
+    assert_eq!(texte, "Wrote g/v.svg.");
+    let svg = std::fs::read_to_string(s.projet.join("g/v.svg")).unwrap();
+    assert!(svg.starts_with("<svg") || svg.contains("<svg"));
+    assert!(svg.contains("<metadata id=\"yaide-graphique\">"), "{svg}");
+    let lu = |c: &mut Client, chemin: &str| {
+        let (erreur, texte) = c.appeler("chart_read", json!({"path": chemin}));
+        assert!(!erreur, "{texte}");
+        serde_json::from_str::<Value>(&texte).unwrap()
+    };
+    assert_eq!(lu(&mut c, "g/v.svg"), params);
+    // `ventes.csv` change : le graphique dessine 30, les réglages sont les mêmes.
+    std::fs::write(&ventes, "mois,ventes\njan,10\nfév,30\nmar,15\n").unwrap();
+    let (erreur, texte) = c.appeler("chart_refresh", json!({"path": "g/v.svg"}));
+    assert!(!erreur, "{texte}");
+    assert_ne!(
+        std::fs::read_to_string(s.projet.join("g/v.svg")).unwrap(),
+        svg
+    );
+    assert_eq!(lu(&mut c, "g/v.svg"), params);
+    // Le point de donnée lui-même : une barre de valeur 20, puis 30 après le rafraîchissement.
+    let valeurs = |chemin: &str| -> Vec<String> {
+        let svg = std::fs::read_to_string(s.projet.join(chemin)).unwrap();
+        svg.split("data-valeur=\"")
+            .skip(1)
+            .map(|t| t.split('"').next().unwrap().to_string())
+            .collect()
+    };
+    let barres = json!({"path": "g/b.svg", "type": "bar", "series": [{"file": "ventes.csv", "range": "B2:B4"}]});
+    std::fs::write(&ventes, "mois,ventes\njan,10\nfév,20\nmar,15\n").unwrap();
+    let (erreur, texte) = c.appeler("chart_write", barres);
+    assert!(!erreur, "{texte}");
+    assert_eq!(valeurs("g/b.svg"), ["10", "20", "15"]);
+    std::fs::write(&ventes, "mois,ventes\njan,10\nfév,30\nmar,15\n").unwrap();
+    let (erreur, texte) = c.appeler("chart_refresh", json!({"path": "g/b.svg"}));
+    assert!(!erreur, "{texte}");
+    assert_eq!(valeurs("g/b.svg"), ["10", "30", "15"]);
+    // PNG : 800 × 500, bloc `tEXt` des réglages, lisible par `chart_read`.
+    let (erreur, texte) = c.appeler("chart_write", avec_chemin("g/v.png"));
+    assert!(!erreur, "{texte}");
+    let png = std::fs::read(s.projet.join("g/v.png")).unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(png[16..24], [0, 0, 3, 0x20, 0, 0, 1, 0xf4]);
+    assert!(contient_octets(&png, b"tEXtyaide-graphique\0"));
+    assert_eq!(lu(&mut c, "g/v.png"), params);
+    // Refus : `isError` et la cause, rien d'écrit ; un PNG étranger n'est pas un graphique.
+    let (erreur, texte) = c.appeler(
+        "chart_write",
+        json!({"path": "r/x.svg", "type": "cube", "series": [{"values": [1]}]}),
+    );
+    assert!(erreur);
+    assert!(texte.starts_with("unknown chart type \"cube\""), "{texte}");
+    let (erreur, texte) = c.appeler(
+        "chart_write",
+        json!({"path": "r/x.gif", "type": "bar", "series": [{"values": [1]}]}),
+    );
+    assert!(erreur);
+    assert_eq!(texte, "path extension \".gif\" is not .svg or .png");
+    assert!(!s.projet.join("r").exists());
+    let etranger: [u8; 69] = [
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0,
+        0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0d, 0x49, 0x44,
+        0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xff, 0xff, 0x3f, 0, 0x05, 0xfe, 0x02, 0xfe, 0xa7,
+        0x35, 0x81, 0x84, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    std::fs::write(s.projet.join("autre.png"), etranger).unwrap();
+    for outil in ["chart_read", "chart_refresh"] {
+        let (erreur, texte) = c.appeler(outil, json!({"path": "autre.png"}));
+        assert!(erreur);
+        assert_eq!(texte, "The image is not a Yaide chart.");
+    }
+    // Feuille renommée : une erreur, les réglages restent.
+    let (erreur, texte) = c.appeler(
+        "spreadsheet_write",
+        json!({"path": "calc.xlsx", "changes": [{"sheet": "Stats", "cell": "A1", "input": "4"}]}),
+    );
+    assert!(!erreur, "{texte}");
+    let feuille = json!({"type": "bar", "series": [{"file": "calc.xlsx", "sheet": "Stats", "range": "A1:A1"}]});
+    let mut a = feuille.clone();
+    a["path"] = json!("g/f.svg");
+    let (erreur, texte) = c.appeler("chart_write", a);
+    assert!(!erreur, "{texte}");
+    let (erreur, texte) = c.appeler(
+        "spreadsheet_write",
+        json!({"path": "calc.xlsx", "changes": [{"sheet": "Stats", "rename": "Bilan"}]}),
+    );
+    assert!(!erreur, "{texte}");
+    let (erreur, texte) = c.appeler("chart_refresh", json!({"path": "g/f.svg"}));
+    assert!(erreur);
+    assert_eq!(
+        texte,
+        "series 1: the sheet Stats does not exist in calc.xlsx"
+    );
+    assert_eq!(lu(&mut c, "g/f.svg"), feuille);
+    // Fonction seule : rien n'est retiré quand `ventes.csv` disparaît.
+    let mut a = json!({"type": "line", "series": [{"function": "sin(x)", "from": 0.5, "to": 6.5}]});
+    a["path"] = json!("g/s.svg");
+    let (erreur, texte) = c.appeler("chart_write", a);
+    assert!(!erreur, "{texte}");
+    // Sources supprimées : échec, réglages retirés, le reste du fichier à l'octet près.
+    let svg_avant = std::fs::read_to_string(s.projet.join("g/v.svg")).unwrap();
+    let png_avant = std::fs::read(s.projet.join("g/v.png")).unwrap();
+    std::fs::remove_file(&ventes).unwrap();
+    let (erreur, texte) = c.appeler("chart_refresh", json!({"path": "g/v.svg"}));
+    assert!(erreur);
+    assert_eq!(
+        texte,
+        "The sources of v.svg no longer exist: it is now a plain image."
+    );
+    let apres = std::fs::read_to_string(s.projet.join("g/v.svg")).unwrap();
+    assert_eq!(apres, sans_reglages(&svg_avant));
+    assert!(!apres.contains("yaide-graphique"));
+    let (erreur, texte) = c.appeler("chart_read", json!({"path": "g/v.svg"}));
+    assert!(erreur);
+    assert_eq!(texte, "The image is not a Yaide chart.");
+    let (erreur, texte) = c.appeler("chart_read", json!({"path": "g/v.png"}));
+    assert!(erreur);
+    assert_eq!(
+        texte,
+        "The sources of v.png no longer exist: it is now a plain image."
+    );
+    let png_apres = std::fs::read(s.projet.join("g/v.png")).unwrap();
+    assert!(!contient_octets(&png_apres, b"yaide-graphique"));
+    assert_eq!(&png_apres[..8], b"\x89PNG\r\n\x1a\n");
+    assert!(png_apres.len() < png_avant.len());
+    let (erreur, texte) = c.appeler("chart_refresh", json!({"path": "g/s.svg"}));
+    assert!(!erreur, "{texte}");
+    assert!(std::fs::read_to_string(s.projet.join("g/s.svg"))
+        .unwrap()
+        .contains("yaide-graphique"));
 }
 
 #[test]

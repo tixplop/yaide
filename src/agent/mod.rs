@@ -3,6 +3,7 @@ pub mod classeur;
 mod classeur_styles;
 pub mod conversation;
 pub mod declencheurs;
+pub mod graphique;
 pub mod jdiag;
 pub mod jdiag_controle;
 pub mod jdiag_couches;

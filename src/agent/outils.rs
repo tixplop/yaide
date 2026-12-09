@@ -4,6 +4,7 @@
 use super::agents::{Agents, COULEURS};
 use super::classeur;
 use super::classeur_styles::{self, CLES_STYLE};
+use super::graphique;
 use super::jdiag;
 use super::jdiag_controle;
 use super::jdiag_couches;
@@ -95,6 +96,10 @@ const DESCRIPTION_LAYOUT: &str = "Lay out a whiteboard file (.jdiag) of the proj
 const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontally and valign vertically; the default valign is middle, except top for symbol shapes (database to sad); they apply to boxes only. A new box is 160x80 (circle 100x100, diamond 160x100, text 160x40). The shapes dot (16x16) and bar (120x8) have no text. A link may give fromSide and toSide together (top, right, bottom, left, center (the box center; the line stops at its border)). An orthogonal link whose fromSide and toSide are both one of top, right, bottom, left may have points, a list of [x, y] corners it goes through, in order, in straight segments from its start connector to its end connector (a curved link whose fromSide and toSide are both one of those may have a single point, through which its middle passes); whiteboard_layout sets them to go around boxes, and they must be removed from a link when only one of its boxes is moved. A span is {start, end, bold, italic, underline, strike, color}: start and end are positions in characters (not bytes), end excluded, spans must not overlap, and a link label needs a text before its spans. Lists go from the lowest object to the highest. To change a whiteboard, read it with whiteboard_read, then write it whole. The result of whiteboard_write lists layout warnings (estimated sizes; the file is written anyway): overlapping boxes, links over boxes, texts that overlap or overflow; fix them by moving or enlarging boxes or changing fromSide, toSide or route, then write again. After them, if some links cross or overlap, the result has a block \"Link crossings and overlaps\": information only, not errors, one line per pair of links with the boxes they join and where (crossing points, or overlap length and stretches); the file is written anyway. To fix crossing, overlapping or box-crossing links without moving any box, call whiteboard_layout with mode route_links; if they still cross and the boxes may move, call it with mode arrange_boxes.";
 
 const DESCRIPTION_KANBAN: &str = "Create or replace a kanban file (.jkbn), with its parent folders. The kanban is refused, and nothing written, if it is not valid. Keys: version (1), numbering (optional text, the pattern of the card identifiers: {n} is replaced by the card number, T-{n} gives T-12, a pattern without {n} gets the number at the end; omit it or leave it empty for no numbering), columns (from left to right), lanes (swimlanes, from top to bottom; optional, omit it for no swimlanes) and cards. Column and swimlane: id, name. Card: id, number (optional integer >= 1, unique, never changes; when the kanban has a numbering, each card without number gets the greatest number plus 1, in the order of cards, on write), column (the id of its column), lane (the id of its swimlane; required if and only if the kanban has lanes), name, description (optional text, lines separated by \\n), color (optional, one of none | blue | green | yellow | orange | red | purple; none by default), complexity (optional, one of XS | S | M | L | XL | XXL; omit it for none), due (optional due date, YYYY-MM-DD, a day that exists in the calendar; omit it for none). Ids are unique across all objects: col<n> for columns, lane<n> for swimlanes, card<n> for cards, n starting at 1 (the smallest free integer). The order of the cards of a same cell (a column, or a column in a swimlane) is their order in cards, from top to bottom. To change a kanban, read it with kanban_read, then write it whole.";
+
+fn description_chart_write() -> String {
+    format!("Draw a chart and write it as an image of the project: SVG by default, PNG if the path ends with .png (800 x 500, white background); a missing path is created with its parent folders, an existing image is replaced, and the call returns the path written. Yaide keeps the parameters in the image, so chart_read gives them back and chart_refresh redraws it. type is one of {} (pie and donut take a single series with no negative value; histogram ranges the values of each series into classes). series has 1 to 20 items, each with an optional name and exactly one source: values (a list of at most 10000 numbers; anything else leaves a gap), file (a .csv, .xlsx or .ods file of the project, with range like B2:B4 and, for a spreadsheet, sheet; the cells are read row by row) or function (a formula of x such as sin(x)*2, with from and to, drawn as 200 points; only for line, scatter and area; numbers with . as decimal mark, x, the constants pi and e, the operators + - * / ^ and parentheses, and the functions {}). categories (optional) is a list of values or a source like a series: the n-th value of a series goes with the n-th category. title, x_label, y_label and legend (default true) are optional. If the files cited by a range disappear, the parameters are removed from the image later. A refusal names the cause and writes nothing.", crate::graphique::noms_des_types().join(", "), crate::graphique::fonction::noms())
+}
 
 fn description_spreadsheet_read() -> String {
     format!("Read a spreadsheet file (.xlsx or .ods) of the project. Returns a JSON object: sheets (the sheet names, in order), sheet (the sheet read: the one named by sheet, else the first), range (the cells read, like A1:C12: the range argument, else the smallest rectangle that holds every filled cell of the sheet) and cells (only the filled cells of the range, from left to right then from top to bottom, each with cell, input = what was typed, formula included, and value = the calculated value: a number, a text, a boolean, or the text of the error such as #DIV/0!), styles (for each cell of the range that has a style other than the default: cell and only the style keys that differ from the default: {CLES_STYLE}) and merged (the merged ranges of the range, like A6:C6; without range: those of the sheet). An empty file is a spreadsheet with one empty sheet named Feuil1.")
@@ -349,6 +354,33 @@ pub fn definitions() -> Vec<DefOutil> {
             &["path", "changes"],
         ),
         def(
+            "chart_write",
+            &description_chart_write(),
+            json!({
+                "path": texte("Image path, relative to the project, ending with .svg (default) or .png"),
+                "type": {"type": "string", "enum": crate::graphique::noms_des_types(), "description": "Chart type"},
+                "title": texte("Title"),
+                "x_label": texte("Label of the x axis"),
+                "y_label": texte("Label of the y axis"),
+                "legend": {"type": "boolean", "description": "Show the legend (default true)"},
+                "categories": {"description": "Categories (x values, or names of the parts): a list of values, or a source like those of a series"},
+                "series": {"type": "array", "description": "1 to 20 series: each has an optional name and one source (values, file or function)", "items": {"type": "object", "additionalProperties": true}}
+            }),
+            &["path", "type", "series"],
+        ),
+        def(
+            "chart_read",
+            "Read the parameters kept in a chart image written by Yaide (.svg or .png): the same JSON as the arguments of chart_write, without path. Fails with `not a Yaide chart` for any other image. If the files cited by a range no longer exist, the parameters are removed from the image and the call fails.",
+            json!({"path": texte("Image path, relative to the project")}),
+            &["path"],
+        ),
+        def(
+            "chart_refresh",
+            "Redraw a chart image written by Yaide from its kept parameters and the current content of its sources, then return the parameters. Fails with `not a Yaide chart` for any other image. If the files cited by a range no longer exist, the parameters are removed from the image (the drawing stays) and the call fails.",
+            json!({"path": texte("Image path, relative to the project")}),
+            &["path"],
+        ),
+        def(
             "bash",
             "Run a shell command with /bin/sh -c in the project. Returns the output and the exit code.",
             json!({"command": texte("The command")}),
@@ -573,8 +605,9 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
     let cle = match nom {
         "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write"
         | "whiteboard_layout" | "kanban_read" | "kanban_write" | "spreadsheet_read"
-        | "spreadsheet_write" | "lsp_definition" | "lsp_implementation" | "lsp_references"
-        | "lsp_hover" | "lsp_rename" | "lsp_format" | "lsp_code_actions" => "path",
+        | "spreadsheet_write" | "chart_write" | "chart_read" | "chart_refresh"
+        | "lsp_definition" | "lsp_implementation" | "lsp_references" | "lsp_hover"
+        | "lsp_rename" | "lsp_format" | "lsp_code_actions" => "path",
         "lsp_symbols" | "lsp_diagnostics" => {
             let c = if arguments["path"].as_str().is_some_and(|p| !p.is_empty()) {
                 "path"
@@ -788,6 +821,17 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
                 .await
                 .map_err(|e| e.to_string())?
                 .map(ok)
+        }
+        "chart_write" | "chart_read" | "chart_refresh" => {
+            let (projet, a, nom) = (projet.to_path_buf(), a.clone(), nom.to_string());
+            tokio::task::spawn_blocking(move || match nom.as_str() {
+                "chart_write" => graphique::ecrire(&projet, &a),
+                "chart_read" => graphique::lire(&projet, &a),
+                _ => graphique::rafraichir(&projet, &a),
+            })
+            .await
+            .map_err(|e| e.to_string())?
+            .map(ok)
         }
         "bash" => Ok(bash(projet, requis(a, "command")?, ctx.limites.bash).await),
         "glob" => glob(projet, requis(a, "pattern")?).await.map(ok),
@@ -1542,7 +1586,13 @@ mod tests {
 
     #[test]
     fn REQ265_AC5_argument_principal_des_outils_de_classeur() {
-        for outil in ["spreadsheet_read", "spreadsheet_write"] {
+        for outil in [
+            "spreadsheet_read",
+            "spreadsheet_write",
+            "chart_write",
+            "chart_read",
+            "chart_refresh",
+        ] {
             assert_eq!(
                 argument_principal(outil, &json!({"path": "docs/calc.xlsx"})),
                 "docs/calc.xlsx"
@@ -1667,6 +1717,9 @@ mod tests {
                 "kanban_write",
                 "spreadsheet_read",
                 "spreadsheet_write",
+                "chart_write",
+                "chart_read",
+                "chart_refresh",
                 "bash",
                 "glob",
                 "grep",
