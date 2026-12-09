@@ -96,6 +96,23 @@ test("REQ262_AC7_sans_apercu_ni_hybride_ni_format_ni_export_ni_recherche_et_fil_
   expect(document.querySelector("[role=tab]").textContent).toContain("calc.xlsx");
 });
 
+test("REQ262_AC7_focus_reste_sur_la_ligne_cliquee_sinon_la_cellule_active_l_a", async () => {
+  fauxServeur({ "docs/calc.xlsx": classeurs("calc.xlsx"), "docs/autre.xlsx": classeurs("calc.xlsx") });
+  const e = monter();
+  const ligne = document.createElement("div");
+  ligne.tabIndex = 0;
+  document.body.append(ligne);
+  ligne.focus();
+  await e.ouvrir({ chemin: "docs/calc.xlsx", sansFocus: true }); // clic sur la ligne de l'arborescence
+  await attendre(20);
+  const active = zone().querySelector(".ya-classeur-active");
+  expect(active.getAttribute("tabindex")).toBe("0");
+  expect(document.activeElement).toBe(ligne);
+  await e.ouvrir({ chemin: "docs/autre.xlsx" }); // Entrée, ouverture rapide, « Nouveau classeur »
+  await attendre(20);
+  expect(document.activeElement).toBe(zone().querySelector(".ya-classeur-active"));
+});
+
 test("REQ262_AC12_moteur_pas_charge_message_de_coupure_puis_la_grille_au_retour", async () => {
   vi.resetModules(); // le moteur chargé par les tests d'avant n'est plus partagé
   const { vueEditeur: vueNeuve } = await import("./editeur.js");

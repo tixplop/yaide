@@ -890,6 +890,52 @@ test("REQ180_AC1_AC4_AC10_parcours_de_collage_depuis_l_explorateur_octets_liste_
   expect(fs.readFileSync(path.join(dossier, "a.txt"), "utf8")).toBe("a");
 });
 
+test("REQ180_AC15_vraies_touches_Ctrl_V_et_Ctrl_C_apres_un_clic_sur_chaque_sorte_de_ligne", async ({ page }) => {
+  const dossier = depotExemple();
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  fs.mkdirSync(path.join(dossier, "dest"));
+  fs.writeFileSync(path.join(dossier, "note.txt"), "texte");
+  fs.writeFileSync(path.join(dossier, "page.md"), "# Page\n");
+  fs.writeFileSync(path.join(dossier, "page.html"), "<p>salut</p>");
+  fs.writeFileSync(path.join(dossier, "table.csv"), "a,b\n1,2\n");
+  fs.copyFileSync(path.join("tests", "classeurs", "calc.xlsx"), path.join(dossier, "calc.xlsx"));
+  fs.writeFileSync(path.join(dossier, "plan.jdiag"), JSON.stringify({ version: 1, boxes: [], links: [], arrows: [] }));
+  fs.writeFileSync(path.join(dossier, "logo.png"), png);
+  yaide = await lancerYaide({ shell: "/bin/sh", dossier });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await expect(arbre(page)).toBeVisible();
+  // écouteurs de la page : `paste` en capture (cible, `defaultPrevented` avant tout autre écouteur), `keydown` Ctrl+C en fin de propagation
+  await page.evaluate(() => {
+    window.__paste = [];
+    window.__copie = [];
+    // la page ne reçoit pas cet événement : aucun collage ne court contre les assertions de focus
+    document.addEventListener("paste", (e) => { window.__paste.push({ chemin: e.target.closest?.("[data-chemin]")?.dataset.chemin ?? null, prevented: e.defaultPrevented }); e.stopPropagation(); }, true);
+    window.addEventListener("keydown", (e) => { if (e.ctrlKey && e.key === "c") window.__copie.push(e.defaultPrevented); });
+  });
+  const lignes = [["src", null], ["note.txt", "note.txt"], ["page.md", "page.md"], ["page.html", "page.html"], ["table.csv", "table.csv"], ["calc.xlsx", "calc.xlsx"], ["plan.jdiag", "plan.jdiag"], ["logo.png", "logo.png"]];
+  const coller = page.getByRole("button", { name: "Coller", exact: true });
+  await expect(coller).toBeDisabled();
+  for (const [i, [chemin, onglet]] of lignes.entries()) {
+    await ligne(page, chemin).last().click();
+    if (onglet) await expect(page.getByRole("tab", { name: onglet })).toBeVisible();
+    else await expect(ligne(page, chemin)).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Control+v");
+    await expect.poll(() => page.evaluate(() => window.__paste.length)).toBe(i + 1);
+    expect(await page.evaluate((n) => window.__paste[n], i), chemin).toEqual({ chemin, prevented: false });
+    await expect(ligne(page, chemin).last(), chemin).toBeFocused();
+    await page.keyboard.press("Control+c");
+    await expect.poll(() => page.evaluate(() => window.__copie.length)).toBe(i + 1);
+    expect(await page.evaluate((n) => window.__copie[n], i), chemin).toBe(true);
+    await expect(coller, chemin).toBeEnabled();
+    await expect(ligne(page, chemin).last(), chemin).toBeFocused();
+    // la liste copiée contient cette ligne : « Coller » dans `dest` la copie
+    await ligne(page, "dest").click();
+    const copie = page.waitForRequest((r) => r.url().includes("/api/fichiers/copier") && new URL(r.url()).searchParams.get("de") === chemin);
+    await coller.click();
+    await copie;
+  }
+});
+
 test("REQ203_AC2_AC7_AC9_AC10_AC12_P159_suivre_le_fichier_actif_deux_groupes_rechargement_reconnexion_et_240_px", async ({ page }) => {
   await ouvrir(page);
   const suivre = page.locator(".fichiers-entete").getByRole("button", { name: "Suivre le fichier actif", exact: true });

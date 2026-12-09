@@ -234,6 +234,16 @@ export async function copierVersWindows(chemins) {
     return { coupure: true };
   }
 }
+/** Le presse-papiers de Windows contient-il encore ce que le dernier « Copier » y a mis ? Toute erreur : `false` (REQ-180). */
+export async function presseWindowsEstYaide() {
+  const r = await appeler("/api/fichiers/presse-papiers-windows");
+  if (!r?.ok) return false;
+  try {
+    return (await r.json()).yaide === true;
+  } catch {
+    return false;
+  }
+}
 export const supprimerChemin = (chemin) => action(`/api/fichier?chemin=${q(chemin)}`, { method: "DELETE" });
 
 /** Écrit le fichier. `version` : celle lue ou écrite en dernier. Rend `{ version }`, `{ cause, message }` ou `{ coupure: true }`. */

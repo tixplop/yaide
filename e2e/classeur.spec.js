@@ -230,7 +230,7 @@ test("REQ262_AC5_AC12_parcours_P229_elements_non_affiches_et_fichier_illisible",
     const hauts = await Promise.all([message, page.locator(".ya-crumbs-nom")].map(async (l) => (await l.boundingBox()).y));
     expect(hauts[0]).toBeLessThan(hauts[1]);
   }).toPass();
-  await expect(cellule(page, 1, 1)).toBeFocused();
+  await expect(ligne(page, "graphique.xlsx")).toBeFocused(); // un clic dans l'arborescence laisse le focus à la ligne (AC-180-15)
   await ligne(page, "casse.xlsx").click();
   await expect(page.getByRole("status").filter({ hasText: "casse.xlsx n'est pas un classeur lisible." })).toBeVisible();
   await expect(page.getByRole("grid")).toHaveCount(0);

@@ -54,6 +54,8 @@ struct Etat {
     /// Réveillé par `/api/arret` : déclenche le même arrêt que SIGTERM.
     arret_demande: tokio::sync::Notify,
     journal: Arc<Journal>,
+    /// Chemins Windows du dernier « Copier » réussi vers le presse-papiers de Windows (REQ-180, REQ-181).
+    liste_windows: std::sync::Mutex<Vec<String>>,
 }
 
 type Partage = Arc<Etat>;
@@ -1232,6 +1234,8 @@ async fn importer_fichier(
 }
 
 async fn presse_papiers_windows(State(etat): State<Partage>, corps: axum::body::Bytes) -> Response {
+    // un « Copier » qui échoue ne laisse pas la liste d'avant : Windows n'a plus ce que Yaide croit
+    etat.liste_windows.lock().unwrap().clear();
     let chemins: Vec<String> = match corps_json(&corps)
         .and_then(|v| serde_json::from_value::<Vec<String>>(v.get("chemins")?.clone()).ok())
         .filter(|c| !c.is_empty())
@@ -1262,7 +1266,10 @@ async fn presse_papiers_windows(State(etat): State<Partage>, corps: axum::body::
     })
     .await;
     match res {
-        Ok(Ok(())) => json_rep(StatusCode::OK, serde_json::json!({ "wsl": true })),
+        Ok(Ok(liste)) => {
+            *etat.liste_windows.lock().unwrap() = liste;
+            json_rep(StatusCode::OK, serde_json::json!({ "wsl": true }))
+        }
         Ok(Err(e)) => json_rep(
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({
@@ -1274,6 +1281,17 @@ async fn presse_papiers_windows(State(etat): State<Partage>, corps: axum::body::
         ),
         Err(e) => erreur_fichier(fichiers::Erreur::Autre(e.to_string())),
     }
+}
+
+/// Le presse-papiers de Windows contient-il encore exactement le dernier « Copier » de Yaide ? (REQ-180, DEC-170)
+async fn presse_papiers_windows_lire(State(etat): State<Partage>) -> Response {
+    let liste = etat.liste_windows.lock().unwrap().clone();
+    let yaide = tokio::task::spawn_blocking(move || {
+        windows::contient_encore(&liste, std::time::Duration::from_secs(2))
+    })
+    .await
+    .unwrap_or(false);
+    json_rep(StatusCode::OK, serde_json::json!({ "yaide": yaide }))
 }
 
 async fn supprimer_fichier(State(etat): State<Partage>, Query(q): Requete) -> Response {
@@ -3106,6 +3124,7 @@ pub async fn servir(
         echecs_base: Default::default(),
         arret_demande: Default::default(),
         journal,
+        liste_windows: Default::default(),
     });
     etat.agent.brancher_workflows(etat.executions.clone());
     etat.journal.ecrire(
@@ -3282,7 +3301,7 @@ pub async fn servir(
         )
         .route(
             "/api/fichiers/presse-papiers-windows",
-            post(presse_papiers_windows),
+            post(presse_papiers_windows).get(presse_papiers_windows_lire),
         )
         .route("/api/fichiers/versions", post(versions_fichiers))
         .route("/api/recherche", get(chercher))

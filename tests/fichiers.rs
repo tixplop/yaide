@@ -222,7 +222,7 @@ fn lancer_avec(nom: &str, mode: &str) -> Serveur {
         ecrire(
             "powershell.exe",
             format!(
-                "#!/bin/sh\n{{ echo \"ARGS:$*\"; echo \"P0=$YAIDE_P0\"; echo \"P1=$YAIDE_P1\"; echo \"P2=$YAIDE_P2\"; echo \"WSLENV=$WSLENV\"; echo FIN; }} >> \"{}/appels\"\n",
+                "#!/bin/sh\ncase \"$*\" in *Get-Clipboard*) [ -e \"{0}/lent\" ] && exec sleep 5; [ -e \"{0}/erreur\" ] && exit 1; cat \"{0}/presse\" 2>/dev/null; exit 0;; esac\ncase \"$*\" in *Set-Clipboard*) [ -e \"{0}/echec-copie\" ] && exit 1;; esac\n{{ echo \"ARGS:$*\"; echo \"P0=$YAIDE_P0\"; echo \"P1=$YAIDE_P1\"; echo \"P2=$YAIDE_P2\"; echo \"WSLENV=$WSLENV\"; echo FIN; }} >> \"{0}/appels\"\n",
                 d.display()
             ),
         );
@@ -1076,6 +1076,18 @@ impl Serveur {
             format!("{{\"chemins\":[{}]}}", liste.join(",")).as_bytes(),
         )
     }
+    /// Ce que le faux `powershell.exe` rend pour `Get-Clipboard` (une ligne par chemin).
+    fn presse(&self, texte: &str) {
+        std::fs::write(self.projet.parent().unwrap().join("presse"), texte).unwrap();
+    }
+    fn marque(&self, nom: &str) {
+        std::fs::write(self.projet.parent().unwrap().join(nom), "").unwrap();
+    }
+    fn windows_contient_encore(&self) -> String {
+        let r = self.appel("GET", "/api/fichiers/presse-papiers-windows", b"");
+        assert_eq!(r.code, 200, "{}", r.corps);
+        r.corps
+    }
     fn appels(&self) -> String {
         std::fs::read_to_string(self.projet.parent().unwrap().join("appels")).unwrap_or_default()
     }
@@ -1175,4 +1187,51 @@ fn req181_ac5_hors_wsl_rien_lance() {
     let r = s.windows(&["a.txt"]);
     assert_eq!((r.code, r.corps.as_str()), (200, "{\"wsl\":false}"));
     assert_eq!(s.appels(), "");
+}
+
+#[test]
+fn req180_ac17_get_presse_papiers_windows_identique_autre_erreur_et_delai() {
+    let s = lancer_wsl("ac180-17");
+    s.ecrire_disque("a.txt", b"a");
+    let p = s.projet.display();
+    // aucune liste copiée : faux, sans lancer powershell.exe
+    assert_eq!(s.windows_contient_encore(), "{\"yaide\":false}");
+    assert_eq!(s.appels(), "");
+    assert_eq!(s.windows(&["a.txt"]).code, 200);
+    s.presse(&format!("W:{p}/a.txt\r\n"));
+    assert_eq!(s.windows_contient_encore(), "{\"yaide\":true}");
+    s.presse("W:/ailleurs/a.txt\n");
+    assert_eq!(s.windows_contient_encore(), "{\"yaide\":false}");
+    s.presse("");
+    assert_eq!(s.windows_contient_encore(), "{\"yaide\":false}");
+    s.presse(&format!("W:{p}/a.txt\n"));
+    s.marque("erreur");
+    assert_eq!(s.windows_contient_encore(), "{\"yaide\":false}");
+    std::fs::remove_file(s.projet.parent().unwrap().join("erreur")).unwrap();
+    s.marque("lent");
+    let t = std::time::Instant::now();
+    assert_eq!(s.windows_contient_encore(), "{\"yaide\":false}");
+    assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
+}
+
+#[test]
+fn req180_ac17_get_presse_papiers_windows_hors_wsl_faux() {
+    let s = lancer_hors_wsl("ac180-17h");
+    s.ecrire_disque("a.txt", b"a");
+    assert_eq!(s.windows(&["a.txt"]).code, 200);
+    assert_eq!(s.windows_contient_encore(), "{\"yaide\":false}");
+}
+
+#[test]
+fn req180_ac17_copier_en_echec_vide_la_liste_et_ctrl_v_importe() {
+    let s = lancer_wsl("ac180-17e");
+    s.ecrire_disque("a.txt", b"a");
+    s.ecrire_disque("b.txt", b"b");
+    let p = s.projet.display();
+    assert_eq!(s.windows(&["a.txt"]).code, 200);
+    s.presse(&format!("W:{p}/a.txt\n"));
+    assert_eq!(s.windows_contient_encore(), "{\"yaide\":true}");
+    s.marque("echec-copie"); // le « Copier » suivant échoue : Windows garde l'ancienne liste
+    assert_eq!(s.windows(&["b.txt"]).code, 500);
+    assert_eq!(s.windows_contient_encore(), "{\"yaide\":false}");
 }

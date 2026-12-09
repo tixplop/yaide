@@ -1,4 +1,4 @@
-import { copierChemin, copierVersWindows, creerChemin, ecrireFichier, gitIndexer, importerChemin, lireConnaissance, lireFichier, lireGraphique, listerDossier, rafraichirGraphique, renommerChemin, supprimerChemin } from "../api.js";
+import { copierChemin, copierVersWindows, creerChemin, ecrireFichier, gitIndexer, importerChemin, lireConnaissance, lireFichier, lireGraphique, listerDossier, presseWindowsEstYaide, rafraichirGraphique, renommerChemin, supprimerChemin } from "../api.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
 import { confirmerSuppression, dialogue, listeElements } from "../ui/dialogue.js";
@@ -89,6 +89,7 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
   let messageWindows = null; // toast d'échec de la copie vers Windows
   let copies = []; // chemins copiés (REQ-125), dans l'ordre de l'arbre, sans enfant d'un dossier aussi copié
   let collage = false; // un collage est en cours
+  let attenteCollage = false; // un Ctrl+V de fichiers du système attend la réponse du serveur
   const mac = estMac();
 
   const bFichier = bouton({ icone: "file-plus", variante: "discret", nomAccessible: "Nouveau fichier" });
@@ -446,14 +447,16 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
     if (chemin === undefined) return;
     const cible = types.get(chemin) ? chemin : dossierDe(chemin);
     const fichiers = [...(e.clipboardData?.files ?? [])];
-    if (fichiers.length > 0 && memesNoms(fichiers.map((x) => x.name), copies.map(nomDe))) {
-      // ce sont les fichiers que « Copier » a mis dans le presse-papiers de Windows (REQ-181)
+    if (fichiers.length > 0) {
       e.preventDefault();
-      coller(cible);
-    } else if (fichiers.length > 0) {
-      e.preventDefault();
-      if (collage) return;
-      lireElements(e.clipboardData.items).then((elements) => collerExplorateur(cible, elements));
+      if (collage || attenteCollage) return;
+      attenteCollage = true;
+      // les éléments ne sont lisibles que pendant l'événement ; le serveur dit en parallèle si ce sont ceux de « Copier » (REQ-181)
+      const elements = lireElements(e.clipboardData.items);
+      const deYaide = copies.length > 0 ? presseWindowsEstYaide() : false;
+      Promise.all([elements, deYaide])
+        .then(([lus, oui]) => (oui ? coller(cible) : collerExplorateur(cible, lus)))
+        .finally(() => { attenteCollage = false; });
     } else if (copies.length > 0) {
       e.preventDefault();
       coller(cible);
@@ -558,8 +561,6 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
     majBoutons();
     versWindows();
   }
-
-  const memesNoms = (a, b) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
 
   /** Met la liste retenue dans le presse-papiers de Windows (WSL seulement, REQ-181), sans que « Copier » l'attende. */
   async function versWindows() {

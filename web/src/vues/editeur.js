@@ -1351,7 +1351,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (Number.isInteger(ligne) && !trouver(chemin).image && !trouver(chemin).whiteboard && !trouver(chemin).kanban && !trouver(chemin).classeur) trouver(chemin).zone.aller(ligne, colonne);
     // Un menu ouvert hors de l'éditeur (arborescence) garde le focus : la lecture tardive ne le reprend pas.
     const menu = document.activeElement?.closest?.("[role=menu]");
-    if ((!sansFocus || trouver(chemin).classeur) && (!menu || code.contains(menu))) { // un classeur ouvert par l'arborescence a le focus sur sa cellule active (AC-262-7)
+    if (!sansFocus && (!menu || code.contains(menu))) { // un clic sur une ligne de l'arbre laisse le focus à la ligne, classeur compris : Ctrl+V et Ctrl+C y restent (AC-180-15)
       const o = trouver(chemin);
       // « Nouveau kanban » (REQ-209) : le focus va sur « Ajouter une colonne ».
       const ajout = nouveau && o.kanban ? o.zone.querySelector('[data-cle="ajouter-colonne"]') : null;

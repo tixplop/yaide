@@ -2,7 +2,7 @@
 use crate::shells::dans_le_path;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 /// Échec de la copie : `raison` est montrée telle quelle, `detail` est la sortie d'erreur.
@@ -40,7 +40,7 @@ fn chemin_windows(wslpath: &str, chemin: &Path) -> Result<String, Erreur> {
 
 /// Met les chemins (absolus, dans l'ordre donné) dans le presse-papiers de Windows.
 /// Les chemins passent par des variables d'environnement, jamais par le texte de la commande.
-pub fn copier(chemins: &[PathBuf], delai: Duration) -> Result<(), Erreur> {
+pub fn copier(chemins: &[PathBuf], delai: Duration) -> Result<Vec<String>, Erreur> {
     copier_avec("wslpath", "powershell.exe", chemins, delai)
 }
 
@@ -49,7 +49,7 @@ fn copier_avec(
     powershell: &str,
     chemins: &[PathBuf],
     delai: Duration,
-) -> Result<(), Erreur> {
+) -> Result<Vec<String>, Erreur> {
     let windows = chemins
         .iter()
         .map(|c| chemin_windows(wslpath, c))
@@ -71,23 +71,40 @@ fn copier_avec(
     let mut cmd = Command::new(powershell);
     cmd.args(["-NoProfile", "-NonInteractive", "-Command"])
         .arg(format!("Set-Clipboard -LiteralPath {liste}"))
-        .env("WSLENV", wslenv)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
+        .env("WSLENV", wslenv);
     for (n, w) in noms.iter().zip(&windows) {
         cmd.env(n, w);
     }
-    let mut enfant = cmd.spawn().map_err(|e| Erreur {
+    let (statut, _, detail) = lancer(cmd, delai)?;
+    if statut.success() {
+        Ok(windows)
+    } else {
+        Err(Erreur {
+            raison: "PowerShell a échoué",
+            detail: detail.trim_end().to_string(),
+        })
+    }
+}
+
+/// Lance `cmd` et l'arrête au bout de `delai` : rend son statut, sa sortie et sa sortie d'erreur.
+fn lancer(mut cmd: Command, delai: Duration) -> Result<(ExitStatus, String, String), Erreur> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let echec = |e: std::io::Error| Erreur {
         raison: "PowerShell a échoué",
         detail: e.to_string(),
-    })?;
-    let mut stderr = enfant.stderr.take().expect("stderr redirigé");
-    let lecture = std::thread::spawn(move || {
-        let mut o = Vec::new();
-        let _ = stderr.read_to_end(&mut o);
-        String::from_utf8_lossy(&o).into_owned()
-    });
+    };
+    let mut enfant = cmd.spawn().map_err(echec)?;
+    let lire = |mut flux: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut o = Vec::new();
+            let _ = flux.read_to_end(&mut o);
+            String::from_utf8_lossy(&o).into_owned()
+        })
+    };
+    let sortie = lire(Box::new(enfant.stdout.take().expect("stdout redirigé")));
+    let erreur = lire(Box::new(enfant.stderr.take().expect("stderr redirigé")));
     let debut = Instant::now();
     let statut = loop {
         match enfant.try_wait() {
@@ -101,23 +118,43 @@ fn copier_avec(
                 });
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => {
-                return Err(Erreur {
-                    raison: "PowerShell a échoué",
-                    detail: e.to_string(),
-                })
-            }
+            Err(e) => return Err(echec(e)),
         }
     };
-    let detail = lecture.join().unwrap_or_default();
-    if statut.success() {
-        Ok(())
-    } else {
-        Err(Erreur {
-            raison: "PowerShell a échoué",
-            detail: detail.trim_end().to_string(),
-        })
+    Ok((
+        statut,
+        sortie.join().unwrap_or_default(),
+        erreur.join().unwrap_or_default(),
+    ))
+}
+
+/// Vrai si le presse-papiers de Windows contient encore exactement `attendus` (REQ-180, DEC-170).
+/// Hors WSL, sur erreur ou sans réponse dans `delai` : faux. Les chemins ne passent pas par la commande.
+pub fn contient_encore(attendus: &[String], delai: Duration) -> bool {
+    contient_encore_avec("powershell.exe", attendus, delai)
+}
+
+fn contient_encore_avec(powershell: &str, attendus: &[String], delai: Duration) -> bool {
+    if attendus.is_empty() {
+        return false;
     }
+    let mut cmd = Command::new(powershell);
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command"]).arg(
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+         Get-Clipboard -Format FileDropList | ForEach-Object { $_.FullName }",
+    );
+    let Ok((statut, sortie, _)) = lancer(cmd, delai) else {
+        return false;
+    };
+    let mut lus: Vec<&str> = sortie
+        .lines()
+        .map(|l| l.trim_end_matches('\r'))
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut voulus: Vec<&str> = attendus.iter().map(String::as_str).collect();
+    lus.sort_unstable();
+    voulus.sort_unstable();
+    statut.success() && lus == voulus
 }
 
 #[cfg(test)]
@@ -189,5 +226,44 @@ mod tests {
             Duration::from_secs(5),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn req180_ac17_contient_encore_compare_les_chemins_sans_ordre() {
+        let attendus = vec!["W:/a".to_string(), "W:/b".to_string()];
+        let (_, ps) = faux("lit-ok", "printf 'W:/b\\r\\nW:/a\\r\\n'");
+        assert!(contient_encore_avec(&ps, &attendus, Duration::from_secs(5)));
+        let (_, ps) = faux("lit-autre", "printf 'W:/b\\nW:/c\\n'");
+        assert!(!contient_encore_avec(
+            &ps,
+            &attendus,
+            Duration::from_secs(5)
+        ));
+        let (_, ps) = faux("lit-plus", "printf 'W:/a\\nW:/b\\nW:/c\\n'");
+        assert!(!contient_encore_avec(
+            &ps,
+            &attendus,
+            Duration::from_secs(5)
+        ));
+        let (_, ps) = faux("lit-erreur", "printf 'W:/a\\nW:/b\\n'; exit 1");
+        assert!(!contient_encore_avec(
+            &ps,
+            &attendus,
+            Duration::from_secs(5)
+        ));
+        let (_, ps) = faux("lit-lent", "exec sleep 5");
+        let t = Instant::now();
+        assert!(!contient_encore_avec(
+            &ps,
+            &attendus,
+            Duration::from_millis(200)
+        ));
+        assert!(t.elapsed() < Duration::from_secs(3));
+        assert!(!contient_encore_avec(
+            "absent-powershell.exe",
+            &attendus,
+            Duration::from_secs(1)
+        ));
+        assert!(!contient_encore_avec(&ps, &[], Duration::from_secs(1)));
     }
 }

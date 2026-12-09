@@ -83,6 +83,12 @@ async function monter(disque, options = {}) {
       if (r) return { ok: false, status: r.status, json: async () => r.corps };
       return { ok: true, status: 200, json: async () => ({}) };
     }
+    if (url.includes("/api/fichiers/presse-papiers-windows") && !init?.method) {
+      disque.presseLectures = (disque.presseLectures ?? 0) + 1;
+      const r = await disque.presseYaide?.();
+      if (r?.status) return { ok: false, status: r.status, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({ yaide: r === true }) };
+    }
     if (url.includes("/api/fichiers/presse-papiers-windows")) {
       if (disque.coupure) throw new TypeError("réseau");
       const chemins = JSON.parse(init.body).chemins;
@@ -2244,19 +2250,62 @@ test("REQ181_AC2_Ctrl_C_bouton_et_menu_envoient_la_meme_liste_dossier_seul", asy
   expect(disque.windowsAppels[3]).toEqual(disque.windowsAppels[1]);
 });
 
-test("REQ181_AC7_fichiers_du_presse_papiers_aux_memes_noms_collent_la_liste_sinon_import", async () => {
+test("REQ181_AC7_AC180_AC17_le_serveur_dit_que_Windows_a_encore_la_liste_colle_la_liste_sinon_import", async () => {
   const disque = { "": [d("src"), f("a.txt")], src: [] };
   const { vue, appels } = await monter(disque);
   ligne(vue, "a.txt").click();
   frappe(vue, "a.txt", "c");
+  disque.presseYaide = () => true;
   const e = collerSysteme(vue, "src", [elFichier("a.txt")]);
   expect(e.defaultPrevented).toBe(true);
   await vi.waitFor(() => expect(appelsCopier(appels)).toEqual(["a.txt>src"]));
   await attendre();
   expect(disque.importes).toBeUndefined();
-  collerSysteme(vue, "src", [elFichier("z.txt")]);
-  await vi.waitFor(() => expect(disque.importes).toEqual(["fichier:src/z.txt:1"]));
+  expect(disque.presseLectures).toBe(1);
+  disque.presseYaide = () => false; // un autre chemin, même nom : import
+  collerSysteme(vue, "src", [elFichier("a.txt", "autre")]);
+  await vi.waitFor(() => expect(disque.importes).toEqual(["fichier:src/a.txt copie:5"]));
   expect(appelsCopier(appels)).toEqual(["a.txt>src"]);
+  disque.presseYaide = () => ({ status: 500 }); // erreur du serveur : import, sans message de plus
+  collerSysteme(vue, "src", [elFichier("z.txt")]);
+  await vi.waitFor(() => expect(disque.importes).toEqual(["fichier:src/a.txt copie:5", "fichier:src/z.txt:1"]));
+  expect(appelsCopier(appels)).toEqual(["a.txt>src"]);
+});
+
+test("REQ180_AC16_AC17_sans_liste_copiee_import_sans_appel_puis_autre_fichier_de_meme_nom_importe", async () => {
+  const disque = { "": [d("src"), f("a.txt")], src: [] };
+  const { vue, appels } = await monter(disque);
+  disque.presseYaide = () => true;
+  collerSysteme(vue, "src", [elFichier("a.txt", "abc")]); // rien n'a été copié dans Yaide
+  await vi.waitFor(() => expect(disque.importes).toEqual(["fichier:src/a.txt:3"]));
+  expect(disque.presseLectures).toBeUndefined();
+  ligne(vue, "a.txt").click();
+  frappe(vue, "a.txt", "c");
+  disque.presseYaide = () => false; // hors WSL, ou un autre fichier de même nom : le contenu du presse-papiers est importé
+  collerSysteme(vue, "src", [elFichier("a.txt", "xy")]);
+  await vi.waitFor(() => expect(disque.importes).toEqual(["fichier:src/a.txt:3", "fichier:src/a.txt copie:2"]));
+  expect(disque.presseLectures).toBe(1);
+  expect(appelsCopier(appels)).toEqual([]); // la liste de Yaide n'est pas collée
+});
+
+test("REQ180_AC10_un_second_Ctrl_V_pendant_l_attente_du_serveur_ne_relance_rien", async () => {
+  const disque = { "": [d("src"), f("a.txt")], src: [] };
+  const { vue, appels } = await monter(disque);
+  ligne(vue, "a.txt").click();
+  frappe(vue, "a.txt", "c");
+  let repondre;
+  disque.presseYaide = () => new Promise((ok) => { repondre = ok; });
+  collerSysteme(vue, "src", [elFichier("n.txt", "abc")]);
+  await vi.waitFor(() => expect(disque.presseLectures).toBe(1));
+  collerSysteme(vue, "src", [elFichier("n.txt", "abc")]); // le serveur n'a pas encore répondu
+  collerSysteme(vue, "src", [elFichier("m.txt", "z")]);
+  await attendre();
+  expect(disque.presseLectures).toBe(1);
+  repondre(false);
+  await vi.waitFor(() => expect(disque.importes).toEqual(["fichier:src/n.txt:3"]));
+  await attendre();
+  expect(disque.importes).toEqual(["fichier:src/n.txt:3"]);
+  expect(appelsCopier(appels)).toEqual([]);
 });
 
 test("REQ181_AC6_AC9_echec_liste_retenue_toasts_exacts_focus_et_selection_inchanges", async () => {
