@@ -21,6 +21,7 @@ Icônes Lucide (ISC) de la barre « Mise en forme » (REQ-170) : heading, code, 
 Icônes Lucide (ISC) des workflows (REQ-190, REQ-191) : waypoints, folder-search, clock, webhook, bot-message-square, square-terminal, square-asterisk, file-cog ; scroll-text (REQ-195).
 Icône Lucide (ISC) des kanbans (REQ-215) : square-kanban ; calendar (REQ-218).
 Icône Lucide (ISC) du guide (REQ-217) : circle-help.
+Icônes Lucide (ISC) de l'historique git et de la comparaison (REQ-275, REQ-276) : tag, git-compare ; arrow-left (ci-dessus).
 Icône Lucide (ISC) du bouton « Mode Édition » (REQ-212) : settings.
 Icônes Lucide (ISC) du panneau de recherche (REQ-206, REQ-207) : case-sensitive, regex, replace, replace-all.
 Icônes Lucide (ISC) de la barre « Mise en forme des cellules » (REQ-264) : text-align-justify, wrap-text, table-cells-merge ; `bordures`, `couleur-fond` et les neuf côtés de la fenêtre des bordures (`bordure-aucune`, `bordure-contour`, `bordure-haut`, `bordure-bas`, `bordure-gauche`, `bordure-droite`, `diagonale-descendante`, `diagonale-montante`) dessinés pour Yaide.
@@ -69,6 +70,8 @@ const CHEMINS = {
   "scroll-text": "<path d=\"M15 12h-5\"/><path d=\"M15 8h-5\"/><path d=\"M19 17V5a2 2 0 0 0-2-2H4\"/><path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\"/>",
   "files": "<path d=\"M14 3H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7z\"/><path d=\"M14 3v4h4\"/><path d=\"M3 8v11a2 2 0 0 0 2 2h9\"/>",
   "search": "<circle cx=\"11\" cy=\"11\" r=\"6.5\"/><path d=\"m20 20-4.2-4.2\"/>",
+  "tag": "<path d=\"M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z\"/><circle cx=\"7.5\" cy=\"7.5\" r=\"1.5\"/>",
+  "git-compare": "<circle cx=\"18\" cy=\"18\" r=\"3\"/><circle cx=\"6\" cy=\"6\" r=\"3\"/><path d=\"M13 6h3a2 2 0 0 1 2 2v7\"/><path d=\"M11 18H8a2 2 0 0 1-2-2V9\"/>",
   "branch": "<circle cx=\"6\" cy=\"5\" r=\"2\"/><circle cx=\"6\" cy=\"19\" r=\"2\"/><circle cx=\"18\" cy=\"7\" r=\"2\"/><path d=\"M6 7v10\"/><path d=\"M18 9c0 5-6 4-12 8\"/>",
   "terminal": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"m7 9 3 3-3 3M12.5 15H17\"/>",
   "square-x": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/>",

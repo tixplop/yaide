@@ -5,8 +5,10 @@ import { compteur as compteurDe } from "./compteur.js";
 import { avatar } from "./avatar.js";
 import { icone } from "./icones.js";
 import { fermerInfoBulleDans, infoBulle } from "./info-bulle.js";
+import { dessinerVoie } from "./graphe-git.js";
+import { indication } from "./indication.js";
 
-const VARIANTES = ["plate", "arbre", "objets", "passages", "grille", "elements", "resume"];
+const VARIANTES = ["plate", "arbre", "objets", "passages", "grille", "elements", "resume", "historique"];
 const COLONNES = 5;
 let compteur = 0;
 
@@ -398,6 +400,155 @@ function listeResume({ lignes, nom }) {
   return ul;
 }
 
+// Variante `historique` (C-006, V-005, REQ-275) : commits du dépôt. Rend une `div` qui contient la `listbox`
+// (`tabindex="0"`, `aria-activedescendant`, nommée par l'élément d'id `nomId`) puis, hors d'elle, l'indication de limite.
+// `lignes` : { id (hash), hashCourt, parents, branches, tags, head, auteur, date (ISO), message } ; `voies` : `voies()` de graphe-git.js ;
+// `courant` : hash de la ligne ouverte (`aria-current`). `mettreAJour(lignes, voies, limite)` garde la sélection (par hash), le focus et le défilement.
+const FORMAT_JOUR = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+const FORMAT_HEURE = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const LIMITE_COMMITS = "Seuls les 500 derniers commits sont affichés.";
+
+/** « 9 déc. 2026 à 10:42 » */
+export function dateCourte(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) throw new Error(`liste : date invalide « ${iso} »`);
+  return `${FORMAT_JOUR.format(d)} à ${FORMAT_HEURE.format(d)}`;
+}
+
+const alphabetique = (noms) => [...noms].sort((a, b) => a.localeCompare(b, "fr"));
+
+function listeHistorique({ lignes, voies, courant, limite, selection, nomId, surSelection, surOuverture }) {
+  if (!nomId) throw new Error("liste : nomId requis avec historique");
+  const n = ++compteur;
+  const racine = document.createElement("div");
+  racine.className = "liste ya-historique";
+  const boite = document.createElement("div");
+  boite.className = "ya-historique-liste";
+  boite.setAttribute("role", "listbox");
+  boite.setAttribute("aria-labelledby", nomId);
+  boite.tabIndex = 0;
+  racine.append(boite);
+  let fin = null;
+  let donnees = [];
+  let lignesDom = new Map();
+  let bulles = new Map();
+  let choisie;
+  let ouverte = courant;
+  let signature = "";
+
+  function etiquette(classe, nom, nomIcone) {
+    const e = document.createElement("span");
+    e.className = `ya-ref ${classe}`;
+    if (nomIcone) e.append(icone(nomIcone, 11));
+    const t = document.createElement("span");
+    t.className = "ya-ref-nom";
+    t.textContent = nom;
+    e.append(t);
+    return e;
+  }
+
+  function ligne(l, voie) {
+    if (!l.id || !l.hashCourt || typeof l.message !== "string") throw new Error("liste : id, hashCourt et message requis");
+    // Un commit sans message (`--allow-empty-message`) se lit par son hash court.
+    const titre = l.message.split("\n")[0] || l.hashCourt;
+    const e = document.createElement("div");
+    e.className = "ya-historique-ligne";
+    e.id = `liste-${n}-${l.id}`;
+    e.setAttribute("role", "option");
+    const noms = [...alphabetique(l.branches), ...alphabetique(l.tags)];
+    e.setAttribute("aria-label", [titre, ...noms, ...(l.head ? ["HEAD"] : [])].join(", "));
+    e.append(dessinerVoie(voie, { head: l.head }));
+    if (l.head) e.append(etiquette("ya-ref-head", "HEAD"));
+    for (const b of alphabetique(l.branches)) e.append(etiquette("ya-ref-branche", b, "branch"));
+    for (const t of alphabetique(l.tags)) e.append(etiquette("ya-ref-tag", t, "tag"));
+    const m = document.createElement("span");
+    m.className = "ya-historique-message";
+    m.textContent = titre;
+    e.append(m);
+    bulles.set(l.id, infoBulle({ texte: l.message.trim(), entete: `${l.hashCourt} · ${l.auteur} · ${dateCourte(l.date)}`, ancre: e, position: "droite" }));
+    e.addEventListener("click", () => {
+      choisir(l.id);
+      ouvrir(l.id);
+    });
+    return e;
+  }
+
+  function marquer() {
+    for (const [id, e] of lignesDom) {
+      e.setAttribute("aria-selected", String(id === choisie));
+      if (id === ouverte) e.setAttribute("aria-current", "true");
+      else e.removeAttribute("aria-current");
+    }
+    const e = lignesDom.get(choisie);
+    if (e) boite.setAttribute("aria-activedescendant", e.id);
+    else boite.removeAttribute("aria-activedescendant");
+  }
+
+  function choisir(id, { clavier = false } = {}) {
+    if (!lignesDom.has(id)) return;
+    const change = id !== choisie;
+    bulles.get(choisie)?.cacher();
+    choisie = id;
+    marquer();
+    lignesDom.get(id).scrollIntoView?.({ block: "nearest" });
+    if (clavier) bulles.get(id).montrer();
+    if (change) surSelection?.(id);
+  }
+
+  function ouvrir(id) {
+    ouverte = id;
+    marquer();
+    surOuverture?.(id);
+  }
+
+  function remplir(nouvelles, nouvellesVoies, limiteNouvelle) {
+    if (nouvelles.length !== nouvellesVoies?.length && nouvelles.length) throw new Error("liste : une voie par ligne attendue avec historique");
+    const sig = JSON.stringify([nouvelles, nouvellesVoies, limiteNouvelle]);
+    if (sig === signature) return;
+    signature = sig;
+    for (const b of bulles.values()) b.cacher();
+    const defilement = boite.scrollTop;
+    donnees = nouvelles;
+    bulles = new Map();
+    lignesDom = new Map(nouvelles.map((l, i) => [l.id, ligne(l, nouvellesVoies[i])]));
+    boite.replaceChildren(...lignesDom.values());
+    boite.scrollTop = defilement;
+    if (!lignesDom.has(choisie)) {
+      const precedente = choisie;
+      choisie = nouvelles.find((l) => l.head)?.id ?? nouvelles[0]?.id;
+      if (precedente !== undefined && choisie !== undefined) surSelection?.(choisie);
+    }
+    marquer();
+    fin?.remove();
+    fin = limiteNouvelle ? indication({ texte: LIMITE_COMMITS }) : null;
+    if (fin) racine.append(fin);
+  }
+
+  choisie = selection;
+  remplir(lignes, voies, limite);
+  racine.mettreAJour = remplir;
+  racine.listbox = boite;
+
+  boite.addEventListener("focus", () => {
+    if (boite.matches(":focus-visible")) bulles.get(choisie)?.montrer();
+  });
+  boite.addEventListener("blur", () => bulles.get(choisie)?.cacher());
+  boite.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      if (choisie !== undefined) ouvrir(choisie);
+      ev.preventDefault();
+      return;
+    }
+    const i = donnees.findIndex((l) => l.id === choisie);
+    const page = Math.floor(boite.clientHeight / 22) || 10;
+    const cible = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: donnees.length - 1, PageDown: i + page, PageUp: i - page }[ev.key];
+    if (cible === undefined || !donnees.length) return;
+    ev.preventDefault();
+    choisir(donnees[Math.max(0, Math.min(cible, donnees.length - 1))].id, { clavier: true });
+  });
+  return racine;
+}
+
 // Variante `passages` (C-006, V-013) : `<ol>` nommé, une `<li>` par passage { chemin, debut, fin, collection, score, texte }.
 // Le lien appelle `surLien(passage)` ; son `href` reste dans la page.
 function listePassages({ lignes, nom, surLien }) {
@@ -539,7 +690,7 @@ export function titreDeListe(texte) {
   return h;
 }
 
-export function liste({ variante = "plate", lignes, titre, groupes, selection, multiple = false, courante: courantePrevue, ancre: ancrePrevue, surSelection, pilotage = "focus", champ, flottante = false, message, nom, focusSurListe = false, surActiver, surBasculer, surMenu, surDepot, surCase, surEcriture, surLien, nomElement, vide, apres, surSaisie, surRetrait, template = false }) {
+export function liste({ variante = "plate", lignes, titre, groupes, selection, multiple = false, courante: courantePrevue, ancre: ancrePrevue, surSelection, pilotage = "focus", champ, flottante = false, message, nom, focusSurListe = false, surActiver, surBasculer, surMenu, surDepot, surCase, surEcriture, surLien, nomElement, vide, apres, surSaisie, surRetrait, template = false, voies, courant, limite = false, nomId, surOuverture }) {
   if (template && (variante !== "plate" || flottante || multiple || titre !== undefined)) throw new Error("liste : template demande la variante « plate », sans flottante, multiple ni titre");
   if (!VARIANTES.includes(variante)) throw new Error(`liste : variante inconnue « ${variante} »`);
   if (flottante && (variante !== "plate" || pilotage !== "champ")) throw new Error("liste : flottante demande la variante « plate » et le pilotage « champ »");
@@ -551,6 +702,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
   if (variante === "grille") return listeGrille({ lignes, groupes, selection, nom, surActiver });
   if (variante === "objets") return listeObjets({ lignes, nom, surCase, surEcriture });
   if (variante === "resume") return listeResume({ lignes, nom });
+  if (variante === "historique") return listeHistorique({ lignes, voies, courant, limite, selection, nomId, surSelection, surOuverture });
   if (variante === "passages") return listePassages({ lignes, nom, surLien });
   lignes = lignes.map((l) => (l.severite ? problemeEnLigne(l) : l));
   if (template) lignes = lignesDeTemplate(lignes);

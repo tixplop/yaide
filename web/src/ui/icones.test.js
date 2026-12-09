@@ -501,3 +501,12 @@ test("REQ218_icone_calendar_du_badge_d_echeance", () => {
   for (const p of ["M8 2v4", "M16 2v4", 'width="18" height="18" x="3" y="4" rx="2"', "M3 10h18"]) expect(s.innerHTML).toContain(p);
   expect(readFileSync("web/src/ui/icones.js", "utf8")).toMatch(/Icônes? Lucide \(ISC\)[^\n]*calendar/);
 });
+
+test("REQ275_icones_tag_git_compare_et_arrow_left_du_design_system", () => {
+  for (const n of ["branch", "tag", "git-compare", "arrow-left"]) expect(NOMS, n).toContain(n);
+  expect(icone("tag").innerHTML).toContain("M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2");
+  expect(icone("tag").querySelector("circle").getAttribute("r")).toBe("1.5");
+  expect(icone("git-compare").innerHTML).toContain("M13 6h3a2 2 0 0 1 2 2v7");
+  expect(icone("git-compare").innerHTML).toContain("M11 18H8a2 2 0 0 1-2-2V9");
+  expect(readFileSync("web/src/ui/icones.js", "utf8")).toMatch(/Icônes Lucide \(ISC\)[^\n]*tag, git-compare/);
+});

@@ -59,12 +59,25 @@ function surEchap(e) {
   if (e.key === "Escape") fermer();
 }
 
+function poser(bulle, texte, entete) {
+  bulle.replaceChildren();
+  bulle.classList.toggle("ya-tooltip-lignes", Boolean(entete) || texte.includes("\n"));
+  if (entete) {
+    const e = document.createElement("span");
+    e.className = "ya-tooltip-entete";
+    e.textContent = `${entete}\n`;
+    bulle.append(e);
+  }
+  bulle.append(texte);
+}
+
 function focusVisible(el) {
   return el.matches(":focus-visible");
 }
 
-export function infoBulle({ texte, ancre, position = "dessous", enveloppe, calee }) {
-  if (!texte) throw new Error("infoBulle : texte requis");
+// `entete` : première ligne en `--ink-muted` (ligne de « Historique », REQ-275) ; les sauts de ligne de `texte` sont gardés.
+export function infoBulle({ texte, ancre, position = "dessous", enveloppe, calee, entete }) {
+  if (!texte && !entete) throw new Error("infoBulle : texte requis");
   if (!ancre) throw new Error("infoBulle : ancre requise");
   if (!POSITIONS.includes(position)) throw new Error(`infoBulle : position inconnue « ${position} »`);
   const ecoute = enveloppe ?? ancre;
@@ -72,13 +85,16 @@ export function infoBulle({ texte, ancre, position = "dessous", enveloppe, calee
   bulle.className = "info-bulle ya-tooltip";
   bulle.setAttribute("role", "tooltip");
   bulle.setAttribute("popover", "manual");
-  bulle.textContent = texte;
+  poser(bulle, texte, entete);
   let minuterie = null;
   // Le texte vit dans l'élément : une bulle ouverte le montre aussitôt, une bulle fermée à sa prochaine ouverture.
-  bulle.definirTexte = (t) => {
+  bulle.definirTexte = (t, e) => {
     if (!t) throw new Error("infoBulle : texte requis");
-    bulle.textContent = t;
+    poser(bulle, t, e);
   };
+  // Affichage et fermeture sans le pointeur ni le focus de l'ancre : la ligne courante d'une liste au clavier.
+  bulle.montrer = () => afficher();
+  bulle.cacher = () => masquer();
 
   function afficher() {
     clearTimeout(minuterie);

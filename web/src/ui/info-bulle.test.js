@@ -322,3 +322,28 @@ test("REQ251_AC8_placer_calee_a_gauche_bord_gauche_sur_celui_de_l_ancre", () => 
   const r = { left: 5, top: 4, right: 29, bottom: 28, width: 24, height: 24 };
   expect(placer(r, bulle, "dessous", fen, "gauche")).toEqual({ left: 5, top: 28 });
 });
+
+test("REQ275_AC10_texte_a_plusieurs_lignes_sauts_gardes_et_entete_atténué", () => {
+  const a = ancre();
+  const b = infoBulle({ texte: "Corrige le bug\n\nDétail sur deux lignes", entete: "a41c2e7 · Marie Dupont · 9 déc. 2026 à 10:42", ancre: a, position: "droite" });
+  a.dispatchEvent(new Event("pointerenter"));
+  vi.advanceTimersByTime(400);
+  expect(visible()).toEqual([b]);
+  expect(b.textContent).toBe("a41c2e7 · Marie Dupont · 9 déc. 2026 à 10:42\nCorrige le bug\n\nDétail sur deux lignes");
+  expect(b.querySelector(".ya-tooltip-entete").textContent).toBe("a41c2e7 · Marie Dupont · 9 déc. 2026 à 10:42\n");
+  expect(b.classList.contains("ya-tooltip-lignes")).toBe(true);
+  const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
+  expect(css.match(/\.info-bulle\.ya-tooltip\.ya-tooltip-lignes\s*\{([^}]*)\}/)[1]).toContain("white-space: pre-line");
+  expect(css.match(/\.ya-tooltip-entete\s*\{([^}]*)\}/)[1]).toContain("color: var(--ink-muted)");
+  // Une info-bulle courte ne change pas.
+  expect(infoBulle({ texte: "Court", ancre: ancre("b") }).classList.contains("ya-tooltip-lignes")).toBe(false);
+});
+
+test("REQ275_AC10_montrer_et_cacher_sans_pointeur", () => {
+  const a = ancre();
+  const b = infoBulle({ texte: "x", ancre: a });
+  b.montrer();
+  expect(visible()).toEqual([b]);
+  b.cacher();
+  expect(visible()).toEqual([]);
+});

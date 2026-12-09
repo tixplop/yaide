@@ -162,6 +162,9 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .info-bulle { position: fixed; inset: auto; margin: 0; box-sizing: border-box; }
 .ya-tooltip { border: 0; padding: 3px 8px; background: var(--bg-300); color: var(--ink); box-shadow: var(--shadow-popover); border-radius: var(--radius-md); font-family: var(--font-sans); font-size: 12.5px; line-height: 18px; white-space: nowrap; }
 .info-bulle.ya-tooltip { width: max-content; max-width: var(--largeur-info-bulle-max); white-space: normal; overflow-wrap: anywhere; }
+/* Texte à plusieurs lignes (ligne de « Historique », REQ-275) : sauts de ligne gardés, première partie atténuée. */
+.info-bulle.ya-tooltip.ya-tooltip-lignes { white-space: pre-line; }
+.ya-tooltip-entete { color: var(--ink-muted); }
 .bouton-enveloppe { display: inline-flex; }
 .bouton-enveloppe > :disabled { pointer-events: none; }
 .bouton-enveloppe:has([aria-busy="true"]) { cursor: progress; }
@@ -319,6 +322,21 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .liste-ligne:hover { background: var(--hover); }
 .liste-ligne[aria-selected="true"] { background: var(--bg-400); }
 .liste:focus-within .liste-ligne[aria-selected="true"], .liste-ligne:focus-visible, .liste-courante { background: var(--list-focus); outline: var(--trait) solid var(--accent-fg); outline-offset: calc(-1 * var(--trait)); }
+/* C-006 `historique` (REQ-275) : graphe, étiquettes `ya-ref`, message. */
+.ya-historique-liste { display: flex; flex-direction: column; overflow-y: auto; }
+.ya-historique-ligne { box-sizing: border-box; display: flex; align-items: center; gap: 6px; height: var(--size-row); flex: none; padding: 0 8px 0 6px; overflow: hidden; white-space: nowrap; cursor: default; font: 12.5px/16px var(--font-sans); color: var(--ink); }
+.ya-historique-ligne:hover { background: var(--hover); }
+.ya-historique-ligne[aria-selected="true"] { background: var(--bg-400); }
+.ya-historique-liste:focus .ya-historique-ligne[aria-selected="true"] { background: var(--list-focus); outline: var(--trait) solid var(--accent-fg); outline-offset: calc(-1 * var(--trait)); }
+.ya-graphe { flex: none; display: block; fill: var(--ink-muted); stroke: var(--ink-faint); stroke-width: 1.5; stroke-linecap: round; }
+.ya-graphe-point { stroke: none; fill: var(--ink-muted); }
+.ya-graphe-head { fill: none; stroke: var(--ink); stroke-width: 2; }
+.ya-graphe path { fill: none; }
+.ya-ref { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; gap: 3px; max-width: 96px; height: 16px; padding: 0 4px; border: 1px solid var(--ink-faint); border-radius: var(--radius-xs); font: 11.5px/14px var(--font-sans); color: var(--ink); }
+.ya-ref svg { flex: none; width: 11px; height: 11px; color: var(--ink-muted); }
+.ya-ref-nom { overflow: hidden; text-overflow: ellipsis; }
+.ya-ref-head { font-weight: 600; }
+.ya-historique-message { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Sélection de plusieurs lignes (C-006). */
 .liste[aria-multiselectable="true"] .liste-ligne { user-select: none; }
 .liste[aria-multiselectable="true"]:focus-within .liste-ligne[aria-selected="true"]:not(:focus) { outline: none; }

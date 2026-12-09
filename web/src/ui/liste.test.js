@@ -2218,3 +2218,172 @@ test("REQ258_AC10_AC11_fin_dernier_title_et_styles", () => {
   expect(r).toContain("margin-left: auto");
   expect(regle(".ya-flottante .liste-parent")).toContain("flex: 1 1 0");
 });
+
+// Variante `historique` (REQ-275).
+const instant = (h, m) => new Date(2026, 11, 9, h, m).toISOString();
+const unCommit = (id, extra = {}) => ({ id, hashCourt: id.slice(0, 7), parents: [], branches: [], tags: [], head: false, auteur: "Marie Dupont", date: instant(10, 42), message: `Message ${id}`, ...extra });
+const trois = [
+  unCommit("aaaaaaa1", { head: true, branches: ["zeta", "main"], tags: ["v2", "v1"], message: "Ajoute le graphe\n\nDétail du commit" }),
+  unCommit("bbbbbbb2"),
+  unCommit("ccccccc3"),
+];
+const voiesDe = (l) => l.map((_, i) => ({ colonne: 0, entrants: i ? [0] : [], traversantes: [], sortants: i < l.length - 1 ? [0] : [] }));
+function historique(opts = {}) {
+  document.body.innerHTML = '<h3 id="titre-hist">Historique</h3>';
+  const lignes = opts.lignes ?? trois;
+  const racine = liste({ variante: "historique", lignes, voies: voiesDe(lignes), nomId: "titre-hist", ...opts });
+  document.body.append(racine);
+  return racine;
+}
+const options = (r) => [...r.querySelectorAll('[role="option"]')];
+
+test("REQ275_AC7_listbox_un_arret_de_tab_et_nom_accessible_message_branches_tags_head", () => {
+  const r = historique();
+  const lb = r.querySelector('[role="listbox"]');
+  expect(lb.getAttribute("aria-labelledby")).toBe("titre-hist");
+  expect(lb.tabIndex).toBe(0);
+  expect(options(r).every((o) => o.tabIndex === -1 || o.getAttribute("tabindex") === null)).toBe(true);
+  expect(options(r).map((o) => o.getAttribute("aria-label"))).toEqual(["Ajoute le graphe, main, zeta, v1, v2, HEAD", "Message bbbbbbb2", "Message ccccccc3"]);
+  expect(lb.getAttribute("aria-activedescendant")).toBe(options(r)[0].id);
+});
+
+test("REQ275_AC8_ordre_graphe_head_branches_tags_alphabetiques_puis_message", () => {
+  const o = options(historique())[0];
+  expect([...o.children].map((c) => c.getAttribute("class"))).toEqual(["ya-graphe", "ya-ref ya-ref-head", "ya-ref ya-ref-branche", "ya-ref ya-ref-branche", "ya-ref ya-ref-tag", "ya-ref ya-ref-tag", "ya-historique-message"]);
+  expect(o.children[0].getAttribute("aria-hidden")).toBe("true");
+  expect([...o.querySelectorAll(".ya-ref")].map((c) => c.textContent)).toEqual(["HEAD", "main", "zeta", "v1", "v2"]);
+  expect(o.querySelector(".ya-ref-head svg")).toBeNull();
+  expect(o.querySelector(".ya-ref-branche svg").dataset.icone).toBe("branch");
+  expect(o.querySelector(".ya-ref-tag svg").dataset.icone).toBe("tag");
+  expect(o.querySelector(".ya-ref-tag svg").getAttribute("width")).toBe("11");
+  expect(o.querySelector(".ya-historique-message").textContent).toBe("Ajoute le graphe");
+  expect(options(historique())[1].querySelector(".ya-ref")).toBeNull();
+  expect(regle(".ya-ref")).toContain("height: 16px");
+  expect(regle(".ya-ref")).toContain("max-width: 96px");
+  expect(regle(".ya-ref-head")).toContain("font-weight: 600");
+});
+
+test("REQ275_AC9_head_selectionnee_clavier_sans_ouvrir_puis_entree_et_clic_ouvrent", () => {
+  const surSelection = vi.fn();
+  const surOuverture = vi.fn();
+  const r = historique({ surSelection, surOuverture });
+  const lb = r.querySelector('[role="listbox"]');
+  const sel = () => options(r).map((o) => o.getAttribute("aria-selected"));
+  expect(sel()).toEqual(["true", "false", "false"]);
+  touche(lb, "ArrowDown");
+  expect(sel()).toEqual(["false", "true", "false"]);
+  expect(lb.getAttribute("aria-activedescendant")).toBe(options(r)[1].id);
+  touche(lb, "End");
+  expect(sel()).toEqual(["false", "false", "true"]);
+  touche(lb, "ArrowDown");
+  expect(sel()).toEqual(["false", "false", "true"]);
+  touche(lb, "Home");
+  touche(lb, "PageDown");
+  expect(sel()).toEqual(["false", "false", "true"]);
+  touche(lb, "PageUp");
+  expect(sel()).toEqual(["true", "false", "false"]);
+  touche(lb, "ArrowDown");
+  expect(surSelection.mock.calls.map((c) => c[0])).toEqual(["bbbbbbb2", "ccccccc3", "aaaaaaa1", "ccccccc3", "aaaaaaa1", "bbbbbbb2"]);
+  expect(surOuverture).not.toHaveBeenCalled();
+  expect(options(r).some((o) => o.hasAttribute("aria-current"))).toBe(false);
+  lb.focus();
+  touche(lb, "Enter");
+  expect(surOuverture).toHaveBeenLastCalledWith("bbbbbbb2");
+  expect(options(r).map((o) => o.getAttribute("aria-current"))).toEqual([null, "true", null]);
+  expect(document.activeElement).toBe(lb);
+  options(r)[2].click();
+  expect(surOuverture).toHaveBeenLastCalledWith("ccccccc3");
+  expect(options(r).map((o) => o.getAttribute("aria-current"))).toEqual([null, null, "true"]);
+  expect(sel()).toEqual(["false", "false", "true"]);
+});
+
+test("REQ275_AC9_selection_donnee_et_courant_de_depart", () => {
+  const r = historique({ selection: "ccccccc3", courant: "bbbbbbb2" });
+  expect(options(r).map((o) => o.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
+  expect(options(r).map((o) => o.getAttribute("aria-current"))).toEqual([null, "true", null]);
+  expect(options(historique({ lignes: [unCommit("x1"), unCommit("x2")] })).map((o) => o.getAttribute("aria-selected"))).toEqual(["true", "false"]);
+});
+
+test("REQ275_AC10_info_bulle_en_tete_atténué_et_message_entier_au_clavier_et_au_survol", () => {
+  vi.useFakeTimers();
+  const r = historique();
+  const lb = r.querySelector('[role="listbox"]');
+  const vues = () => [...document.querySelectorAll('[role="tooltip"][data-ouverte="true"]')];
+  touche(lb, "ArrowUp");
+  expect(vues()).toHaveLength(1);
+  expect(vues()[0].textContent).toBe("aaaaaaa · Marie Dupont · 9 déc. 2026 à 10:42\nAjoute le graphe\n\nDétail du commit");
+  expect(vues()[0].querySelector(".ya-tooltip-entete").textContent).toBe("aaaaaaa · Marie Dupont · 9 déc. 2026 à 10:42\n");
+  touche(lb, "ArrowDown");
+  expect(vues()).toHaveLength(1);
+  expect(vues()[0].textContent).toBe("bbbbbbb · Marie Dupont · 9 déc. 2026 à 10:42\nMessage bbbbbbb2");
+  options(r)[2].dispatchEvent(new Event("pointerenter"));
+  vi.advanceTimersByTime(400);
+  expect(vues().at(-1).textContent).toContain("ccccccc · Marie Dupont");
+  vi.useRealTimers();
+});
+
+test("REQ275_AC11_limite_hors_de_la_listbox_et_mise_a_jour_sans_perdre_selection_focus_defilement", () => {
+  const r = historique({ limite: true });
+  const lb = r.querySelector('[role="listbox"]');
+  expect(r.textContent).toContain("Seuls les 500 derniers commits sont affichés.");
+  expect(lb.textContent).not.toContain("Seuls les 500");
+  expect(options(r)).toHaveLength(3);
+  lb.focus();
+  touche(lb, "ArrowDown");
+  lb.scrollTop = 7;
+  const nouvelle = [unCommit("nnnnnnn0", { message: "Neuf" }), ...trois];
+  r.mettreAJour(nouvelle, voiesDe(nouvelle), true);
+  expect(options(r)).toHaveLength(4);
+  expect(options(r).map((o) => o.getAttribute("aria-selected"))).toEqual(["false", "false", "true", "false"]);
+  expect(lb.getAttribute("aria-activedescendant")).toBe(options(r)[2].id);
+  expect(document.activeElement).toBe(lb);
+  expect(lb.scrollTop).toBe(7);
+  expect(r.querySelector('[role="listbox"]')).toBe(lb);
+  // Plus de limite ; sélection disparue : retour sur HEAD.
+  r.mettreAJour(nouvelle.slice(0, 1), voiesDe(nouvelle.slice(0, 1)), false);
+  expect(r.textContent).not.toContain("Seuls les 500");
+  expect(options(r).map((o) => o.getAttribute("aria-selected"))).toEqual(["true"]);
+});
+
+test("REQ275_AC7_AC10_commit_sans_message_lu_par_son_hash_et_selection_perdue_signalee", () => {
+  vi.useFakeTimers();
+  const surSelection = vi.fn();
+  const l = [unCommit("ddddddd4", { head: true, message: "" }), unCommit("eeeeeee5")];
+  const r = historique({ lignes: l, surSelection, selection: "eeeeeee5" });
+  expect(options(r)[0].getAttribute("aria-label")).toBe("ddddddd, HEAD");
+  expect(options(r)[0].querySelector(".ya-historique-message").textContent).toBe("ddddddd");
+  touche(r.querySelector('[role="listbox"]'), "ArrowUp");
+  expect(document.querySelector('[role="tooltip"][data-ouverte="true"]').textContent).toBe("ddddddd · Marie Dupont · 9 déc. 2026 à 10:42\n");
+  surSelection.mockClear();
+  r.mettreAJour([l[0]], voiesDe([l[0]]), false);
+  expect(surSelection).not.toHaveBeenCalled();
+  r.mettreAJour(l, voiesDe(l), false);
+  touche(r.querySelector('[role="listbox"]'), "ArrowDown");
+  surSelection.mockClear();
+  r.mettreAJour([l[0]], voiesDe([l[0]]), false);
+  expect(surSelection).toHaveBeenCalledWith("ddddddd4");
+  vi.useRealTimers();
+});
+
+test("REQ275_historique_exige_nomId_et_des_lignes_completes", () => {
+  expect(() => liste({ variante: "historique", lignes: [], voies: [] })).toThrow("nomId");
+  expect(() => liste({ variante: "historique", lignes: [{ id: "a" }], voies: [{}], nomId: "t" })).toThrow("requis");
+  expect(() => liste({ variante: "historique", lignes: trois, voies: [], nomId: "t" })).toThrow("une voie par ligne");
+  expect(options(liste({ variante: "historique", lignes: [], voies: [], nomId: "t" }))).toEqual([]);
+});
+
+test("REQ275_AC8_AC10_styles_de_l_historique_et_contrastes", async () => {
+  const { rapports } = await import("./aide-contraste.js");
+  expect(regle(".ya-historique-ligne")).toContain("height: var(--size-row)");
+  expect(regle(".ya-historique-ligne")).toContain("gap: 6px");
+  expect(regle(".ya-historique-ligne")).toContain("padding: 0 8px 0 6px");
+  expect(regle(".ya-graphe")).toContain("stroke: var(--ink-faint)");
+  expect(regle(".ya-graphe")).toContain("stroke-width: 1.5");
+  expect(regle(".ya-graphe-point")).toContain("fill: var(--ink-muted)");
+  expect(regle(".ya-graphe-head")).toContain("stroke: var(--ink)");
+  expect(regle(".ya-ref")).toContain("border: 1px solid var(--ink-faint)");
+  expect(regle(".ya-ref")).toContain("border-radius: var(--radius-xs)");
+  expect(regle(".ya-historique-message")).toContain("text-overflow: ellipsis");
+  for (const r of rapports([["ink", "bg-400"], ["ink", "list-focus"], ["ink-muted", "bg-400"], ["ink-muted", "list-focus"], ["ink-muted", "bg-300"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(4.5);
+  for (const r of rapports([["ink-faint", "bg-400"], ["ink-faint", "list-focus"], ["accent-fg", "list-focus"]])) expect(Math.min(r.sombre, r.clair), r.paire).toBeGreaterThanOrEqual(3);
+});
