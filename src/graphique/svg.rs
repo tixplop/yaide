@@ -1,5 +1,5 @@
 //! Dessin SVG des graphiques à axes (REQ-270, DEC-165) : 800 × 500, fond blanc.
-//! Les secteurs (`pie`, `donut`) viennent avec REQ-270 plus tard : erreur interne d'ici là.
+//! Les secteurs (`pie`, `donut`) sont dans `secteurs.rs`.
 
 use super::axes::{nombre_court, Axe};
 use super::{Donnees, Type};
@@ -12,21 +12,29 @@ pub const PALETTE: [&str; 10] = [
 ];
 const POLICE: &str = "Noto Sans SC, sans-serif";
 
-struct Zone {
-    x0: f64,
-    y0: f64,
-    x1: f64,
-    y1: f64,
+pub(super) struct Zone {
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
 }
 
-fn echapper(t: &str) -> String {
+pub(super) fn echapper(t: &str) -> String {
     t.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
 
-fn texte(out: &mut String, x: f64, y: f64, ancre: &str, taille: u32, classe: &str, contenu: &str) {
+pub(super) fn texte(
+    out: &mut String,
+    x: f64,
+    y: f64,
+    ancre: &str,
+    taille: u32,
+    classe: &str,
+    contenu: &str,
+) {
     out.push_str(&format!(
         "<text class=\"{classe}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{ancre}\" font-size=\"{taille}\" fill=\"#222222\">{}</text>",
         echapper(contenu)
@@ -132,9 +140,10 @@ fn cadre(out: &mut String, z: &Zone) {
     ligne(out, z.x0, z.y0, z.x0, z.y1, "#666666");
 }
 
-fn legende(out: &mut String, d: &Donnees, z: &Zone) {
+/// Légende : une pastille et un nom par entrée, couleurs de la palette dans l'ordre.
+pub(super) fn legende<S: AsRef<str>>(out: &mut String, noms: &[S], z: &Zone) {
     out.push_str("<g class=\"legende\">");
-    for (i, s) in d.series.iter().enumerate() {
+    for (i, nom) in noms.iter().enumerate() {
         let y = z.y0 + 6.0 + i as f64 * 22.0;
         let x = z.x1 + 24.0;
         out.push_str(&format!(
@@ -148,17 +157,14 @@ fn legende(out: &mut String, d: &Donnees, z: &Zone) {
             "start",
             12,
             "legende-texte",
-            &s.nom,
+            nom.as_ref(),
         );
     }
     out.push_str("</g>");
 }
 
-/// Dessine le graphique ; erreur interne (non publiée) pour les types pas encore dessinés.
-pub fn dessiner(d: &Donnees) -> Result<String, String> {
-    if matches!(d.type_, Type::Pie | Type::Donut) {
-        return Err("le dessin des secteurs n'est pas encore écrit".into());
-    }
+/// Dessine le graphique.
+pub fn dessiner(d: &Donnees) -> String {
     let z = Zone {
         x0: 75.0,
         y0: if d.titre.is_some() { 55.0 } else { 25.0 },
@@ -192,13 +198,19 @@ pub fn dessiner(d: &Donnees) -> Result<String, String> {
     match d.type_ {
         Type::Line | Type::Scatter | Type::Area => nuage(&mut out, d, &z),
         Type::Bar | Type::StackedBar | Type::Barh => barres(&mut out, d, &z),
-        _ => histogramme(&mut out, d, &z),
+        Type::Histogram => histogramme(&mut out, d, &z),
+        Type::Pie | Type::Donut => super::secteurs::dessiner(&mut out, d, &z),
     }
     if d.legende {
-        legende(&mut out, d, &z);
+        if matches!(d.type_, Type::Pie | Type::Donut) {
+            legende(&mut out, &super::secteurs::noms_des_parts(d), &z);
+        } else {
+            let noms: Vec<&str> = d.series.iter().map(|s| s.nom.as_str()).collect();
+            legende(&mut out, &noms, &z);
+        }
     }
     out.push_str("</svg>");
-    Ok(out)
+    out
 }
 
 fn nombre_de_points(d: &Donnees) -> usize {
@@ -440,7 +452,7 @@ mod tests {
 
     fn svg(p: Value) -> String {
         let p: Parametres = serde_json::from_value(p).unwrap();
-        dessiner(&resoudre(Path::new("."), &p).unwrap()).unwrap()
+        dessiner(&resoudre(Path::new("."), &p).unwrap())
     }
 
     fn base(type_: &str) -> Value {
@@ -589,7 +601,7 @@ mod tests {
     }
 
     #[test]
-    fn les_neuf_types_sauf_secteurs() {
+    fn les_sept_types_a_axes() {
         for t in [
             "line",
             "scatter",
@@ -602,9 +614,64 @@ mod tests {
             let s = svg(base(t));
             assert!(s.contains("fill=\"#ffffff\""), "{t}");
         }
-        let p: Parametres =
-            serde_json::from_value(json!({"type": "pie", "series": [{"values": [1]}]})).unwrap();
-        assert!(dessiner(&resoudre(Path::new("."), &p).unwrap()).is_err());
+    }
+
+    #[test]
+    fn req270_ac2_secteurs_trois_parts_et_pourcentages() {
+        let mut p = base("pie");
+        p["series"] = json!([base("pie")["series"][0].clone()]);
+        let s = svg(p);
+        assert_eq!(attrs(&s, "<path class=\"part\"", "d").len(), 3);
+        let fills = attrs(&s, "<path class=\"part\"", "fill");
+        assert_eq!(fills, PALETTE[..3]);
+        for t in ["22 %", "44 %", "33 %"] {
+            assert!(s.contains(&format!(">{t}</text>")), "{t}");
+        }
+        // légende : les catégories, pas les séries
+        let (a, b, c) = (
+            s.find(">jan<").unwrap(),
+            s.find(">fév<").unwrap(),
+            s.find(">mar<").unwrap(),
+        );
+        assert!(s.find("class=\"legende\"").unwrap() < a && a < b && b < c);
+        assert!(!s.contains("Ventes"));
+        assert!(!svg(json!({"type": "pie", "legend": false, "categories": ["a"], "series": [{"values": [1]}]})).contains("legende"));
+    }
+
+    #[test]
+    fn req270_ac2_anneau_avec_trou_au_centre() {
+        let serie = json!([base("donut")["series"][0].clone()]);
+        let p = json!({"type": "donut", "categories": ["a", "b", "c"], "series": serie});
+        let s = svg(p);
+        let d = attrs(&s, "<path class=\"part\"", "d");
+        assert_eq!(d.len(), 3);
+        // deux arcs de rayons différents par part, et aucun segment vers le centre
+        for dd in &d {
+            let rayons: Vec<&str> = dd
+                .split('A')
+                .skip(1)
+                .map(|a| a.split(' ').next().unwrap())
+                .collect();
+            assert_eq!(rayons.len(), 2, "{dd}");
+            assert!(rayons[1].parse::<f64>().unwrap() < rayons[0].parse::<f64>().unwrap());
+        }
+        let pie = svg(json!({"type": "pie", "series": serie}));
+        assert!(attrs(&pie, "<path class=\"part\"", "d")
+            .iter()
+            .all(|dd| dd.matches('A').count() == 1));
+        assert!(!s.contains(">Part 1<") && s.contains(">a<"));
+    }
+
+    #[test]
+    fn secteurs_cas_limites() {
+        // une seule part : 100 %, cercle plein ; valeur absente ou nulle : pas de part
+        let s = svg(json!({"type": "pie", "series": [{"values": [5]}]}));
+        assert_eq!(attrs(&s, "<path class=\"part\"", "d").len(), 1);
+        assert!(s.contains(">100 %<") && s.contains(">Part 1<"));
+        let s = svg(json!({"type": "donut", "series": [{"values": [1, "x", 0, 3]}]}));
+        assert_eq!(attrs(&s, "<path class=\"part\"", "d").len(), 2);
+        let s = svg(json!({"type": "pie", "series": [{"values": [0, 0]}]}));
+        assert!(s.ends_with("</svg>") && !s.contains("class=\"part\""));
     }
 
     #[test]

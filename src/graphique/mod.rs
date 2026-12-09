@@ -3,6 +3,9 @@
 //! agents et aux routes : aucune logique de graphique ailleurs.
 
 pub mod axes;
+pub mod metadonnees;
+pub mod png;
+mod secteurs;
 pub mod svg;
 
 use serde::Deserialize;

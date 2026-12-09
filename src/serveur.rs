@@ -1651,12 +1651,12 @@ const POLICES: [(&str, &str, &[u8]); 7] = [
     (
         "JetBrainsMono-Regular.ttf",
         "font/ttf",
-        include_bytes!("../web/dist/polices/JetBrainsMono-Regular.ttf"),
+        crate::graphique::png::JETBRAINS_MONO,
     ),
     (
         "NotoSansSC-Regular.ttf",
         "font/ttf",
-        include_bytes!("../web/dist/polices/NotoSansSC-Regular.ttf"),
+        crate::graphique::png::NOTO_SANS_SC,
     ),
     (
         "OFL-NotoSansCJK.txt",
