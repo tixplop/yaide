@@ -154,3 +154,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-665 : Glissez le bord d'un en-tête de classeur pour changer une colonne ou une ligne, ou double-cliquez pour l'ajuster.
 - T-667 : Collez une cellule ou une plage copiée sur une plage plus grande : elle s'y répète, formules ajustées à chaque place.
 - T-668 : Relancé sans --port, Yaide reprend pour chaque dossier le port de son dernier lancement.
+- T-678 : Créez un graphique SVG ou PNG depuis un classeur ou un CSV, rafraîchissez-le ou modifiez-le dans Fichiers ; les agents aussi.

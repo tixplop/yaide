@@ -91,6 +91,12 @@ async function monter(disque, options = {}) {
       if (r?.status) return { ok: false, status: r.status, json: async () => r.corps };
       return { ok: true, status: 200, json: async () => ({ wsl: r?.wsl ?? true }) };
     }
+    if (url.startsWith("/api/graphique")) {
+      if (disque.coupure) throw new TypeError("réseau");
+      disque.graphiqueAppels = [...(disque.graphiqueAppels ?? []), `${init?.method ?? "GET"} ${url}`];
+      const r = disque.graphique?.(chemin, url, init) ?? { aucun: true };
+      return { ok: !r.status, status: r.status ?? 200, json: async () => r.corps ?? r };
+    }
     if (disque.binaires?.includes(chemin) && url.startsWith("/api/fichier?")) return { ok: false, status: 415, json: async () => ({ cause: "binaire", message: "x" }) };
     if (disque.contenus && url.startsWith("/api/fichier?")) {
       return { ok: true, status: 200, headers: new Headers({ "x-version": "1" }), text: async () => disque.contenus[chemin] ?? "" };
@@ -2901,4 +2907,144 @@ test("REQ267_AC3_AC7_nom_pris_refus_en_alerte_entre_champ_et_aide_puis_coupure_d
 test("REQ267_AC2_une_extension_ods_en_majuscules_est_gardee", () => {
   expect(avecExtension("Budget.ODS", ".ods")).toBe("Budget.ODS");
   expect(avecExtension("notes.v2", ".ods")).toBe("notes.v2.ods");
+});
+
+// ---- REQ-274 : commandes d'un graphique de Yaide ----
+
+const REGLAGES_G = { type: "line", series: [{ name: "f", function: "sin(x)", from: 0, to: 3 }] };
+const SIMPLE_G = { simple: true, message: "Les sources de v.svg n'existent plus : c'est maintenant une simple image." };
+const attendreMenu = () => vi.waitFor(() => expect(document.querySelector("[role=menu]")).not.toBeNull());
+const clicDroit = (vue, chemin) => ligne(vue, chemin).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
+const libellesMenu = (m) => [...m.querySelectorAll("[role=menuitem]")].map((i) => i.textContent);
+
+test("REQ274_AC1_AC6_menu_d_un_graphique_a_12_commandes_sans_touche_et_10_pour_une_image_etrangere_ou_un_md", async () => {
+  const disque = { "": [f("v.svg"), f("w.png"), f("autre.svg"), f("n.md")], graphique: (chemin) => (chemin === "autre.svg" ? { aucun: true } : { parametres: REGLAGES_G }) };
+  const { vue } = await monter(disque, { estDepot: () => true, agents: true });
+  clicDroit(vue, "v.svg");
+  expect(document.querySelector("[role=menu]")).toBeNull(); // le menu s'ouvre à la réponse du serveur
+  await attendreMenu();
+  const m = document.querySelector("[role=menu]");
+  const libelles = libellesMenu(m);
+  expect(libelles).toHaveLength(12);
+  expect(libelles.slice(-3)).toEqual(["Soumettre à un agent…", "Rafraîchir le graphique", "Modifier le graphique…"]);
+  expect(m.querySelectorAll("[role=separator]")).toHaveLength(5);
+  const dernier = [...m.querySelectorAll("[role=menuitem]")].slice(-2);
+  expect(dernier.every((c) => c.querySelector(".menu-touche") === null)).toBe(true);
+  expect(m.textContent).not.toContain("Chargement");
+  frappeMenu(document.activeElement, "End");
+  expect(document.activeElement.textContent).toBe("Modifier le graphique…");
+  document.body.querySelector("[role=menu]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  clicDroit(vue, "w.png");
+  await vi.waitFor(() => expect(libellesMenu(document.querySelector("[role=menu]"))).toHaveLength(12));
+  // Image écrite par un autre programme, ou fichier markdown : 10 commandes.
+  clicDroit(vue, "autre.svg");
+  await vi.waitFor(() => expect(document.querySelector("[role=menu]").getAttribute("aria-label")).toBe("Actions sur autre.svg"));
+  expect(libellesMenu(document.querySelector("[role=menu]"))).toHaveLength(10);
+  const md = menuSur(vue, "n.md");
+  expect(libellesMenu(md)).toHaveLength(10);
+  expect(disque.graphiqueAppels.some((a) => a.includes("n.md"))).toBe(false);
+});
+
+test("REQ274_AC1_coupure_le_menu_s_ouvre_sans_le_groupe", async () => {
+  const disque = { "": [f("v.svg")] };
+  const { vue } = await monter(disque);
+  disque.coupure = true;
+  clicDroit(vue, "v.svg");
+  await attendreMenu();
+  expect(libellesMenu(document.querySelector("[role=menu]"))).not.toContain("Rafraîchir le graphique");
+});
+
+test("REQ274_AC4_AC7_sources_disparues_menu_sans_les_commandes_et_un_toast_d_alerte_qui_reste", async () => {
+  const disque = { "": [f("v.svg")], graphique: () => (disque.apres ? { aucun: true } : SIMPLE_G) };
+  const { vue, dire } = await monter(disque, { estDepot: () => true, agents: true });
+  clicDroit(vue, "v.svg");
+  await attendreMenu();
+  expect(libellesMenu(document.querySelector("[role=menu]"))).not.toContain("Rafraîchir le graphique");
+  expect(dire).toHaveBeenCalledTimes(1);
+  expect(dire).toHaveBeenCalledWith({ texte: SIMPLE_G.message, variante: "alerte", fermable: true });
+  // Clic droit suivant : les réglages sont retirés, aucun toast ne paraît.
+  document.querySelector("[role=menu]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  disque.apres = true;
+  clicDroit(vue, "v.svg");
+  await attendreMenu();
+  expect(dire).toHaveBeenCalledTimes(1);
+  expect(libellesMenu(document.querySelector("[role=menu]"))).toHaveLength(10); // sans les deux commandes
+});
+
+test("REQ274_AC7_AC2_rafraichir_ferme_le_menu_rend_le_focus_a_la_ligne_et_dit_que_l_image_est_a_jour", async () => {
+  const disque = { "": [f("v.svg")], graphique: () => ({ parametres: REGLAGES_G }) };
+  const { vue, dire } = await monter(disque);
+  clicDroit(vue, "v.svg");
+  await attendreMenu();
+  commandeMenu(document.querySelector("[role=menu]"), "Rafraîchir le graphique").click();
+  await vi.waitFor(() => expect(dire).toHaveBeenCalledWith({ texte: "v.svg est à jour.", variante: "succes", fermable: true }));
+  expect(document.querySelector("[role=menu]")).toBeNull();
+  expect(document.activeElement).toBe(ligne(vue, "v.svg"));
+  expect(disque.graphiqueAppels).toContain("POST /api/graphique/rafraichir?chemin=v.svg");
+});
+
+test("REQ274_AC7_rafraichir_en_echec_toast_d_erreur_avec_la_cause_sans_le_rang_de_la_serie_ou_sources_disparues", async () => {
+  const disque = {
+    "": [f("v.svg")],
+    graphique: (chemin, url) => (url.includes("rafraichir") ? disque.reponse : { parametres: REGLAGES_G }),
+    reponse: { status: 400, corps: { cause: "refus", message: "Série 2 : la feuille Stats n'existe pas dans calc.xlsx", partie: "serie-2" } },
+  };
+  const { vue, dire } = await monter(disque);
+  const rafraichir = async () => {
+    clicDroit(vue, "v.svg");
+    await attendreMenu();
+    commandeMenu(document.querySelector("[role=menu]"), "Rafraîchir le graphique").click();
+  };
+  await rafraichir();
+  await vi.waitFor(() => expect(dire).toHaveBeenCalledWith({ texte: "v.svg n'a pas pu être rafraîchi : la feuille Stats n'existe pas dans calc.xlsx.", variante: "erreur", fermable: true }));
+  disque.reponse = SIMPLE_G;
+  await rafraichir();
+  await vi.waitFor(() => expect(dire).toHaveBeenCalledWith({ texte: SIMPLE_G.message, variante: "alerte", fermable: true }));
+});
+
+test("REQ274_AC5_AC3_modifier_ouvre_le_dialogue_rempli_et_Echap_rend_le_focus_a_la_ligne", async () => {
+  const disque = { "": [f("v.svg")], graphique: () => ({ parametres: REGLAGES_G }) };
+  const { vue } = await monter(disque);
+  clicDroit(vue, "v.svg");
+  await attendreMenu();
+  commandeMenu(document.querySelector("[role=menu]"), "Modifier le graphique…").click();
+  const dlg = await vi.waitFor(() => {
+    const e = document.querySelector("dialog[open]");
+    expect(e).not.toBeNull();
+    return e;
+  });
+  expect(dlg.querySelector("h2").textContent).toBe("Modifier le graphique");
+  expect(dlg.querySelector("[data-cle=fonction]").value).toBe("sin(x)");
+  dlg.dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(document.activeElement).toBe(ligne(vue, "v.svg"));
+});
+
+test("REQ274_AC8_enregistrer_une_autre_image_relit_l_arbre_et_ouvre_l_image_ecrite", async () => {
+  // Comme un navigateur, la fermeture envoie `close`.
+  vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(function () {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  });
+  const disque = {
+    "": [f("v.svg")],
+    contenus: { "w.svg": "<svg/>" },
+    graphique: (chemin, url, init) => (init?.method === "POST" ? { chemin: JSON.parse(init.body).chemin } : { parametres: REGLAGES_G }),
+  };
+  const surOuvrir = vi.fn();
+  const { vue } = await monter(disque, { surOuvrir });
+  clicDroit(vue, "v.svg");
+  await attendreMenu();
+  commandeMenu(document.querySelector("[role=menu]"), "Modifier le graphique…").click();
+  const dlg = await vi.waitFor(() => {
+    const e = document.querySelector("dialog[open]");
+    expect(e).not.toBeNull();
+    return e;
+  });
+  const fichier = [...dlg.querySelectorAll("input")].find((c) => c.labels[0]?.textContent === "Fichier");
+  fichier.value = "w.svg";
+  fichier.dispatchEvent(new Event("input", { bubbles: true }));
+  disque[""] = [f("v.svg"), f("w.svg")];
+  [...dlg.querySelectorAll("button")].find((b) => b.textContent === "Enregistrer").click();
+  await vi.waitFor(() => expect(surOuvrir).toHaveBeenCalledWith(expect.objectContaining({ chemin: "w.svg" })));
+  expect(noms(vue)).toEqual(["v.svg", "w.svg"]);
 });

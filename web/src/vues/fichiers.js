@@ -1,4 +1,4 @@
-import { copierChemin, copierVersWindows, creerChemin, ecrireFichier, gitIndexer, importerChemin, lireConnaissance, lireFichier, listerDossier, renommerChemin, supprimerChemin } from "../api.js";
+import { copierChemin, copierVersWindows, creerChemin, ecrireFichier, gitIndexer, importerChemin, lireConnaissance, lireFichier, lireGraphique, listerDossier, rafraichirGraphique, renommerChemin, supprimerChemin } from "../api.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
 import { confirmerSuppression, dialogue, listeElements } from "../ui/dialogue.js";
@@ -14,6 +14,7 @@ import { estMac } from "../references.js";
 import * as worktree from "../worktree.js";
 import { mettreAJourFichiers, ouvrirAjoutConnaissance } from "./ajout-connaissance.js";
 import { ouvrirSoumissionAgent } from "./soumission-agent.js";
+import { ouvrirModification } from "./graphique.js";
 
 // Préfixe impossible dans un chemin relatif : marque les lignes qui ne sont pas des fichiers.
 const FACTICE = "\0";
@@ -22,6 +23,7 @@ const dossierDe = (chemin) => chemin.split("/").slice(0, -1).join("/");
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const CLE_SUIVI = "yaide-suivre-fichier";
 const sansPoint = (texte) => texte.replace(/\.$/, "");
+const IMAGE_GRAPHIQUE = /\.(svg|png)$/i;
 const nettoyer = (chemin) => chemin.trim().replace(/\/+$/, "");
 
 function raisonDe(r) {
@@ -712,8 +714,23 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
 
   // ---- Menu ----
 
-  /** `id` : la ligne visée, ou `undefined` pour la partie vide. */
-  function surMenu(id, position) {
+  let demandeMenu = 0; // numéro de la dernière ouverture : la réponse d'une ouverture remplacée est ignorée
+
+  /** `id` : la ligne visée, ou `undefined` pour la partie vide. Un `.svg` ou un `.png` : le menu s'ouvre à la réponse du serveur (REQ-274). */
+  async function surMenu(id, position) {
+    if (id === undefined || types.get(id) || !IMAGE_GRAPHIQUE.test(id)) return ouvrirMenu(id, position, false);
+    const demande = ++demandeMenu;
+    const r = await lireGraphique(id);
+    if (detruit || demande !== demandeMenu) return;
+    if (r.simple) texteSimple(r);
+    ouvrirMenu(id, position, Boolean(r.parametres));
+  }
+
+  /** Les sources de l'image ont disparu : toast qui reste jusqu'à « Fermer ». */
+  const texteSimple = (r) => dire({ texte: r.message, variante: "alerte", fermable: true });
+
+  /** `graphique` : la ligne est un graphique de Yaide, dont le menu a les deux commandes de plus. */
+  function ouvrirMenu(id, position, graphique) {
     const vide = id === undefined;
     const dossier = !vide && Boolean(types.get(id));
     // Une ligne d'une sélection de plusieurs la garde entière (AC-049-3).
@@ -758,11 +775,45 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
               { libelle: "Soumettre à un agent…", surChoix: () => soumettreAUnAgent(id, plusieurs) },
             ]
           : [],
+        graphique
+          ? [
+              { libelle: "Rafraîchir le graphique", surChoix: () => rafraichirImage(id) },
+              { libelle: "Modifier le graphique…", surChoix: () => modifierImage(id) },
+            ]
+          : [],
       ],
       surFermeture: () => {
         if (!vide) ligneDe(id)?.focus();
       },
     });
+  }
+
+  /** « Rafraîchir le graphique » (REQ-274) : toast de réussite, d'échec ou de sources disparues. */
+  async function rafraichirImage(id) {
+    const nom = nomDe(id);
+    const r = await rafraichirGraphique(id);
+    if (detruit) return;
+    if (r.coupure) dire({ texte: TEXTE_COUPURE, variante: "erreur", fermable: true });
+    else if (r.simple) texteSimple(r);
+    else if (r.cause) dire({ texte: `${nom} n'a pas pu être rafraîchi : ${sansPoint(r.message.replace(/^(Série \d+|Catégories) : /, ""))}.`, variante: "erreur", fermable: true });
+    else dire({ texte: `${nom} est à jour.`, variante: "succes", fermable: true });
+  }
+
+  /** « Modifier le graphique… » (REQ-274) : relit les réglages (les sources ont pu disparaître depuis l'ouverture du menu), puis ouvre le dialogue. */
+  async function modifierImage(id) {
+    const r = await lireGraphique(id);
+    if (detruit) return;
+    if (r.parametres) {
+      return ouvrirModification(id, r.parametres, {
+        retourFocus: () => ligneDe(id)?.focus(),
+        ouvrir: async (image) => {
+          await relire();
+          return ouvrirFichier(image);
+        },
+      });
+    }
+    if (r.simple) texteSimple(r);
+    else dire({ texte: r.coupure ? TEXTE_COUPURE : `${nomDe(id)} n'a pas pu être modifié : ${sansPoint(r.message ?? "ce n'est pas un graphique de Yaide")}.`, variante: "erreur", fermable: true });
   }
 
   /** Les chemins à ajouter : toute la sélection (dans l'ordre de l'arbre) ou la seule ligne visée. */

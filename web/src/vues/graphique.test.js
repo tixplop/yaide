@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { ouvrirCreation, texteAlerte } from "./graphique.js";
+import { ouvrirCreation, ouvrirModification, texteAlerte } from "./graphique.js";
 
 // jsdom n'implémente pas <dialog> modal : on simule ouverture et fermeture (l'événement `close` part, comme dans un navigateur).
 beforeAll(() => {
@@ -166,4 +166,83 @@ test("REQ273_AC1_creation_ferme_le_dialogue_et_ouvre_l_image_sans_rendre_le_focu
   expect(el.isConnected).toBe(false);
   expect(ouvrirImage).toHaveBeenCalledWith("ventes-graphique.svg");
   expect(retourFocus).not.toHaveBeenCalled();
+});
+
+const REGLAGES = {
+  type: "line",
+  title: "Ventes",
+  x_label: "Mois",
+  legend: true,
+  series: [{ name: "f", function: "sin(x)", from: 0, to: 3 }],
+};
+
+function modifier({ ecrire } = {}) {
+  appels = [];
+  vi.stubGlobal("fetch", async (url, options) => {
+    appels.push([String(url), options?.method, options?.body]);
+    return ecrire ? ecrire(JSON.parse(options.body)) : Response.json({ chemin: JSON.parse(options.body).chemin });
+  });
+  const ligne = document.createElement("button");
+  document.body.append(ligne);
+  const retourFocus = vi.fn(() => ligne.focus());
+  const ouvrirImage = vi.fn();
+  ouvrirModification("g/v.svg", REGLAGES, { retourFocus, ouvrir: ouvrirImage });
+  const el = document.querySelector("dialog");
+  const champ = (libelle) => [...el.querySelectorAll("input, select")].find((c) => c.labels[0]?.textContent === libelle);
+  const bouton = (nom) => [...el.querySelectorAll("button")].find((b) => b.textContent === nom);
+  return { el, champ, bouton, retourFocus, ouvrirImage, ligne };
+}
+
+test("REQ274_AC8_AC5_dialogue_Modifier_rempli_avec_aide_role_et_Echap_rend_le_focus_a_la_ligne", () => {
+  const { el, champ, bouton, retourFocus, ouvrirImage, ligne } = modifier();
+  expect(el.getAttribute("aria-labelledby")).toBe(el.querySelector("h2").id);
+  expect(el.querySelector("h2").textContent).toBe("Modifier le graphique");
+  expect(bouton("Enregistrer")).toBeDefined();
+  expect(bouton("Créer")).toBeUndefined();
+  expect(champ("Fichier").value).toBe("g/v.svg");
+  expect(el.textContent).toContain("Gardez ce chemin pour redessiner l'image, ou changez-le pour en écrire une autre.");
+  expect(champ("Type").value).toBe("line");
+  expect(champ("Titre").value).toBe("Ventes");
+  expect(el.querySelector("[data-cle=fonction]").value).toBe("sin(x)");
+  el.dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(retourFocus).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(ligne);
+  expect(ouvrirImage).not.toHaveBeenCalled();
+  expect(appels).toEqual([]);
+});
+
+test("REQ274_AC3_AC8_meme_chemin_remplace_sans_nom_pris_et_ouvre_l_image_ecrite_avec_les_titres_d_axes_gardes", async () => {
+  const { el, champ, bouton, ouvrirImage, retourFocus } = modifier();
+  changer(champ("Type"), "area");
+  changer(el.querySelector("[data-cle=fonction]"), "cos(x)");
+  bouton("Enregistrer").click();
+  await attendre();
+  const corps = JSON.parse(appels[0][2]);
+  expect(corps.chemin).toBe("g/v.svg");
+  expect(corps.remplacer).toBe(true);
+  expect(corps.parametres.type).toBe("area");
+  expect(corps.parametres.x_label).toBe("Mois");
+  expect(corps.parametres.series).toEqual([{ name: "f", function: "cos(x)", from: 0, to: 3 }]);
+  expect(el.isConnected).toBe(false);
+  expect(el.textContent).not.toContain("Ce nom est déjà pris");
+  expect(ouvrirImage).toHaveBeenCalledWith("g/v.svg");
+  expect(retourFocus).not.toHaveBeenCalled();
+});
+
+test("REQ274_AC3_autre_chemin_ecrit_une_nouvelle_image_sans_remplacer_et_un_nom_pris_est_refuse_sous_le_champ", async () => {
+  const a = modifier();
+  changer(a.champ("Fichier"), "g/w.svg");
+  a.bouton("Enregistrer").click();
+  await attendre();
+  const corps = JSON.parse(appels[0][2]);
+  expect([corps.chemin, corps.remplacer]).toEqual(["g/w.svg", false]);
+  expect(a.ouvrirImage).toHaveBeenCalledWith("g/w.svg");
+  document.body.replaceChildren();
+  const b = modifier({ ecrire: () => Response.json({ cause: "existe", message: "Ce nom est déjà pris. Choisissez-en un autre." }, { status: 409 }) });
+  changer(b.champ("Fichier"), "g/w.svg");
+  b.bouton("Enregistrer").click();
+  await attendre();
+  expect(b.champ("Fichier").getAttribute("aria-invalid")).toBe("true");
+  expect(b.el.textContent).toContain("Ce nom est déjà pris. Choisissez-en un autre.");
+  expect(b.ouvrirImage).not.toHaveBeenCalled();
 });

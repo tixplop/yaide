@@ -106,3 +106,73 @@ test("REQ273_AC1_AC2_AC4_AC6_parcours_P237_creer_un_graphique_depuis_un_classeur
     await expect(cellule(page, 1, 1)).toBeFocused();
   });
 });
+
+// P-239 : rafraîchir puis modifier un graphique de Yaide d'un clic droit dans Fichiers.
+test("REQ274_AC2_AC3_parcours_P239_rafraichir_puis_modifier_un_graphique_depuis_Fichiers", async ({ page }) => {
+  const dossier = depotExemple();
+  fs.writeFileSync(path.join(dossier, "ventes.csv"), "mois,ventes\njan,10\nfév,20\nmar,15\n");
+  yaide = await lancerYaide({ dossier });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  const parametres = { type: "line", series: [{ name: "ventes", file: "ventes.csv", range: "B2:B4" }, { name: "f", function: "sin(x)", from: 0, to: 3 }] };
+  const ecrit = await page.evaluate(async (p) => (await fetch("/api/graphique", { method: "POST", body: JSON.stringify({ chemin: "g/v.svg", parametres: p, remplacer: false }) })).status, parametres);
+  expect(ecrit).toBe(200);
+  const arbre = page.getByRole("tree", { name: "Fichiers" });
+  const ligneV = () => arbre.getByRole("treeitem", { name: nomLigne("v.svg") });
+  await arbre.getByRole("treeitem", { name: nomLigne("g") }).click();
+  await ligneV().click();
+  await expect(onglet(page, "v.svg")).toHaveAttribute("aria-selected", "true");
+  const avant = fs.readFileSync(path.join(dossier, "g/v.svg"), "utf8");
+  const lireReglages = (chemin) => page.evaluate(async (c) => (await fetch(`/api/graphique?chemin=${encodeURIComponent(c)}`)).json(), chemin);
+
+  await test.step("REQ274_AC2_rafraichir_redessine_l_image_et_l_onglet_ouvert_suit_en_moins_de_5_s", async () => {
+    fs.writeFileSync(path.join(dossier, "ventes.csv"), "mois,ventes\njan,1000\nfév,2000\nmar,1500\n");
+    await ligneV().click({ button: "right" });
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem")).toHaveCount(12);
+    await expect(menu.getByRole("menuitem").last()).toHaveText("Modifier le graphique…");
+    await menu.getByRole("menuitem", { name: "Rafraîchir le graphique" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "v.svg est à jour." })).toBeVisible();
+    await expect(ligneV()).toBeFocused();
+    const apres = fs.readFileSync(path.join(dossier, "g/v.svg"), "utf8");
+    expect(apres).not.toBe(avant);
+    expect((await lireReglages("g/v.svg")).parametres.series).toHaveLength(2);
+    expect(apres).toContain(">2000</text>");
+    await expect(page.locator(".cm-content")).toContainText(">2000</text>", { timeout: 5000 });
+  });
+
+  await test.step("REQ274_AC3_modifier_type_et_fonction_redessine_g_v_svg_puis_g_w_svg_laisse_v_svg_tel_quel", async () => {
+    const dialogue = page.getByRole("dialog", { name: "Modifier le graphique" });
+    const ouvrirDialogue = async () => {
+      await ligneV().click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Modifier le graphique…" }).click();
+      await expect(dialogue).toBeVisible();
+    };
+    await ouvrirDialogue();
+    await expect(dialogue.getByLabel("Fichier")).toHaveValue("g/v.svg");
+    await expect(dialogue.getByLabel("Type")).toHaveValue("line");
+    await expect(dialogue.getByRole("group", { name: "Série 2" }).getByLabel("Fonction", { exact: true })).toHaveValue("sin(x)");
+    await page.keyboard.press("Escape");
+    await expect(dialogue).toHaveCount(0);
+    await expect(ligneV()).toBeFocused();
+    await ouvrirDialogue();
+    await dialogue.getByLabel("Type").selectOption("area");
+    await dialogue.getByRole("group", { name: "Série 2" }).getByLabel("Fonction", { exact: true }).fill("cos(x)");
+    await dialogue.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await expect(dialogue).toHaveCount(0);
+    await expect(onglet(page, "v.svg")).toHaveAttribute("aria-selected", "true");
+    const reglages = (await lireReglages("g/v.svg")).parametres;
+    expect(reglages.type).toBe("area");
+    expect(reglages.series[1].function).toBe("cos(x)");
+    const ecritV = fs.readFileSync(path.join(dossier, "g/v.svg"), "utf8");
+
+    await ouvrirDialogue();
+    await dialogue.getByLabel("Fichier").fill("g/w.svg");
+    await dialogue.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await expect(dialogue).toHaveCount(0);
+    await expect(onglet(page, "w.svg")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByLabel("Éditeur w.svg")).toBeFocused();
+    expect((await lireReglages("g/w.svg")).parametres.type).toBe("area");
+    expect(fs.readFileSync(path.join(dossier, "g/v.svg"), "utf8")).toBe(ecritV);
+  });
+});

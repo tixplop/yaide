@@ -1,10 +1,19 @@
-// Vue V-024 « Créer un graphique » (REQ-273) : assemble le dialogue (ui/dialogue-graphique.js), la logique de `graphique.js` et les routes `/api/graphique`.
+// Vue V-024 « Créer un graphique » (REQ-273) et « Modifier le graphique » (REQ-274) : assemble le dialogue (ui/dialogue-graphique.js), la logique de `graphique.js` et les routes `/api/graphique`.
 import { ecrireGraphique, listerDossier } from "../api.js";
-import { lirePlage, nomPropose, rectangleRenseigne, remplissage, versParametres } from "../graphique.js";
+import { lirePlage, nomPropose, rectangleRenseigne, remplissage, versDialogue, versParametres } from "../graphique.js";
 import { dialogueGraphique } from "../ui/dialogue-graphique.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const nomDe = (chemin) => chemin.slice(chemin.lastIndexOf("/") + 1);
+const AIDE_MODIFICATION = "Gardez ce chemin pour redessiner l'image, ou changez-le pour en écrire une autre.";
+
+// Écrit l'image ; rend `{ chemin }` au succès, sinon le refus attendu par `dialogueGraphique`.
+async function ecrire(chemin, parametres, remplacer) {
+  const r = await ecrireGraphique(chemin, parametres, remplacer);
+  if (r.coupure) return { message: TEXTE_COUPURE };
+  if (r.chemin) return { chemin: r.chemin };
+  return { message: r.message, ...(r.cause === "existe" && { champ: "fichier" }) };
+}
 
 // Les fichiers cités par les plages (catégories et séries) : un par fichier, dans l'ordre.
 function fichiersCites(v) {
@@ -41,16 +50,36 @@ export async function ouvrirCreation({ source, plage, cellules, retourFocus, mod
     valeurs,
     proposer: (format) => nomPropose(source.chemin, format, fichiers),
     async soumettre(v) {
-      const r = await ecrireGraphique(v.fichier, versParametres(v), false);
-      if (r.coupure) return { message: TEXTE_COUPURE };
-      if (r.chemin) {
-        creee = r.chemin;
-        return undefined;
-      }
-      return { message: r.message, ...(r.cause === "existe" && { champ: "fichier" }) };
+      const { chemin, ...refus } = await ecrire(v.fichier, versParametres(v), false);
+      if (!chemin) return refus;
+      creee = chemin;
+      return undefined;
     },
   });
   // Créé : l'image s'ouvre dans l'onglet d'origine, qui prend le focus. Annuler, Échap : rien n'est écrit, le focus revient à la cellule active.
   d.element.addEventListener("close", () => (creee ? ouvrir(creee) : retourFocus()));
+  d.ouvrir();
+}
+
+/**
+ * Ouvre le dialogue « Modifier le graphique » (REQ-274) rempli avec les réglages gardés `parametres` de l'image `chemin`.
+ * Même chemin : l'image est réécrite ; un autre : une nouvelle image. `retourFocus()` : le focus revient à la ligne de Fichiers si rien n'est écrit ;
+ * `ouvrir(chemin)` : ouvre l'image écrite, qui devient l'onglet actif avec le focus.
+ */
+export function ouvrirModification(chemin, parametres, { retourFocus, ouvrir }) {
+  let ecrite = null;
+  const d = dialogueGraphique({
+    titre: "Modifier le graphique",
+    libelleBouton: "Enregistrer",
+    aideFichier: AIDE_MODIFICATION,
+    valeurs: versDialogue(parametres, chemin),
+    async soumettre(v) {
+      const { chemin: image, ...refus } = await ecrire(v.fichier, versParametres(v, parametres), v.fichier === chemin);
+      if (!image) return refus;
+      ecrite = image;
+      return undefined;
+    },
+  });
+  d.element.addEventListener("close", () => (ecrite ? ouvrir(ecrite) : retourFocus()));
   d.ouvrir();
 }
