@@ -9,6 +9,7 @@ import { simulerServeur, ETAT_GIT, monter, attendre, avecHorloge, poignees, simu
 
 vi.mock("../couleurs-markdown.js", async (orig) => ({ ...(await orig()), charger: vi.fn(async () => ({ illisible: false })), lire: vi.fn(async () => ({ sombre: {}, clair: {} })) }));
 vi.mock("../stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: vi.fn(async () => undefined) }));
+vi.mock("../export-agent.js", () => ({ ecouterExports: vi.fn(() => () => {}) }));
 
 test("REQ028_AC6_titre_du_navigateur", () => {
   monter();

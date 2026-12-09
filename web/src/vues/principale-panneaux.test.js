@@ -7,6 +7,7 @@ import { vues, monter, attendre, poignees, simulerShells, simulerServeur, ETAT_G
 
 vi.mock("../lsp.js", async (original) => ({ ...(await original()), references: vi.fn() }));
 vi.mock("../stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: vi.fn(async () => undefined) }));
+vi.mock("../export-agent.js", () => ({ ecouterExports: vi.fn(() => () => {}) }));
 
 test("REQ039_AC1_AC2_AC3_AC6_lettre_point_et_mot_dans_l_arbre", async () => {
   simulerServeur(ETAT_GIT([{ chemin: "main.rs", statut: "modifié", indexe: false, lettre: "M" }, { chemin: "src/a.rs", statut: "nouveau", indexe: false, lettre: "U" }]));

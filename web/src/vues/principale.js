@@ -23,6 +23,7 @@ import { vueEditeur } from "./editeur.js";
 import { vueFichiers } from "./fichiers.js";
 import { vueGit } from "./git.js";
 import { vueOuverture } from "./ouverture.js";
+import { ecouterExports } from "../export-agent.js";
 import { exporterEnPdf } from "../export-pdf-page.js";
 import { exporterEnHtml } from "../export-html-page.js";
 import { exporterHtmlDialogue } from "./export-html-dialogue.js";
@@ -663,6 +664,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   };
   document.addEventListener("keydown", surTouche);
 
+  const arreterExports = typeof EventSource === "function" ? ecouterExports() : () => {};
   const arreter = surveiller({
     surEtat(nouvel) {
       if (nouvel === "expiree") return surExpiree();
@@ -719,6 +721,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     suiviVersion.detruire();
     desabonnerWorktree();
     arreter();
+    arreterExports();
     detruite = true;
     sessions.detruire();
     window.removeEventListener("resize", recalculer);

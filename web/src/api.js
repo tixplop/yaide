@@ -9,6 +9,12 @@ async function appeler(chemin, options) {
   }
 }
 
+/** Rend à une demande d'export (REQ-277) le fichier fabriqué, ou `{ erreur }` en JSON. */
+export async function posterExport(id, corps, type) {
+  const r = await appeler(`/api/exports/${q(id)}`, { method: "POST", headers: { "Content-Type": type }, body: corps });
+  return r?.ok ?? false;
+}
+
 /** Nom et chemin du projet, ou null si le serveur ne répond pas. */
 export async function info() {
   const r = await appeler("/api/info");

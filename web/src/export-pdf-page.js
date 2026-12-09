@@ -17,15 +17,18 @@ async function definition(chemin, texte, mise) {
   return definitionMarkdown(texte, nom, { couleurs: { ...couleurs, reglees: reglages.clair ?? {} }, images, mise });
 }
 
+/** Le fichier PDF (un `Blob`) de `texte`, document de `chemin` ; `mise` : voir `exporterEnPdf`. */
+export async function fichierPdf(chemin, texte, mise) {
+  const nom = chemin.split("/").pop();
+  const pdf = await chargerPdf();
+  return pdf.produire(await definition(chemin, texte, mise), nom);
+}
+
 /** Exporte `{ chemin, texte, focus }` (voir `pourExport` de l'éditeur) en PDF, `mise` : `{ format, orientation, marges }` d'un markdown (voir `lancerExport`). */
 export function exporterEnPdf(cible, mise) {
   return lancerExport({
     cible,
     format: "PDF",
-    produire: async () => {
-      const nom = cible.chemin.split("/").pop();
-      const pdf = await chargerPdf();
-      telecharger(await pdf.produire(await definition(cible.chemin, cible.texte, mise), nom), nomPdf(cible.chemin));
-    },
+    produire: async () => telecharger(await fichierPdf(cible.chemin, cible.texte, mise), nomPdf(cible.chemin)),
   });
 }
