@@ -3,10 +3,12 @@ import { lireCsv, changerCellule, insererColonne, supprimerColonne, insererRange
 import { champSaisie, decalageDuClic, aidesSurvol } from "./hybride.js";
 import { afficherPanneau, viderRecherche, panneauRecherche, chercherTexte, remplacerTexte, marquerOccurrences, retirerMarques } from "./panneau-recherche.js";
 import { correspond } from "../raccourcis.js";
+import { menu, ouvertureParTouche } from "./menu.js";
 
 // Tableur d'un fichier CSV (C-008 `hybride` sur un `.csv`, REQ-157, DEC-109). `vue` est l'EditorView de l'onglet,
 // masquée par l'appelant : le document y reste la source, chaque saisie validée y est une transaction.
-export function tableur({ vue, nom }) {
+// `surGraphique({ plage, cellules, retourFocus })` (REQ-273) : « Créer un graphique… » du menu d'une cellule (clic droit, touche Menu, Maj+F10) ; sans lui, pas de menu.
+export function tableur({ vue, nom, surGraphique }) {
   const zone = document.createElement("div");
   zone.className = "ya-tableur";
   const table = document.createElement("table");
@@ -327,9 +329,49 @@ export function tableur({ vue, nom }) {
     saisir(td.parentNode.rowIndex, td.cellIndex, decalageDuClic(td, { x: e.clientX, y: e.clientY }));
   });
 
+  // Menu « Actions sur ventes.csv », une seule commande (REQ-273) ; le navigateur envoie aussi `contextmenu` après la touche Menu ou Maj+F10 : une seule ouverture.
+  function ouvrirMenuGraphique(position) {
+    menu({
+      nom: `Actions sur ${nom}`,
+      groupes: [[{ libelle: "Créer un graphique…", surChoix: lancerGraphique }]],
+      position,
+      zone: conteneur,
+      surFermeture: () => {},
+    });
+  }
+  function lancerGraphique() {
+    const l = lecture();
+    if (!l) return;
+    surGraphique({
+      plage: null,
+      cellules: { cellule: (ligne, colonne) => l.rangees[ligne - 1]?.champs[colonne - 1]?.texte ?? "", lignes: l.rangees.length, colonnes: l.colonnes },
+      retourFocus: () => cellule(active.r, active.c)?.focus(),
+    });
+  }
+  const parTouche = ouvertureParTouche();
+  table.addEventListener("pointerdown", () => parTouche.reinitialiser());
+  table.addEventListener("contextmenu", (e) => {
+    const td = e.target.closest?.("td, th");
+    // La cellule en saisie garde le menu du navigateur.
+    if (!surGraphique || !td || e.target.closest(".ya-cellule-saisie")) return;
+    e.preventDefault();
+    if (parTouche.ignorer(e)) return;
+    const [r, c] = [td.parentNode.rowIndex, td.cellIndex];
+    validerSaisie();
+    activer(r, c);
+    ouvrirMenuGraphique({ x: e.clientX, y: e.clientY });
+  });
+
   table.addEventListener("keydown", (e) => {
     const td = e.target;
     if (td.tagName !== "TD" && td.tagName !== "TH") return;
+    if (surGraphique && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
+      e.preventDefault();
+      parTouche.marquer();
+      const bord = td.getBoundingClientRect();
+      ouvrirMenuGraphique({ x: bord.left, y: bord.bottom + 4 });
+      return;
+    }
     const { r, c } = active;
     const pas = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowRight: [0, 1], ArrowLeft: [0, -1] }[e.key];
     const mod = (e.ctrlKey || e.metaKey) && !e.altKey;

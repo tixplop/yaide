@@ -226,8 +226,10 @@ test("REQ262_AC5_AC12_parcours_P229_elements_non_affiches_et_fichier_illisible",
   const message = page.getByRole("status").filter({ hasText: "Ce classeur contient des éléments que Yaide n'affiche pas" });
   await expect(message).toHaveText("Ce classeur contient des éléments que Yaide n'affiche pas (graphiques, images…). Les enregistrer depuis Yaide les retire.");
   await expect(message.getByRole("button")).toHaveCount(0);
-  const hauts = await Promise.all([message, page.locator(".ya-crumbs-nom")].map(async (l) => (await l.boundingBox()).y));
-  expect(hauts[0]).toBeLessThan(hauts[1]);
+  await expect(async () => {
+    const hauts = await Promise.all([message, page.locator(".ya-crumbs-nom")].map(async (l) => (await l.boundingBox()).y));
+    expect(hauts[0]).toBeLessThan(hauts[1]);
+  }).toPass();
   await expect(cellule(page, 1, 1)).toBeFocused();
   await ligne(page, "casse.xlsx").click();
   await expect(page.getByRole("status").filter({ hasText: "casse.xlsx n'est pas un classeur lisible." })).toBeVisible();

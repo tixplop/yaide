@@ -7,12 +7,12 @@ import { menusLignesColonnes } from "./classeur-menus.js";
 import { indication } from "./indication.js";
 
 /**
- * `classeur({ nom, modele, elementsNonAffiches, etat, surChangement })` → `<div class="ya-classeur">`.
+ * `classeur({ nom, modele, elementsNonAffiches, etat, surChangement, surGraphique })` → `<div class="ya-classeur">`.
  * `modele` : le `Model` du moteur, `null` si le fichier ne se lit pas ; `etat` : voir `grille` (`{ feuille, active, plage, defilement }`, propre à l'onglet).
  * `surChangement()` est appelée après chaque saisie validée, effacement, annulation, feuille, ligne ou colonne. `rafraichir()` redessine après un changement du modèle ;
- * `focaliser()` met le focus sur la cellule active, `validerSaisie()` valide une saisie en cours ; `choisirFeuille(indice)` change de feuille en gardant la cellule active, la plage et le défilement de chacune. `elementsNonAffiches` servira avec les messages.
+ * `focaliser()` met le focus sur la cellule active, `validerSaisie()` valide une saisie en cours ; `choisirFeuille(indice)` change de feuille en gardant la cellule active, la plage et le défilement de chacune. `elementsNonAffiches` servira avec les messages. `surGraphique` : voir `menusLignesColonnes` (REQ-273).
  */
-export function classeur({ nom, modele, etat = {}, surChangement }) {
+export function classeur({ nom, modele, etat = {}, surChangement, surGraphique }) {
   if (!nom) throw new Error("classeur : nom requis");
   const racine = document.createElement("div");
   racine.className = "ya-classeur";
@@ -71,7 +71,7 @@ export function classeur({ nom, modele, etat = {}, surChangement }) {
     racine.rafraichir();
   };
   const onglets = feuilles({ modele, etat, aller: (indice) => racine.choisirFeuille(indice), modifie, focaliserGrille: () => g.focaliser() });
-  menusLignesColonnes({ zone: g, modele, etat, modifie });
+  menusLignesColonnes({ zone: g, modele, etat, modifie, surGraphique });
   outils = barreCellules({ modele, etat, grille: g, surChangement: modifie });
   racine.append(outils, barre, g, annonce, onglets.element);
   afficher();

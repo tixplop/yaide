@@ -371,7 +371,7 @@ function extensionsLsp({ client, uri, languageId }) {
   ];
 }
 
-export function zoneCode({ contenu = "", langage, mode = "edition", apercu = false, hybride = false, adresseApercu, images, document: cheminDocument, ligne, nom = "", surChangement, surPosition, surLien, surSurvolLien, surTableur, surReferences, surRenommer, surActions, surOrganiser, surFormater, surFormaterSelection, recherche, lsp } = {}) {
+export function zoneCode({ contenu = "", langage, mode = "edition", apercu = false, hybride = false, adresseApercu, images, document: cheminDocument, ligne, nom = "", surChangement, surPosition, surLien, surSurvolLien, surTableur, surGraphique, surReferences, surRenommer, surActions, surOrganiser, surFormater, surFormaterSelection, recherche, lsp } = {}) {
   if (!MODES.includes(mode)) throw new Error(`zoneCode : mode inconnu « ${mode} »`);
   const diff = mode === "diff";
   const racine = document.createElement("div");
@@ -466,7 +466,7 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
   }
   function afficherGrille(l, focus) {
     if (!tab) {
-      tab = tableur({ vue, nom: recherche?.nom ?? nom });
+      tab = tableur({ vue, nom: recherche?.nom ?? nom, surGraphique });
       appliquerThemeTableur();
       racine.append(tab.element);
     }

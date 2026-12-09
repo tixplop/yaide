@@ -38,6 +38,7 @@ import { vueOpencode } from "./opencode.js";
 import { renommerOnglet } from "./renommer-onglet.js";
 import { ouvrirCarte } from "./carte-kanban.js";
 import { messageElements, zoneClasseur } from "./editeur-classeur.js";
+import { ouvrirCreation } from "./graphique.js";
 import { estMarkdown } from "../export-commun.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
@@ -635,7 +636,17 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       o.alerteTexte = o.alerteCsv.querySelector(".message-texte");
       o.alerteTexte.textContent = "";
     }
-    o.zone = estClasseur(chemin) ? zoneClasseurOnglet(o, texte ?? contenu, elements, surChangement) : estKanban(chemin) ? zoneKanban(o, texte ?? contenu, surChangement) : estWhiteboard(chemin) ? zoneWhiteboard(o, texte ?? contenu, surChangement) : zoneCode({
+    // « Créer un graphique… » (REQ-273) : le dialogue vient de cet onglet, l'image s'ouvre dans son groupe.
+    const surGraphique = ({ feuille = null, plage, cellules, retourFocus }) =>
+      ouvrirCreation({
+        source: { chemin: o.chemin, feuille },
+        plage,
+        cellules,
+        retourFocus,
+        modifies: liste.filter((x) => x.modifie).map((x) => x.chemin),
+        ouvrir: (image) => ouvrirReference(o, { chemin: image, ecrit: image }, null),
+      });
+    o.zone = estClasseur(chemin) ? zoneClasseurOnglet(o, texte ?? contenu, elements, surChangement, surGraphique) : estKanban(chemin) ? zoneKanban(o, texte ?? contenu, surChangement) : estWhiteboard(chemin) ? zoneWhiteboard(o, texte ?? contenu, surChangement) : zoneCode({
       contenu: texte ?? contenu,
       langage: langagePourFichier(nomDe(chemin)) ?? undefined,
       nom: nomDe(chemin),
@@ -660,6 +671,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       surPosition() {
         if (trouver(actif) === o) publier(o);
       },
+      surGraphique,
       surTableur({ grille, alerte }) {
         if (o.alerteTexte.textContent !== (alerte ?? "")) o.alerteTexte.textContent = alerte ?? "";
         if (o.zone && trouver(actif) === o) publier(o);
@@ -686,10 +698,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   }
 
   /** La zone d'un onglet de classeur (REQ-262) : C-021 à la place de la zone de code, avec le même texte courant (les octets en base64). */
-  function zoneClasseurOnglet(o, texteInitial, elements, surTexte) {
+  function zoneClasseurOnglet(o, texteInitial, elements, surTexte, surGraphique) {
     o.classeur = true;
     majElements(o, elements);
-    return zoneClasseur({ nom: nomDe(o.chemin), texte: texteInitial, surTexte });
+    return zoneClasseur({ nom: nomDe(o.chemin), texte: texteInitial, surTexte, surGraphique });
   }
 
   /** Le message des éléments non affichés (REQ-262) : posé avec les messages de l'onglet, retiré quand il n'a plus lieu d'être. */

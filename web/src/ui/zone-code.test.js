@@ -985,3 +985,27 @@ test("REQ225_AC10_AC9_bulles_signature_et_liste_de_completion_par_les_tokens", (
   expect(st).toMatch(/\.cm-tooltip\.cm-tooltip-autocomplete > ul > li {[^}]*height: var\(--size-row\)/);
   z.detruire();
 });
+
+test("REQ273_AC6_csv_en_grille_menu_de_yaide_en_texte_le_menu_du_navigateur", () => {
+  const surGraphique = vi.fn();
+  const z = zoneCode({ contenu: "nom,ville\nAlice,Paris\n", nom: "ventes.csv", hybride: true, surGraphique });
+  document.body.append(z);
+  const clicDroit = (el) => {
+    const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 20, clientY: 20 });
+    el.dispatchEvent(e);
+    return e;
+  };
+  // En grille : le menu de Yaide.
+  const cellule = z.querySelector("table td");
+  expect(clicDroit(cellule).defaultPrevented).toBe(true);
+  expect(document.querySelector('[role="menu"]').getAttribute("aria-label")).toBe("Actions sur ventes.csv");
+  document.querySelector('[role="menu"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  // En texte (« Mode hybride » relâché) : rien de Yaide, le menu du navigateur s'ouvre.
+  z.definirHybride(false);
+  const e = clicDroit(z.querySelector(".cm-content"));
+  expect(e.defaultPrevented).toBe(false);
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  expect(surGraphique).not.toHaveBeenCalled();
+  z.detruire();
+});

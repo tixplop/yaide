@@ -946,8 +946,10 @@ fn parcours_commande(shell: &str) {
         vu.contains(&projet),
         "le shell n'est pas dans le projet : {vu}"
     );
+    // Le chemin du projet contient le numéro du processus : il peut contenir « 7733 » sans que ce soit une séquence de l'intégration.
+    let sans_chemin = vu.replace(&projet, "");
     assert!(
-        !vu.contains("7733") && !vu.contains('\u{7}'),
+        !sans_chemin.contains("7733") && !vu.contains('\u{7}'),
         "séquence visible : {vu:?}"
     );
     // AC-167-2 : ni `echo cargo`, ni `Cargo test`.

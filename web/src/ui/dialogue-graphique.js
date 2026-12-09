@@ -62,10 +62,11 @@ function champsSource(source, serie) {
  * C-007 `reglages`, variante « Graphique » : le dialogue seul, sans appel au serveur.
  * `titre`, `libelleBouton` (« Créer » ou « Enregistrer »), `aideFichier`, `alerte` (texte facultatif, C-003 `alerte` en tête du corps),
  * `valeurs` : `{ type, titre, categories, series: [{ nom, source, plage | valeurs | fonction, de, a }], legende, format, fichier }`.
+ * `proposer(format)` (facultatif) : le nom de fichier proposé pour ce format ; il remplace « Fichier » au changement de « Format » tant que celui-ci est encore le nom proposé.
  * `soumettre(valeurs)` rend une promesse : `undefined` au succès (le dialogue se ferme, sans rendre le focus),
  * `{ message, champ: "fichier" }` (erreur sous « Fichier ») ou `{ message }` (erreur dans le pied) ; un rejet vaut `{ message }`, avec un texte de repli s'il n'en a pas.
  */
-export function dialogueGraphique({ titre, libelleBouton = "Créer", aideFichier = AIDE_FICHIER, alerte, valeurs = {}, soumettre }) {
+export function dialogueGraphique({ titre, libelleBouton = "Créer", aideFichier = AIDE_FICHIER, alerte, valeurs = {}, proposer, soumettre }) {
   const libelleEnCours = LIBELLES_EN_COURS[libelleBouton];
   const v = { type: "bar", titre: "", categories: "", legende: true, format: "svg", fichier: "", ...valeurs };
   const seriesDepart = v.series?.length ? v.series : [{ source: "plage" }];
@@ -153,9 +154,14 @@ export function dialogueGraphique({ titre, libelleBouton = "Créer", aideFichier
   rangeeFichier.append(cFormat, cFichier);
   const saisieFichier = cFichier.querySelector("input");
   // Changer de format change l'extension de « Fichier » ; un chemin sans extension prend celle du format ; rien d'autre ne change.
+  // Si « Fichier » est encore le nom proposé, c'est le nom proposé pour le nouveau format (`-2` si le nom est pris).
+  let propose = proposer ? v.fichier : null;
   cFormat.querySelector("select").addEventListener("change", (e) => {
     const chemin = saisieFichier.value;
-    if (EXTENSION.test(chemin)) saisieFichier.value = chemin.replace(EXTENSION, `.${e.target.value}`);
+    if (propose !== null && chemin === propose) {
+      propose = proposer(e.target.value);
+      saisieFichier.value = propose;
+    } else if (EXTENSION.test(chemin)) saisieFichier.value = chemin.replace(EXTENSION, `.${e.target.value}`);
     else if (chemin !== "" && !/\.[^/.]+$/.test(chemin)) saisieFichier.value = `${chemin}.${e.target.value}`;
   });
 

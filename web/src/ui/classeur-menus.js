@@ -1,9 +1,9 @@
 // C-021 « Menus » (REQ-263) : insérer et supprimer une ligne ou une colonne, par le menu d'un en-tête ou d'une cellule (clic droit, touche Menu, Maj+F10).
 import { noterPas } from "./classeur-historique.js";
+import { COLONNES } from "./classeur-cellule.js";
 import { celluleDe, nomColonne } from "./classeur-grille.js";
 import { menu, ouvertureParTouche } from "./menu.js";
 
-const COLONNES = 16384;
 // Une chaîne, ou une plage (avec sa feuille) : `B2:B4`, `Notes!$A$1:$C$3`, `2:4`, `B:D`. Ni un nom de fonction (`LOG10(`) ni une cellule seule.
 const PLAGE = /("(?:[^"]|"")*")|(?<![\w.$!'])((?:'(?:[^']|'')+'|[A-Za-z_][\w.]*)!)?(\$?[A-Z]{1,3}\$?\d+:\$?[A-Z]{1,3}\$?\d+|\$?\d+:\$?\d+|\$?[A-Z]{1,3}:\$?[A-Z]{1,3})(?![\w(!])/g;
 const numeroColonne = (nom) => [...nom].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
@@ -49,11 +49,13 @@ function formulesAPlage(modele) {
 }
 
 /**
- * `menusLignesColonnes({ zone, modele, etat, modifie })` : branche les menus sur la grille `zone`.
+ * `menusLignesColonnes({ zone, modele, etat, modifie, surGraphique })` : branche les menus sur la grille `zone`.
  * Chaque commande est une opération du moteur (un pas d'annulation), suivie de `modifie()` ; la cellule active suit son contenu à l'insertion,
  * et reste à la même place à la suppression ; le focus revient à la grille.
+ * `surGraphique({ feuille, plage, cellules, retourFocus })` (REQ-273) : « Créer un graphique… », dernière commande du menu d'une cellule ; `plage` : la plage choisie ou `null`,
+ * `cellules` : `{ cellule(ligne, colonne), lignes, colonnes }` (les valeurs affichées ; les bornes ne sont cherchées que sans plage).
  */
-export function menusLignesColonnes({ zone, modele, etat, modifie }) {
+export function menusLignesColonnes({ zone, modele, etat, modifie, surGraphique }) {
   const commandesLigne = (n) => [
     { libelle: "Insérer une ligne au-dessus", surChoix: () => operer("ligne", true, n) },
     { libelle: `Supprimer la ligne ${n}`, surChoix: () => operer("ligne", false, n) },
@@ -115,7 +117,32 @@ export function menusLignesColonnes({ zone, modele, etat, modifie }) {
   });
 
   function ouvrirDeLaCellule(position) {
-    ouvrir([commandesLigne(etat.active.ligne), commandesColonne(etat.active.colonne)], position);
+    const graphique = surGraphique ? [[{ libelle: "Créer un graphique…", surChoix: lancerGraphique }]] : [];
+    ouvrir([commandesLigne(etat.active.ligne), commandesColonne(etat.active.colonne), ...graphique], position);
+  }
+
+  // Plus grandes ligne et colonne qui ont du contenu dans la feuille.
+  function bornesRenseignees(feuille) {
+    let lignes = 0;
+    let colonnes = 0;
+    for (let colonne = 1; colonne <= COLONNES; colonne++) {
+      for (const ligne of modele.getRowsWithData(feuille, colonne)) {
+        lignes = Math.max(lignes, ligne);
+        colonnes = colonne;
+      }
+    }
+    return { lignes, colonnes };
+  }
+
+  function lancerGraphique() {
+    const { feuille, plage } = etat;
+    const choisie = plage && (plage.ligne1 !== plage.ligne2 || plage.colonne1 !== plage.colonne2) ? plage : null;
+    surGraphique({
+      feuille: modele.getWorksheetsProperties()[feuille].name,
+      plage: choisie,
+      cellules: { cellule: (ligne, colonne) => modele.getFormattedCellValue(feuille, ligne, colonne), ...(choisie ? { lignes: 0, colonnes: 0 } : bornesRenseignees(feuille)) },
+      retourFocus: () => zone.focaliser(),
+    });
   }
 
   zone.addEventListener("keydown", (e) => {

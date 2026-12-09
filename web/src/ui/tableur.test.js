@@ -1,7 +1,7 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { history, undo } from "@codemirror/commands";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { tableur } from "./tableur.js";
 
 const CLIENTS = "nom,ville,note\nAlice,Paris,12\nBob,Lyon,x\nChloé,Nantes,\n";
@@ -12,13 +12,13 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function monter(doc = CLIENTS, nom = "clients.csv") {
+function monter(doc = CLIENTS, nom = "clients.csv", surGraphique) {
   const transactions = [];
   const vue = new EditorView({
     state: EditorState.create({ doc, extensions: [history(), EditorView.updateListener.of((u) => u.docChanged && transactions.push(u.transactions.length))] }),
     parent: document.body,
   });
-  const t = tableur({ vue, nom });
+  const t = tableur({ vue, nom, surGraphique });
   document.body.append(t.element);
   t.focuser();
   nettoyage.push(() => vue.destroy());
@@ -548,4 +548,68 @@ test("REQ207_AC2_AC15_ctrl_f_ou_ouvrir_sans_remplacement_retire_la_ligne_et_ctrl
   expect(t.recherche.etat().remplacement).toBe("");
   touche(document.activeElement, "f", { ctrlKey: true });
   expect(panneauDe(t).querySelectorAll("input")).toHaveLength(1);
+});
+
+// ---- Menu « Créer un graphique… » (REQ-273) ----
+const menuOuvert = () => document.querySelector('[role="menu"]');
+const clicDroit = (el) => {
+  const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 50 });
+  el.dispatchEvent(e);
+  return e;
+};
+
+test("REQ273_AC3_AC6_clic_droit_active_la_cellule_sans_saisie_menu_a_une_commande_et_dialogue_sur_toutes_les_cellules", () => {
+  const surGraphique = vi.fn();
+  const { t } = monter(CLIENTS, "ventes.csv", surGraphique);
+  const e = clicDroit(cellule(t, 2, 1));
+  expect(e.defaultPrevented).toBe(true);
+  expect(saisieOuverte(t)).toBeNull();
+  expect(cellule(t, 2, 1).getAttribute("tabindex")).toBe("0");
+  const menu = menuOuvert();
+  expect(menu.getAttribute("aria-label")).toBe("Actions sur ventes.csv");
+  expect([...menu.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent)).toEqual(["Créer un graphique…"]);
+  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(0);
+  expect(t.element.contains(menu)).toBe(true); // le menu prend le thème de la zone du tableur
+  menu.querySelector('[role="menuitem"]').click();
+  expect(surGraphique).toHaveBeenCalledTimes(1);
+  const [arg] = surGraphique.mock.calls[0];
+  expect(arg.plage).toBeNull();
+  expect([arg.cellules.lignes, arg.cellules.colonnes]).toEqual([4, 3]);
+  expect([arg.cellules.cellule(1, 1), arg.cellules.cellule(2, 2), arg.cellules.cellule(3, 3), arg.cellules.cellule(4, 3)]).toEqual(["nom", "Paris", "x", ""]);
+  document.activeElement.blur();
+  arg.retourFocus();
+  expect(document.activeElement).toBe(cellule(t, 2, 1));
+});
+
+test("REQ273_AC6_clic_droit_valide_une_saisie_ouverte_ailleurs_et_la_cellule_en_saisie_garde_le_menu_du_navigateur", () => {
+  const surGraphique = vi.fn();
+  const { t, vue } = monter(CLIENTS, "clients.csv", surGraphique);
+  clic(cellule(t, 1, 0));
+  taper(saisieOuverte(t), "Zoé");
+  clicDroit(cellule(t, 2, 1));
+  expect(vue.state.doc.toString()).toBe(CLIENTS.replace("Alice", "Zoé"));
+  expect(saisieOuverte(t)).toBeNull();
+  expect(menuOuvert()).not.toBeNull();
+  touche(document.activeElement, "Escape");
+  clic(cellule(t, 1, 2));
+  const e = clicDroit(saisieOuverte(t));
+  expect(e.defaultPrevented).toBe(false);
+  expect(menuOuvert()).toBeNull();
+});
+
+test("REQ273_AC5_menu_au_clavier_une_seule_ouverture_et_focus_sur_la_cellule_active_a_la_fermeture", () => {
+  const surGraphique = vi.fn();
+  const { t } = monter(CLIENTS, "clients.csv", surGraphique);
+  const td = cellule(t, 0, 0);
+  td.focus();
+  touche(td, "F10", { shiftKey: true });
+  clicDroit(td); // le navigateur envoie aussi `contextmenu` après la touche
+  expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+  expect(menuOuvert().querySelectorAll('[role="menuitem"]')).toHaveLength(1);
+  touche(document.activeElement, "Escape");
+  expect(menuOuvert()).toBeNull();
+  expect(document.activeElement).toBe(td);
+  touche(td, "ContextMenu");
+  expect(menuOuvert().getAttribute("aria-label")).toBe("Actions sur clients.csv");
+  expect(surGraphique).not.toHaveBeenCalled();
 });

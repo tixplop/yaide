@@ -21,7 +21,7 @@ export function messageElements() {
  * Le moteur se charge au premier classeur : « Chargement… » pendant l'attente, un message de coupure s'il ne vient pas, la grille au retour de la connexion.
  * La feuille, la cellule active et le défilement sont gardés quand le texte vient du disque ou que le nom change.
  */
-export function zoneClasseur({ nom, texte, surTexte }) {
+export function zoneClasseur({ nom, texte, surTexte, surGraphique }) {
   let courantTexte = texte;
   let lisible = texte !== "";
   let racine = null; // le `classeur` posé, s'il y en a un
@@ -79,6 +79,7 @@ export function zoneClasseur({ nom, texte, surTexte }) {
         courantTexte = enBase64(modele.toXlsx());
         surTexte(courantTexte);
       },
+      surGraphique,
     });
     poser(racine);
   }
