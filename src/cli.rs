@@ -8,11 +8,11 @@ pub enum Commande {
     Aide(&'static str),
     Passwd,
     Update,
-    Servir { dossier: PathBuf, port: u16 },
+    Servir { dossier: PathBuf, port: Option<u16> },
 }
 
 pub const AIDE_GLOBALE: &str = "Usages :
-  yaide <dossier> [--port <n>]  sert le dossier en HTTPS (port 8443 par défaut)
+  yaide <dossier> [--port <n>]  sert le dossier en HTTPS (port 8443 par défaut, puis le dernier port utilisé pour ce dossier)
   yaide passwd                  définit le mot de passe
   yaide update                  installe la dernière release
 Aide d'une action : yaide <action> --help
@@ -49,15 +49,16 @@ pub fn analyser(args: &[String]) -> Result<Commande, String> {
         }
         return Ok(Commande::Update);
     }
-    let mut port = PORT_PAR_DEFAUT;
+    let mut port = None;
     let mut dossier = None;
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--port" {
-            port = args
-                .get(i + 1)
-                .and_then(|v| v.parse::<u16>().ok())
-                .ok_or("--port attend un numéro de port entre 0 et 65535")?;
+            port = Some(
+                args.get(i + 1)
+                    .and_then(|v| v.parse::<u16>().ok())
+                    .ok_or("--port attend un numéro de port entre 0 et 65535")?,
+            );
             i += 2;
         } else if dossier.is_none() {
             dossier = Some(PathBuf::from(&args[i]));
@@ -139,14 +140,14 @@ mod tests {
             analyser(&v(&["d"])).unwrap(),
             Commande::Servir {
                 dossier: "d".into(),
-                port: 8443
+                port: None
             }
         );
         assert_eq!(
             analyser(&v(&["--port", "9000", "d"])).unwrap(),
             Commande::Servir {
                 dossier: "d".into(),
-                port: 9000
+                port: Some(9000)
             }
         );
     }

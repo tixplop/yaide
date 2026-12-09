@@ -90,11 +90,17 @@ pub fn main(version: &'static str) {
             }
             let projet = dossier.canonicalize().unwrap_or(dossier.clone());
             let (cert, cle) = tls::assurer_certificat(&config).unwrap_or_else(|e| echec(1, &e));
+            let port = port
+                .or_else(|| config::port_prefere(&config, &projet))
+                .unwrap_or(cli::PORT_PAR_DEFAUT);
             let listener = serveur::ecouter(port).unwrap_or_else(|e| echec(1, &e));
             let pris = listener
                 .local_addr()
                 .unwrap_or_else(|e| echec(1, &e.to_string()))
                 .port();
+            if port != 0 {
+                let _ = config::garder_port(&config, &projet, pris);
+            }
             let mcp = serveur::ecouter_mcp(pris);
             let rt = tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)

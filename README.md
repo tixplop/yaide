@@ -73,7 +73,7 @@ Seul un haché est écrit, dans `$XDG_CONFIG_HOME/yaide/` (sinon `~/.config/yaid
 yaide <dossier> [--port <n>]
 ```
 
-Le dossier est obligatoire. Le port par défaut est 8443. Ouvrez ensuite `https://localhost:8443` sur cette machine, ou `https://<adresse de la machine>:8443` depuis une autre. N'ouvrez pas `https://0.0.0.0:8443` : les navigateurs peuvent refuser cette adresse. Pour servir un dossier nommé `update`, écrivez `yaide ./update`. Plusieurs instances peuvent tourner en même temps, chacune sur son port et son dossier.
+Le dossier est obligatoire. Le port par défaut est 8443 ; Yaide reprend pour chaque dossier le dernier port utilisé, sauf si vous donnez `--port`. Ouvrez ensuite `https://localhost:8443` sur cette machine, ou `https://<adresse de la machine>:8443` depuis une autre. N'ouvrez pas `https://0.0.0.0:8443` : les navigateurs peuvent refuser cette adresse. Pour servir un dossier nommé `update`, écrivez `yaide ./update`. Plusieurs instances peuvent tourner en même temps, chacune sur son port et son dossier.
 
 `yaide --help` affiche l'aide, `yaide <action> --help` celle de `passwd` ou `update` ; `yaide ./--help` pour servir un dossier de ce nom.
 

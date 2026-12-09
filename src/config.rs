@@ -87,6 +87,34 @@ pub fn verifier_mot_de_passe(dossier: &Path, mot_de_passe: &str) -> bool {
         .is_ok()
 }
 
+fn fichier_ports(dossier: &Path) -> PathBuf {
+    dossier.join("ports.json")
+}
+
+fn lire_ports(dossier: &Path) -> serde_json::Map<String, serde_json::Value> {
+    std::fs::read(fichier_ports(dossier))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Port sur lequel Yaide a écouté au dernier lancement sur ce projet (chemin canonique).
+pub fn port_prefere(config: &Path, projet: &Path) -> Option<u16> {
+    lire_ports(config)
+        .get(projet.to_str()?)?
+        .as_u64()
+        .and_then(|p| u16::try_from(p).ok())
+}
+
+/// Garde `port` comme port préféré du projet, sans toucher aux autres projets.
+pub fn garder_port(config: &Path, projet: &Path, port: u16) -> Result<(), String> {
+    let cle = projet.to_str().ok_or("chemin du projet illisible")?;
+    let mut ports = lire_ports(config);
+    ports.insert(cle.to_string(), port.into());
+    let contenu = serde_json::to_vec_pretty(&ports).map_err(|e| e.to_string())?;
+    ecrire_atomique(&fichier_ports(config), &contenu)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,5 +164,22 @@ mod tests {
         definir_mot_de_passe(&d, "reste").unwrap();
         assert!(definir_mot_de_passe(&d, "").is_err());
         assert!(verifier_mot_de_passe(&d, "reste"));
+    }
+
+    #[test]
+    fn req002_ac8_ac10_port_prefere_aller_retour_et_fichier_illisible() {
+        let d = dossier("ports");
+        let (a, b) = (Path::new("/p/a"), Path::new("/p/b"));
+        assert_eq!(port_prefere(&d, a), None);
+        garder_port(&d, a, 9000).unwrap();
+        garder_port(&d, b, 9100).unwrap();
+        garder_port(&d, a, 9001).unwrap();
+        assert_eq!(port_prefere(&d, a), Some(9001));
+        assert_eq!(port_prefere(&d, b), Some(9100));
+        std::fs::write(fichier_ports(&d), "pas du json").unwrap();
+        assert_eq!(port_prefere(&d, a), None);
+        garder_port(&d, a, 9200).unwrap();
+        assert_eq!(port_prefere(&d, a), Some(9200));
+        assert_eq!(port_prefere(&d, b), None);
     }
 }

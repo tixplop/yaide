@@ -455,3 +455,110 @@ fn req082_ac3_passwd_help_ne_change_pas_le_mot_de_passe() {
     assert!(String::from_utf8_lossy(&o.stdout).starts_with("Usage : yaide passwd"));
     assert_eq!(std::fs::read(&f).unwrap(), avant);
 }
+
+/// Lance sans `--port` ; rend le serveur et le port annoncé sur la sortie standard, une fois qu'il répond.
+fn lancer_sans_port(cfg: &Path, dossier: &Path, args: &[&str]) -> (Serveur, u16) {
+    let sortie = cfg.join("sortie.txt");
+    let child = Command::new(EXE)
+        .arg(dossier)
+        .args(args)
+        .env("XDG_CONFIG_HOME", cfg)
+        .stdout(std::fs::File::create(&sortie).unwrap())
+        .spawn()
+        .unwrap();
+    let mut s = Serveur { child, port: 0 };
+    for _ in 0..1000 {
+        let texte = std::fs::read_to_string(&sortie).unwrap_or_default();
+        if let Some(p) = texte
+            .split("Yaide écoute sur le port ")
+            .nth(1)
+            .and_then(|r| r.split(',').next())
+            .and_then(|n| n.parse::<u16>().ok())
+        {
+            if curl(&[&format!("https://127.0.0.1:{p}/")]).is_some() {
+                s.port = p;
+                return (s, p);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("le serveur ne répond pas");
+}
+
+fn ports_json(cfg: &Path) -> serde_json::Value {
+    let t = std::fs::read_to_string(cfg.join("yaide/ports.json")).unwrap();
+    serde_json::from_str(&t).unwrap()
+}
+
+fn cle(dossier: &Path) -> String {
+    dossier
+        .canonicalize()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn req002_ac8_relance_sans_port_reprend_le_port_et_autre_dossier_non() {
+    let (d, cfg) = prete("pref1");
+    let p = port_libre();
+    drop(lancer_sur(&cfg, &d, p));
+    let (_s, pris) = lancer_sans_port(&cfg, &d, &[]);
+    assert_eq!(pris, p);
+    let d2 = dossier("pref1b");
+    let q = port_libre();
+    drop(lancer_sur(&cfg, &d2, q));
+    let ports = ports_json(&cfg);
+    assert_eq!(ports[cle(&d)], p);
+    assert_eq!(ports[cle(&d2)], q);
+}
+
+#[test]
+fn req002_ac9_prefere_occupe_prend_le_suivant_puis_port_explicite_remplace() {
+    let (d, cfg) = prete("pref2");
+    let p = port_libre();
+    drop(lancer_sur(&cfg, &d, p));
+    let _occupe = std::net::TcpListener::bind(("0.0.0.0", p)).unwrap();
+    let (s, q) = lancer_sans_port(&cfg, &d, &[]);
+    assert!(q > p && q <= p + 10, "{q}");
+    assert!(std::fs::read_to_string(cfg.join("sortie.txt"))
+        .unwrap()
+        .contains(&format!(
+            "Le port {p} est occupé : Yaide utilise le port {q}."
+        )));
+    assert_eq!(ports_json(&cfg)[cle(&d)], q);
+    drop(s);
+    let (s, q2) = lancer_sans_port(&cfg, &d, &[]);
+    assert_eq!(q2, q);
+    drop(s);
+    let r = port_libre();
+    let _s = lancer_sur(&cfg, &d, r);
+    assert_eq!(ports_json(&cfg)[cle(&d)], r);
+}
+
+#[test]
+fn req002_ac10_ports_illisible_demarre_et_port_zero_ne_change_rien() {
+    let (d, cfg) = prete("pref3");
+    std::fs::write(cfg.join("yaide/ports.json"), "pas du json").unwrap();
+    let p = port_libre();
+    drop(lancer_sur(&cfg, &d, p));
+    assert_eq!(ports_json(&cfg)[cle(&d)], p);
+    let avant = std::fs::read(cfg.join("yaide/ports.json")).unwrap();
+    let (_s, zero) = lancer_sans_port(&cfg, &d, &["--port", "0"]);
+    assert_ne!(zero, 0);
+    assert_eq!(std::fs::read(cfg.join("yaide/ports.json")).unwrap(), avant);
+}
+
+#[test]
+fn req002_ac10_ecriture_impossible_demarre_quand_meme() {
+    // `ecrire_atomique` remet 700 sur le dossier : l'échec d'écriture vient d'un
+    // `ports.json` qui est un dossier non vide, que le renommage ne peut pas remplacer.
+    let (d, cfg) = prete("pref4");
+    let ports = cfg.join("yaide/ports.json");
+    std::fs::create_dir_all(&ports).unwrap();
+    std::fs::write(ports.join("x"), "x").unwrap();
+    let s = lancer_sur(&cfg, &d, port_libre());
+    assert!(curl(&[&format!("https://127.0.0.1:{}/", s.port)]).is_some());
+    assert!(ports.is_dir() && ports.join("x").exists());
+}
