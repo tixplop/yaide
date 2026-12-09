@@ -242,3 +242,75 @@ test("REQ022_AC1_AC2_AC6_AC7_REQ031_AC1_V005_REQ034_AC8_statuts_un_seul_onglet_d
     expect(g(dossier, "diff", "--cached", "--name-only")).toBe("");
   });
 });
+
+test("REQ276_AC1_AC2_AC4_REQ275_AC3_parcours_P241_reprendre_les_blocs_d_un_commit_puis_d_un_autre_et_un_commit_tape_dans_un_shell", async ({ page }) => {
+  const dossier = depot();
+  const principal = ["fn main() {", "    let opts = args::lire();", "    if opts.sortie.is_empty() {", "        eprintln!(\"erreur\");", "        std::process::exit(2);", "    }", "    println!(\"{}\", opts.sortie);", "    println!(\"fin\");", "}", ""];
+  fs.writeFileSync(path.join(dossier, "src", "main.rs"), principal.join("\n"));
+  g(dossier, "commit", "-qam", "Lit les options");
+  g(dossier, "checkout", "-q", "-b", "essai");
+  const sortie = "use crate::args::Options;\n\npub fn json(opts: &Options) -> String {\n    String::new()\n}\n";
+  fs.writeFileSync(path.join(dossier, "src", "sortie.rs"), sortie);
+  g(dossier, "add", "-A");
+  g(dossier, "commit", "-qm", "Essaie une sortie en JSON");
+  g(dossier, "checkout", "-q", "main");
+  const modifie = [...principal];
+  modifie[1] = '    let opts = args::depuis(".projet.toml");';
+  modifie[7] = '    println!("{} {}", "fin", opts.sortie);';
+  fs.writeFileSync(path.join(dossier, "src", "main.rs"), modifie.join("\n"));
+  await ouvrir(page, dossier, true);
+  await panneauGit(page);
+  const historique = page.getByRole("listbox", { name: "Historique" });
+  const comparaison = (nom) => page.getByRole("tab", { name: new RegExp(`^Comparer avec ${nom}`) });
+  const fichiers = page.getByRole("listbox", { name: "Fichiers qui diffèrent" });
+  const disque = (nom) => page.getByLabel(`${nom} sur le disque`);
+
+  await test.step("REQ276_AC1_la_ligne_HEAD_ouvre_l_onglet_Comparer_avec_main_le_focus_reste_dans_Historique", async () => {
+    await expect(historique.getByRole("option", { name: /HEAD$/ })).toHaveAttribute("aria-selected", "true");
+    await historique.focus();
+    await page.keyboard.press("Enter");
+    await expect(comparaison("main")).toHaveAttribute("aria-selected", "true");
+    await expect(historique).toBeFocused();
+    await expect(fichiers.getByRole("option", { name: nomLigne("main.rs") })).toHaveCount(1);
+    await expect(disque("main.rs")).toContainText('args::depuis(".projet.toml")');
+    await expect(page.getByLabel("main.rs dans main")).toContainText("args::lire()");
+    await expect(page.locator(".cm-merge-a .cm-changedLine")).toHaveCount(2);
+    await expect(page.locator(".cm-merge-b .cm-changedLine")).toHaveCount(2);
+  });
+  await test.step("REQ276_AC2_report_d_un_bloc_puis_Ctrl_S_ecrit_le_fichier_qui_reste_avec_le_second_bloc_puis_quitte_la_liste", async () => {
+    const reprendre = page.getByRole("button", { name: "Reprendre ce bloc du commit" });
+    await expect(reprendre).toHaveCount(2);
+    await reprendre.first().click();
+    await expect(disque("main.rs")).toContainText("args::lire()");
+    await expect(page.getByRole("tab", { name: "Comparer avec main, non sauvegardé" })).toBeVisible();
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => fs.readFileSync(path.join(dossier, "src", "main.rs"), "utf8")).toBe([...principal.slice(0, 7), modifie[7], ...principal.slice(8)].join("\n"));
+    await expect(page.getByRole("tab", { name: "Comparer avec main", exact: true })).toBeVisible();
+    await expect(fichiers.getByRole("option", { name: nomLigne("main.rs") })).toHaveCount(1);
+    await reprendre.first().focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => fs.readFileSync(path.join(dossier, "src", "main.rs"), "utf8")).toBe(principal.join("\n"));
+    await expect(page.getByText("Aucune différence avec ce commit.")).toBeVisible();
+    await expect(comparaison("main")).toBeFocused();
+    expect(g(dossier, "status", "--porcelain").trim()).toBe("");
+    await expect(page.getByText("Aucun changement.")).toBeVisible();
+  });
+  await test.step("REQ276_AC4_un_autre_commit_change_le_meme_onglet_un_fichier_absent_du_disque_est_cree_par_le_report", async () => {
+    await historique.getByRole("option", { name: /Essaie une sortie en JSON/ }).click();
+    await expect(comparaison("essai")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: /^Comparer avec/ })).toHaveCount(1);
+    await expect(fichiers.getByRole("option", { name: nomLigne("sortie.rs") })).toHaveCount(1);
+    await expect(page.getByText("Sur le disque · absent")).toBeVisible();
+    await expect(page.getByLabel("sortie.rs dans essai")).toContainText("pub fn json");
+    await page.getByRole("button", { name: "Reprendre ce bloc du commit" }).click();
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => (fs.existsSync(path.join(dossier, "src", "sortie.rs")) ? fs.readFileSync(path.join(dossier, "src", "sortie.rs"), "utf8") : null)).toBe(sortie);
+    await expect(fichiers.getByRole("option", { name: nomLigne("sortie.rs") })).toHaveCount(0);
+  });
+  await test.step("REQ275_AC3_un_commit_tape_dans_un_shell_apparait_dans_l_historique_en_moins_de_5_s_sans_clic", async () => {
+    await page.locator(".terminal:visible .xterm-helper-textarea").focus();
+    await page.keyboard.type("git commit -q --allow-empty -m depuis-le-shell\n");
+    await expect(historique.getByRole("option", { name: /^depuis-le-shell/ })).toBeVisible({ timeout: 5000 });
+  });
+});

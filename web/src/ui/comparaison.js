@@ -10,7 +10,7 @@ const NOM_BOUTON = "Reprendre ce bloc du commit";
  * Comparaison côte à côte (C-008 `comparaison`, REQ-276, DEC-168) : à gauche le disque (éditable), à droite le commit (lecture seule).
  * `gauche` et `droite` : texte, ou `null` si le fichier manque de ce côté.
  */
-export function comparaison({ gauche, droite, langage, titreGauche, titreDroite, nomGauche, nomDroite, surModification }) {
+export function comparaison({ gauche, droite, langage, titreGauche, titreDroite, nomGauche, nomDroite, surModification, surPosition }) {
   const racine = document.createElement("div");
   racine.className = "ya-comparaison";
   const tetes = document.createElement("div");
@@ -35,6 +35,7 @@ export function comparaison({ gauche, droite, langage, titreGauche, titreDroite,
       extensions: [
         a.extensions,
         EditorView.updateListener.of((u) => {
+          if (u.selectionSet || u.docChanged) surPosition?.();
           if (!u.docChanged) return;
           const maintenant = u.state.doc.toString() !== enregistre;
           if (maintenant !== modifie) surModification?.((modifie = maintenant));

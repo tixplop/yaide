@@ -9,18 +9,26 @@ import { iconeDe, liste, STATUTS } from "../ui/liste.js";
 import { message } from "../ui/message.js";
 import * as worktree from "../worktree.js";
 
-const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
-const nomDe = (chemin) => chemin.split("/").pop();
+export const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
+export const nomDe = (chemin) => chemin.split("/").pop();
 
-const dossierDe = (chemin) => chemin.split("/").slice(0, -1).join("/");
+export const dossierDe = (chemin) => chemin.split("/").slice(0, -1).join("/");
 
 /**
  * V-005. Rappels : `surBranche({ branche, detachee } | null)`, `surDiff({ chemin, texte, avis })`,
  * `diffOuvert()` (chemin du diff ouvert ou null), `fermerDiff()`, `surDisque()` (le disque a peut-être changé),
  * `surEtat(etat | null)` (à chaque lecture, panneau masqué ou non ; `null` hors d'un dépôt ou sans lecture possible),
- * `ouvrirComparaison(hash)` (ouvre ou met à jour l'onglet de comparaison, REQ-276), `comparaisonOuverte()` (hash du commit de l'onglet ouvert ou null).
+ * `ouvrirComparaison(hash)` (ouvre ou met à jour l'onglet de comparaison, REQ-276 ; une promesse `false` : l'utilisateur a annulé, la sélection revient sur le commit ouvert), `comparaisonOuverte()` (hash du commit de l'onglet ouvert ou null).
  * Rend `{ corps, rafraichir(), relire() (silencieuse), montrer(oui), detruire() }`.
  */
+/** Ligne de liste d'un fichier et de sa lettre de statut (dossier parent depuis le worktree choisi), commune aux changements et à la comparaison. */
+export function ligneFichier(chemin, lettre, indexe = false) {
+  const nom = nomDe(chemin);
+  const rel = worktree.dansWorktree(chemin);
+  const type = iconeDe(nom);
+  return { id: chemin, libelle: nom, dossier: dossierDe(rel) || undefined, icone: type.icone, couleurIcone: type.couleur, statut: lettre, indexe, infoBulle: `${rel}, ${STATUTS[lettre]}${indexe ? ", indexé" : ""}` };
+}
+
 let compteurVues = 0;
 
 export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOuvert = () => null, fermerDiff = () => {}, surDisque = () => {}, surEtat = () => {}, ouvrirComparaison = () => {}, comparaisonOuverte = () => null }) {
@@ -149,7 +157,9 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
       nomId: titreHistorique.id,
       selection: comparaisonOuverte() ?? historique.head ?? undefined,
       courant: comparaisonOuverte() ?? undefined,
-      surOuverture: ouvrirComparaison,
+      surOuverture: async (hash) => {
+        if ((await ouvrirComparaison(hash)) === false) listeHistorique?.retablir(comparaisonOuverte());
+      },
     });
     zoneHistorique.replaceChildren(titreHistorique, listeHistorique);
   }
@@ -189,21 +199,7 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
   const ligneDe = (chemin) => [...zoneChangements.querySelectorAll("[data-chemin]")].find((e) => e.dataset.chemin === chemin);
 
   function ligneChangement(c) {
-    const nom = nomDe(c.chemin);
-    const rel = worktree.dansWorktree(c.chemin);
-    const type = iconeDe(nom);
-    const mot = `${STATUTS[c.lettre]}${c.indexe ? ", indexé" : ""}`;
-    return {
-      id: c.chemin,
-      libelle: nom,
-      dossier: dossierDe(rel) || undefined,
-      icone: type.icone,
-      couleurIcone: type.couleur,
-      statut: c.lettre,
-      indexe: c.indexe,
-      infoBulle: `${rel}, ${mot}`,
-      actionLigne: c.indexe ? undefined : { icone: "plus", nomAccessible: `Indexer ${nom}`, infoBulle: "Indexer", touche: "I", surClic: indexer },
-    };
+    return { ...ligneFichier(c.chemin, c.lettre, c.indexe), actionLigne: c.indexe ? undefined : { icone: "plus", nomAccessible: `Indexer ${nomDe(c.chemin)}`, infoBulle: "Indexer", touche: "I", surClic: indexer } };
   }
 
   function afficherWorktree() {

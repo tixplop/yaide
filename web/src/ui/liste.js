@@ -527,6 +527,12 @@ function listeHistorique({ lignes, voies, courant, limite, selection, nomId, sur
   choisie = selection;
   remplir(lignes, voies, limite);
   racine.mettreAJour = remplir;
+  // L'ouverture a été refusée (question annulée) : la sélection et la ligne ouverte reviennent sur `id`.
+  racine.retablir = (id) => {
+    choisie = id;
+    ouverte = id;
+    marquer();
+  };
   racine.listbox = boite;
 
   boite.addEventListener("focus", () => {

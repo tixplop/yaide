@@ -461,9 +461,12 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
       editeur.definirStatuts(statuts ?? new Map());
       nombre = etat ? etat.changements.length : 0;
       majRail();
+      editeur.relireComparaison();
     },
     surDiff: editeur.ouvrirDiff,
     diffOuvert: editeur.diffOuvert,
+    ouvrirComparaison: editeur.ouvrirComparaison,
+    comparaisonOuverte: editeur.comparaisonOuverte,
     fermerDiff: editeur.fermerDiff,
     surDisque: editeur.relireDisque,
   }) : { corps: null, estDepot: () => false, rafraichir() {}, relire() {}, montrer() {}, focuserMessage() {}, detruire() {} };

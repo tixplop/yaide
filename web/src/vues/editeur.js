@@ -33,6 +33,7 @@ import { dessinerClasseurFichier, dessinerFichier, estClasseurMd, estDessin } fr
 import { adresseDiagramme } from "../ui/diagramme.js";
 import { depuisProjet, lienDeDocument, ligneDuTitre } from "../references.js";
 import { depotOnglets } from "./depot-onglets.js";
+import { infoBulleOnglet, nomOnglet, questionSauvegarde, resoudreCommit, vueComparaison } from "./comparaison.js";
 import { vueClaude } from "./claude.js";
 import { vueOpencode } from "./opencode.js";
 import { renommerOnglet } from "./renommer-onglet.js";
@@ -49,9 +50,10 @@ const CLAUDE = "\0claude:"; // préfixe de la clé d'un onglet Claude
 const OPENCODE = "\0oc:"; // préfixe de la clé d'un onglet opencode (session ou sous-agent)
 const AGENT = "\0agent:"; // préfixe de la clé d'un onglet Agent (son numéro : l'id de conversation n'existe qu'au premier message)
 const DIFF = "\0diff"; // identifiant de l'onglet de diff, qui n'est pas un fichier ouvert
+const CMP = "\0cmp"; // identifiant de l'onglet « Comparer avec … » (REQ-276), qui n'est pas un fichier ouvert non plus
 const TEXTE_SUPPRIME = "Fichier supprimé du disque. Ctrl+S le recrée.";
 const TEXTE_IMAGE_SUPPRIMEE = "Fichier supprimé du disque.";
-const estFichier = (o) => !o.claude && !o.opencode && !o.conversationAgent && !o.workflow; // un onglet de workflow (REQ-191) ne se lit ni ne s'écrit par la route des fichiers
+const estFichier = (o) => !o.claude && !o.opencode && !o.conversationAgent && !o.workflow && !o.comparaison; // un onglet de workflow (REQ-191) ne se lit ni ne s'écrit par la route des fichiers
 const TEXTE_WF_COUPURE = "Enregistrement impossible : connexion perdue. Réessayez au retour.";
 const TEXTE_WF_PUBLIE = "Enregistrement impossible : ce workflow est publié. Dépubliez-le, puis réessayez.";
 /** Texte d'un workflow : son nom, ses nœuds et ses liens ; l'état publié n'en fait pas partie. */
@@ -95,6 +97,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   let actif = null; // l'onglet actif du groupe courant
   let diff = null; // { chemin, el, groupe } : l'onglet de diff, au plus un, jamais gardé
   let avantDiff = null; // onglet actif quand le diff s'est ouvert
+  let cmp = null; // { comparaison: true, el, groupe, rang, commit } : l'onglet « Comparer avec … », au plus un, jamais gardé
+  let avantCmp = null; // onglet actif quand il s'est ouvert
   let pret = false;
   let dernierGeste = 0; // numéro du dernier geste de l'utilisateur : le dernier l'emporte sur une lecture plus ancienne
   let lectures = 1; // la restauration compte comme une lecture en cours
@@ -115,7 +119,9 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   };
 
   const trouver = (chemin) => liste.find((o) => o.chemin === chemin);
-  const item = (id) => (id === DIFF ? diff : id === null ? undefined : trouver(id));
+  const item = (id) => (id === DIFF ? diff : id === CMP ? cmp : id === null ? undefined : trouver(id));
+  const special = (x) => x === diff || x === cmp; // un onglet qui n'est pas dans `liste`
+  const zoneDe = (x) => (special(x) ? x.el : x.zone);
 
   // ---- Groupes (REQ-079) ----
 
@@ -172,13 +178,19 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
 
   // Le diff est à gauche des onglets de son groupe ; une fois déplacé, il garde le rang qu'il avait à son arrivée (AC-079-4, AC-079-11).
   const ongletsDe = (g) => {
-    const propres = liste.filter((x) => x.groupe === g.id);
-    if (diff?.groupe !== g.id) return propres;
-    if (diff.rang === null) return [diff, ...propres];
-    const i = Math.min(diff.rang, propres.length);
-    return [...propres.slice(0, i), diff, ...propres.slice(i)];
+    let onglets = liste.filter((x) => x.groupe === g.id);
+    if (diff?.groupe === g.id) {
+      const i = diff.rang === null ? 0 : Math.min(diff.rang, onglets.length);
+      onglets = [...onglets.slice(0, i), diff, ...onglets.slice(i)];
+    }
+    // L'onglet de comparaison s'ouvre comme un fichier, à droite des autres.
+    if (cmp?.groupe === g.id) {
+      const i = cmp.rang === null ? onglets.length : Math.min(cmp.rang, onglets.length);
+      onglets = [...onglets.slice(0, i), cmp, ...onglets.slice(i)];
+    }
+    return onglets;
   };
-  const idDe = (x) => (x === diff ? DIFF : x.chemin);
+  const idDe = (x) => (x === diff ? DIFF : x === cmp ? CMP : x.chemin);
   const actifDe = (g) => (g.id === courant ? actif : g.actif);
   const poserActif = (g, id) => {
     g.actif = id;
@@ -277,7 +289,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   /** Le focus va dans le contenu de l'onglet actif du groupe courant, ou sur « Ouvrir un fichier ». */
   function focusActif() {
     if (actif === null) return groupes.get(courant).code.querySelector("button")?.focus();
-    (actif === DIFF ? diff.el : trouver(actif).zone).vue?.focus();
+    (special(item(actif)) ? item(actif).el : trouver(actif).zone).vue?.focus();
   }
 
   /** Nom d'un onglet Agent d'après les agents de sa conversation (REQ-078) : `{ libelle, icone }` ou `{ libelle, avatar }` (celui du premier agent). */
@@ -343,8 +355,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       deja.set(apres, n + 1);
       gardes.splice((apres !== null && i < 0 ? gardes.length : i + 1) + n, 0, garde);
     }
-    // Le diff n'est jamais gardé : son groupe garde son premier onglet à la place.
-    const gardable = (g) => (actifDe(g) === DIFF ? (liste.find((x) => x.groupe === g.id)?.chemin ?? null) : actifDe(g));
+    // Le diff et la comparaison ne sont jamais gardés : leur groupe garde son premier onglet à la place.
+    const gardable = (g) => (actifDe(g) === DIFF || actifDe(g) === CMP ? (liste.find((x) => x.groupe === g.id)?.chemin ?? null) : actifDe(g));
     const avecActifs = (n) => (n.sens === undefined ? { id: n.id, actif: gardable(groupes.get(n.id)) } : { sens: n.sens, ...(n.part === undefined ? {} : { part: n.part }), a: avecActifs(n.a), b: avecActifs(n.b) });
     garder(gardes, gardable(groupes.get(courant)), { arbre: avecActifs(arbre), courant });
   }
@@ -380,6 +392,13 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (!o) {
       surCourant(null);
       return surActif(null);
+    }
+    if (o === cmp) {
+      surCourant(null);
+      const etat = cmp.el.vue.state;
+      const tete = etat?.selection.main.head;
+      const l = etat?.doc.lineAt(tete);
+      return surActif({ position: etat && `Ln ${l.number}, Col ${tete - l.from + 1}`, langage: cmp.el.nomLangage() });
     }
     if (!estFichier(o)) {
       surCourant(null);
@@ -479,7 +498,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       actionsDroite = [th.enveloppe];
     }
     const ongl = onglets({
-      onglets: ongletsDe(g).map((x) => x === diff ? { id: DIFF, libelle: diff.nomDonne ?? nomDiffOrigine(), titre: diff.chemin, fermable: true } : x.workflow ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "waypoints", titre: `Workflow ${x.chemin}`, modifie: x.modifie, fermable: true } : x.claude ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "asterisk", titre: `Claude Code dans ${cheminProjet}`, fermable: true } : x.conversationAgent ? { id: x.chemin, ...noms.get(x), titre: `Agent dans ${cheminProjet}`, fermable: true } : x.opencode ? ongletOpencode(x, noms.get(x).libelle) : ({
+      onglets: ongletsDe(g).map((x) => x === diff ? { id: DIFF, libelle: diff.nomDonne ?? nomDiffOrigine(), titre: diff.chemin, fermable: true } : x === cmp ? { id: CMP, libelle: cmp.nomDonne ?? nomOnglet(cmp.el.commit()), icone: "git-compare", titre: infoBulleOnglet(cmp.el.commit()), modifie: cmp.modifie, fermable: true } : x.workflow ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "waypoints", titre: `Workflow ${x.chemin}`, modifie: x.modifie, fermable: true } : x.claude ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "asterisk", titre: `Claude Code dans ${cheminProjet}`, fermable: true } : x.conversationAgent ? { id: x.chemin, ...noms.get(x), titre: `Agent dans ${cheminProjet}`, fermable: true } : x.opencode ? ongletOpencode(x, noms.get(x).libelle) : ({
         id: x.chemin,
         libelle: noms.get(x).libelle,
         detail: noms.get(x).detail,
@@ -521,7 +540,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     // D'abord chaque vue dans le contenu de son groupe, puis ce qui ne lui appartient plus en sort.
     for (const g of groupes.values()) {
       for (const x of ongletsDe(g)) {
-        const z = x === diff ? diff.el : x.zone;
+        const z = zoneDe(x);
         if (z.parentNode !== g.code) g.code.append(z);
         z.hidden = x !== rendus.get(g);
         if (z.hidden) z.masquer?.();
@@ -530,7 +549,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     for (const g of groupes.values()) {
       const o = rendus.get(g);
       if (o?.claude) o.vue.ajuster();
-      const zones = ongletsDe(g).map((x) => (x === diff ? diff.el : x.zone));
+      const zones = ongletsDe(g).map(zoneDe);
       if (o) for (const enfant of [...g.code.children]) if (!zones.includes(enfant)) enfant.remove();
       if (o && lectures > 0) g.code.prepend(indication({ texte: "Chargement…", variante: "chargement" }));
       if (g.id !== courant) remplirFil(g, o);
@@ -556,7 +575,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     actif = chemin;
     for (const c of trouver(chemin)?.dessins?.keys() ?? []) lireDessin(trouver(chemin), c); // retour sur le document : les whiteboards sont relus
     for (const o of liste) if (o.groupe === groupes.get(courant).id) o.zone.hidden = o.chemin !== chemin;
-    (chemin === DIFF ? diff?.el : trouver(chemin)?.zone)?.vue?.focus();
+    (special(item(chemin)) ? item(chemin).el : trouver(chemin)?.zone)?.vue?.focus();
     queueMicrotask(afficher);
     garderListe();
   }
@@ -1321,7 +1340,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
 
   /** `sansFocus` : l'ouverture vient d'un clic sur une ligne de l'arbre, le focus reste sur la ligne (AC-008-10). */
   function suiteOuverture({ chemin, ligne, colonne, geste, nouveau, sansFocus = false }) {
-    if (geste !== dernierGeste && (actif === DIFF || trouver(actif))) {
+    if (geste !== dernierGeste && (actif === DIFF || actif === CMP || trouver(actif))) {
       // Un geste plus récent a choisi un autre onglet : le fichier s'ouvre en arrière-plan.
       afficher();
       garderListe();
@@ -1402,7 +1421,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     ferme.zone.detruire();
     ferme.zone.remove();
     if (ferme.claude && arreter) fermerShell(ferme.id);
-    if (actifDe(g) === chemin) poserActif(g, suivant ?? (diff?.groupe === g.id ? DIFF : null));
+    if (actifDe(g) === chemin) poserActif(g, suivant ?? (diff?.groupe === g.id ? DIFF : cmp?.groupe === g.id ? CMP : null));
     retirerSiVide(g);
     afficher();
     garderListe();
@@ -1559,7 +1578,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const ordre = feuilles(arbre).map((f) => f.id);
     const avecAgent = ordre.filter((id) => liste.some((x) => x.conversationAgent && x.groupe === id));
     if (avecAgent.length) return void passerA(avecAgent.at(-1));
-    if (liste.length === 0 && !diff) return;
+    if (liste.length === 0 && !diff && !cmp) return;
     const zoneEditeur = groupes.get(courant).barre.closest(".cadre-groupes");
     const min = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--largeur-editeur-min"));
     if (!zoneEditeur || !(zoneEditeur.getBoundingClientRect().width >= 2 * min)) return;
@@ -1665,7 +1684,55 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     diff.el.remove();
     const g = groupes.get(diff.groupe);
     diff = null;
-    if (actifDe(g) === DIFF) poserActif(g, trouver(avantDiff)?.groupe === g.id ? avantDiff : (liste.find((x) => x.groupe === g.id)?.chemin ?? null));
+    if (actifDe(g) === DIFF) poserActif(g, trouver(avantDiff)?.groupe === g.id ? avantDiff : (liste.find((x) => x.groupe === g.id)?.chemin ?? (cmp?.groupe === g.id ? CMP : null)));
+    retirerSiVide(g);
+    afficher();
+    garderListe();
+  }
+
+  // ---- Onglet « Comparer avec … » (V-002, REQ-276) ----
+
+  /**
+   * Ouvre l'onglet de comparaison sur le commit `hash`, ou lui donne ce commit s'il est ouvert. Il devient actif ; le focus ne bouge pas.
+   * Rend `false` si l'utilisateur a annulé la question des modifications non enregistrées.
+   */
+  async function ouvrirComparaison(hash) {
+    dernierGeste++;
+    const commit = await resoudreCommit(hash);
+    if (detruit) return false;
+    if (cmp) {
+      if (!(await cmp.el.montrerCommit(commit)) || detruit || !cmp) return false;
+    } else {
+      const el = vueComparaison({
+        commit,
+        surModification: (oui) => {
+          if (cmp?.el !== el) return;
+          cmp.modifie = oui;
+          afficher();
+        },
+        surPosition: () => actif === CMP && cmp?.el === el && publier(cmp),
+        surVide: () => groupes.get(cmp.groupe).barre.querySelector("[role=tab][aria-selected=true]")?.focus(),
+        surEcriture: () => {
+          surSauvegarde();
+          verifierDisque();
+        },
+      });
+      cmp = { comparaison: true, el, groupe: courant, rang: null, modifie: false };
+    }
+    const avant = actifDe(groupes.get(cmp.groupe));
+    if (avant !== CMP) avantCmp = avant;
+    activer(CMP);
+    afficher();
+    return true;
+  }
+
+  function fermerComparaison() {
+    if (!cmp) return;
+    cmp.el.detruire();
+    cmp.el.remove();
+    const g = groupes.get(cmp.groupe);
+    cmp = null;
+    if (actifDe(g) === CMP) poserActif(g, trouver(avantCmp)?.groupe === g.id ? avantCmp : (liste.find((x) => x.groupe === g.id)?.chemin ?? (diff?.groupe === g.id ? DIFF : null)));
     retirerSiVide(g);
     afficher();
     garderListe();
@@ -1708,20 +1775,23 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       const ids = liste.filter((x) => x.groupe === depart.id).map((x) => x.chemin);
       // Le diff part : comme à sa fermeture, l'onglet d'avant s'il est dans ce groupe, sinon le premier.
       if (o === diff) poserActif(depart, ids.includes(avantDiff) ? avantDiff : (ids[0] ?? null));
-      else poserActif(depart, apresFermeture(ids, id) ?? (diff && diff.groupe === depart.id ? DIFF : null));
+      else if (o === cmp) poserActif(depart, ids.includes(avantCmp) ? avantCmp : (ids[0] ?? (diff?.groupe === depart.id ? DIFF : null)));
+      else poserActif(depart, apresFermeture(ids, id) ?? (diff?.groupe === depart.id ? DIFF : cmp?.groupe === depart.id ? CMP : null));
     }
-    if (o !== diff) {
+    if (!special(o)) {
       liste.splice(liste.indexOf(o), 1);
       liste.push(o);
     }
     o.groupe = arrivee;
     if (o === diff) diff.rang = liste.filter((x) => x.groupe === arrivee).length;
+    if (o === cmp) cmp.rang = null;
     if (ordre) {
-      // Les onglets du groupe se partagent les mêmes places dans `liste`, dans le nouvel ordre ; le diff garde son rang.
-      const propres = ordre.filter((x) => x !== diff);
+      // Les onglets du groupe se partagent les mêmes places dans `liste`, dans le nouvel ordre ; le diff et la comparaison gardent leur rang.
+      const propres = ordre.filter((x) => !special(x));
       const places = liste.flatMap((x, i) => (x.groupe === arrivee ? [i] : []));
       places.forEach((i, k) => (liste[i] = propres[k]));
-      if (diff?.groupe === arrivee) diff.rang = ordre.indexOf(diff);
+      if (diff?.groupe === arrivee) diff.rang = ordre.filter((x) => x !== cmp).indexOf(diff);
+      if (cmp?.groupe === arrivee) cmp.rang = ordre.indexOf(cmp);
     }
     passerA(arrivee);
     actif = id;
@@ -1734,7 +1804,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       if (a?.claude) a.vue.ajuster();
     }
     window.dispatchEvent(new Event("resize"));
-    (o === diff ? diff.el : o.zone).vue?.focus();
+    zoneDe(o).vue?.focus();
     garderListe();
   }
 
@@ -2157,7 +2227,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const issue = fermerOnglet(chemin, false);
     // L'onglet Agent actif fermé, ou son groupe disparu : le focus était sur la barre, il va dans l'onglet actif du groupe courant
     // (le voisin du groupe disparu), ou sur « Ouvrir un fichier ».
-    if (trouver(chemin)) {
+    if (trouver(chemin) || (chemin === CMP && cmp)) {
       // Fichier modifié : le dialogue décide, et le focus suit sa fermeture.
       issue.then((r) => r === "fermé" && !detruit && groupes.size < avant && focusActif());
       return;
@@ -2175,6 +2245,13 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       fermerDiff();
       return Promise.resolve("fermé");
     }
+    if (chemin === CMP) {
+      if (!cmp) return Promise.resolve("fermé");
+      return cmp.el.confirmerFermeture().then((issue) => {
+        if (issue === "fermé" && !detruit) fermerComparaison();
+        return issue;
+      });
+    }
     const o = trouver(chemin);
     if (!o) return Promise.resolve("fermé");
     if (o.claude && coupe) {
@@ -2189,56 +2266,23 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       retirer(chemin);
       return Promise.resolve("fermé");
     }
-    return new Promise((resolve) => {
-      const annuler = bouton({ libelle: "Annuler" });
-      const abandonner = bouton({ libelle: "Abandonner" });
-      const ok = bouton({ libelle: "Sauvegarder", variante: "principal" });
-      const zone = document.createElement("div");
-      const texte = document.createElement("p");
-      texte.textContent = "Ce fichier a des modifications non sauvegardées.";
-      zone.append(texte);
-      const annulerTout = () => {
-        dlg.fermer();
-        resolve("annulé");
-      };
-      const dlg = dialogue({
-        titre: `Sauvegarder ${o.workflow ? o.nom : nomDe(chemin)} ?`,
-        contenu: [zone],
-        actions: [annuler, abandonner, ok],
-        focusInitial: ok,
-        surAnnuler: annulerTout,
-      });
-      annuler.addEventListener("click", annulerTout);
-      abandonner.addEventListener("click", () => {
-        dlg.fermer({ rendreFocus: false });
-        retirer(chemin);
-        resolve("fermé");
-      });
-      ok.addEventListener("click", async () => {
-        dlg.enCours(true);
+    return questionSauvegarde({
+      nom: o.workflow ? o.nom : nomDe(chemin),
+      surFermeture: () => retirer(chemin),
+      sauvegarder: async () => {
         const echec = await sauvegarder(o);
-        if (detruit) return;
+        if (detruit) return { fin: "annulé" };
         if (echec === SANS_SUITE) {
-          dlg.fermer({ rendreFocus: false });
           if (o.question) montrerQuestion(o);
-          return resolve("annulé");
+          return { fin: "annulé" };
         }
         if (echec && serie) {
-          dlg.fermer({ rendreFocus: false });
           o.alerte?.remove();
           o.alerte = dire({ texte: echec, variante: "alerte", fermable: true });
-          return resolve("échec");
+          return { fin: "échec" };
         }
-        if (echec) {
-          dlg.enCours(false);
-          zone.replaceChildren(texte, message({ texte: echec, variante: "alerte" }));
-          return;
-        }
-        dlg.fermer({ rendreFocus: false });
-        retirer(chemin);
-        resolve("fermé");
-      });
-      dlg.ouvrir();
+        return echec;
+      },
     });
   }
 
@@ -2246,7 +2290,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
 
   /** Onglets de la barre du groupe `groupe`, dans l'ordre de la barre. */
   const ordreDe = (groupe) => (groupes.has(groupe) ? ongletsDe(groupes.get(groupe)).map(idDe) : []);
-  const existe = (id) => (id === DIFF ? Boolean(diff) : Boolean(trouver(id)));
+  const existe = (id) => Boolean(item(id));
 
   // Sans connexion, la session ne peut pas s'arrêter : l'onglet Claude reste (design.md, coupure).
   const refuserArret = () => dire({ texte: TEXTE_COUPURE, variante: "alerte", fermable: true });
@@ -2257,14 +2301,17 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     let refus = false;
     for (const id of ids) {
       if (id === DIFF) fermerDiff();
-      else if (trouver(id)?.claude && coupe) refus = true;
+      else if (id === CMP) {
+        if (cmp && !cmp.el.modifie()) fermerComparaison();
+      } else if (trouver(id)?.claude && coupe) refus = true;
       else if (trouver(id) && !trouver(id).modifie && !trouver(id).question) retirer(id);
     }
     if (refus) refuserArret();
     let arret = null;
     for (const id of ids) {
-      const o = id === DIFF ? null : trouver(id);
-      if (!o || o.question || o.claude) continue;
+      const o = id === DIFF || id === CMP ? null : trouver(id);
+      if (id !== CMP && (!o || o.question || o.claude)) continue;
+      if (id === CMP && !cmp) continue;
       activer(id);
       afficher();
       if ((await fermerOnglet(id, true)) !== "fermé") {
@@ -2294,8 +2341,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const onglet = groupes.get(courant).barre.querySelector("[role=tab][aria-selected=true]");
     onglet?.focus();
     const x = item(id);
-    const libelle = id === DIFF ? (diff.nomDonne ?? nomDiffOrigine()) : nomComplet(nomsOnglets().get(x));
-    const nomOrigine = id === DIFF ? nomDiffOrigine() : nomComplet(nomsOrigine().get(x));
+    const libelle = id === DIFF ? (diff.nomDonne ?? nomDiffOrigine()) : id === CMP ? (cmp.nomDonne ?? nomOnglet(cmp.el.commit())) : nomComplet(nomsOnglets().get(x));
+    const nomOrigine = id === DIFF ? nomDiffOrigine() : id === CMP ? nomOnglet(cmp.el.commit()) : nomComplet(nomsOrigine().get(x));
     const renommer = {
       libelle: "Renommer l'onglet…",
       surChoix: () =>
@@ -2338,6 +2385,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (!s || e.target.closest?.(".terminal")) return;
     e.preventDefault();
     if (document.querySelector("[role=dialog], dialog[open]")) return;
+    if (actif === CMP && cmp) {
+      cmp.el.enregistrer().then((echec) => echec && !detruit && dire({ texte: echec, variante: "alerte", fermable: true }));
+      return;
+    }
     const o = trouver(actif);
     if (o?.workflow) {
       if (!o.zone.illisible()) sauvegarderEtDire(o);
@@ -2384,7 +2435,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     courant = gardeCourant;
     actif = groupes.get(courant).actif;
     // Ce que l'utilisateur a ouvert pendant la lecture, dans un groupe qui n'existe plus, va dans le groupe courant.
-    for (const x of [...liste, ...(diff ? [diff] : [])]) if (!groupes.has(x.groupe)) x.groupe = courant;
+    for (const x of [...liste, ...[diff, cmp].filter(Boolean)]) if (!groupes.has(x.groupe)) x.groupe = courant;
   }
 
   async function restaurer() {
@@ -2402,7 +2453,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     gardes.liste = gardes.liste.map((g, i) => (reprises[i]?.id === undefined ? g : { ...g, id: reprises[i].id, session: reprises[i].session, instance }));
     const aVerifier = [];
     let precedent = null;
-    const prefere = actif === DIFF || trouver(actif) ? actif : null; // choisi par l'utilisateur pendant la lecture
+    const prefere = actif === DIFF || actif === CMP || trouver(actif) ? actif : null; // choisi par l'utilisateur pendant la lecture
     const dejaLa = new Set(liste);
     installerDisposition(gardes.disposition);
     // L'onglet repris a un nouvel id : l'onglet actif des groupes le suit.
@@ -2532,6 +2583,11 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     etatWorkflow,
     ouvrirDiff,
     fermerDiff,
+    ouvrirComparaison,
+    /** Hash du commit de l'onglet de comparaison ouvert, ou null (REQ-276). */
+    comparaisonOuverte: () => cmp?.el.commit().hash ?? null,
+    /** Relit la liste des fichiers de l'onglet de comparaison, sans bouger sa sélection (REQ-276). */
+    relireComparaison: () => cmp?.el.relire(),
     /** Vrai si l'onglet actif est un fichier JSON ou XML (REQ-118). */
     peutFormater: peutFormaterDocument,
     /** Vrai si l'onglet actif est un onglet de code relié à un serveur qui sait formater une plage (REQ-233). */
@@ -2615,6 +2671,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
         o.zone.detruire();
       }
       diff?.el.detruire?.();
+      cmp?.el.detruire();
     },
   };
 }
