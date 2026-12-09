@@ -226,18 +226,22 @@ mod tests {
         );
     }
 
-    #[test]
-    fn req181_ac6_code_non_nul_detail_stderr() {
-        let (wsl, ps) = faux("echec", "echo 'Accès refusé' >&2; exit 1");
+    fn echec_acces_refuse(wsl: &Path, ps: &str) {
         let e = copier_avec(
             wsl.to_str().unwrap(),
-            &ps,
+            ps,
             &[PathBuf::from("/a")],
             Duration::from_secs(5),
         )
         .unwrap_err();
         assert_eq!(e.raison, "PowerShell a échoué");
         assert_eq!(e.detail, "Accès refusé");
+    }
+
+    #[test]
+    fn req181_ac6_code_non_nul_detail_stderr() {
+        let (wsl, ps) = faux("echec", "echo 'Accès refusé' >&2; exit 1");
+        echec_acces_refuse(&wsl, &ps);
     }
 
     fn compteur(ps: &str) -> usize {
@@ -268,15 +272,7 @@ mod tests {
     #[test]
     fn req181_ac11_trois_echecs_trois_lancements() {
         let (wsl, ps) = faux("trois", &format!("{NOTE}; echo 'Accès refusé' >&2; exit 3"));
-        let e = copier_avec(
-            wsl.to_str().unwrap(),
-            &ps,
-            &[PathBuf::from("/a")],
-            Duration::from_secs(5),
-        )
-        .unwrap_err();
-        assert_eq!(e.raison, "PowerShell a échoué");
-        assert_eq!(e.detail, "Accès refusé");
+        echec_acces_refuse(&wsl, &ps);
         assert_eq!(compteur(&ps), 3);
     }
 
