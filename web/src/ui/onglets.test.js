@@ -89,6 +89,21 @@ test("REQ028_AC4_clic_choisit", () => {
   expect(tab(r, 1).getAttribute("aria-selected")).toBe("true");
 });
 
+test("REQ276_AC10 onglet de comparaison : icône git-compare, info-bulle, point, question, croix, sans couleur de statut", () => {
+  const r = onglets({
+    actif: "comparaison",
+    onglets: [{ id: "comparaison", libelle: "Comparer avec main", icone: "git-compare", titre: "Comparer les fichiers locaux avec main (a41c2e7)", modifie: true, question: true, fermable: true }],
+  });
+  const t = tab(r, 0);
+  expect(t.querySelector("svg")).not.toBeNull();
+  expect(t.title).toBe("Comparer les fichiers locaux avec main (a41c2e7)");
+  expect(t.hasAttribute("data-modifie")).toBe(true);
+  expect(t.querySelector(".onglet-question")).not.toBeNull();
+  expect(t.getAttribute("aria-label")).toBe("Comparer avec main, non sauvegardé, question en attente");
+  expect(t.querySelector(".onglet-nom").className).toBe("onglet-nom");
+  expect(r.querySelector(".onglet-fermer")).not.toBeNull();
+});
+
 test("REQ028_AC4_modifie_et_question_dans_le_nom_accessible", () => {
   const r = onglets({
     actif: "a",

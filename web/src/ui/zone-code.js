@@ -371,6 +371,26 @@ function extensionsLsp({ client, uri, languageId }) {
   ];
 }
 
+/**
+ * L'éditeur de `edition` pour la comparaison (REQ-276) : thème, numéros de ligne, coloration, historique, Tab.
+ * `lectureSeule` : la partie du commit, qui n'est ni éditable ni un arrêt de Tab.
+ * `theme` est le Compartment à reconfigurer avec `themeCourantCode()` quand le thème change.
+ */
+export const themeCourantCode = () => (themeCourant() === "dark" ? themeSombre : themeClair);
+export function extensionsComparaison({ langage, nom, lectureSeule = false }) {
+  const theme = new Compartment();
+  const extensions = [
+    theme.of(themeCourantCode()),
+    lineNumbers(),
+    EditorView.contentAttributes.of({ "aria-label": nom }),
+    syntaxHighlighting(couleurs),
+    langage ? supportLangage(langage) : [],
+  ];
+  if (lectureSeule) extensions.push(EditorState.readOnly.of(true), EditorView.editable.of(false));
+  else extensions.push(drawSelection(), history(), keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]));
+  return { theme, extensions };
+}
+
 export function zoneCode({ contenu = "", langage, mode = "edition", apercu = false, hybride = false, adresseApercu, images, document: cheminDocument, ligne, nom = "", surChangement, surPosition, surLien, surSurvolLien, surTableur, surGraphique, surReferences, surRenommer, surActions, surOrganiser, surFormater, surFormaterSelection, recherche, lsp } = {}) {
   if (!MODES.includes(mode)) throw new Error(`zoneCode : mode inconnu « ${mode} »`);
   const diff = mode === "diff";
@@ -400,7 +420,7 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
   const imagesChargees = new Map(); // images `![[nom]]` chargées de l'onglet, gardées d'un aperçu à l'autre
   const extensionsHybride = () => [extensionHybride({ surLien: suivreLien, surSurvol: surSurvolLien, images, chargees: imagesChargees }), numerosDesTitres, numerosDesTableaux, numerosDesDiagrammes, clavierTableau, extensionMiseEnForme, EditorView.lineWrapping];
   const extensions = [
-    compartiment.of(themeCourant() === "dark" ? themeSombre : themeClair),
+    compartiment.of(themeCourantCode()),
     lineNumbers(),
     ...(diff ? [] : [drawSelection(), ligneActive, highlightActiveLineGutter()]),
     EditorView.contentAttributes.of({ "aria-label": `${diff ? "Diff" : "Éditeur"} ${nom}`.trim() }),
