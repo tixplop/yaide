@@ -110,12 +110,17 @@ test("REQ273_AC7_listes_dans_l_ordre_series_en_groupes_ajouter_retirer_source_et
   expect(retirer(1).disabled).toBe(true);
   // « Ajouter une série » : une ligne en Plage, le focus dans son « Nom », amenée dans la vue.
   const amener = vi.fn();
-  const avant = window.HTMLElement.prototype.scrollIntoView;
-  window.HTMLElement.prototype.scrollIntoView = amener;
-  bouton("Ajouter une série").click();
-  expect(ligne(2)).not.toBeNull();
-  expect(amener).toHaveBeenCalledTimes(1);
-  window.HTMLElement.prototype.scrollIntoView = avant;
+  const proto = window.HTMLElement.prototype;
+  const avant = Object.getOwnPropertyDescriptor(proto, "scrollIntoView");
+  proto.scrollIntoView = amener;
+  try {
+    bouton("Ajouter une série").click();
+    expect(ligne(2)).not.toBeNull();
+    expect(amener).toHaveBeenCalledTimes(1);
+  } finally {
+    if (avant) Object.defineProperty(proto, "scrollIntoView", avant);
+    else delete proto.scrollIntoView;
+  }
   expect(par("Source", ligne(2))[0].value).toBe("plage");
   expect(par("Plage", ligne(2))[0].value).toBe("");
   expect(document.activeElement).toBe(par("Nom", ligne(2))[0]);

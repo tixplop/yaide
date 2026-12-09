@@ -40,22 +40,25 @@ function lirePlage(parties) {
  * Texte d'une balise (`calc.xlsx:Stats:A1:C12`, avec ou sans `![[ ]]`) → `{ fichier, feuille, debut, fin }`, `null` si ce n'est pas un classeur ou si la suite est invalide.
  * `feuille` : `null` pour la première ; `debut` et `fin` : `{ ligne, colonne }` ou `null`. Une suite qui commence par une cellule (`A1:A2`) désigne la première feuille :
  * `autre` donne alors l'autre lecture, où cette cellule est le nom d'une feuille, à prendre si une feuille porte ce nom.
+ * `avecCsv` : un `.csv` est lu aussi (`ventes.csv:B2:B4`, sans feuille ni `autre`), pour les plages des graphiques (REQ-273).
  */
-export function lireBalise(texte) {
+export function lireBalise(texte, avecCsv = false) {
   const interieur = /^!\[\[(.*)\]\]$/s.exec(texte)?.[1] ?? texte;
   if (interieur.includes("|")) return null;
   const separateur = interieur.search(/[#:]/);
   const fichier = separateur < 0 ? interieur : interieur.slice(0, separateur);
-  if (!/\.(xlsx|ods)$/i.test(fichier)) return null;
+  const csv = avecCsv && /\.csv$/i.test(fichier);
+  if (!csv && !/\.(xlsx|ods)$/i.test(fichier)) return null;
   if (separateur < 0) return { fichier, feuille: null, debut: null, fin: null };
   const parties = interieur.slice(separateur + 1).split(":");
   if (CELLULE.test(parties[0])) {
     const plage = lirePlage(parties);
     if (!plage) return null;
+    if (csv) return { fichier, feuille: null, ...plage };
     const autre = lirePlage(parties.slice(1));
     return { fichier, feuille: null, ...plage, ...(autre && { autre: { feuille: parties[0], ...autre } }) };
   }
-  if (parties[0] === "") return null;
+  if (csv || parties[0] === "") return null;
   const plage = lirePlage(parties.slice(1));
   return plage && { fichier, feuille: parties[0], ...plage };
 }

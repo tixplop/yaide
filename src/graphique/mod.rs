@@ -209,6 +209,19 @@ pub enum Partie {
     Chemin,
 }
 
+impl Partie {
+    /// Nom donné à l'interface : `type`, `series`, `categories`, `chemin` ou `serie-<n>`.
+    pub fn nom(&self) -> String {
+        match self {
+            Partie::Serie(n) => format!("serie-{n}"),
+            Partie::Series => "series".into(),
+            Partie::Categories => "categories".into(),
+            Partie::Type => "type".into(),
+            Partie::Chemin => "chemin".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cause {
     TypeInconnu(String),
@@ -551,7 +564,7 @@ impl Echec {
         match self {
             Echec::Refus(e) => e.fr(),
             Echec::Fichier(_) => "Le fichier n'a pas pu être lu ou écrit.".into(),
-            Echec::Existe => "Ce nom est déjà pris.".into(),
+            Echec::Existe => "Ce nom est déjà pris. Choisissez-en un autre.".into(),
             Echec::NonGraphique => "Cette image n'est pas un graphique de Yaide.".into(),
             Echec::SourcesPerdues(nom) => {
                 format!("Les sources de {nom} n'existent plus : c'est maintenant une simple image.")

@@ -5,6 +5,7 @@ use crate::agent::outils::Limites;
 use crate::agent::reglages::{Erreur, Reglages};
 use crate::decoupage::Decoupage;
 use crate::environnements;
+use crate::graphique;
 use crate::journal::{self, Journal, Severite};
 use crate::{
     auth, classeur, commande_mise_a_jour, config, connaissance, depot, fichiers, git, lsp,
@@ -1007,6 +1008,97 @@ async fn ecrire_classeur(State(etat): State<Partage>, Query(q): Requete, corps: 
             .into_response(),
         Ok(Err(e)) => erreur_classeur(e),
         Err(e) => erreur_fichier(e),
+    }
+}
+
+/// Échec d'une route de graphique (REQ-273, REQ-274) : refus 400 avec sa partie, nom pris 409.
+fn erreur_graphique(e: graphique::Echec) -> Response {
+    use graphique::Echec::*;
+    match e {
+        Fichier(e) => erreur_fichier(e),
+        Refus(e) => json_rep(
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({"cause": "refus", "message": e.fr(), "partie": e.partie.nom()}),
+        ),
+        autre => {
+            let (code, cause) = match autre {
+                Existe => (StatusCode::CONFLICT, "existe"),
+                _ => (StatusCode::UNPROCESSABLE_ENTITY, "non-graphique"),
+            };
+            json_rep(
+                code,
+                serde_json::json!({"cause": cause, "message": autre.fr()}),
+            )
+        }
+    }
+}
+
+/// Réglages gardés dans l'image : `{ parametres }`, `{ aucun: true }` sans réglages,
+/// `{ simple: true, message }` si les sources ont disparu et que les réglages viennent d'être retirés.
+fn reponse_graphique(lu: Result<graphique::Parametres, graphique::Echec>) -> Response {
+    match lu {
+        Ok(p) => json_rep(StatusCode::OK, serde_json::json!({ "parametres": p })),
+        Err(graphique::Echec::SourcesPerdues(nom)) => json_rep(
+            StatusCode::OK,
+            serde_json::json!({"simple": true, "message": graphique::Echec::SourcesPerdues(nom).fr()}),
+        ),
+        Err(graphique::Echec::NonGraphique) => {
+            json_rep(StatusCode::OK, serde_json::json!({"aucun": true}))
+        }
+        Err(e) => erreur_graphique(e),
+    }
+}
+
+async fn graphique_lire(State(etat): State<Partage>, Query(q): Requete) -> Response {
+    let rel = param(&q, "chemin").to_string();
+    reponse_graphique(
+        sur_disque(&etat, move |p| Ok(graphique::lire(p, &rel)))
+            .await
+            .map_err(graphique::Echec::Fichier)
+            .and_then(|r| r),
+    )
+}
+
+async fn graphique_rafraichir(State(etat): State<Partage>, Query(q): Requete) -> Response {
+    let rel = param(&q, "chemin").to_string();
+    match sur_disque(&etat, move |p| Ok(graphique::rafraichir(p, &rel)))
+        .await
+        .map_err(graphique::Echec::Fichier)
+        .and_then(|r| r)
+    {
+        Err(graphique::Echec::NonGraphique) => erreur_graphique(graphique::Echec::NonGraphique),
+        lu => reponse_graphique(lu),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct CorpsGraphique {
+    chemin: String,
+    parametres: graphique::Parametres,
+    #[serde(default)]
+    remplacer: bool,
+}
+
+async fn graphique_ecrire(State(etat): State<Partage>, corps: Bytes) -> Response {
+    let Ok(c) = serde_json::from_slice::<CorpsGraphique>(&corps) else {
+        return json_rep(
+            StatusCode::BAD_REQUEST,
+            serde_json::json!({
+                "cause": "refus",
+                "message": "Les réglages du graphique sont illisibles.",
+                "partie": "series",
+            }),
+        );
+    };
+    match sur_disque(&etat, move |p| {
+        Ok(graphique::ecrire(p, &c.chemin, &c.parametres, c.remplacer))
+    })
+    .await
+    .map_err(graphique::Echec::Fichier)
+    .and_then(|r| r)
+    {
+        Ok(chemin) => json_rep(StatusCode::OK, serde_json::json!({ "chemin": chemin })),
+        Err(e) => erreur_graphique(e),
     }
 }
 
@@ -3098,6 +3190,8 @@ pub async fn servir(
                 .put(ecrire_classeur)
                 .layer(DefaultBodyLimit::disable()),
         )
+        .route("/api/graphique", get(graphique_lire).post(graphique_ecrire))
+        .route("/api/graphique/rafraichir", post(graphique_rafraichir))
         .route("/api/fichiers/creer", post(creer_fichier))
         .route("/api/fichiers/renommer", post(renommer_fichier))
         .route("/api/fichiers/copier", post(copier_fichier))

@@ -97,11 +97,11 @@ function git(chemin) {
   return `${chemin}${chemin.includes("?") ? "&" : "?"}worktree=${q(w)}`;
 }
 
-/** Lit la réponse d'erreur du serveur : `{ cause, message }`. */
+/** Lit la réponse d'erreur du serveur : `{ cause, message }`, avec `detail` ou `partie` (graphique en cause) s'ils sont donnés. */
 async function erreurServeur(r) {
   try {
-    const { cause, message, detail } = await r.json();
-    return detail ? { cause, message, detail } : { cause, message };
+    const { cause, message, detail, partie } = await r.json();
+    return { cause, message, ...(detail && { detail }), ...(partie && { partie }) };
   } catch {
     return { cause: "erreur", message: `erreur ${r.status}` };
   }
@@ -152,6 +152,27 @@ export async function ecrireClasseurTexte(chemin, contenu, version) {
   if (!r) return { coupure: true };
   if (r.ok) return r.json();
   return erreurServeur(r);
+}
+
+/** Réglages gardés dans une image : `{ parametres }`, `{ aucun: true }`, `{ simple: true, message }` (sources disparues, réglages retirés), `{ cause, message }` ou `{ coupure: true }`. */
+export async function lireGraphique(chemin) {
+  const r = await appeler(`/api/graphique?chemin=${q(chemin)}`);
+  if (!r) return { coupure: true };
+  return r.ok ? r.json() : erreurServeur(r);
+}
+
+/** Écrit l'image : `{ chemin }`, `{ cause, message, partie? }` (409 `existe` si le chemin est pris et `remplacer` faux) ou `{ coupure: true }`. */
+export async function ecrireGraphique(chemin, parametres, remplacer) {
+  const r = await appeler("/api/graphique", { method: "POST", body: JSON.stringify({ chemin, parametres, remplacer }) });
+  if (!r) return { coupure: true };
+  return r.ok ? r.json() : erreurServeur(r);
+}
+
+/** Redessine l'image d'après ses sources : comme `lireGraphique` (`{ parametres }` ou `{ simple: true, message }`), ou `{ cause, message, partie? }`. */
+export async function rafraichirGraphique(chemin) {
+  const r = await appeler(`/api/graphique/rafraichir?chemin=${q(chemin)}`, { method: "POST" });
+  if (!r) return { coupure: true };
+  return r.ok ? r.json() : erreurServeur(r);
 }
 
 async function action(chemin, options) {

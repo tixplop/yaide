@@ -11,11 +11,11 @@ use std::time::Duration;
 const EXE: &str = env!("CARGO_BIN_EXE_yaide");
 const EXEMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/classeurs");
 
-struct Serveur {
+pub(crate) struct Serveur {
     child: Child,
     port: u16,
     cookie: String,
-    projet: PathBuf,
+    pub(crate) projet: PathBuf,
 }
 
 impl Drop for Serveur {
@@ -25,10 +25,10 @@ impl Drop for Serveur {
     }
 }
 
-struct Rep {
-    code: u16,
+pub(crate) struct Rep {
+    pub(crate) code: u16,
     entetes: String,
-    corps: Vec<u8>,
+    pub(crate) corps: Vec<u8>,
 }
 
 impl Rep {
@@ -42,7 +42,7 @@ impl Rep {
             })
             .unwrap_or_else(|| panic!("pas de {nom} : {}", self.entetes))
     }
-    fn texte(&self) -> String {
+    pub(crate) fn texte(&self) -> String {
         String::from_utf8_lossy(&self.corps).into_owned()
     }
 }
@@ -102,7 +102,7 @@ fn enc(s: &str) -> String {
 }
 
 impl Serveur {
-    fn appel(&self, methode: &str, chemin: &str, corps: &[u8]) -> Rep {
+    pub(crate) fn appel(&self, methode: &str, chemin: &str, corps: &[u8]) -> Rep {
         requete(self.port, methode, chemin, &self.cookie, corps)
     }
     fn lire(&self, c: &str) -> Rep {
@@ -113,14 +113,14 @@ impl Serveur {
         self.appel("PUT", &format!("/api/classeur?chemin={}{v}", enc(c)), corps)
     }
     /// Copie un classeur d'exemple dans le projet.
-    fn poser(&self, exemple: &str, vers: &str) {
+    pub(crate) fn poser(&self, exemple: &str, vers: &str) {
         let p = self.projet.join(vers);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::copy(format!("{EXEMPLES}/{exemple}"), p).unwrap();
     }
 }
 
-fn lancer(nom: &str) -> Serveur {
+pub(crate) fn lancer(nom: &str) -> Serveur {
     let d = std::env::temp_dir().join(format!("classeur-{nom}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();

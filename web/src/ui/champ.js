@@ -406,7 +406,6 @@ function champCodeCouleur({ libelle, valeur, erreur, desactive, n, presentation,
   return racine;
 }
 
-// Message d'erreur d'un champ : `role="alert"`, et `aria-invalid` sur la saisie.
 // Pose (ou, sans texte, retire) l'erreur d'un champ C-002 déjà construit : sous la saisie, avant l'aide, `aria-invalid` et `aria-describedby`.
 export function erreurChamp(racine, texte) {
   const saisie = racine.querySelector("input, select, textarea");
@@ -422,6 +421,7 @@ export function erreurChamp(racine, texte) {
   saisie.setAttribute("aria-describedby", [e.id, aide?.id].filter(Boolean).join(" "));
 }
 
+// Message d'erreur d'un champ : `role="alert"`, et `aria-invalid` sur la saisie.
 function messageErreur(saisie, n, texte, classe = "champ-erreur") {
   const e = document.createElement("div");
   e.className = classe;

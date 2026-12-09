@@ -9,6 +9,7 @@ mod declencheurs;
 mod environnements;
 mod fichiers;
 mod git;
+mod graphique;
 mod journal;
 mod lancement;
 mod lsp;
