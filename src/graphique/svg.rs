@@ -2,7 +2,7 @@
 //! Les secteurs (`pie`, `donut`) sont dans `secteurs.rs`.
 
 use super::axes::{nombre_court, Axe};
-use super::{Donnees, Type};
+use super::{Donnees, SerieDonnees, Type};
 
 const LARGEUR: f64 = 800.0;
 const HAUTEUR: f64 = 500.0;
@@ -231,18 +231,28 @@ fn nuage(out: &mut String, d: &Donnees, z: &Zone) {
         ymax = ymax.max(0.0);
     }
     let ay = Axe::nouveau(ymin, ymax, 6);
-    let abscisse = |i: usize| -> f64 {
-        match &d.abscisses {
+    // Abscisses de la série si elle en a (fonction), sinon celles du graphique.
+    let abscisse = |s: &SerieDonnees, i: usize| -> f64 {
+        match s.abscisses.as_ref().or(d.abscisses.as_ref()) {
             Some(a) => a.get(i).copied().unwrap_or(i as f64 + 1.0),
             None => i as f64,
         }
     };
-    let ax = d.abscisses.as_ref().map(|_| {
-        let (a, b) = plage((0..n).map(abscisse));
+    let numerique = d.abscisses.is_some() || d.series.iter().any(|s| s.abscisses.is_some());
+    let ax = numerique.then(|| {
+        let (a, b) = plage(d.series.iter().flat_map(|s| {
+            let abscisse = &abscisse;
+            (0..s
+                .valeurs
+                .len()
+                .max(d.abscisses.as_ref().map_or(0, Vec::len))
+                .max(1))
+                .map(move |i| abscisse(s, i))
+        }));
         Axe::nouveau(a, b, 8)
     });
-    let px = |i: usize| match &ax {
-        Some(ax) => ax.position(abscisse(i), z.x0, z.x1),
+    let px = |s: &SerieDonnees, i: usize| match &ax {
+        Some(ax) => ax.position(abscisse(s, i), z.x0, z.x1),
         None => z.x0 + (i as f64 + 0.5) / n as f64 * (z.x1 - z.x0),
     };
     graduations_valeurs(out, &ay, z, false);
@@ -272,7 +282,7 @@ fn nuage(out: &mut String, d: &Donnees, z: &Zone) {
             .valeurs
             .iter()
             .enumerate()
-            .map(|(i, v)| v.map(|v| (px(i), ay.position(v, z.y1, z.y0))))
+            .map(|(i, v)| v.map(|v| (px(s, i), ay.position(v, z.y1, z.y0))))
             .collect();
         if d.type_ != Type::Scatter {
             for m in morceaux(&pts) {
@@ -477,6 +487,24 @@ mod tests {
                 Some(b[i..i + b[i..].find('"')?].to_string())
             })
             .collect()
+    }
+
+    #[test]
+    fn req271_ac3_chaque_serie_a_ses_abscisses() {
+        let s = svg(json!({"type": "line", "legend": false, "series": [
+            {"function": "x", "from": 0, "to": 10},
+            {"function": "x", "from": 100, "to": 110}
+        ]}));
+        let cx = nombres(&s, "<circle class=\"point\"", "cx");
+        assert_eq!(cx.len(), 400);
+        assert!(
+            cx[199] < 100.0 + 75.0 && cx[0] < cx[199],
+            "première série à gauche"
+        );
+        assert!(
+            cx[200] > cx[199] && cx[200] > 600.0,
+            "seconde série à droite"
+        );
     }
 
     fn nombres(s: &str, debut: &str, attr: &str) -> Vec<f64> {

@@ -1351,6 +1351,7 @@ pub fn parcourir(projet: &Path, chemins: &[String]) -> Result<Vec<Cible>, crate:
                 .build()
                 .flatten()
                 .filter(|e| e.file_type().is_some_and(|t| t.is_file()))
+                .filter(|e| !crate::fichiers::est_temporaire(&e.file_name().to_string_lossy()))
                 .map(|e| en_rel(e.path()))
                 .collect()
         };
@@ -2063,6 +2064,19 @@ mod tests {
             serde_json::from_str::<Recherche>(r#"{"passages":4}"#).unwrap(),
             r(4, None)
         );
+    }
+
+    #[test]
+    fn REQ112_AC1_fichier_temporaire_d_une_ecriture_atomique_n_est_pas_un_fichier_du_dossier() {
+        let (d, _) = projet();
+        std::fs::create_dir_all(d.join("docs")).unwrap();
+        for nom in ["a.md", ".a.md.yaide-12-3.tmp", ".b.tmp", ".yaide-x.tmp"] {
+            std::fs::write(d.join("docs").join(nom), "v7").unwrap();
+        }
+        let cibles = parcourir(&d, &["docs".to_string()]).ok().unwrap();
+        let mut fichiers = cibles[0].fichiers.clone();
+        fichiers.sort();
+        assert_eq!(fichiers, ["docs/.b.tmp", "docs/.yaide-x.tmp", "docs/a.md"]);
     }
 
     #[test]

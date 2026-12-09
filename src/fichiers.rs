@@ -7,6 +7,18 @@ use std::time::UNIX_EPOCH;
 
 static COMPTEUR: AtomicU64 = AtomicU64::new(0);
 
+/// Fichier temporaire d'une écriture atomique de Yaide (`.<nom>.yaide-<pid>-<n>.tmp`), qui
+/// n'existe que le temps de l'écriture avant son renommage.
+pub fn est_temporaire(nom: &str) -> bool {
+    nom.starts_with('.')
+        && nom.ends_with(".tmp")
+        && nom.rsplit_once(".yaide-").is_some_and(|(_, fin)| {
+            fin.trim_end_matches(".tmp")
+                .split('-')
+                .all(|n| n.parse::<u64>().is_ok())
+        })
+}
+
 /// 5 × 1024 × 1024 octets.
 pub const TAILLE_MAX: u64 = 5 * 1024 * 1024;
 

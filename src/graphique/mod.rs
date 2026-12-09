@@ -3,6 +3,7 @@
 //! agents et aux routes : aucune logique de graphique ailleurs.
 
 pub mod axes;
+pub mod fonction;
 pub mod metadonnees;
 pub mod png;
 mod secteurs;
@@ -14,10 +15,11 @@ use std::path::Path;
 
 pub const MAX_SERIES: usize = 20;
 pub const MAX_VALEURS: usize = 10_000;
+/// Points calculés pour une série tirée d'une fonction (REQ-271).
+const POINTS_FONCTION: usize = 200;
 
 /// Origine des valeurs d'une série ou des catégories.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone)]
 pub enum Source {
     Values {
         values: Vec<Value>,
@@ -32,6 +34,56 @@ pub enum Source {
         from: f64,
         to: f64,
     },
+    /// Plus d'une des trois sources dans la même série.
+    Plusieurs,
+}
+
+/// Champs d'une source tels qu'écrits : le choix de la source se fait après lecture,
+/// pour repérer une série qui en a plusieurs.
+#[derive(Deserialize)]
+struct SourceBrute {
+    values: Option<Vec<Value>>,
+    file: Option<String>,
+    sheet: Option<String>,
+    range: Option<String>,
+    function: Option<String>,
+    from: Option<f64>,
+    to: Option<f64>,
+}
+
+impl<'de> Deserialize<'de> for Source {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Source, D::Error> {
+        use serde::de::Error;
+        let b = SourceBrute::deserialize(d)?;
+        let nb = [b.values.is_some(), b.file.is_some(), b.function.is_some()];
+        if nb.iter().filter(|v| **v).count() > 1 {
+            return Ok(Source::Plusieurs);
+        }
+        match b {
+            SourceBrute {
+                values: Some(values),
+                ..
+            } => Ok(Source::Values { values }),
+            SourceBrute {
+                file: Some(file),
+                sheet,
+                range,
+                ..
+            } => Ok(Source::File { file, sheet, range }),
+            SourceBrute {
+                function: Some(function),
+                from: Some(from),
+                to: Some(to),
+                ..
+            } => Ok(Source::Function { function, from, to }),
+            SourceBrute {
+                function: Some(_), ..
+            } => Err(D::Error::custom("function needs `from` and `to`")),
+            _ => Err(D::Error::custom(
+                "a source needs `values`, `file` or `function`",
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -124,6 +176,11 @@ pub enum Cause {
     ValeurNegative,
     Extension(String),
     SourceNonPrise,
+    PlusieursSources,
+    FonctionHorsType,
+    Bornes,
+    FonctionIllisible(usize),
+    FonctionInconnue(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -151,6 +208,19 @@ impl Erreur {
             Cause::ValeurNegative => "pie and donut do not accept negative values".into(),
             Cause::Extension(e) => format!("path extension \"{e}\" is not .svg or .png"),
             Cause::SourceNonPrise => "this kind of source is not supported here".into(),
+            Cause::PlusieursSources => {
+                "a series takes one source only: values, file or function".into()
+            }
+            Cause::FonctionHorsType => {
+                "a function is only allowed in line, scatter and area charts".into()
+            }
+            Cause::Bornes => "`from` must be less than `to`".into(),
+            Cause::FonctionIllisible(p) => {
+                format!("unreadable function at character {p}. Example: sin(x)*2.")
+            }
+            Cause::FonctionInconnue(n) => {
+                format!("unknown function \"{n}\". Available: {}.", fonction::noms())
+            }
         };
         match &self.partie {
             Partie::Serie(n) => format!("series {n}: {cause}"),
@@ -177,6 +247,22 @@ impl Erreur {
             }
             Cause::Extension(e) => format!("l'extension « {e} » n'est ni .svg ni .png"),
             Cause::SourceNonPrise => "ce genre de source n'est pas pris en charge ici".into(),
+            Cause::PlusieursSources => {
+                "une série n'a qu'une source : valeurs, fichier ou fonction".into()
+            }
+            Cause::FonctionHorsType => {
+                "une fonction n'entre que dans les graphiques line, scatter et area".into()
+            }
+            Cause::Bornes => "`from` doit être inférieur à `to`".into(),
+            Cause::FonctionIllisible(p) => {
+                format!("fonction illisible au caractère {p}. Exemple : sin(x)*2.")
+            }
+            Cause::FonctionInconnue(n) => {
+                format!(
+                    "fonction inconnue « {n} ». Disponibles : {}.",
+                    fonction::noms()
+                )
+            }
         };
         match &self.partie {
             Partie::Serie(n) => format!("Série {n} : {cause}"),
@@ -191,6 +277,8 @@ impl Erreur {
 pub struct SerieDonnees {
     pub nom: String,
     pub valeurs: Vec<Option<f64>>,
+    /// Abscisses propres à la série (fonction de `x`, REQ-271) ; sinon celles du graphique.
+    pub abscisses: Option<Vec<f64>>,
 }
 
 /// Graphique prêt au dessin.
@@ -258,16 +346,35 @@ pub fn resoudre(_projet: &Path, p: &Parametres) -> Result<Donnees, Erreur> {
     let mut series = Vec::new();
     for (i, s) in p.series.iter().enumerate() {
         let n = i + 1;
-        let Source::Values { values } = &s.source else {
-            return Err(Erreur::nouvelle(Partie::Serie(n), Cause::SourceNonPrise));
+        let erreur = |cause| Erreur::nouvelle(Partie::Serie(n), cause);
+        let mut abscisses_serie = None;
+        let valeurs: Vec<Option<f64>> = match &s.source {
+            Source::Values { values } => {
+                if values.len() > MAX_VALEURS {
+                    return Err(erreur(Cause::TropDeValeurs(values.len())));
+                }
+                values.iter().map(nombre).collect()
+            }
+            Source::Function { function, from, to } => {
+                if !matches!(type_, Type::Line | Type::Scatter | Type::Area) {
+                    return Err(erreur(Cause::FonctionHorsType));
+                }
+                if !(from.is_finite() && to.is_finite() && from < to) {
+                    return Err(erreur(Cause::Bornes));
+                }
+                let expr = fonction::analyser(function).map_err(|e| {
+                    erreur(match e {
+                        fonction::ErreurFonction::Illisible(p) => Cause::FonctionIllisible(p),
+                        fonction::ErreurFonction::Inconnue(nom) => Cause::FonctionInconnue(nom),
+                    })
+                })?;
+                let (xs, ys) = fonction::echantillonner(&expr, *from, *to, POINTS_FONCTION);
+                abscisses_serie = Some(xs);
+                ys
+            }
+            Source::Plusieurs => return Err(erreur(Cause::PlusieursSources)),
+            Source::File { .. } => return Err(erreur(Cause::SourceNonPrise)),
         };
-        if values.len() > MAX_VALEURS {
-            return Err(Erreur::nouvelle(
-                Partie::Serie(n),
-                Cause::TropDeValeurs(values.len()),
-            ));
-        }
-        let valeurs: Vec<Option<f64>> = values.iter().map(nombre).collect();
         if circulaire && valeurs.iter().flatten().any(|v| *v < 0.0) {
             return Err(Erreur::nouvelle(Partie::Serie(n), Cause::ValeurNegative));
         }
@@ -275,7 +382,11 @@ pub fn resoudre(_projet: &Path, p: &Parametres) -> Result<Donnees, Erreur> {
             Some(nom) if !nom.is_empty() => nom.to_string(),
             _ => format!("Série {n}"),
         };
-        series.push(SerieDonnees { nom, valeurs });
+        series.push(SerieDonnees {
+            nom,
+            valeurs,
+            abscisses: abscisses_serie,
+        });
     }
     let liste: &[Value] = match &p.categories {
         None => &[],
@@ -419,6 +530,133 @@ mod tests {
         );
         assert_eq!(e.partie, Partie::Categories);
         assert!(e.fr().starts_with("Catégories : "));
+    }
+
+    fn fonctions(type_: &str, f: &[&str], from: f64, to: f64) -> Value {
+        let series: Vec<Value> = f
+            .iter()
+            .map(|f| json!({"function": f, "from": from, "to": to}))
+            .collect();
+        json!({"type": type_, "series": series})
+    }
+
+    #[test]
+    fn req271_ac3_deux_courbes_de_200_points() {
+        let d = resoudre(
+            Path::new("."),
+            &params(fonctions(
+                "line",
+                &["sin(x)", "cos(x)^2"],
+                0.0,
+                2.0 * std::f64::consts::PI,
+            )),
+        )
+        .unwrap();
+        assert_eq!(d.series.len(), 2);
+        let xs = d.series[0].abscisses.clone().unwrap();
+        assert_eq!(xs.len(), 200);
+        assert_eq!((xs[0], xs[199]), (0.0, 2.0 * std::f64::consts::PI));
+        for s in &d.series {
+            assert_eq!(s.valeurs.len(), 200);
+            assert!(s.valeurs.iter().all(Option::is_some));
+        }
+        assert_eq!(d.series[0].valeurs[0], Some(0.0));
+        assert_eq!(d.series[1].valeurs[0], Some(1.0));
+    }
+
+    #[test]
+    fn req271_ac3_resultat_non_fini_laisse_un_trou() {
+        let d = resoudre(
+            Path::new("."),
+            &params(fonctions("line", &["ln(x)"], -1.0, 1.0)),
+        )
+        .unwrap();
+        let xs = d.series[0].abscisses.as_ref().unwrap();
+        for (x, y) in xs.iter().zip(&d.series[0].valeurs) {
+            assert_eq!(y.is_some(), *x > 0.0, "x = {x}");
+        }
+        let p = params(fonctions("line", &["1/(x-1)"], 0.0, 2.0));
+        let d = resoudre(Path::new("."), &p).unwrap();
+        assert!(d.series[0].valeurs.iter().flatten().all(|v| v.is_finite()));
+        let svg = crate::graphique::svg::dessiner(&d);
+        assert!(!svg.contains("inf") && !svg.contains("NaN"));
+        let d = resoudre(
+            Path::new("."),
+            &params(fonctions("area", &["1/(x-1)", "ln(x)"], 0.0, 2.0)),
+        )
+        .unwrap();
+        let svg = crate::graphique::svg::dessiner(&d);
+        assert!(!svg.contains("inf") && !svg.contains("NaN"));
+    }
+
+    #[test]
+    fn req271_ac3_pole_sur_un_point_laisse_un_trou() {
+        for f in ["1/x", "ln(x)"] {
+            let d = resoudre(Path::new("."), &params(fonctions("line", &[f], 0.0, 1.0))).unwrap();
+            assert_eq!(d.series[0].valeurs[0], None, "{f}");
+            assert!(d.series[0].valeurs[1..].iter().all(Option::is_some));
+            let svg = crate::graphique::svg::dessiner(&d);
+            assert!(!svg.contains("inf") && !svg.contains("NaN"), "{f}");
+        }
+    }
+
+    #[test]
+    fn req271_ac3_chaque_serie_garde_ses_abscisses() {
+        let d = resoudre(
+            Path::new("."),
+            &params(json!({"type": "line", "legend": false, "series": [
+                {"function": "x", "from": 0, "to": 10},
+                {"function": "x", "from": 100, "to": 110}
+            ]})),
+        )
+        .unwrap();
+        assert_eq!(d.series[0].abscisses.as_ref().unwrap()[199], 10.0);
+        assert_eq!(d.series[1].abscisses.as_ref().unwrap()[0], 100.0);
+    }
+
+    #[test]
+    fn req271_ac4_refus_des_fonctions() {
+        let e = refus(fonctions("line", &["sin("], 0.0, 1.0));
+        assert_eq!(
+            (e.partie.clone(), e.cause.clone()),
+            (Partie::Serie(1), Cause::FonctionIllisible(5))
+        );
+        assert!(e
+            .fr()
+            .contains("fonction illisible au caractère 5. Exemple : sin(x)*2."));
+        assert!(e.en().contains("unreadable function at character 5"));
+        let e = refus(fonctions("line", &["sin(x)", "foo(x)"], 0.0, 1.0));
+        assert_eq!(
+            (e.partie.clone(), e.cause.clone()),
+            (Partie::Serie(2), Cause::FonctionInconnue("foo".into()))
+        );
+        assert!(e.fr().contains("« foo »") && e.en().contains("\"foo\""));
+        for t in ["bar", "barh", "stacked_bar", "histogram", "pie", "donut"] {
+            let e = refus(fonctions(t, &["x"], 0.0, 1.0));
+            assert_eq!(e.cause, Cause::FonctionHorsType, "{t}");
+        }
+        for t in ["line", "scatter", "area"] {
+            assert!(resoudre(Path::new("."), &params(fonctions(t, &["x"], 0.0, 1.0))).is_ok());
+        }
+        for (a, b) in [(1.0, 1.0), (2.0, 1.0)] {
+            let e = refus(fonctions("line", &["x"], a, b));
+            assert_eq!((e.partie, e.cause), (Partie::Serie(1), Cause::Bornes));
+        }
+    }
+
+    #[test]
+    fn req271_ac4_refus_de_plus_d_une_source() {
+        for serie in [
+            json!({"values": [1], "function": "x", "from": 0, "to": 1}),
+            json!({"values": [1], "file": "a.csv"}),
+            json!({"file": "a.csv", "function": "x", "from": 0, "to": 1}),
+        ] {
+            let e = refus(json!({"type": "line", "series": [{"values": [1]}, serie]}));
+            assert_eq!(
+                (e.partie, e.cause),
+                (Partie::Serie(2), Cause::PlusieursSources)
+            );
+        }
     }
 
     #[test]
