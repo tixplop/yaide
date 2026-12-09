@@ -1481,6 +1481,87 @@ async fn git_diff(State(etat): State<Partage>, Query(q): Requete) -> Response {
     }
 }
 
+async fn git_historique(State(etat): State<Partage>, Query(q): Requete) -> Response {
+    let Some((dossier, _)) = cible_git(&etat, &q).await else {
+        return worktree_inconnu();
+    };
+    match avec_git(dossier, git::historique).await {
+        Ok(h) => {
+            let commits: Vec<serde_json::Value> = h
+                .commits
+                .iter()
+                .map(|c| {
+                    serde_json::json!({
+                        "hash": c.hash,
+                        "hashCourt": c.hash.chars().take(7).collect::<String>(),
+                        "parents": c.parents,
+                        "branches": c.branches,
+                        "tags": c.tags,
+                        "auteur": c.auteur,
+                        "date": c.date,
+                        "message": c.message,
+                    })
+                })
+                .collect();
+            json(
+                StatusCode::OK,
+                serde_json::json!({ "commits": commits, "head": h.head, "limite": h.limite })
+                    .to_string(),
+            )
+        }
+        Err(e) => erreur_git(e),
+    }
+}
+
+async fn git_comparaison(State(etat): State<Partage>, Query(q): Requete) -> Response {
+    let Some((dossier, chemin)) = cible_git(&etat, &q).await else {
+        return worktree_inconnu();
+    };
+    let commit = param(&q, "commit").to_string();
+    match avec_git(dossier, move |p| git::fichiers_differents(p, &commit)).await {
+        Ok(f) => {
+            let prefixe = if chemin.is_empty() {
+                String::new()
+            } else {
+                format!("{chemin}/")
+            };
+            let fichiers: Vec<serde_json::Value> = f
+                .iter()
+                .map(|(c, l)| serde_json::json!({ "chemin": format!("{prefixe}{c}"), "lettre": l }))
+                .collect();
+            json(
+                StatusCode::OK,
+                serde_json::json!({ "fichiers": fichiers }).to_string(),
+            )
+        }
+        Err(e) => erreur_git(e),
+    }
+}
+
+async fn git_comparaison_fichier(State(etat): State<Partage>, Query(q): Requete) -> Response {
+    let Some((dossier, chemin)) = cible_git(&etat, &q).await else {
+        return worktree_inconnu();
+    };
+    let rel = match sans_prefixe(&chemin, param(&q, "chemin").to_string()) {
+        Ok(r) => r,
+        Err(e) => return erreur_git(e),
+    };
+    let commit = param(&q, "commit").to_string();
+    match avec_git(dossier, move |p| git::contenu_commit(p, &commit, &rel)).await {
+        Ok(c) => json(
+            StatusCode::OK,
+            serde_json::json!({
+                "disque": c.disque,
+                "commit": c.commit,
+                "binaire": c.binaire,
+                "trop_gros": c.trop_gros,
+            })
+            .to_string(),
+        ),
+        Err(e) => erreur_git(e),
+    }
+}
+
 fn fait(r: Result<(), git::Erreur>) -> Response {
     match r {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -3260,6 +3341,9 @@ pub async fn servir(
         .route("/api/agent/conversations/{id}/arreter", post(agent_arreter))
         .route("/api/git/etat", get(git_etat))
         .route("/api/git/diff", get(git_diff))
+        .route("/api/git/historique", get(git_historique))
+        .route("/api/git/comparaison", get(git_comparaison))
+        .route("/api/git/comparaison/fichier", get(git_comparaison_fichier))
         .route("/api/git/indexer", post(git_indexer))
         .route("/api/git/commit", post(git_commit))
         .route("/api/git/branche", post(git_branche))

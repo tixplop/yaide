@@ -361,22 +361,29 @@ export async function versionsFichiers(chemins) {
   }
 }
 
-/** `{ branche, detachee, branches, changements: [{ chemin, statut, indexe }], worktrees: [{ chemin, nom, branche, detachee }] }`, `{ cause, message }` ou `{ coupure: true }`. */
-export async function gitEtat() {
-  const r = await appeler(git("/api/git/etat"));
+/** GET d'une route git : le JSON, `{ cause, message }` ou `{ coupure: true }`. */
+async function lireGit(chemin) {
+  const r = await appeler(git(chemin));
   if (!r) return { coupure: true };
-  // 200 aussi hors dépôt ou si git refuse : `{ cause, message }` (REQ-045, AC-045-12).
   if (r.ok) return r.json();
   return erreurServeur(r);
 }
 
+/** `{ branche, detachee, branches, changements: [{ chemin, statut, indexe }], worktrees: [{ chemin, nom, branche, detachee }] }`, `{ cause, message }` ou `{ coupure: true }`. 200 aussi hors dépôt ou si git refuse : `{ cause, message }` (REQ-045, AC-045-12). */
+export const gitEtat = () => lireGit("/api/git/etat");
+
 /** `{ binaire, trop_gros, diff }`, `{ cause, message }` ou `{ coupure: true }`. */
-export async function gitDiff(chemin) {
-  const r = await appeler(git(`/api/git/diff?chemin=${q(chemin)}`));
-  if (!r) return { coupure: true };
-  if (r.ok) return r.json();
-  return erreurServeur(r);
-}
+export const gitDiff = (chemin) => lireGit(`/api/git/diff?chemin=${q(chemin)}`);
+
+/** `{ commits: [{ hash, hashCourt, parents, branches, tags, auteur, date, message }], head, limite }`, `{ cause, message }` ou `{ coupure: true }`. */
+export const gitHistorique = () => lireGit("/api/git/historique");
+
+/** `{ fichiers: [{ chemin, lettre }] }` : fichiers qui diffèrent entre le disque et `commit`. */
+export const gitComparaison = (commit) => lireGit(`/api/git/comparaison?commit=${q(commit)}`);
+
+/** `{ disque, commit, binaire, trop_gros }` (`null` : fichier absent de ce côté). */
+export const gitComparaisonFichier = (commit, chemin) =>
+  lireGit(`/api/git/comparaison/fichier?commit=${q(commit)}&chemin=${q(chemin)}`);
 
 /** Les actions git rendent `{}`, `{ cause, message }` ou `{ coupure: true }`. */
 export const gitIndexer = (chemin) => action(git(`/api/git/indexer?chemin=${q(chemin)}`), { method: "POST" });

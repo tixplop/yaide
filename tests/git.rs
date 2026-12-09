@@ -110,6 +110,11 @@ impl Serveur {
     fn branche(&self, n: &str) -> Rep {
         self.appel("POST", &format!("/api/git/branche?nom={}", enc(n)), b"")
     }
+    fn json(&self, chemin: &str) -> (u16, serde_json::Value) {
+        let r = self.appel("GET", chemin, b"");
+        let v = serde_json::from_str(&r.corps).unwrap_or(serde_json::Value::Null);
+        (r.code, v)
+    }
     fn ecrire(&self, c: &str, contenu: &[u8]) {
         std::fs::write(self.projet.join(c), contenu).unwrap();
     }
@@ -671,6 +676,300 @@ fn req023_ac1_depot_vide_premier_commit() {
     assert!(d.corps.contains("+a"), "{}", d.corps);
     assert_eq!(s.commit("initial").code, 204);
 }
+/// Hash de HEAD de `dossier`.
+fn tete(s: &Serveur, dossier: &Path) -> String {
+    s.g(dossier, &["rev-parse", "HEAD"]).trim().to_string()
+}
+
+fn ligne<'a>(h: &'a serde_json::Value, msg: &str) -> &'a serde_json::Value {
+    h["commits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["message"] == msg)
+        .unwrap_or_else(|| panic!("commit {msg} absent : {h}"))
+}
+
+fn noms(v: &serde_json::Value) -> Vec<&str> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn req275_ac1_ac2_lignes_branches_tags_head_et_parents_de_la_fusion() {
+    let s = lancer("hist1");
+    let p = s.projet.clone();
+    s.depot(); // « premier »
+    s.g(&p, &["tag", "v1"]);
+    s.ecrire("b.txt", b"b\n");
+    s.g(&p, &["add", "."]);
+    s.g(&p, &["commit", "-q", "-m", "deuxieme"]);
+    s.g(&p, &["switch", "-q", "-c", "essai"]);
+    s.ecrire("c.txt", b"c\n");
+    s.g(&p, &["add", "."]);
+    s.g(&p, &["commit", "-q", "-m", "sur essai"]);
+    s.g(&p, &["switch", "-q", "main"]);
+    s.ecrire("d.txt", b"d\n");
+    s.g(&p, &["add", "."]);
+    s.g(&p, &["commit", "-q", "-m", "troisieme"]);
+    // Une branche distante ne doit pas apparaître.
+    let tete_main = tete(&s, &p);
+    s.g(&p, &["update-ref", "refs/remotes/origin/main", &tete_main]);
+    let (code, h) = s.json("/api/git/historique");
+    assert_eq!(code, 200, "{h}");
+    assert_eq!(h["commits"].as_array().unwrap().len(), 4, "{h}");
+    assert_eq!(h["limite"], false);
+    assert_eq!(h["head"], tete_main.as_str());
+    assert_eq!(noms(&ligne(&h, "troisieme")["branches"]), ["main"]);
+    assert_eq!(noms(&ligne(&h, "sur essai")["branches"]), ["essai"]);
+    assert_eq!(noms(&ligne(&h, "premier")["tags"]), ["v1"]);
+    assert_eq!(ligne(&h, "troisieme")["hashCourt"], &tete_main[..7]);
+    assert_eq!(ligne(&h, "troisieme")["auteur"], "Test");
+    assert!(ligne(&h, "troisieme")["date"]
+        .as_str()
+        .unwrap()
+        .contains('T'));
+    // Fusion : le commit de fusion cite ses deux parents.
+    s.g(&p, &["merge", "-q", "--no-ff", "essai", "-m", "fusion"]);
+    let (_, h) = s.json("/api/git/historique");
+    let f = ligne(&h, "fusion");
+    let parents = noms(&f["parents"]);
+    assert_eq!(parents.len(), 2, "{f}");
+    assert_eq!(parents[0], tete_main);
+    assert_eq!(parents[1], ligne(&h, "sur essai")["hash"].as_str().unwrap());
+}
+
+#[test]
+fn req275_ac4_plus_de_500_commits_limites_a_500() {
+    let s = lancer("hist4");
+    let p = s.projet.clone();
+    s.g(&p, &["init", "-q"]);
+    let mut flux = String::new();
+    for i in 1..=600 {
+        flux += &format!(
+            "commit refs/heads/main\nmark :{i}\ncommitter T <t@x> {} +0000\ndata {}\nc{i}\n{}\n",
+            1_700_000_000 + i,
+            i.to_string().len() + 1,
+            if i == 1 {
+                String::new()
+            } else {
+                format!("from :{}\n", i - 1)
+            }
+        );
+    }
+    let mut c = Command::new("git")
+        .arg("-C")
+        .arg(&p)
+        .args(["fast-import", "--quiet"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    c.stdin.take().unwrap().write_all(flux.as_bytes()).unwrap();
+    assert!(c.wait().unwrap().success());
+    let (code, h) = s.json("/api/git/historique");
+    assert_eq!(code, 200);
+    assert_eq!(h["commits"].as_array().unwrap().len(), 500);
+    assert_eq!(h["limite"], true);
+    assert_eq!(h["commits"][0]["message"], "c600");
+}
+
+#[test]
+fn req275_ac5_depot_vide_liste_vide_hors_depot_refus() {
+    let s = lancer("hist5");
+    let r = s.appel("GET", "/api/git/historique", b"");
+    assert_eq!(r.code, 409, "{}", r.corps);
+    assert!(r.corps.contains("\"cause\":\"pas-depot\""), "{}", r.corps);
+    s.g(&s.projet.clone(), &["init", "-q"]);
+    let (code, h) = s.json("/api/git/historique");
+    assert_eq!(code, 200);
+    assert_eq!(h["commits"].as_array().unwrap().len(), 0, "{h}");
+    assert_eq!(h["head"], "");
+    assert_eq!(h["limite"], false);
+}
+
+/// Dépôt avec `essai` en worktree `../essai` ; `essai` a un commit de plus.
+fn avec_essai(s: &Serveur) -> PathBuf {
+    s.depot();
+    let p = s.projet.clone();
+    s.g(&p, &["worktree", "add", "-q", "../essai", "-b", "essai"]);
+    let essai = s.racine.join("essai");
+    std::fs::write(essai.join("seul.txt"), "dans essai\n").unwrap();
+    s.g(&essai, &["add", "."]);
+    s.g(&essai, &["commit", "-q", "-m", "sur essai"]);
+    essai
+}
+
+#[test]
+fn req275_ac6_head_du_worktree_choisi() {
+    let s = lancer("hist6");
+    let essai = avec_essai(&s);
+    let (_, h) = s.json("/api/git/historique");
+    assert_eq!(h["head"], tete(&s, &s.projet).as_str());
+    let (code, h) = s.json("/api/git/historique?worktree=../essai");
+    assert_eq!(code, 200);
+    assert_eq!(h["head"], tete(&s, &essai).as_str());
+    assert_ne!(h["head"], tete(&s, &s.projet).as_str());
+    assert_eq!(h["commits"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn req276_ac4_fichier_seul_dans_essai_absent_du_disque() {
+    let s = lancer("comp4");
+    let essai = avec_essai(&s);
+    let c = tete(&s, &essai);
+    let (code, v) = s.json(&format!("/api/git/comparaison?commit={c}"));
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(
+        v["fichiers"],
+        serde_json::json!([{ "chemin": "seul.txt", "lettre": "D" }])
+    );
+    let (code, v) = s.json(&format!(
+        "/api/git/comparaison/fichier?commit={c}&chemin=seul.txt"
+    ));
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["disque"], serde_json::Value::Null);
+    assert_eq!(v["commit"], "dans essai\n");
+    // Fichier créé sur le disque, identique à celui du commit : plus dans la liste ;
+    // modifié : M, une seule fois.
+    s.ecrire("seul.txt", b"dans essai\n");
+    let (_, v) = s.json(&format!("/api/git/comparaison?commit={c}"));
+    assert_eq!(v["fichiers"], serde_json::json!([]), "{v}");
+    s.ecrire("seul.txt", b"autre\n");
+    let (_, v) = s.json(&format!("/api/git/comparaison?commit={c}"));
+    assert_eq!(
+        v["fichiers"],
+        serde_json::json!([{ "chemin": "seul.txt", "lettre": "M" }]),
+        "{v}"
+    );
+    std::fs::remove_file(s.projet.join("seul.txt")).unwrap();
+    // Depuis le worktree choisi, chemins préfixés comme `etat`.
+    let (_, v) = s.json(&format!(
+        "/api/git/comparaison?commit={c}&worktree=../essai"
+    ));
+    assert_eq!(v["fichiers"], serde_json::json!([]));
+}
+
+#[test]
+fn req276_ac1_modifie_ajoute_non_suivi_ignore_exclu() {
+    let s = lancer("comp1");
+    s.depot();
+    let p = s.projet.clone();
+    s.ecrire(".gitignore", b"ignore.txt\n");
+    s.g(&p, &["add", "."]);
+    s.g(&p, &["commit", "-q", "-m", "ign"]);
+    let c = tete(&s, &p);
+    s.ecrire("main.rs", b"fn main() { 1; }\n");
+    s.ecrire("nouveau.txt", b"n\n");
+    s.ecrire("ignore.txt", b"i\n");
+    std::fs::remove_file(p.join("lisez.txt")).unwrap();
+    let (_, v) = s.json(&format!("/api/git/comparaison?commit={c}"));
+    assert_eq!(
+        v["fichiers"],
+        serde_json::json!([
+            { "chemin": "lisez.txt", "lettre": "D" },
+            { "chemin": "main.rs", "lettre": "M" },
+            { "chemin": "nouveau.txt", "lettre": "U" },
+        ]),
+        "{v}"
+    );
+    let (_, v) = s.json(&format!(
+        "/api/git/comparaison/fichier?commit={c}&chemin=main.rs"
+    ));
+    assert_eq!(v["disque"], "fn main() { 1; }\n");
+    assert_eq!(v["commit"], "fn main() {}\n");
+    assert_eq!(v["binaire"], false);
+    assert_eq!(v["trop_gros"], false);
+}
+
+#[test]
+fn req276_ac7_aucune_difference_binaire_et_trop_gros() {
+    let s = lancer("comp7");
+    s.depot();
+    let p = s.projet.clone();
+    let c = tete(&s, &p);
+    let (_, v) = s.json(&format!("/api/git/comparaison?commit={c}"));
+    assert_eq!(v["fichiers"], serde_json::json!([]));
+    s.ecrire("image.bin", &[0u8, 1, 2, 0, 255]);
+    let (_, v) = s.json(&format!(
+        "/api/git/comparaison/fichier?commit={c}&chemin=image.bin"
+    ));
+    assert_eq!(v["binaire"], true, "{v}");
+    assert_eq!(v["disque"], serde_json::Value::Null);
+    s.ecrire(
+        "enorme.txt",
+        "0123456789abcdef\n".repeat(400_000).as_bytes(),
+    );
+    let (code, v) = s.json(&format!(
+        "/api/git/comparaison/fichier?commit={c}&chemin=enorme.txt"
+    ));
+    assert_eq!(code, 200);
+    assert_eq!(v["trop_gros"], true, "{}", v["binaire"]);
+    assert_eq!(v["disque"], serde_json::Value::Null);
+}
+
+#[test]
+fn req276_ac8_commit_chemin_ou_worktree_invalides_refuses() {
+    let s = lancer("comp8");
+    s.depot();
+    let c = tete(&s, &s.projet.clone());
+    let inconnu = "0123456789abcdef0123456789abcdef01234567";
+    for commit in [inconnu, "pasunhash", "abc", "", "main", "HEAD", "--all"] {
+        let r = s.appel(
+            "GET",
+            &format!("/api/git/comparaison?commit={}", enc(commit)),
+            b"",
+        );
+        assert_eq!(r.code, 400, "liste {commit} : {}", r.corps);
+        let r = s.appel(
+            "GET",
+            &format!(
+                "/api/git/comparaison/fichier?commit={}&chemin=main.rs",
+                enc(commit)
+            ),
+            b"",
+        );
+        assert_eq!(r.code, 400, "fichier {commit}");
+    }
+    for chemin in ["../x", "/etc/passwd", "a/../../b", ""] {
+        let r = s.appel(
+            "GET",
+            &format!(
+                "/api/git/comparaison/fichier?commit={c}&chemin={}",
+                enc(chemin)
+            ),
+            b"",
+        );
+        assert_eq!(r.code, 400, "chemin {chemin}");
+    }
+    // Un lien vers un fichier hors du projet : on lit sa cible, pas le fichier visé.
+    let secret = s.racine.join("secret.txt");
+    std::fs::write(&secret, "secret\n").unwrap();
+    std::os::unix::fs::symlink(&secret, s.projet.join("lien.txt")).unwrap();
+    let (code, v) = s.json(&format!(
+        "/api/git/comparaison/fichier?commit={c}&chemin=lien.txt"
+    ));
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["disque"], secret.to_str().unwrap(), "{v}");
+    assert_ne!(v["disque"], "secret\n");
+    let r = s.appel(
+        "GET",
+        &format!("/api/git/comparaison?commit={c}&worktree=../autre"),
+        b"",
+    );
+    assert_eq!(r.code, 400);
+    let r = s.appel("GET", "/api/git/historique?worktree=../autre", b"");
+    assert_eq!(r.code, 400);
+    let r = s.appel(
+        "GET",
+        &format!("/api/git/comparaison/fichier?commit={c}&chemin=main.rs&worktree=../autre"),
+        b"",
+    );
+    assert_eq!(r.code, 400);
+}
+
 fn lancer(nom: &str) -> Serveur {
     lancer_ex(nom, None, None)
 }

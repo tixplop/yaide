@@ -362,6 +362,250 @@ pub fn diff(d: &Path, chemin: &str) -> Result<Diff, Erreur> {
     })
 }
 
+pub struct Commit {
+    pub hash: String,
+    pub parents: Vec<String>,
+    pub branches: Vec<String>,
+    pub tags: Vec<String>,
+    pub auteur: String,
+    pub date: String,
+    pub message: String,
+}
+
+pub struct Historique {
+    pub commits: Vec<Commit>,
+    /// Commit de HEAD (vide sans commit).
+    pub head: String,
+    /// Il y avait plus de `MAX_COMMITS` commits.
+    pub limite: bool,
+}
+
+pub const MAX_COMMITS: usize = 500;
+
+/// Les commits des branches locales et des tags (DEC-169), du plus récent au plus ancien.
+pub fn historique(d: &Path) -> Result<Historique, Erreur> {
+    verifier_depot(d)?;
+    let head = court(d, &["rev-parse", "--verify", "-q", "HEAD"], true)?;
+    let head = if head.ok {
+        String::from_utf8_lossy(&head.stdout).trim().to_string()
+    } else {
+        String::new()
+    };
+    let refs = court(
+        d,
+        &["for-each-ref", "--count=1", "refs/heads", "refs/tags"],
+        true,
+    )?;
+    if refs.stdout.is_empty() {
+        return Ok(Historique {
+            commits: Vec::new(),
+            head,
+            limite: false,
+        });
+    }
+    let limite = format!("-n{}", MAX_COMMITS + 1);
+    let s = court(
+        d,
+        &[
+            "log",
+            "--branches",
+            "--tags",
+            "--topo-order",
+            "--decorate-refs=refs/heads/",
+            "--decorate-refs=refs/tags/",
+            &limite,
+            "--format=%H%x1f%P%x1f%D%x1f%an%x1f%aI%x1f%B%x1e",
+        ],
+        true,
+    )?;
+    if !s.ok {
+        return Err(Erreur::Git(s.message()));
+    }
+    let texte = String::from_utf8_lossy(&s.stdout);
+    let mut commits: Vec<Commit> = texte
+        .split('\x1e')
+        .filter_map(|bloc| {
+            let c: Vec<&str> = bloc.trim_start_matches('\n').splitn(6, '\x1f').collect();
+            if c.len() < 6 {
+                return None;
+            }
+            let (mut branches, mut tags) = (Vec::new(), Vec::new());
+            for ref_ in c[2].split(", ").filter(|r| !r.is_empty()) {
+                if let Some(t) = ref_.strip_prefix("tag: ") {
+                    tags.push(t.to_string());
+                } else if ref_ != "HEAD" {
+                    branches.push(ref_.strip_prefix("HEAD -> ").unwrap_or(ref_).to_string());
+                }
+            }
+            Some(Commit {
+                hash: c[0].to_string(),
+                parents: c[1].split_whitespace().map(str::to_string).collect(),
+                branches,
+                tags,
+                auteur: c[3].to_string(),
+                date: c[4].to_string(),
+                message: c[5].trim_end().to_string(),
+            })
+        })
+        .collect();
+    let limite = commits.len() > MAX_COMMITS;
+    commits.truncate(MAX_COMMITS);
+    Ok(Historique {
+        commits,
+        head,
+        limite,
+    })
+}
+
+/// Hash hexadécimal de 4 à 40 caractères d'un commit qui existe ; sinon `Invalide`.
+fn verifier_commit(d: &Path, commit: &str) -> Result<(), Erreur> {
+    let ok = (4..=40).contains(&commit.len()) && commit.bytes().all(|b| b.is_ascii_hexdigit());
+    if !ok
+        || !court(
+            d,
+            &["cat-file", "-e", &format!("{commit}^{{commit}}")],
+            true,
+        )?
+        .ok
+    {
+        return Err(Erreur::Invalide("Ce commit n'existe pas.".into()));
+    }
+    Ok(())
+}
+
+/// Fichiers qui diffèrent entre le disque et `commit`, avec la lettre de statut vue
+/// depuis le disque (D : absent du disque, U : non suivi). Chemins depuis `d`.
+pub fn fichiers_differents(d: &Path, commit: &str) -> Result<Vec<(String, &'static str)>, Erreur> {
+    verifier_depot(d)?;
+    verifier_commit(d, commit)?;
+    let s = court(
+        d,
+        &[
+            "diff",
+            "--name-status",
+            "-z",
+            "--no-renames",
+            "--relative",
+            commit,
+            "--",
+            ".",
+        ],
+        true,
+    )?;
+    if !s.ok {
+        return Err(Erreur::Git(s.message()));
+    }
+    let mut fichiers = Vec::new();
+    let mut champs = s.stdout.split(|&o| o == 0).filter(|c| !c.is_empty());
+    while let (Some(lettre), Some(chemin)) = (champs.next(), champs.next()) {
+        let lettre = match lettre[0] {
+            b'A' => "A",
+            b'D' => "D",
+            _ => "M",
+        };
+        fichiers.push((String::from_utf8_lossy(chemin).into_owned(), lettre));
+    }
+    let autres = court(
+        d,
+        &[
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+            ".",
+        ],
+        true,
+    )?;
+    for chemin in autres.stdout.split(|&o| o == 0).filter(|c| !c.is_empty()) {
+        let chemin = String::from_utf8_lossy(chemin).into_owned();
+        // Non suivi mais présent dans le commit : `diff` le dit absent (D) ; le disque
+        // le montre, identique (rien à lister) ou modifié (M).
+        let Some(i) = fichiers.iter().position(|(c, l)| *c == chemin && *l == "D") else {
+            fichiers.push((chemin, "U"));
+            continue;
+        };
+        let dans_commit = court(d, &["rev-parse", &format!("{commit}:./{chemin}")], true)?;
+        let sur_disque = court(d, &["hash-object", "--", &chemin], true)?;
+        if dans_commit.ok && sur_disque.ok && dans_commit.stdout == sur_disque.stdout {
+            fichiers.remove(i);
+        } else {
+            fichiers[i].1 = "M";
+        }
+    }
+    fichiers.sort();
+    Ok(fichiers)
+}
+
+pub struct Contenu {
+    /// Texte du disque, `None` si le fichier n'y est pas.
+    pub disque: Option<String>,
+    /// Texte du commit, `None` si le fichier n'y est pas.
+    pub commit: Option<String>,
+    pub binaire: bool,
+    pub trop_gros: bool,
+}
+
+/// Texte de `chemin` sur le disque et dans `commit`.
+pub fn contenu_commit(d: &Path, commit: &str, chemin: &str) -> Result<Contenu, Erreur> {
+    verifier_depot(d)?;
+    verifier_commit(d, commit)?;
+    verifier_chemin(chemin)?;
+    let vide = |binaire, trop_gros| Contenu {
+        disque: None,
+        commit: None,
+        binaire,
+        trop_gros,
+    };
+    // Un lien n'est jamais suivi : son texte est sa cible, comme dans git.
+    let disque = match std::fs::symlink_metadata(d.join(chemin)) {
+        Ok(m) if m.len() > MAX_DIFF as u64 => return Ok(vide(false, true)),
+        Ok(m) if m.is_symlink() => Some(
+            std::fs::read_link(d.join(chemin))
+                .map_err(|e| Erreur::Git(e.to_string()))?
+                .into_os_string()
+                .into_encoded_bytes(),
+        ),
+        Ok(m) if m.is_file() => {
+            Some(std::fs::read(d.join(chemin)).map_err(|e| Erreur::Git(e.to_string()))?)
+        }
+        _ => None,
+    };
+    let objet = format!("{commit}:./{chemin}");
+    let present = court(d, &["cat-file", "-e", &objet], true)?.ok;
+    let dans_commit = if present {
+        let s = lancer(
+            d,
+            &["cat-file", "blob", &objet],
+            true,
+            MAX_DIFF,
+            Some(DELAI_COURT),
+        )?;
+        if !s.ok {
+            return Err(Erreur::Git(s.message()));
+        }
+        if s.stdout.len() > MAX_DIFF {
+            return Ok(vide(false, true));
+        }
+        Some(s.stdout)
+    } else {
+        None
+    };
+    let binaire = [&disque, &dans_commit]
+        .iter()
+        .any(|o| o.as_ref().is_some_and(|b| b.contains(&0)));
+    let texte = |o: Option<Vec<u8>>| o.map(|b| String::from_utf8_lossy(&b).into_owned());
+    if binaire {
+        return Ok(vide(true, false));
+    }
+    Ok(Contenu {
+        disque: texte(disque),
+        commit: texte(dans_commit),
+        binaire: false,
+        trop_gros: false,
+    })
+}
+
 pub fn indexer(d: &Path, chemin: &str) -> Result<(), Erreur> {
     verifier_depot(d)?;
     verifier_chemin(chemin)?;
