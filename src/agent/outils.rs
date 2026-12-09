@@ -4,6 +4,7 @@
 use super::agents::{Agents, COULEURS};
 use super::classeur;
 use super::classeur_styles::{self, CLES_STYLE};
+use super::export;
 use super::graphique;
 use super::jdiag;
 use super::jdiag_controle;
@@ -111,6 +112,12 @@ fn description_spreadsheet_write() -> String {
         classeur_styles::valeurs_verticales(),
         classeur_styles::valeurs_bordures()
     )
+}
+
+const DESCRIPTION_MARKDOWN_EXPORT: &str = "Export a markdown file (.md or .markdown, 5 MB at most) of the project as a PDF or an HTML file, the same file as the Export to PDF and Export to HTML commands of Yaide for the same options: images, mermaid diagrams, whiteboards, kanbans and spreadsheets included. The file is read from the disk, not from an open tab. The file produced is written in the project (created or replaced, with its parent folders) at output, by default next to path with the extension of the format; the result names it. The export is made by a Yaide page open in a browser (the last one connected): without one, or if it does not answer within 120 s, the call fails and nothing is written. Options of pdf: page_size, orientation, margins. Options of html: width, text_size, theme. An option of the other format, or an unknown value, is refused.";
+
+fn description_markdown_export() -> String {
+    DESCRIPTION_MARKDOWN_EXPORT.into()
 }
 
 fn valeurs_texte(style: &jdiag::Style) -> String {
@@ -352,6 +359,22 @@ pub fn definitions() -> Vec<DefOutil> {
             &description_spreadsheet_write(),
             json!({"path": texte("Spreadsheet path, relative to the project, ending with .xlsx or .ods"), "changes": schema_spreadsheet_changes()}),
             &["path", "changes"],
+        ),
+        def(
+            "markdown_export",
+            &description_markdown_export(),
+            json!({
+                "path": texte("Markdown path, relative to the project, ending with .md or .markdown"),
+                "format": {"type": "string", "enum": ["pdf", "html"], "description": "Format of the file produced"},
+                "output": texte("Path of the file produced, relative to the project, ending with .pdf or .html like the format; absent: same folder and name as path, with the new extension"),
+                "page_size": {"type": "string", "enum": ["a4", "letter"], "description": "pdf only; default a4"},
+                "orientation": {"type": "string", "enum": ["portrait", "landscape"], "description": "pdf only; default portrait"},
+                "margins": {"type": "string", "enum": ["narrow", "normal", "wide"], "description": "pdf only; default normal"},
+                "width": {"type": "string", "enum": ["narrow", "medium", "full"], "description": "html only; default medium"},
+                "text_size": {"type": "string", "enum": ["small", "normal", "large"], "description": "html only; default normal"},
+                "theme": {"type": "string", "enum": ["light", "dark"], "description": "html only; default light"}
+            }),
+            &["path", "format"],
         ),
         def(
             "chart_write",
@@ -605,9 +628,9 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
     let cle = match nom {
         "read" | "write" | "edit" | "whiteboard_read" | "whiteboard_write"
         | "whiteboard_layout" | "kanban_read" | "kanban_write" | "spreadsheet_read"
-        | "spreadsheet_write" | "chart_write" | "chart_read" | "chart_refresh"
-        | "lsp_definition" | "lsp_implementation" | "lsp_references" | "lsp_hover"
-        | "lsp_rename" | "lsp_format" | "lsp_code_actions" => "path",
+        | "spreadsheet_write" | "markdown_export" | "chart_write" | "chart_read"
+        | "chart_refresh" | "lsp_definition" | "lsp_implementation" | "lsp_references"
+        | "lsp_hover" | "lsp_rename" | "lsp_format" | "lsp_code_actions" => "path",
         "lsp_symbols" | "lsp_diagnostics" => {
             let c = if arguments["path"].as_str().is_some_and(|p| !p.is_empty()) {
                 "path"
@@ -822,6 +845,7 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
                 .map_err(|e| e.to_string())?
                 .map(ok)
         }
+        "markdown_export" => export::exporter(projet, a).await.map(ok),
         "chart_write" | "chart_read" | "chart_refresh" => {
             let (projet, a, nom) = (projet.to_path_buf(), a.clone(), nom.to_string());
             tokio::task::spawn_blocking(move || match nom.as_str() {
@@ -1586,9 +1610,11 @@ mod tests {
 
     #[test]
     fn REQ265_AC5_argument_principal_des_outils_de_classeur() {
+        // REQ277_AC5
         for outil in [
             "spreadsheet_read",
             "spreadsheet_write",
+            "markdown_export",
             "chart_write",
             "chart_read",
             "chart_refresh",
@@ -1717,6 +1743,7 @@ mod tests {
                 "kanban_write",
                 "spreadsheet_read",
                 "spreadsheet_write",
+                "markdown_export",
                 "chart_write",
                 "chart_read",
                 "chart_refresh",

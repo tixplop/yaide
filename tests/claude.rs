@@ -25,12 +25,22 @@ impl Drop for Serveur {
     }
 }
 
+/// Un port libre, jamais rendu deux fois par ce processus : des scénarios en parallèle qui tireraient le même
+/// port (rendu au système avant le lancement du serveur) se répondraient l'un à l'autre.
 fn port_libre() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static DONNES: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+    let mut donnes = DONNES.lock().unwrap_or_else(|e| e.into_inner());
+    loop {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        if !donnes.contains(&port) {
+            donnes.push(port);
+            return port;
+        }
+    }
 }
 
 /// Réponse HTTP : code et corps.

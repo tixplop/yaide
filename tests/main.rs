@@ -7,6 +7,7 @@ mod commun;
 mod connaissance;
 mod declencheurs;
 mod environnements;
+mod export_agent;
 mod fichiers;
 mod git;
 mod graphique;

@@ -9,11 +9,11 @@ use std::time::Duration;
 
 const EXE: &str = env!("CARGO_BIN_EXE_yaide");
 
-struct Inst {
+pub(crate) struct Inst {
     child: Child,
-    port: u16,
-    cookie: String,
-    projet: PathBuf,
+    pub(crate) port: u16,
+    pub(crate) cookie: String,
+    pub(crate) projet: PathBuf,
     racine: PathBuf,
     lignes: Vec<String>,
 }
@@ -63,7 +63,7 @@ impl Inst {
         );
         (code, serde_json::from_str(&rep).unwrap_or(Value::Null))
     }
-    fn mcp(&self) -> u16 {
+    pub(crate) fn mcp(&self) -> u16 {
         let l = self
             .lignes
             .iter()
@@ -78,7 +78,7 @@ impl Inst {
     }
 }
 
-fn racine(nom: &str) -> PathBuf {
+pub(crate) fn racine(nom: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("serveur-mcp-{nom}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -104,6 +104,16 @@ fn lancer(racine: &Path, port: u16) -> Inst {
 
 /// Comme `lancer`, avec `PATH` remplacé si `path` est donné.
 fn lancer_avec_path(racine: &Path, port: u16, path: Option<&str>) -> Inst {
+    lancer_avec_env(racine, port, path, &[])
+}
+
+/// Comme `lancer_avec_path`, avec des variables d'environnement de plus.
+pub(crate) fn lancer_avec_env(
+    racine: &Path,
+    port: u16,
+    path: Option<&str>,
+    env: &[(&str, &str)],
+) -> Inst {
     let projet = racine.join("projet");
     std::fs::create_dir_all(&projet).unwrap();
     let mut commande = Command::new(EXE);
@@ -117,6 +127,7 @@ fn lancer_avec_path(racine: &Path, port: u16, path: Option<&str>) -> Inst {
     if let Some(p) = path {
         commande.env("PATH", p);
     }
+    commande.envs(env.iter().copied());
     let mut child = commande.spawn().unwrap();
     let sortie: ChildStdout = child.stdout.take().unwrap();
     let mut lecteur = BufReader::new(sortie);
@@ -524,7 +535,7 @@ fn REQ189_AC6_appels_d_outils_comme_pour_un_agent() {
 }
 
 #[test]
-fn REQ265_AC1_AC6_classeurs_par_le_serveur_mcp() {
+fn REQ265_AC1_AC6_REQ277_AC1_classeurs_et_export_par_le_serveur_mcp() {
     let s = nouvelle("ac265");
     let (adresse, recues) = faux_provider();
     let profil = configurer(&s, &adresse, "sk-x");
@@ -537,6 +548,26 @@ fn REQ265_AC1_AC6_classeurs_par_le_serveur_mcp() {
     );
     // Mêmes noms, descriptions et schémas que dans une conversation.
     comparer(&conversation(&s, &profil, &recues), &outils);
+    // REQ277_AC1 : `markdown_export` est offert, `path` et `format` obligatoires, les six options.
+    let export = outils
+        .iter()
+        .find(|t| t["name"] == "markdown_export")
+        .expect("markdown_export offert");
+    assert_eq!(export["inputSchema"]["required"], json!(["path", "format"]));
+    for (cle, valeurs) in [
+        ("format", json!(["pdf", "html"])),
+        ("page_size", json!(["a4", "letter"])),
+        ("orientation", json!(["portrait", "landscape"])),
+        ("margins", json!(["narrow", "normal", "wide"])),
+        ("width", json!(["narrow", "medium", "full"])),
+        ("text_size", json!(["small", "normal", "large"])),
+        ("theme", json!(["light", "dark"])),
+    ] {
+        assert_eq!(
+            export["inputSchema"]["properties"][cle]["enum"], valeurs,
+            "{cle}"
+        );
+    }
     let ecriture = outils
         .iter()
         .find(|t| t["name"] == "spreadsheet_write")

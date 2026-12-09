@@ -1601,7 +1601,7 @@ fn REQ214_AC1_outils_kanban_offerts_sans_agent_avec_agents_et_au_sous_agent() {
 }
 
 #[test]
-fn REQ265_AC1_REQ272_AC1_outils_classeur_et_graphique_offerts_sans_agent_avec_agents_et_au_sous_agent(
+fn REQ265_AC1_REQ272_AC1_REQ277_AC1_outils_classeur_et_graphique_offerts_sans_agent_avec_agents_et_au_sous_agent(
 ) {
     let (adresse, recues) = faux_provider(vec![
         rep_texte("a"),
@@ -1640,6 +1640,36 @@ fn REQ265_AC1_REQ272_AC1_outils_classeur_et_graphique_offerts_sans_agent_avec_ag
             d.contains("=SUM(B2:B3)") && d.contains("Notes!A1") && d.contains("English"),
             "{d}"
         );
+        let export = outil_de(c, "markdown_export").expect("markdown_export offert");
+        assert_eq!(export["parameters"]["required"], json!(["path", "format"]));
+        for cle in [
+            "path",
+            "format",
+            "output",
+            "page_size",
+            "orientation",
+            "margins",
+            "width",
+            "text_size",
+            "theme",
+        ] {
+            assert!(export["parameters"]["properties"][cle].is_object(), "{cle}");
+        }
+        for (cle, valeurs) in [
+            ("format", json!(["pdf", "html"])),
+            ("page_size", json!(["a4", "letter"])),
+            ("orientation", json!(["portrait", "landscape"])),
+            ("margins", json!(["narrow", "normal", "wide"])),
+            ("width", json!(["narrow", "medium", "full"])),
+            ("text_size", json!(["small", "normal", "large"])),
+            ("theme", json!(["light", "dark"])),
+        ] {
+            assert_eq!(
+                export["parameters"]["properties"][cle]["enum"], valeurs,
+                "{cle}"
+            );
+        }
+        assert!(export["description"].as_str().unwrap().contains("PDF"));
         let ecriture = outil_de(c, "chart_write").expect("chart_write offert");
         assert_eq!(
             ecriture["parameters"]["required"],

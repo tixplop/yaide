@@ -1,5 +1,6 @@
 use crate::agent::agents::Agents;
 use crate::agent::conversation::{ErreurEnvoi, Gestionnaire};
+use crate::agent::export;
 use crate::agent::mcp;
 use crate::agent::outils::Limites;
 use crate::agent::reglages::{Erreur, Reglages};
@@ -16,6 +17,7 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{DefaultBodyLimit, Path as CheminUrl, Query, Request, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
+use axum::response::sse::{KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, delete, get, post, put};
 use axum::Router;
@@ -251,6 +253,28 @@ async fn servir_apercu_racine(
     CheminUrl(jeton): CheminUrl<String>,
 ) -> Response {
     servir_apercu(State(etat), CheminUrl((jeton, String::new()))).await
+}
+
+/// REQ-277 : le flux des demandes d'export envoyées à cette page (DEC-171).
+async fn exports_flux() -> impl IntoResponse {
+    Sse::new(export::connecter()).keep_alive(KeepAlive::default())
+}
+
+/// REQ-277 : la réponse de la page à une demande d'export, le fichier ou `{ "erreur": "…" }` en JSON.
+async fn exports_repondre(
+    CheminUrl(id): CheminUrl<String>,
+    entetes: HeaderMap,
+    corps: Bytes,
+) -> Response {
+    let genre = entetes
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if export::repondre(&id, export::retour_de(genre, &corps)) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    }
 }
 
 fn texte(code: StatusCode, msg: impl Into<String>) -> Response {
@@ -3266,6 +3290,11 @@ pub async fn servir(
             get(raccourcis_lire).put(raccourcis_ecrire),
         )
         .route("/api/serveur-mcp", get(serveur_mcp_adresse))
+        .route("/api/exports/flux", get(exports_flux))
+        .route(
+            "/api/exports/{id}",
+            post(exports_repondre).layer(DefaultBodyLimit::disable()),
+        )
         .route("/api/cron", get(cron_prochaines))
         .route("/api/opencode", get(opencode_disponible))
         .route("/api/opencode/api/{*chemin}", any(relais_opencode))

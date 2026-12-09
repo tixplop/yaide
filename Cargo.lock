@@ -1724,6 +1724,7 @@ dependencies = [
  "croner",
  "csv",
  "flate2",
+ "futures-core",
  "globset",
  "ignore",
  "ironcalc",
