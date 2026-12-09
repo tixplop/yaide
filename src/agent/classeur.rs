@@ -39,7 +39,7 @@ fn chemin(a: &Value) -> Result<&str, String> {
 }
 
 /// Le classeur de ces octets (0 octet : un classeur neuf), calculé.
-fn ouvrir(chemin: &str, octets: &[u8]) -> Result<Model<'static>, String> {
+pub(crate) fn ouvrir(chemin: &str, octets: &[u8]) -> Result<Model<'static>, String> {
     let lu = classeur::lire(chemin, octets).map_err(erreur)?;
     let illisible = || erreur(classeur::Erreur::Illisible);
     let wb = load_from_xlsx_bytes(&lu.octets, "classeur", "en", "UTC").map_err(|_| illisible())?;
@@ -55,7 +55,7 @@ fn noms(m: &Model) -> Vec<String> {
         .collect()
 }
 
-fn feuille_de(m: &Model, nom: &str) -> Option<u32> {
+pub(crate) fn feuille_de(m: &Model, nom: &str) -> Option<u32> {
     let nom = nom.to_uppercase();
     noms(m)
         .iter()
@@ -64,7 +64,7 @@ fn feuille_de(m: &Model, nom: &str) -> Option<u32> {
 }
 
 /// `B4` → (ligne 4, colonne 2).
-fn cellule(s: &str) -> Option<(i32, i32)> {
+pub(crate) fn cellule(s: &str) -> Option<(i32, i32)> {
     let s = s.trim().to_uppercase();
     let (lettres, chiffres) = s.split_at(s.find(|c: char| c.is_ascii_digit())?);
     // Trois lettres au plus (XFD) : plus long ferait déborder le calcul de la colonne.
@@ -83,7 +83,7 @@ fn nom_cellule(ligne: i32, colonne: i32) -> String {
 }
 
 /// `A1:C12` ou `B4`, dans n'importe quel ordre de coins.
-fn zone(s: &str) -> Result<Zone, String> {
+pub(crate) fn zone(s: &str) -> Result<Zone, String> {
     let invalide = || format!("Invalid range: {s}.");
     let (a, b) = s.split_once(':').unwrap_or((s, s));
     let ((l1, c1), (l2, c2)) = (
@@ -102,7 +102,7 @@ fn nombre(n: f64) -> Value {
     }
 }
 
-fn valeur(m: &Model, feuille: u32, ligne: i32, colonne: i32) -> Value {
+pub(crate) fn valeur(m: &Model, feuille: u32, ligne: i32, colonne: i32) -> Value {
     match m.get_cell_value_by_index(feuille, ligne, colonne) {
         Ok(CellValue::Number(n)) => nombre(n),
         Ok(CellValue::String(s)) => json!(s),

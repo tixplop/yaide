@@ -5,6 +5,7 @@
 pub mod axes;
 pub mod fonction;
 pub mod metadonnees;
+pub mod plages;
 pub mod png;
 mod secteurs;
 pub mod svg;
@@ -176,6 +177,13 @@ pub enum Cause {
     ValeurNegative,
     Extension(String),
     SourceNonPrise,
+    FichierAbsent(String),
+    HorsProjet(String),
+    ExtensionSource(String),
+    FeuilleInconnue { feuille: String, fichier: String },
+    PlageInvalide(String),
+    PlageManquante,
+    FichierIllisible(String),
     PlusieursSources,
     FonctionHorsType,
     Bornes,
@@ -208,6 +216,15 @@ impl Erreur {
             Cause::ValeurNegative => "pie and donut do not accept negative values".into(),
             Cause::Extension(e) => format!("path extension \"{e}\" is not .svg or .png"),
             Cause::SourceNonPrise => "this kind of source is not supported here".into(),
+            Cause::FichierAbsent(f) => format!("file not found: {f}"),
+            Cause::HorsProjet(f) => format!("the path {f} is outside the project"),
+            Cause::ExtensionSource(f) => format!("{f} is not a .csv, .xlsx or .ods file"),
+            Cause::FeuilleInconnue { feuille, fichier } => {
+                format!("the sheet {feuille} does not exist in {fichier}")
+            }
+            Cause::PlageInvalide(r) => format!("invalid range: {r}"),
+            Cause::PlageManquante => "`range` is required with `file`".into(),
+            Cause::FichierIllisible(f) => format!("{f} cannot be read"),
             Cause::PlusieursSources => {
                 "a series takes one source only: values, file or function".into()
             }
@@ -247,6 +264,15 @@ impl Erreur {
             }
             Cause::Extension(e) => format!("l'extension « {e} » n'est ni .svg ni .png"),
             Cause::SourceNonPrise => "ce genre de source n'est pas pris en charge ici".into(),
+            Cause::FichierAbsent(f) => format!("fichier introuvable : {f}"),
+            Cause::HorsProjet(f) => format!("le chemin {f} sort du projet"),
+            Cause::ExtensionSource(f) => format!("{f} n'est ni un .csv, ni un .xlsx, ni un .ods"),
+            Cause::FeuilleInconnue { feuille, fichier } => {
+                format!("la feuille {feuille} n'existe pas dans {fichier}")
+            }
+            Cause::PlageInvalide(r) => format!("plage invalide : {r}"),
+            Cause::PlageManquante => "`range` est requis avec `file`".into(),
+            Cause::FichierIllisible(f) => format!("{f} est illisible"),
             Cause::PlusieursSources => {
                 "une série n'a qu'une source : valeurs, fichier ou fonction".into()
             }
@@ -322,9 +348,9 @@ fn texte(v: &Value) -> String {
     }
 }
 
-/// Valide les paramètres et rend les données prêtes au dessin. Aucun refus ne dépend du
-/// disque : tout refus survient avant le dessin et avant toute écriture.
-pub fn resoudre(_projet: &Path, p: &Parametres) -> Result<Donnees, Erreur> {
+/// Valide les paramètres et rend les données prêtes au dessin. Les plages de fichiers sont lues
+/// dans `projet` ; tout refus survient avant le dessin et avant toute écriture.
+pub fn resoudre(projet: &Path, p: &Parametres) -> Result<Donnees, Erreur> {
     let type_ = Type::depuis_nom(&p.type_)
         .ok_or_else(|| Erreur::nouvelle(Partie::Type, Cause::TypeInconnu(p.type_.clone())))?;
     if p.series.is_empty() {
@@ -373,7 +399,11 @@ pub fn resoudre(_projet: &Path, p: &Parametres) -> Result<Donnees, Erreur> {
                 ys
             }
             Source::Plusieurs => return Err(erreur(Cause::PlusieursSources)),
-            Source::File { .. } => return Err(erreur(Cause::SourceNonPrise)),
+            Source::File { file, sheet, range } => {
+                let lues = plages::lire(projet, file, sheet.as_deref(), range.as_deref())
+                    .map_err(erreur)?;
+                lues.iter().map(nombre).collect()
+            }
         };
         if circulaire && valeurs.iter().flatten().any(|v| *v < 0.0) {
             return Err(Erreur::nouvelle(Partie::Serie(n), Cause::ValeurNegative));
@@ -388,11 +418,22 @@ pub fn resoudre(_projet: &Path, p: &Parametres) -> Result<Donnees, Erreur> {
             abscisses: abscisses_serie,
         });
     }
-    let liste: &[Value] = match &p.categories {
-        None => &[],
-        Some(Categories::Liste(l)) => l,
-        Some(Categories::Source(Source::Values { values })) => values,
-        Some(Categories::Source(_)) => {
+    let liste: Vec<Value> = match &p.categories {
+        None => Vec::new(),
+        Some(Categories::Liste(l)) | Some(Categories::Source(Source::Values { values: l })) => {
+            l.clone()
+        }
+        Some(Categories::Source(Source::File { file, sheet, range })) => {
+            plages::lire(projet, file, sheet.as_deref(), range.as_deref())
+                .map_err(|c| Erreur::nouvelle(Partie::Categories, c))?
+        }
+        Some(Categories::Source(Source::Plusieurs)) => {
+            return Err(Erreur::nouvelle(
+                Partie::Categories,
+                Cause::PlusieursSources,
+            ))
+        }
+        Some(Categories::Source(Source::Function { .. })) => {
             return Err(Erreur::nouvelle(Partie::Categories, Cause::SourceNonPrise))
         }
     };
@@ -417,6 +458,24 @@ pub fn resoudre(_projet: &Path, p: &Parametres) -> Result<Donnees, Erreur> {
         abscisses,
         series,
     })
+}
+
+/// Fichiers cités par une plage qui n'existent plus (REQ-274) : une feuille ou une plage
+/// invalide dans un fichier présent n'en fait pas partie.
+pub fn sources_absentes(projet: &Path, p: &Parametres) -> Vec<String> {
+    let categories = match &p.categories {
+        Some(Categories::Source(s)) => Some(s),
+        _ => None,
+    };
+    let mut absents: Vec<String> = Vec::new();
+    for s in p.series.iter().map(|s| &s.source).chain(categories) {
+        if let Source::File { file, .. } = s {
+            if !absents.contains(file) && plages::disparu(projet, file) {
+                absents.push(file.clone());
+            }
+        }
+    }
+    absents
 }
 
 #[cfg(test)]
@@ -519,16 +578,19 @@ mod tests {
     }
 
     #[test]
-    fn req270_ac5_source_non_prise_nomme_la_partie() {
-        let e = refus(json!({"type": "line", "series": [{"file": "a.csv"}]}));
+    fn req270_ac5_refus_d_une_source_nomme_la_partie() {
+        let e = refus(json!({"type": "line", "series": [{"file": "a.csv", "range": "A1:A2"}]}));
         assert_eq!(
             (e.partie, e.cause),
-            (Partie::Serie(1), Cause::SourceNonPrise)
+            (Partie::Serie(1), Cause::FichierAbsent("a.csv".into()))
         );
         let e = refus(
-            json!({"type": "line", "categories": {"file": "a.csv"}, "series": [{"values": [1]}]}),
+            json!({"type": "line", "categories": {"function": "x", "from": 0, "to": 1}, "series": [{"values": [1]}]}),
         );
-        assert_eq!(e.partie, Partie::Categories);
+        assert_eq!(
+            (e.partie.clone(), e.cause.clone()),
+            (Partie::Categories, Cause::SourceNonPrise)
+        );
         assert!(e.fr().starts_with("Catégories : "));
     }
 
