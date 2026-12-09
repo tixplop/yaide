@@ -38,6 +38,10 @@ fn chemin_windows(wslpath: &str, chemin: &Path) -> Result<String, Erreur> {
     Ok(texte.to_string())
 }
 
+/// Essais au plus de la copie, et pause entre deux (DEC-170).
+const ESSAIS: usize = 3;
+const PAUSE: Duration = Duration::from_millis(200);
+
 /// Met les chemins (absolus, dans l'ordre donné) dans le presse-papiers de Windows.
 /// Les chemins passent par des variables d'environnement, jamais par le texte de la commande.
 pub fn copier(chemins: &[PathBuf], delai: Duration) -> Result<Vec<String>, Erreur> {
@@ -68,22 +72,42 @@ fn copier_avec(
         }
         wslenv.push_str(n);
     }
-    let mut cmd = Command::new(powershell);
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command"])
-        .arg(format!("Set-Clipboard -LiteralPath {liste}"))
-        .env("WSLENV", wslenv);
-    for (n, w) in noms.iter().zip(&windows) {
-        cmd.env(n, w);
+    // Le presse-papiers est relu après la copie : `exit 3` s'il n'a pas exactement les chemins.
+    let commande = format!(
+        "Set-Clipboard -LiteralPath {liste}; \
+         $lus = @(Get-Clipboard -Format FileDropList | ForEach-Object {{ $_.FullName }}); \
+         $voulus = @({liste}); \
+         if (($lus.Count -ne $voulus.Count) -or (Compare-Object $lus $voulus)) {{ exit 3 }}"
+    );
+    let debut = Instant::now();
+    let mut detail = String::new();
+    for essai in 0..ESSAIS {
+        if essai > 0 {
+            std::thread::sleep(PAUSE);
+        }
+        let Some(reste) = delai.checked_sub(debut.elapsed()) else {
+            return Err(Erreur {
+                raison: "Windows n'a pas répondu",
+                detail: String::new(),
+            });
+        };
+        let mut cmd = Command::new(powershell);
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg(&commande)
+            .env("WSLENV", &wslenv);
+        for (n, w) in noms.iter().zip(&windows) {
+            cmd.env(n, w);
+        }
+        let (statut, _, stderr) = lancer(cmd, reste)?;
+        if statut.success() {
+            return Ok(windows);
+        }
+        detail = stderr.trim_end().to_string();
     }
-    let (statut, _, detail) = lancer(cmd, delai)?;
-    if statut.success() {
-        Ok(windows)
-    } else {
-        Err(Erreur {
-            raison: "PowerShell a échoué",
-            detail: detail.trim_end().to_string(),
-        })
-    }
+    Err(Erreur {
+        raison: "PowerShell a échoué",
+        detail,
+    })
 }
 
 /// Lance `cmd` et l'arrête au bout de `delai` : rend son statut, sa sortie et sa sortie d'erreur.
@@ -214,6 +238,63 @@ mod tests {
         .unwrap_err();
         assert_eq!(e.raison, "PowerShell a échoué");
         assert_eq!(e.detail, "Accès refusé");
+    }
+
+    fn compteur(ps: &str) -> usize {
+        std::fs::read_to_string(PathBuf::from(ps).with_file_name("n"))
+            .map(|t| t.lines().count())
+            .unwrap_or(0)
+    }
+
+    const NOTE: &str = "echo \"$4\" >> \"$(dirname \"$0\")/n\"";
+
+    #[test]
+    fn req181_ac11_ac3_echec_puis_reussite_deux_lancements() {
+        let (wsl, ps) = faux(
+            "retente",
+            &format!("{NOTE}; [ $(wc -l < \"$(dirname \"$0\")/n\") -ge 2 ]"),
+        );
+        let chemins = [PathBuf::from("/l'été $1.txt")];
+        copier_avec(wsl.to_str().unwrap(), &ps, &chemins, Duration::from_secs(5)).unwrap();
+        assert_eq!(compteur(&ps), 2);
+        let notes = std::fs::read_to_string(PathBuf::from(&ps).with_file_name("n")).unwrap();
+        for l in notes.lines() {
+            assert!(l.contains("Get-Clipboard -Format FileDropList"));
+            assert!(l.contains("Set-Clipboard -LiteralPath $env:YAIDE_P0"));
+            assert!(!l.contains("été"), "aucun chemin dans la commande");
+        }
+    }
+
+    #[test]
+    fn req181_ac11_trois_echecs_trois_lancements() {
+        let (wsl, ps) = faux("trois", &format!("{NOTE}; echo 'Accès refusé' >&2; exit 3"));
+        let e = copier_avec(
+            wsl.to_str().unwrap(),
+            &ps,
+            &[PathBuf::from("/a")],
+            Duration::from_secs(5),
+        )
+        .unwrap_err();
+        assert_eq!(e.raison, "PowerShell a échoué");
+        assert_eq!(e.detail, "Accès refusé");
+        assert_eq!(compteur(&ps), 3);
+    }
+
+    /// Essai réel dans WSL, à lancer à la main (`--ignored`) : écrase le presse-papiers de Windows.
+    #[test]
+    #[ignore]
+    fn req181_ac12_essai_reel_vingt_copies() {
+        let d = PathBuf::from(std::env::var("TMPDIR").unwrap_or("/tmp".into()))
+            .join(format!("windows-reel-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("dos")).unwrap();
+        for i in 0..5 {
+            std::fs::write(d.join(format!("f{i}.txt")), "x").unwrap();
+        }
+        for n in 0..20 {
+            let chemins = [d.join(format!("f{}.txt", n % 5)), d.join("dos")];
+            let liste = copier(&chemins, Duration::from_secs(10)).unwrap();
+            assert!(contient_encore(&liste, Duration::from_secs(5)), "copie {n}");
+        }
     }
 
     #[test]

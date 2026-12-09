@@ -222,7 +222,7 @@ fn lancer_avec(nom: &str, mode: &str) -> Serveur {
         ecrire(
             "powershell.exe",
             format!(
-                "#!/bin/sh\ncase \"$*\" in *Get-Clipboard*) [ -e \"{0}/lent\" ] && exec sleep 5; [ -e \"{0}/erreur\" ] && exit 1; cat \"{0}/presse\" 2>/dev/null; exit 0;; esac\ncase \"$*\" in *Set-Clipboard*) [ -e \"{0}/echec-copie\" ] && exit 1;; esac\n{{ echo \"ARGS:$*\"; echo \"P0=$YAIDE_P0\"; echo \"P1=$YAIDE_P1\"; echo \"P2=$YAIDE_P2\"; echo \"WSLENV=$WSLENV\"; echo FIN; }} >> \"{0}/appels\"\n",
+                "#!/bin/sh\ncase \"$*\" in *Set-Clipboard*) ;; *Get-Clipboard*) [ -e \"{0}/lent\" ] && exec sleep 5; [ -e \"{0}/erreur\" ] && exit 1; cat \"{0}/presse\" 2>/dev/null; exit 0;; esac\ncase \"$*\" in *Set-Clipboard*) [ -e \"{0}/echec-copie\" ] && exit 1;; esac\n{{ echo \"ARGS:$*\"; echo \"P0=$YAIDE_P0\"; echo \"P1=$YAIDE_P1\"; echo \"P2=$YAIDE_P2\"; echo \"WSLENV=$WSLENV\"; echo FIN; }} >> \"{0}/appels\"\n",
                 d.display()
             ),
         );
@@ -1102,7 +1102,8 @@ fn req181_ac1_un_lancement_chemins_windows_dans_l_ordre() {
     assert_eq!((r.code, r.corps.as_str()), (200, "{\"wsl\":true}"));
     let a = s.appels();
     assert_eq!(a.matches("FIN").count(), 1, "{a}");
-    assert!(a.contains("ARGS:-NoProfile -NonInteractive -Command Set-Clipboard -LiteralPath $env:YAIDE_P0, $env:YAIDE_P1\n"), "{a}");
+    assert!(a.contains("ARGS:-NoProfile -NonInteractive -Command Set-Clipboard -LiteralPath $env:YAIDE_P0, $env:YAIDE_P1; "), "{a}");
+    assert!(a.contains("Get-Clipboard -Format FileDropList"), "{a}");
     let p = s.projet.display();
     assert!(a.contains(&format!("P0=W:{p}/a.txt\n")), "{a}");
     assert!(a.contains(&format!("P1=W:{p}/photos\n")), "{a}");
