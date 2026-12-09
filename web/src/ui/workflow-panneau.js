@@ -19,7 +19,7 @@ const EVENEMENTS = [
 ];
 const ENTREE = "{{entree}} y est remplacé par l'entrée.";
 const CHEMIN = "Depuis la racine du projet.";
-const DECLENCHEURS = ["dossier", "planification", "appel", "kanban"];
+const DECLENCHEURS = ["dossier", "planification", "appel", "kanban", "surveille"];
 const ACTIONS = ["agent", "shell", "claude", "fichier", "trace"];
 let compteur = 0;
 
@@ -32,6 +32,8 @@ function champsDe(n) {
       return [["cron", "Expression cron", "Expression cron : minute, heure, jour du mois, mois, jour de la semaine, à l'heure de la machine de Yaide."]];
     case "kanban":
       return [["chemin", "Kanban", "Un fichier .jkbn, depuis la racine du projet."]];
+    case "surveille":
+      return [["chemin", "Fichier", CHEMIN]];
     case "agent":
       return [["message", "Message", `${ENTREE} La sortie est la dernière réponse de l'agent.`, true]];
     case "shell":
@@ -241,6 +243,8 @@ export function panneauNoeuds({ document: doc, choix = null, lectureSeule = fals
     }
     if (n.type === "dossier") {
       corps.append(champTexte("dossier", "Dossier", champsDe(n)[0][2], false, n.reglages.dossier, (v) => reglage("dossier", v)), champEvenements(n));
+    } else if (n.type === "surveille") {
+      corps.append(champTexte("chemin", "Fichier", champsDe(n)[0][2], false, n.reglages.chemin, (v) => reglage("chemin", v)), champEvenements(n));
     } else if (n.type === "agent") {
       corps.append(champAgent(n), champTexte("message", "Message", champsDe(n)[0][2], true, n.reglages.message, (v) => reglage("message", v)));
     } else if (n.type === "fichier") {

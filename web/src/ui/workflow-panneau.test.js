@@ -41,7 +41,7 @@ test("REQ191_AC1_AC7_le_panneau_liste_les_types_en_deux_groupes_decrits", () => 
   expect(p.querySelector(".ya-wf-aide").textContent).toBe("Cliquez sur un type pour l'ajouter, ou glissez-le sur la surface. Chaque action reçoit la sortie du nœud d'avant.");
   const groupes = [...p.querySelectorAll('[role="group"]')];
   expect(groupes.map((g) => document.getElementById(g.getAttribute("aria-labelledby")).textContent)).toEqual(["Déclencheurs", "Actions"]);
-  expect([...groupes[0].querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Fichiers d'un dossier", "Planification", "Appel par un agent", "Kanban"]);
+  expect([...groupes[0].querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Fichiers d'un dossier", "Planification", "Appel par un agent", "Kanban", "Fichier surveillé"]);
   expect([...groupes[1].querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Agent", "Commande shell", "Session Claude", "Fichier", "Trace"]);
   for (const b of p.querySelectorAll("button")) {
     expect(b.draggable).toBe(true);
@@ -358,4 +358,38 @@ test("REQ215_AC6_AC7_AC191_1_AC191_8_noeud_kanban_type_phrase_champ_focus_sans_a
   expect(m.docs.at(-1).noeuds[0]).toMatchObject({ type: "kanban", reglages: { chemin: "suivi.jkbn" } });
   expect(m.w.querySelector(".ya-wf-statut").textContent).toBe("Kanban 1, déclencheur.");
   expect(m.w.querySelector(".ya-noeud-choisi").className).toMatch(/declencheur/);
+});
+
+test("REQ279_AC5_AC6_noeud_fichier_surveille_type_phrase_champ_focus_evenements_statut_et_lecture_seule", () => {
+  const m = monter();
+  const boutons = [...m.p.querySelectorAll('[role="group"]')[0].querySelectorAll("button")];
+  const b = m.type("Fichier surveillé");
+  expect(boutons.at(-1)).toBe(b);
+  expect(boutons.at(-2).getAttribute("aria-label")).toBe("Kanban");
+  expect(b.querySelector("svg").dataset.icone).toBe("file-search");
+  expect(document.getElementById(b.getAttribute("aria-describedby")).textContent).toBe("Un fichier donné est créé, modifié ou supprimé.");
+  b.click();
+  expect(m.libelles()).toEqual(["Titre", "Fichier", "Évènements", "Créé", "Modifié", "Supprimé"]);
+  expect(document.activeElement.dataset.champ).toBe("chemin");
+  const aide = document.getElementById(m.champ("chemin").getAttribute("aria-describedby"));
+  expect(aide.textContent).toBe("Depuis la racine du projet.");
+  expect(m.p.querySelector("fieldset legend").textContent).toBe("Évènements");
+  const cases = [...m.p.querySelectorAll("fieldset input[type=checkbox]")];
+  expect(cases.map((c) => c.checked)).toEqual([true, true, true]);
+  expect(m.champ("apres")).toBeNull();
+  expect(m.w.querySelector(".ya-noeud-entree")).toBeNull();
+  expect(m.w.querySelector(".ya-noeud-choisi .ya-noeud-titre").textContent).toBe("Fichier surveillé 1");
+  expect(m.w.querySelector(".ya-noeud-choisi").className).toMatch(/declencheur/);
+  expect(m.w.querySelector(".ya-wf-statut").textContent).toBe("Fichier surveillé 1, déclencheur.");
+  expect(m.w.querySelector(".ya-wf-statut").getAttribute("role")).toBe("status");
+  m.saisir("chemin", "docs/a.md");
+  cases[1].checked = false;
+  cases[1].dispatchEvent(new Event("change", { bubbles: true }));
+  expect(m.docs.at(-1).noeuds[0]).toMatchObject({ type: "surveille", reglages: { chemin: "docs/a.md", evenements: ["cree", "supprime"] } });
+  const ordre = [...m.p.querySelectorAll("input, textarea, select")].map((e) => e.dataset.champ);
+  expect(ordre).toEqual(["titre", "chemin", "evenement-cree", "evenement-modifie", "evenement-supprime"]);
+  const ro = monter({ ...vide(), publie: true, noeuds: [noeud("n1", "surveille", "Fichier surveillé 1", 0, 0, { chemin: "a", evenements: ["cree"] })] }, { lectureSeule: true });
+  ro.choisir(ro.w.querySelector(".ya-noeud"));
+  expect(ro.champ("chemin").readOnly).toBe(true);
+  expect([...ro.p.querySelectorAll("fieldset input")].every((c) => c.disabled)).toBe(true);
 });

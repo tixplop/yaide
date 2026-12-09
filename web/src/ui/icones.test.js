@@ -510,3 +510,12 @@ test("REQ275_icones_tag_git_compare_et_arrow_left_du_design_system", () => {
   expect(icone("git-compare").innerHTML).toContain("M11 18H8a2 2 0 0 1-2-2V9");
   expect(readFileSync("web/src/ui/icones.js", "utf8")).toMatch(/Icônes Lucide \(ISC\)[^\n]*tag, git-compare/);
 });
+
+test("REQ279_AC5_icone_file_search_du_noeud_et_du_type", () => {
+  expect(NOMS).toContain("file-search");
+  const s = icone("file-search");
+  expect(s.getAttribute("aria-hidden")).toBe("true");
+  expect(s.querySelector("circle")).not.toBeNull();
+  for (const n of ["folder-search", "file-cog", "file"]) expect(s.innerHTML).not.toBe(icone(n).innerHTML);
+  expect(readFileSync("web/src/ui/icones.js", "utf8")).toMatch(/Icônes? Lucide \(ISC\)[^\n]*file-search/);
+});

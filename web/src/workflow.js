@@ -11,6 +11,7 @@ export const TYPES = {
   planification: { nom: "Planification", genre: "declencheur", icone: "clock", phrase: "À heures fixes, selon une expression cron." },
   appel: { nom: "Appel par un agent", genre: "declencheur", icone: "webhook", phrase: "Un agent le lance avec l'outil run_workflow." },
   kanban: { nom: "Kanban", genre: "declencheur", icone: "square-kanban", phrase: "Une carte d'un kanban est créée, modifiée, déplacée ou supprimée." },
+  surveille: { nom: "Fichier surveillé", genre: "declencheur", icone: "file-search", phrase: "Un fichier donné est créé, modifié ou supprimé." },
   agent: { nom: "Agent", genre: "action", icone: "bot-message-square", phrase: "Envoie un message à un agent du projet." },
   shell: { nom: "Commande shell", genre: "action", icone: "square-terminal", phrase: "Lance une commande dans le projet." },
   claude: { nom: "Session Claude", genre: "action", icone: "square-asterisk", phrase: "Confie une demande à Claude Code." },
@@ -21,6 +22,7 @@ export const TYPES = {
 /** Réglages d'un nœud neuf : le dossier surveillé vide et ses trois évènements cochés, « Lire » pour un fichier. */
 const REGLAGES_NEUFS = {
   dossier: () => ({ dossier: "", evenements: ["cree", "modifie", "supprime"] }),
+  surveille: () => ({ chemin: "", evenements: ["cree", "modifie", "supprime"] }),
   fichier: () => ({ operation: "lire" }),
 };
 
