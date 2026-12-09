@@ -294,6 +294,7 @@ test("REQ058_AC1_AC2_AC5_AC6_AC8_AC9_AC11_AC12_AC13_AC14_AC15_AC16_AC18_AC19_AC2
     fs.writeFileSync(path.join(d, "site", "docs", "guide.html"), '<!DOCTYPE html>\n<link rel="stylesheet" href="../style.css">\n<h1>Guide</h1>\n<img src="../img/logo.png" alt="">\n');
     fs.writeFileSync(path.join(d, "site", "autre.html"), "<p>Sans style</p>\n");
     fs.writeFileSync(path.join(d, "site", "page.htm"), "");
+    fs.writeFileSync(path.join(d, "site", "colle.txt"), "");
   });
   const relais = await lancerRelais(yaide.port);
   const pages = [];
@@ -524,18 +525,27 @@ test("REQ058_AC1_AC2_AC5_AC6_AC8_AC9_AC11_AC12_AC13_AC14_AC15_AC16_AC18_AC19_AC2
     expect(dialogues).toEqual([]);
 
     // 8 (coupure : la page reste, le texte écrit au retour, AC-058-1) retiré : web/src/ui/apercu-html.test.js REQ058_AC1_recharge_apres_sauvegarde_pas_pendant_la_frappe_ni_la_coupure, web/src/vues/editeur.test.js REQ058_AC1_AC14_sauvegarde_recharge_les_apercus_html_de_la_page ; l'alerte « sera sauvegardé au retour » : e2e/coupure.spec.js REQ015_AC3_AC5_AC7_ctrl_s_pendant_la_coupure_est_execute_au_retour.
-    // 2. Copie de l'aperçu HTML en texte simple (AC-102-9), Chromium seul : presse-papiers réel.
+    // 2. Copie de l'aperçu HTML avec son style (AC-102-9), Chromium seul : presse-papiers réel.
     if (browserName === "chromium") {
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-      fs.writeFileSync(path.join(dossier, "site", "autre.html"), "<p><b>gras</b> et <i>penché</i></p>\n");
+      fs.writeFileSync(path.join(dossier, "site", "autre.html"), "<style>p{color:rgb(200,0,0)}</style><p><b>gras</b> et <i>penché</i></p>\n");
       await ligne(page, "autre.html").click();
       const paragraphe = vue().locator("p", { hasText: "penché" });
       await expect(paragraphe).toHaveText("gras et penché");
       await paragraphe.click({ clickCount: 3 });
       await page.keyboard.press("Control+c");
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("gras et penché");
-      const types = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((x) => x.types));
-      expect(types).not.toContain("text/html");
+      const html = await page.evaluate(async () => {
+        const item = (await navigator.clipboard.read()).find((x) => x.types.includes("text/html"));
+        return item ? await (await item.getType("text/html")).text() : null;
+      });
+      expect(html).not.toBeNull();
+      for (const attendu of ["<b", "<i", "gras", "penché", "rgb(200, 0, 0)"]) expect(html).toContain(attendu);
+      // Coller dans l'éditeur : texte seul (AC-102-11).
+      await ouvrirPourEcrire(page, "colle.txt");
+      await editeur(page, "colle.txt").click();
+      await page.keyboard.press("Control+v");
+      await expect(editeur(page, "colle.txt")).toHaveText("gras et penché");
     }
     expect(dialogues).toEqual([]);
     expect(pages).toHaveLength(0);

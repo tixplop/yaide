@@ -156,3 +156,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-668 : Relancé sans --port, Yaide reprend pour chaque dossier le port de son dernier lancement.
 - T-678 : Créez un graphique SVG ou PNG depuis un classeur ou un CSV, rafraîchissez-le ou modifiez-le dans Fichiers ; les agents aussi.
 - T-684 : Parcourez l'historique du dépôt dans la vue Git et reprenez des lignes d'un commit dans vos fichiers.
+- T-687 : Copier dans l'aperçu HTML garde la mise en forme ; copier et coller des fichiers avec l'explorateur de Windows remarche à chaque fois.
