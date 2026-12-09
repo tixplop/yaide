@@ -58,11 +58,17 @@ fn registre() -> std::sync::MutexGuard<'static, Registre> {
 pub struct Flux {
     id: u64,
     rx: mpsc::UnboundedReceiver<String>,
+    ouvert: bool,
 }
 
 impl futures_core::Stream for Flux {
     type Item = Result<Event, Infallible>;
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        if !self.ouvert {
+            // Un premier commentaire (ignoré par `EventSource`) fait partir la réponse tout de suite.
+            self.ouvert = true;
+            return Poll::Ready(Some(Ok(Event::default().comment("ouvert"))));
+        }
         self.rx
             .poll_recv(cx)
             .map(|d| d.map(|d| Ok(Event::default().event("export").data(d))))
@@ -82,7 +88,11 @@ pub fn connecter() -> Flux {
     r.prochain += 1;
     let id = r.prochain;
     r.pages.push((id, tx));
-    Flux { id, rx }
+    Flux {
+        id,
+        rx,
+        ouvert: false,
+    }
 }
 
 /// La réponse d'une page à la demande `id` : faux si personne ne l'attend plus.
