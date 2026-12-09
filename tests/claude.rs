@@ -650,11 +650,16 @@ fn faux_claude_sourd(nom: &str) -> (String, PathBuf, PathBuf) {
 }
 
 fn pid_du_fichier(f: &PathBuf, prefixe: &str) -> u32 {
-    assert!(attendre(10, || std::fs::read_to_string(f).is_ok_and(|t| t
-        .trim_start_matches(prefixe)
-        .trim()
-        .parse::<u32>()
-        .is_ok())));
+    assert!(
+        attendre(10, || std::fs::read_to_string(f).is_ok_and(|t| t
+            .trim_start_matches(prefixe)
+            .trim()
+            .parse::<u32>()
+            .is_ok())),
+        "pas de pid dans {} : {:?}",
+        f.display(),
+        std::fs::read_to_string(f)
+    );
     std::fs::read_to_string(f)
         .unwrap()
         .trim_start_matches(prefixe)
@@ -675,8 +680,11 @@ impl Drop for TueursDePid {
 }
 
 /// Signal à Yaide ; renvoie le pid de claude et celui du processus détaché, une fois Yaide parti.
-fn arret_claude_sourd(nom: &str, signal: &str) -> (u32, u32) {
-    let (path, temoin, detache) = faux_claude_sourd(nom);
+fn arret_claude_sourd(
+    nom: &str,
+    signal: &str,
+    (path, temoin, detache): (String, PathBuf, PathBuf),
+) -> (u32, u32) {
     let mut s = lancer_avec_env(nom, &path, &[("YAIDE_DELAI_SIGKILL_MS", "300")]);
     let _w = ws(&s, ouvrir(&s));
     let claude = pid_du_fichier(&temoin, "pid=");
@@ -703,14 +711,21 @@ fn arret_claude_sourd(nom: &str, signal: &str) -> (u32, u32) {
 
 #[test]
 fn req073_ac1_ac3_claude_et_processus_detache_arretes_par_term_int_hup() {
+    // Les faux `claude` sont tous écrits avant le premier lancement : un fork d'un autre
+    // scénario pourrait sinon garder le fichier ouvert en écriture et faire échouer l'exec
+    // (« Text file busy »).
+    let scenarios: Vec<_> = [("det-term", "TERM"), ("det-int", "INT"), ("det-hup", "HUP")]
+        .into_iter()
+        .map(|(nom, signal)| (nom, signal, faux_claude_sourd(nom)))
+        .collect();
     std::thread::scope(|sc| {
-        let fils: Vec<_> = [("det-term", "TERM"), ("det-int", "INT"), ("det-hup", "HUP")]
+        let fils: Vec<_> = scenarios
             .into_iter()
-            .map(|(nom, signal)| {
+            .map(|(nom, signal, faux)| {
                 std::thread::Builder::new()
                     .name(signal.to_string())
                     .spawn_scoped(sc, move || {
-                        arret_claude_sourd(nom, signal);
+                        arret_claude_sourd(nom, signal, faux);
                     })
                     .unwrap()
             })
