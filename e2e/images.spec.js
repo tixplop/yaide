@@ -212,11 +212,12 @@ const ACTIF_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="1
 const GRAND_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1000" viewBox="0 0 2000 1000"><rect width="2000" height="1000" fill="teal"/></svg>
 `;
 
-test("REQ121_AC2_AC4_AC6_AC8_AC9_parcours_P089_apercu_svg", async ({ page }) => {
+test("REQ121_AC1_AC2_AC4_AC6_AC8_AC9_AC13_AC14_AC15_parcours_P089_apercu_svg", async ({ page }) => {
   const dossier = depotExemple();
   ecrire(dossier, "img/logo.svg", LOGO_SVG());
   ecrire(dossier, "img/actif.svg", ACTIF_SVG);
   ecrire(dossier, "img/grand.svg", GRAND_SVG);
+  ecrire(dossier, "img/vide.svg", "");
   const yaide = await lancerYaide({ dossier });
   try {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -241,16 +242,39 @@ test("REQ121_AC2_AC4_AC6_AC8_AC9_parcours_P089_apercu_svg", async ({ page }) => 
           }),
       );
 
-    // AC-121-8 et AC-121-9 : seul bouton « Aperçu », même largeur que l'éditeur, 120 × 120 centré sur fond blanc.
-    await ouvrirPourEcrire(page, "logo.svg");
-    await expect(page.getByRole("textbox", { name: "Éditeur logo.svg" })).toBeFocused();
+    // AC-121-14 : résultat de recherche à la ligne 3 : dessin seul, « Ln 3 » ; « Mode hybride » montre la ligne 3, « Ln, Col » inchangé.
+    await page.getByRole("tab", { name: "Recherche" }).click();
+    await page.getByRole("textbox", { name: "Rechercher" }).fill("</defs>");
+    await page.keyboard.press("Enter");
+    await page.getByRole("listbox", { name: "Résultats de la recherche" }).getByRole("option").filter({ has: page.locator(".liste-numero", { hasText: /^3$/ }) }).first().click();
+    await expect(onglet(page, "logo.svg")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("button", { name: "Aperçu", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("button", { name: "Mode hybride" })).toHaveCount(0);
+    await expect(page.locator(".cm-editor:visible")).toHaveCount(0);
+    const position = page.getByText(/Ln \d+, Col \d+/);
+    await expect(position).toHaveText(/^Ln 3, /);
+    const posAvant = await position.textContent();
+    await page.getByRole("button", { name: "Mode hybride" }).click();
+    const ligne3 = page.locator(".cm-editor:visible .cm-line", { hasText: "</defs>" });
+    await expect(ligne3).toBeVisible();
+    await expect(position).toHaveText(posAvant);
+    await page.getByRole("button", { name: /Fermer logo\.svg/ }).click();
+    await page.getByRole("tab", { name: "Fichiers" }).click();
+
+    // AC-121-1, 8, 9, 15 : dessin seul à l'ouverture, pleine largeur du groupe, 120 × 120 centré sur fond blanc, sans bordure ni éditeur.
+    await ouvrirPourEcrire(page, "logo.svg");
+    await expect(onglet(page, "logo.svg")).toBeFocused();
+    const hybride = page.getByRole("button", { name: "Mode hybride" });
+    const bouton = page.getByRole("button", { name: "Aperçu", exact: true });
+    await expect(bouton).toHaveAttribute("aria-pressed", "true");
+    await expect(hybride).toHaveAttribute("aria-pressed", "false");
     await expect(trace).toBeVisible();
     await expect.poll(() => largeurNaturelle(trace)).toBe(120);
-    const ed = await boite(page.locator(".cm-editor:visible"));
+    await expect(page.locator(".cm-editor:visible")).toHaveCount(0);
+    const groupe = await boite(page.locator(".zone-code:visible"));
     const ap = await boite(apercu);
-    proche(ed.w, ap.w);
+    proche(ap.w, groupe.w);
+    expect(await apercu.evaluate((e) => getComputedStyle(e).borderLeftWidth)).toBe("0px");
+    expect(await fond(apercu)).toBe(await fond(page.locator(".zone-code:visible")));
     const t = await boite(trace);
     proche(t.w, 120);
     proche(t.h, 120);
@@ -260,11 +284,44 @@ test("REQ121_AC2_AC4_AC6_AC8_AC9_parcours_P089_apercu_svg", async ({ page }) => 
     expect(await apercu.evaluate((e) => e.querySelectorAll("a[href],button,input,select,textarea,[tabindex]").length + (e.hasAttribute("tabindex") ? 1 : 0))).toBe(0);
     await page.getByRole("button", { name: "Thème clair", exact: true }).click();
     expect(await fond(trace)).toBe(BLANC);
+    expect(await fond(apercu)).toBe(await fond(page.locator(".zone-code:visible")));
     const tc = await boite(trace);
     proche(tc.w, 120);
     proche(tc.h, 120);
     await page.getByRole("button", { name: "Thème clair", exact: true }).click();
     expect(await pixel()).toEqual([255, 0, 0, 255]);
+
+    // AC-121-13 : au clavier, Tab de l'onglet vers « Mode hybride » puis « Aperçu » ; Entrée, Espace ; aucun point, aucun message.
+    const sansPoint = async () => {
+      await expect(page.getByRole("tab", { name: /^logo\.svg(, nouveau)?$/ })).toBeVisible();
+      await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
+    };
+    await onglet(page, "logo.svg").focus();
+    await page.keyboard.press("Tab");
+    await expect(hybride).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(hybride).toHaveAttribute("aria-pressed", "true");
+    await expect(hybride).toBeFocused();
+    expect(await hybride.evaluate((e) => getComputedStyle(e).outlineStyle)).not.toBe("none");
+    await sansPoint();
+    await page.keyboard.press("Tab");
+    await expect(bouton).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(bouton).toHaveAttribute("aria-pressed", "true");
+    await expect(hybride).toHaveAttribute("aria-pressed", "false");
+    await expect(bouton).toBeFocused();
+    await expect(page.locator(".cm-editor:visible")).toHaveCount(0);
+    await sansPoint();
+
+    // « Mode hybride » à la souris : éditeur et dessin côte à côte, de même largeur ; le focus reste sur le bouton.
+    await hybride.click();
+    await expect(hybride).toHaveAttribute("aria-pressed", "true");
+    await expect(bouton).toHaveAttribute("aria-pressed", "false");
+    await expect(hybride).toBeFocused();
+    const ed = await boite(page.locator(".cm-editor:visible"));
+    const ah = await boite(apercu);
+    proche(ed.w, ah.w);
+    await expect(trace).toBeVisible();
 
     // AC-121-2 : red → blue, le dessin change en moins de 1 s, sans Ctrl+S ; le disque ne change pas.
     await page.getByRole("textbox", { name: "Éditeur logo.svg" }).click();
@@ -280,6 +337,7 @@ test("REQ121_AC2_AC4_AC6_AC8_AC9_parcours_P089_apercu_svg", async ({ page }) => 
     // AC-121-4 : rien ne s'exécute, aucune requête externe, un clic sur le dessin n'ouvre rien.
     await ouvrirPourEcrire(page, "actif.svg");
     await expect(onglet(page, "actif.svg")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("button", { name: "Aperçu", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(trace).toBeVisible();
     await expect.poll(() => largeurNaturelle(trace)).toBe(120);
     const avant = page.url();
@@ -290,19 +348,35 @@ test("REQ121_AC2_AC4_AC6_AC8_AC9_parcours_P089_apercu_svg", async ({ page }) => 
     expect(await page.getByRole("tab").count()).toBe(onglets);
     expect(await page.evaluate(() => [window.__script, window.__onload])).toEqual([undefined, undefined]);
 
-    // AC-121-6 : 2000 × 1000 entier, proportions gardées.
+    // AC-121-6 : 2000 × 1000 entier, proportions gardées, en dessin seul puis en mode hybride.
     await ouvrirPourEcrire(page, "grand.svg");
     await expect(onglet(page, "grand.svg")).toHaveAttribute("aria-selected", "true");
     await expect(trace).toBeVisible();
     await expect.poll(() => largeurNaturelle(trace)).toBe(2000);
-    const g = await boite(trace);
-    const ag = await boite(apercu);
-    expect(g.w).toBeLessThan(2000);
-    proche(g.w, g.h * 2, 2);
-    expect(g.x).toBeGreaterThanOrEqual(ag.x - 1);
-    expect(g.x + g.w).toBeLessThanOrEqual(ag.x + ag.w + 1);
-    expect(g.y).toBeGreaterThanOrEqual(ag.y - 1);
-    expect(g.y + g.h).toBeLessThanOrEqual(ag.y + ag.h + 1);
+    const entier = async () => {
+      const g = await boite(trace);
+      const ag = await boite(apercu);
+      expect(g.w).toBeLessThan(2000);
+      proche(g.w, g.h * 2, 2);
+      expect(g.x).toBeGreaterThanOrEqual(ag.x - 1);
+      expect(g.x + g.w).toBeLessThanOrEqual(ag.x + ag.w + 1);
+      expect(g.y).toBeGreaterThanOrEqual(ag.y - 1);
+      expect(g.y + g.h).toBeLessThanOrEqual(ag.y + ag.h + 1);
+    };
+    await entier();
+    await hybride.click();
+    await expect(page.locator(".cm-editor:visible")).toBeVisible();
+    await entier();
+
+    // AC-121-15 : fichier vide : dessin seul pleine largeur, sans image ni texte ni message.
+    await ouvrirPourEcrire(page, "vide.svg");
+    await expect(onglet(page, "vide.svg")).toHaveAttribute("aria-selected", "true");
+    await expect(bouton).toHaveAttribute("aria-pressed", "true");
+    await expect(apercu).toBeVisible();
+    proche((await boite(apercu)).w, (await boite(page.locator(".zone-code:visible"))).w);
+    await expect(apercu.locator("img")).toHaveCount(0);
+    await expect(apercu).toHaveText("");
+    await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
 
     const externes = requetes().filter((u) => new URL(u).origin !== yaide.origine);
     expect(externes).toEqual([]);

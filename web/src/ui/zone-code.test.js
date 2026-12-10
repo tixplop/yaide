@@ -715,6 +715,32 @@ test("REQ121_AC3_AC10_texte_invalide_garde_le_dessin_et_vide_n_a_pas_d_image", (
   });
 });
 
+test("REQ121_AC11_AC12_trois_affichages_du_svg_dessin_seul_hybride_editeur_seul_texte_garde", () => {
+  avecSondes((sondes) => {
+    const z = zoneCode({ contenu: SVG_ROUGE, langage: "xml", nom: "logo.svg", apercu: true });
+    const hote = z.querySelector(".zone-code-editeur");
+    expect([hote.hidden, !!z.querySelector(".ya-image"), z.classList.contains("zone-code-page-seule")]).toEqual([true, true, true]);
+    z.definirHybride(true);
+    expect([hote.hidden, !!z.querySelector(".ya-image"), z.classList.contains("zone-code-avec-apercu"), z.classList.contains("zone-code-page-seule")]).toEqual([false, true, true, false]);
+    const i = SVG_ROUGE.indexOf("red");
+    z.vue.dispatch({ changes: { from: i, to: i + 3, insert: "blue" }, selection: { anchor: i + 5 } });
+    const curseur = z.vue.state.selection.main.head;
+    expect(z.vue.state.sliceDoc(0, curseur).endsWith('blue"')).toBe(true);
+    z.definirApercu(true);
+    expect(z.vue.state.selection.main.head).toBe(curseur);
+    expect([hote.hidden, !!z.querySelector(".ya-image"), z.classList.contains("zone-code-avec-apercu")]).toEqual([true, true, false]);
+    expect(sondes.at(-1).src).toBe(donnees(SVG_ROUGE.replace("red", "blue")));
+    z.definirHybride(true);
+    expect(z.vue.state.selection.main.head).toBe(curseur);
+    z.definirHybride(false);
+    expect([hote.hidden, z.querySelector(".ya-image")]).toEqual([false, null]);
+    z.definirApercu(true);
+    z.definirApercu(false);
+    expect([hote.hidden, z.querySelector(".ya-image")]).toEqual([false, null]);
+    expect(z.contenu()).toContain('fill="blue"');
+  });
+});
+
 test("REQ121_AC1_un_xml_qui_n_est_pas_svg_n_a_pas_d_apercu_image", () => {
   const z = zoneCode({ contenu: "<a/>", langage: "xml", nom: "a.xml", apercu: true });
   expect(z.querySelector(".ya-image")).toBeNull();

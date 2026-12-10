@@ -2634,35 +2634,77 @@ test("REQ120_AC15_ouverture_pendant_une_coupure_zone_vide_puis_image_au_retour",
 });
 
 // ---- Aperçu SVG (REQ-121) ----
-test("REQ121_AC1_AC7_AC8_svg_ouvert_avec_apercu_seul_bouton_focus_editeur_barre_d_etat", () => {
+const apercuSvgEl = () => zoneActive().querySelector('.ya-image[aria-label="Aperçu"]');
+const editeurVisible = () => !zoneActive().querySelector(".zone-code-editeur").hidden;
+const zoneActive = () => document.querySelector(".zone-code:not([hidden])");
+
+test("REQ121_AC7_AC8_AC1_REQ083_AC11_svg_ouvert_en_dessin_seul_boutons_focus_sur_l_onglet_barre_d_etat", () => {
   const { e, surActif } = monter();
   e.ouvrir({ chemin: "logo.svg", contenu: '<svg xmlns="http://www.w3.org/2000/svg"/>', version: "1" });
   expect(boutonApercu().getAttribute("aria-pressed")).toBe("true");
-  const ap = document.querySelector('.ya-image[aria-label="Aperçu"]');
+  expect(boutonHybride().getAttribute("aria-pressed")).toBe("false");
+  expect(boutonHybride().compareDocumentPosition(boutonApercu()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const ap = apercuSvgEl();
   expect(ap).not.toBeNull();
   expect(ap.hasAttribute("tabindex")).toBe(false);
   expect(ap.querySelector("[tabindex],button,a,input")).toBeNull();
-  expect(document.querySelector('button[aria-label="Mode hybride"]')).toBeNull();
-  expect(document.activeElement).toBe(e.code.querySelector(".cm-content"));
+  expect(editeurVisible()).toBe(false);
+  expect(e.code.querySelector(".zone-code").classList.contains("zone-code-page-seule")).toBe(true);
+  const onglet = document.querySelector('[role=tab][aria-label^="logo.svg"]');
+  expect(document.activeElement).toBe(onglet);
+  expect(onglet.getAttribute("aria-label")).not.toContain("non sauvegardé");
   expect(dernier(surActif)).toEqual({ position: "Ln 1, Col 1", langage: "XML" });
 });
 
-test("REQ121_AC5_masquer_propre_a_l_onglet_et_retour_a_l_ouverture", () => {
+test("REQ121_AC11_REQ083_AC11_trois_affichages_exclusifs_et_ctrl_z_sans_effet_puis_rouvert_en_dessin_seul", () => {
   const { e } = monter();
   e.ouvrir({ chemin: "logo.svg", contenu: "<svg/>", version: "1" });
+  const vue = e.code.querySelector(".zone-code").vue;
+  vue.dispatch({ changes: { from: 0, insert: "" } });
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+  expect(vue.state.doc.toString()).toBe("<svg/>");
+  boutonHybride().click();
+  expect([boutonHybride().getAttribute("aria-pressed"), boutonApercu().getAttribute("aria-pressed")]).toEqual(["true", "false"]);
+  expect(editeurVisible()).toBe(true);
+  expect(apercuSvgEl()).not.toBeNull();
+  expect(e.code.querySelector(".zone-code").classList.contains("zone-code-avec-apercu")).toBe(true);
   boutonApercu().click();
-  expect(boutonApercu().getAttribute("aria-pressed")).toBe("false");
-  expect(document.querySelector(".ya-image")).toBeNull();
-  e.ouvrir({ chemin: "b.svg", contenu: "<svg/>", version: "1" });
-  expect(boutonApercu().getAttribute("aria-pressed")).toBe("true");
+  expect([boutonHybride().getAttribute("aria-pressed"), boutonApercu().getAttribute("aria-pressed")]).toEqual(["false", "true"]);
+  expect(editeurVisible()).toBe(false);
+  expect(apercuSvgEl()).not.toBeNull();
+  boutonApercu().click();
+  expect([boutonHybride().getAttribute("aria-pressed"), boutonApercu().getAttribute("aria-pressed")]).toEqual(["false", "false"]);
+  expect(editeurVisible()).toBe(true);
+  expect(apercuSvgEl()).toBeNull();
+  boutonHybride().click();
+  boutonHybride().click();
+  expect([boutonHybride().getAttribute("aria-pressed"), boutonApercu().getAttribute("aria-pressed")]).toEqual(["false", "false"]);
+  expect(editeurVisible()).toBe(true);
+  expect(apercuSvgEl()).toBeNull();
+  boutonHybride().click();
   croix("logo.svg").click();
   e.ouvrir({ chemin: "logo.svg", contenu: "<svg/>", version: "1" });
-  expect(boutonApercu().getAttribute("aria-pressed")).toBe("true");
+  expect([boutonHybride().getAttribute("aria-pressed"), boutonApercu().getAttribute("aria-pressed")]).toEqual(["false", "true"]);
+  expect(editeurVisible()).toBe(false);
 });
 
-test("REQ121_AC5_apercu_masque_garde_au_rechargement", async () => {
+test("REQ121_AC14_ouvert_a_la_ligne_3_dessin_seul_puis_ligne_visible_en_mode_hybride", () => {
+  const { e, surActif } = monter();
+  e.ouvrir({ chemin: "logo.svg", contenu: "<svg>\n<g>\n<circle/>\n</g>\n</svg>", version: "1", ligne: 3 });
+  expect(editeurVisible()).toBe(false);
+  expect(apercuSvgEl()).not.toBeNull();
+  expect(dernier(surActif).position).toMatch(/^Ln 3/);
+  const position = dernier(surActif).position;
+  boutonHybride().click();
+  expect(editeurVisible()).toBe(true);
+  const vue = zoneActive().vue;
+  expect(vue.state.doc.lineAt(vue.state.selection.main.head).number).toBe(3);
+  expect(dernier(surActif).position).toBe(position);
+});
+
+test("REQ121_AC5_trois_modes_gardes_au_rechargement", async () => {
   vi.resetModules();
-  const gardee = [{ chemin: "logo.svg", apercu: false }];
+  const gardee = [{ chemin: "logo.svg", apercu: false, hybride: true }, { chemin: "rond.svg", apercu: true, hybride: false }, { chemin: "carre.svg", apercu: false, hybride: false }];
   vi.doMock("../onglets-fichiers.js", async (orig) => ({ ...(await orig()), garder: vi.fn(), retrouver: async () => ({ liste: gardee, actif: "logo.svg", disposition: { arbre: { id: "g1", actif: "logo.svg" }, courant: "g1" } }) }));
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, headers: new Headers({ "x-version": "1" }), text: async () => "<svg/>" })));
   try {
@@ -2671,8 +2713,16 @@ test("REQ121_AC5_apercu_masque_garde_au_rechargement", async () => {
   editeurs.push(e);
   document.body.append(e.fil, e.barre, e.code);
   await e.restaurer();
-  expect(boutonApercu().getAttribute("aria-pressed")).toBe("false");
-  expect(document.querySelector(".ya-image")).toBeNull();
+  expect([boutonHybride().getAttribute("aria-pressed"), boutonApercu().getAttribute("aria-pressed")]).toEqual(["true", "false"]);
+  expect(apercuSvgEl()).not.toBeNull();
+  expect(editeurVisible()).toBe(true);
+  e.ouvrir({ chemin: "rond.svg", contenu: "<svg/>", version: "1" });
+  expect([boutonHybride().getAttribute("aria-pressed"), boutonApercu().getAttribute("aria-pressed")]).toEqual(["false", "true"]);
+  expect(editeurVisible()).toBe(false);
+  e.ouvrir({ chemin: "carre.svg", contenu: "<svg/>", version: "1" });
+  expect([boutonHybride().getAttribute("aria-pressed"), boutonApercu().getAttribute("aria-pressed")]).toEqual(["false", "false"]);
+  expect(apercuSvgEl()).toBeNull();
+  expect(editeurVisible()).toBe(true);
   } finally {
     vi.doUnmock("../onglets-fichiers.js");
     vi.resetModules();
@@ -2701,6 +2751,7 @@ test("REQ121_AC2_AC3_frappe_point_de_modification_sans_ecriture_et_dessin_retabl
     const rouge = '<svg xmlns="http://www.w3.org/2000/svg"><circle fill="red" r="5"/></svg>';
     const { e } = monter();
     e.ouvrir({ chemin: "logo.svg", contenu: rouge, version: "1" });
+    boutonHybride().click();
     sondes[0].onload();
     const vue = e.code.querySelector(".zone-code").vue;
     const i = rouge.indexOf("red");

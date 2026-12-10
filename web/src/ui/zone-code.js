@@ -569,18 +569,20 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
   racine.definirLsp = (l) => {
     if (!diff && !detruite) vue.dispatch({ effects: compartimentLsp.reconfigure(l ? extensionsLsp(l) : []) });
   };
-  // Fichier HTML : « page seule » (apercu) et « côte à côte » (hybride) s'excluent ; les deux faux, l'éditeur seul sans cadre.
-  // Passer de l'un à l'autre ne recrée ni l'éditeur ni le cadre.
-  const html = langage === "html" && !diff;
+  // Fichier HTML ou SVG : « aperçu seul » (apercu) et « côte à côte » (hybride) s'excluent ; les deux faux, l'éditeur seul sans aperçu.
+  // Passer de l'un à l'autre ne recrée ni l'éditeur ni l'aperçu.
+  const svg = /\.svg$/i.test(nom) && !diff;
+  const pageOuDessin = (langage === "html" && !diff) || svg;
   let htmlApercu = false;
   let htmlHybride = false;
   function majHtml() {
     const cadre = htmlApercu || htmlHybride;
     if (cadre && !ap) {
-      ap = apercuHtml({ adresse: adresseApercu });
+      ap = svg ? apercuSvg(nom, racine.contenu()) : apercuHtml({ adresse: adresseApercu });
       racine.append(ap);
     } else if (!cadre && ap) {
-      ap.retirer();
+      if (ap.retirer) ap.retirer();
+      else ap.remove();
       ap = null;
     }
     hote.hidden = htmlApercu;
@@ -598,14 +600,13 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
     vue.dispatch({ changes: { from: de, to: de + 1, insert: m[2] === " " ? "x" : " " }, userEvent: "input.case" });
   }
   racine.definirApercu = (actif) => {
-    if (html) {
+    if (pageOuDessin) {
       htmlApercu = !!actif;
       if (htmlApercu) htmlHybride = false;
       return majHtml();
     }
     if (actif && !ap) {
-      if (/\.svg$/i.test(nom)) ap = apercuSvg(nom, racine.contenu());
-      else if (/\.mmd$/i.test(nom)) ap = apercuMmd(nom, racine.contenu());
+      if (/\.mmd$/i.test(nom)) ap = apercuMmd(nom, racine.contenu());
       else {
         ap = creerApercu({ document: cheminDocument, surLien, surCase: basculerCase, images, chargees: imagesChargees });
         ap.maj(racine.contenu());
@@ -637,7 +638,7 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
   majBarre();
   racine.definirHybride = (actif) => {
     if (csv) return definirHybrideCsv(!!actif);
-    if (html) {
+    if (pageOuDessin) {
       htmlHybride = !!actif;
       if (htmlHybride) htmlApercu = false;
       return majHtml();
@@ -709,7 +710,7 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
     vue.destroy();
   };
   if (apercu) racine.definirApercu(true);
-  else if (html && hybride) racine.definirHybride(true);
+  else if (pageOuDessin && hybride) racine.definirHybride(true);
 
   racine.aller = (numero, colonne = 1) => {
     const doc = vue.state.doc;

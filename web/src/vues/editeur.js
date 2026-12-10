@@ -68,8 +68,8 @@ const lireTexteWorkflow = (texte) => {
   }
 };
 const estTexte = (o) => estFichier(o) && !o.image; // un onglet d'image n'a ni texte, ni disque lu, ni éditeur
-const avecHybride = (chemin) => /\.(md|markdown|csv|html?)$/i.test(chemin);
-const estHtml = (chemin) => /\.html?$/i.test(chemin);
+const avecHybride = (chemin) => /\.(md|markdown|csv|html?|svg)$/i.test(chemin);
+const estHtml = (chemin) => /\.(html?|svg)$/i.test(chemin);
 const avecApercu = (chemin) => /\.(md|markdown|html|htm|svg|mmd)$/i.test(chemin);
 
 /**

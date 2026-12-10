@@ -30,6 +30,7 @@ async function ouvrir(page) {
   fs.writeFileSync(path.join(dossier, "README.md"), readme.join("\n"));
   fs.mkdirSync(path.join(dossier, "site"));
   fs.writeFileSync(path.join(dossier, "site", "index.html"), index.join("\n") + "\n");
+  fs.writeFileSync(path.join(dossier, "logo.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="20" fill="red"/></svg>');
   fs.mkdirSync(path.join(dossier, "docs"));
   fs.writeFileSync(path.join(dossier, "docs", "guide.md"), guide.join("\n") + "\n");
   yaide = await lancerYaide({ shell: "/bin/sh", dossier });
@@ -238,11 +239,11 @@ test("REQ058_AC10_AC27_REQ083_P054_recherche_fichiers_vides_rechargement", async
   await expect(cadre(page)).toHaveCount(0);
 });
 
-test("REQ083_AC6_AC8_premier_affichage_sans_bascule", async ({ page, browserName }) => {
+test("REQ083_AC6_AC8_AC11_premier_affichage_sans_bascule", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
   await ouvrir(page);
   await page.evaluate(() => {
-    window.__vus = { md: [], html: [] };
+    window.__vus = { md: [], html: [], svg: [] };
     new MutationObserver(() => {
       for (const e of document.querySelectorAll(".cm-editor")) {
         if (e.__vu) continue;
@@ -252,6 +253,7 @@ test("REQ083_AC6_AC8_premier_affichage_sans_bascule", async ({ page, browserName
         e.__vu = true;
         if (nom.includes("README.md")) window.__vus.md.push(e.classList.contains("cm-hybride"));
         if (nom.includes("index.html")) window.__vus.html.push(!!texte?.querySelector("iframe"));
+        if (nom.includes("logo.svg")) window.__vus.svg.push(!!texte?.querySelector('.ya-image[aria-label="Aperçu"]') && texte.querySelector(".zone-code-editeur").hidden);
       }
     }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label", "class"] });
   });
@@ -263,4 +265,23 @@ test("REQ083_AC6_AC8_premier_affichage_sans_bascule", async ({ page, browserName
   const vus = await page.evaluate(() => window.__vus);
   expect(vus.md).toEqual([true]);
   expect(vus.html).toEqual([true]);
+
+  // AC-083-11 : le dessin seul dès l'affichage, Ctrl+Z sans effet, rouvert après le mode hybride : de nouveau le dessin seul.
+  await ligne(page, "logo.svg").click();
+  const dessin = page.locator('.ya-image[aria-label="Aperçu"]:visible');
+  await expect(dessin).toBeVisible();
+  await expect(page.getByRole("button", { name: "Aperçu", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Mode hybride" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".cm-editor:visible")).toHaveCount(0);
+  const largeur = (el) => el.evaluate((e) => e.getBoundingClientRect().width);
+  expect(Math.abs((await largeur(dessin)) - (await largeur(page.locator(".zone-code:visible"))))).toBeLessThanOrEqual(1);
+  await page.keyboard.press("Control+z");
+  await expect(onglet(page, "logo.svg")).toHaveAttribute("aria-label", /^logo\.svg, nouveau$/);
+  expect((await page.evaluate(() => window.__vus)).svg).toEqual([true]);
+  await page.getByRole("button", { name: "Mode hybride" }).click();
+  await expect(page.locator(".cm-editor:visible")).toBeVisible();
+  await page.getByRole("button", { name: /Fermer logo\.svg/ }).click();
+  await ligne(page, "logo.svg").click();
+  await expect(page.getByRole("button", { name: "Aperçu", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".cm-editor:visible")).toHaveCount(0);
 });
