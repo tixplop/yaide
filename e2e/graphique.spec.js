@@ -62,7 +62,7 @@ test("REQ273_AC1_AC2_AC4_AC6_parcours_P237_creer_un_graphique_depuis_un_classeur
     await dialogue.getByRole("button", { name: "Créer", exact: true }).click();
     await expect(dialogue).toHaveCount(0);
     await expect(onglet(page, "ventes-graphique.svg")).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator(".cm-content")).toBeFocused();
+    await expect(onglet(page, "ventes-graphique.svg")).toBeFocused(); // un SVG s'ouvre en dessin seul : le focus va sur l'onglet
     const svg = fs.readFileSync(path.join(dossier, "ventes-graphique.svg"), "utf8");
     expect(svg).toContain("<svg");
     expect(svg).toContain("coûts");
@@ -171,7 +171,7 @@ test("REQ274_AC2_AC3_parcours_P239_rafraichir_puis_modifier_un_graphique_depuis_
     await dialogue.getByRole("button", { name: "Enregistrer", exact: true }).click();
     await expect(dialogue).toHaveCount(0);
     await expect(onglet(page, "w.svg")).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByLabel("Éditeur w.svg")).toBeFocused();
+    await expect(onglet(page, "w.svg")).toBeFocused(); // dessin seul : le focus va sur l'onglet
     expect((await lireReglages("g/w.svg")).parametres.type).toBe("area");
     expect(fs.readFileSync(path.join(dossier, "g/v.svg"), "utf8")).toBe(ecritV);
   });
