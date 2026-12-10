@@ -8,7 +8,7 @@ Le bouton « Workflows » est au pied du rail de droite, juste au-dessus de « B
 
 Cliquez sur « Workflows ». Le dialogue liste les workflows du projet, chacun avec son état : « Brouillon » ou « Publié ». Cliquez sur « Nouveau workflow », écrivez un nom, puis cliquez sur « Créer ». Le nom ne change plus. Le workflow s'ouvre dans un onglet de l'éditeur.
 
-![Le dialogue « Workflows » : « Revue des notes » et « Planifié », deux brouillons, avec « Modifier » et « Publier ».](images/workflows-liste.png)
+![Le dialogue « Workflows » : « Revue des notes » et « Planifié », deux brouillons, avec « Modifier », « Publier » et « Supprimer ».](images/workflows-liste.png)
 
 ## Dessiner le schéma
 
@@ -16,7 +16,7 @@ Cliquez sur « Workflows ». Le dialogue liste les workflows du projet, chacun a
 
 Il y a deux familles de nœuds.
 
-- Les déclencheurs lancent le workflow : « Fichiers d'un dossier » (un fichier créé, modifié ou supprimé), « Planification » (une expression cron) et « Appel par un agent ».
+- Les déclencheurs lancent le workflow : « Fichiers d'un dossier » (un fichier créé, modifié ou supprimé), « Planification » (une expression cron), « Appel par un agent », « Kanban » (une carte d'un fichier `.jkbn` change) et « Fichier surveillé » (un fichier donné est créé, modifié ou supprimé).
 - Les actions font le travail : « Agent », « Commande shell », « Session Claude », « Fichier » et « Trace ».
 
 ![L'éditeur d'un workflow : trois nœuds reliés, et les réglages de « Commande shell 1 » dans le panneau de droite.](images/workflows-editeur.png)
@@ -25,11 +25,17 @@ Cliquez sur un nœud : ses réglages remplacent la liste des types. Le champ « 
 
 Sauvegardez avec Ctrl+S, comme un fichier. Un brouillon incomplet s'enregistre : les vérifications ont lieu à la publication.
 
+Le déclencheur « Fichier surveillé » prend un chemin depuis la racine du projet, et les évènements à suivre : « Créé », « Modifié » et « Supprimé ». Le fichier n'a pas besoin d'exister encore. Le texte de l'évènement, par exemple « Évènement : fichier `docs/a.md` modifié. », passe à la première action.
+
 ## Publier
 
 Un brouillon ne se lance jamais. Cliquez sur « Publier », dans le dialogue ou à droite des onglets : Yaide vérifie qu'il y a un déclencheur, au moins une action reliée et tous les champs remplis. S'il manque quelque chose, il liste les problèmes et ne publie rien. Un workflow publié est actif : son déclencheur écoute, même après un redémarrage de Yaide.
 
 Un workflow publié ne se modifie pas. Cliquez sur « Dépublier » pour le modifier de nouveau.
+
+## Supprimer un brouillon
+
+Dans le dialogue « Workflows », la ligne d'un brouillon a un bouton « Supprimer », après « Publier ». Cliquez dessus, puis confirmez : le fichier du workflow est effacé, sans corbeille, et son onglet se ferme. Un workflow publié n'a pas ce bouton : dépubliez-le d'abord. Les agents suppriment aussi un brouillon, avec l'outil `delete_workflow`.
 
 ## Suivre une exécution
 

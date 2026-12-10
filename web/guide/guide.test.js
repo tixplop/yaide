@@ -218,3 +218,27 @@ test("REQ217_AC19_le_chapitre_git_decrit_l_historique_la_comparaison_le_report_d
   expect(image.alt).toContain("Historique");
   expect(NOMS).toContain("git-historique");
 });
+
+test("REQ217_AC20_les_chapitres_agent_agents_et_workflows_citent_les_fonctions_recentes_et_l_image_agents_templates", () => {
+  const agent = lire(chapitre("L'agent de Yaide"));
+  expect(agent).toMatch(/moitié droite de l'éditeur/);
+  const outils = agent.split("## Ce que l'agent sait faire\n")[1].split("\n## ")[0];
+  for (const o of ["markdown_export", "whiteboard_read", "whiteboard_write", "whiteboard_layout", "kanban_read", "kanban_write", "spreadsheet_read", "spreadsheet_write", "chart_write", "chart_read", "chart_refresh", "list_agents", "list_agent_templates", "save_agent", "run_workflow", "delete_workflow", "knowledge_list", "knowledge_search", "get_config", "save_provider", "save_profile", "save_mcp_server", "save_interface"]) expect(outils, o).toContain(`\`${o}\``);
+
+  const agents = lire(chapitre("Les agents personnalisés"));
+  for (const mot of ["« Créer à partir d'un template… »", "« Templates d'agents »", "« Supprimer »", "`.yaide/agents/<dossier>/skills/`", "## Partir d'un template", "## Les skills d'un agent", "## Supprimer des agents"]) expect(agents, mot).toContain(mot);
+  expect(agents.split("## Les skills d'un agent\n")[1]).toMatch(/lui seul|à lui/);
+  expect(agents.split("## Les skills d'un agent\n")[1]).toMatch(/écrit lui-même/);
+  const image = images(agents).find((i) => i.chemin === "images/agents-templates.png");
+  expect(image.alt).toContain("Templates d'agents");
+  expect(NOMS).toContain("agents-templates");
+
+  const wf = lire(chapitre("Les workflows"));
+  for (const mot of ["« Fichier surveillé »", "## Supprimer un brouillon", "« Supprimer »", "`delete_workflow`"]) expect(wf, mot).toContain(mot);
+});
+
+test("REQ217_AC21_le_guide_a_66_images_toutes_dans_la_liste_des_captures", () => {
+  const fichiersImage = readdirSync("web/guide/images").filter((f) => f.endsWith(".png"));
+  expect(fichiersImage).toHaveLength(66);
+  expect(NOMS).toHaveLength(66);
+});

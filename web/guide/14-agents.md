@@ -12,6 +12,14 @@ Donnez un nom à l'agent (obligatoire, unique), un avatar d'un ou deux caractèr
 
 La couleur sert à l'avatar et au filet de ses réponses dans la conversation. Pour modifier un agent, cliquez sur son bouton « Modifier ».
 
+## Partir d'un template
+
+Un template est un agent déjà préparé pour un métier : architecte logiciel, juriste, comptable, rédacteur… Dans la fiche d'un nouvel agent, cliquez sur « Créer à partir d'un template… ». Le dialogue « Templates d'agents » range les templates par catégorie, chacun avec son avatar, son nom et sa description.
+
+![Le dialogue « Templates d'agents » : la catégorie « Logiciel » et ses premiers templates, chacun avec son avatar, son nom et sa description.](images/agents-templates.png)
+
+Choisissez un template : le dialogue se ferme et la fiche reprend son nom, son avatar et sa couleur. La fiche dit quel template est retenu. Changez ce que vous voulez, puis cliquez sur « Enregistrer » : l'agent reçoit les consignes et le persona du template. Rien n'est écrit avant. Ensuite, l'agent n'a plus de lien avec le template. Les agents de Yaide peuvent aussi créer un agent à partir d'un template, avec l'outil `save_agent`.
+
 ## Écrire ses consignes et sa mémoire
 
 La fiche d'un agent propose trois fichiers : « AGENTS.md », « PERSONA.md » et « MEMOIRE.md ». Cliquez sur l'un d'eux : il s'ouvre dans l'éditeur. Modifiez-le, puis sauvegardez avec Ctrl+S.
@@ -22,6 +30,10 @@ La fiche d'un agent propose trois fichiers : « AGENTS.md », « PERSONA.md » e
 
 Un fichier supprimé est recréé vide quand vous cliquez dessus.
 
+## Les skills d'un agent
+
+Un skill est une marche à suivre que l'agent applique quand c'est utile. Les skills d'un agent sont dans le dossier `.yaide/agents/<dossier>/skills/` : un sous-dossier par skill, avec un fichier `SKILL.md`. Ils sont à lui seul : les autres agents ne les voient pas. L'agent les écrit lui-même, avec ses outils, quand vous lui demandez d'apprendre un skill. Il les voit dès sa conversation suivante. Vous pouvez aussi les écrire ou les corriger à la main.
+
 ## Démarrer une conversation à plusieurs
 
 Cochez un ou plusieurs agents, puis cliquez sur « Démarrer une conversation ». Un onglet s'ouvre, avec ces agents dans l'ordre de la liste.
@@ -31,6 +43,10 @@ Cochez un ou plusieurs agents, puis cliquez sur « Démarrer une conversation »
 À chaque message, chaque agent répond à son tour, avec son profil et ses outils. Chaque agent voit vos messages et les réponses des autres. Les agents d'une conversation ne changent plus : pour une autre équipe, démarrez une nouvelle conversation. L'onglet porte le nom de ses agents. Il n'y a plus de choix de profil : chaque agent a le sien.
 
 Tapez `/` en début de message : la liste « Skills » propose les skills des agents de la conversation. Seuls les agents qui ont le skill choisi l'invoquent ; les autres reçoivent le message tel quel.
+
+## Supprimer des agents
+
+Cochez un ou plusieurs agents : le bouton « Supprimer » apparaît après « Démarrer une conversation ». Cliquez dessus, puis confirmez. Le dossier entier de chaque agent coché est effacé, avec sa mémoire et ses skills, sans corbeille. Une conversation déjà commencée avec un agent supprimé reste lisible.
 
 ## Soumettre des fichiers à un agent
 

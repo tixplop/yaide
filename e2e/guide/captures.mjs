@@ -33,7 +33,6 @@ async function main(choisis) {
   process.env.TMPDIR = path.resolve(".test-data");
   const { chromium } = await import("@playwright/test");
   const { lancerYaide, depotExemple, ouvrirYaide } = await import("../aides.js");
-  const yaide = await lancerYaide({ dossier: depotExemple("exemple") });
   const lances = [];
   // Une instance de plus, sur un projet d'exemple à elle (faux `claude` ou `opencode`, selon `options`), arrêtée à la fin.
   const lancer = async (options) => {
@@ -44,6 +43,9 @@ async function main(choisis) {
   const navigateur = await chromium.launch();
   try {
     for (const c of choisis) {
+      // Un projet d'exemple neuf par chapitre : les fichiers et les logs d'un chapitre ne passent pas dans le suivant.
+      const yaide = await lancerYaide({ dossier: depotExemple("exemple") });
+      lances.push(yaide);
       const contexte = await navigateur.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
       const page = await contexte.newPage();
       await page.addInitScript(() => localStorage.setItem("yaide-theme", "dark"));
@@ -60,7 +62,6 @@ async function main(choisis) {
     }
   } finally {
     await navigateur.close();
-    await yaide.arreter();
     await Promise.all(lances.map((y) => y.arreter().catch(() => {})));
   }
 }

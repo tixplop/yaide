@@ -12,13 +12,13 @@ async function ouvrirPalette(page, commande) {
   await page.keyboard.press("Enter");
 }
 
-let profilCree = false;
+const profilsCrees = new Set();
 /** Provider vers le faux provider (son adresse change à chaque scénario) et profil « sonnet » (créé une fois), puis rechargement de la page. */
 async function regler(page, faux) {
   const statuts = [await api(page, "PUT", "/api/agent/providers/anthropic", { adresse: faux.adresse, cle: "sk-test" })];
-  if (!profilCree) statuts.push(await api(page, "PUT", "/api/agent/profils", { nom: "sonnet", provider: "anthropic", modele: "claude-sonnet-4-5", fenetre: 200000, defaut: true }));
+  if (!profilsCrees.has(page.url().split("/", 3).join("/"))) statuts.push(await api(page, "PUT", "/api/agent/profils", { nom: "sonnet", provider: "anthropic", modele: "claude-sonnet-4-5", fenetre: 200000, defaut: true }));
   if (statuts.some((s) => s !== 200)) throw new Error(`réglage du faux provider refusé (${statuts})`);
-  profilCree = true;
+  profilsCrees.add(page.url().split("/", 3).join("/"));
   await page.reload();
   await page.getByRole("button", { name: "Nouveau shell" }).waitFor();
 }
@@ -82,7 +82,7 @@ const AGENTS = [
 ];
 
 export const agentsPerso = {
-  noms: ["agents-liste", "agents-fiche", "agents-conversation", "agents-soumettre", "agents-notification"],
+  noms: ["agents-liste", "agents-fiche", "agents-conversation", "agents-templates", "agents-soumettre", "agents-notification"],
   async jouer({ page, yaide, ecrire, ouvrir }) {
     let ouvrirTourDeclenche;
     const faux = await lancerFauxProvider([
@@ -105,6 +105,15 @@ export const agentsPerso = {
       await colonne.getByRole("checkbox", { name: "Relecteur" }).check();
       await colonne.getByRole("checkbox", { name: "Testeur" }).check();
       await ecrire("agents-liste", { clip: await clipHaut(colonne, 330) });
+
+      await colonne.getByRole("button", { name: "Nouvel agent" }).click();
+      await colonne.getByRole("button", { name: "Créer à partir d'un template…" }).click();
+      const templates = page.getByRole("dialog", { name: "Templates d'agents" });
+      await templates.getByText("Comptable").first().waitFor();
+      await ecrire("agents-templates", templates);
+      await page.keyboard.press("Escape");
+      await templates.waitFor({ state: "hidden" });
+      await colonne.getByRole("button", { name: "Retour aux agents" }).click();
 
       await colonne.getByRole("button", { name: "Modifier Relecteur" }).click();
       const ajouter = colonne.getByRole("button", { name: "Ajouter un déclencheur" });
@@ -141,6 +150,8 @@ export const agentsPerso = {
       await toast.waitFor({ timeout: 20000 });
       await ecrire("agents-notification", toast);
       ouvrirTourDeclenche();
+      // Le tour déclenché va jusqu'au bout avant l'arrêt du faux provider : aucune erreur de connexion dans les logs.
+      await page.locator(".ya-toasts").getByRole("status").filter({ hasText: "Relecteur a terminé" }).waitFor({ timeout: 20000 });
     } finally {
       await faux.arreter();
     }

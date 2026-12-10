@@ -24,7 +24,7 @@ Le premier profil créé devient le profil par défaut. Cochez « Profil par dé
 
 ## Ouvrir une conversation
 
-Cliquez sur « Agent » dans le rail de droite, ou tapez A quand le focus est sur un rail. Une conversation s'ouvre dans un onglet de l'éditeur, avec le focus dans le champ de message. Chaque clic sur « Agent » ouvre une nouvelle conversation.
+Cliquez sur « Agent » dans le rail de droite, ou tapez A quand le focus est sur un rail. Une conversation s'ouvre dans un onglet de l'éditeur, avec le focus dans le champ de message. Chaque clic sur « Agent » ouvre une nouvelle conversation. Elle s'ouvre toujours sur la moitié droite de l'éditeur, à côté de vos fichiers : si une conversation est déjà là, la nouvelle vient s'ajouter à ses onglets.
 
 ![Une conversation : le message, un raisonnement replié, un appel d'outil « read », la réponse, le champ de message et le choix du profil.](images/agent-conversation.png)
 
@@ -36,7 +36,19 @@ Les boutons du haut de l'onglet sont « Nouvelle conversation » et « Conversat
 
 ## Ce que l'agent sait faire
 
-L'agent agit avec des outils : `read`, `write`, `edit`, `bash`, `glob`, `grep`, `websearch` et `webfetch`, ainsi que les outils `lsp_*` du serveur de langage du fichier (définitions, références, diagnostics, renommage, actions de code, formatage). Il les lance sans vous demander de confirmation. Chaque appel apparaît dans la conversation, avec son résultat.
+L'agent agit avec des outils. Il les lance sans vous demander de confirmation. Chaque appel apparaît dans la conversation, avec son résultat.
+
+- Fichiers et commandes : `read`, `write`, `edit`, `glob`, `grep` et `bash`.
+- Le web : `websearch` et `webfetch`.
+- Le code : les outils `lsp_*` du serveur de langage du fichier (définitions, références, diagnostics, renommage, actions de code, formatage). Voir le chapitre « L'intelligence de code ».
+- Les documents : `markdown_export` exporte un document markdown en PDF ou en HTML, tant qu'une page de Yaide est ouverte. Voir le chapitre « Écrire en markdown ».
+- Les classeurs et les graphiques : `spreadsheet_read` et `spreadsheet_write` ; `chart_write`, `chart_read` et `chart_refresh`. Voir le chapitre « Tableurs et graphiques ».
+- Les whiteboards : `whiteboard_read`, `whiteboard_write` et `whiteboard_layout`. Voir le chapitre « Les whiteboards ».
+- Les kanbans : `kanban_read` et `kanban_write`. Voir le chapitre « Les kanbans ».
+- Les agents : `list_agents`, `list_agent_templates` et `save_agent` créent un agent personnalisé, avec ou sans template ; `subagent` lance un sous-agent. Voir le chapitre « Les agents personnalisés ».
+- La base de connaissance : `knowledge_list` liste les collections et `knowledge_search` cherche dans leurs passages. Voir le chapitre « La base de connaissance ».
+- La configuration : `get_config` lit les réglages, `save_provider`, `save_profile`, `save_mcp_server` et `save_interface` les changent. Voir le chapitre « Configuration et environnements ».
+- Les workflows : `run_workflow` lance un workflow publié et `delete_workflow` supprime un brouillon. Voir le chapitre « Les workflows ».
 
 Cliquez sur un appel d'outil pour le déplier et voir sa sortie. Si l'outil échoue, l'erreur part au modèle, qui peut essayer autre chose.
 
