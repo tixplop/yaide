@@ -1,4 +1,4 @@
-import { arreterWorkflow, creerWorkflow, depublierWorkflow, listerWorkflows, publierWorkflow } from "../api.js";
+import { arreterWorkflow, creerWorkflow, depublierWorkflow, listerWorkflows, publierWorkflow, supprimerWorkflow } from "../api.js";
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
 import { dialogue, fiche } from "../ui/dialogue.js";
@@ -9,15 +9,16 @@ import { message } from "../ui/message.js";
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const TEXTE_AIDE = "Dans .yaide/workflows/ du projet. Un workflow publié est actif : dépubliez-le pour le modifier.";
 const AIDE_NOM = "Il donne le nom du fichier dans .yaide/workflows/, et ne change plus.";
+let compteurQuestions = 0;
 const sansPoint = (t) => String(t ?? "erreur").replace(/\.$/, "");
 const parNom = (a, b) => a.nom.toLowerCase().localeCompare(b.nom.toLowerCase());
 
 /**
  * REQ-190, REQ-192, V-016. Dialogue « Workflows » : `ouvrir()` relit la liste à chaque ouverture. `surEtat(ouvert)` suit l'ouverture du dialogue ;
  * `ouvrirWorkflow(fichier)` ouvre l'onglet d'un workflow ; `workflowModifie(fichier)` dit si son onglet a des modifications non enregistrées ;
- * `etatWorkflow(fichier, publie)` prévient l'onglet ouvert d'une publication ou d'une dépublication. Les refus de saisie et de vérification viennent du serveur.
+ * `etatWorkflow(fichier, publie)` prévient l'onglet ouvert d'une publication ou d'une dépublication ; `workflowSupprime(fichier)` ferme son onglet après une suppression (REQ-282). Les refus de saisie et de vérification viennent du serveur.
  */
-export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModifie, etatWorkflow }) {
+export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModifie, etatWorkflow, workflowSupprime = () => {} }) {
   let dlg = null;
   let generation = 0;
   let workflows = [];
@@ -45,6 +46,8 @@ export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModif
       w.publie
         ? { id: "bascule", libelle: "Dépublier", libelleEnCours: "Dépublication…", surClic: () => basculer(w.fichier) }
         : { id: "bascule", libelle: "Publier", libelleEnCours: "Publication…", surClic: () => basculer(w.fichier) },
+      // Un brouillon en cours n'a pas « Supprimer » : il n'aurait plus de ligne, donc plus d'« Arrêter ».
+      ...(!w.publie && !w.enCours ? [{ id: "supprimer", libelle: "Supprimer", surClic: () => demanderSuppression(w.fichier) }] : []),
     ];
   }
   const etatDe = (w) => `${w.publie ? "Publié" : "Brouillon"}${w.enCours ? ", en cours" : ""}`;
@@ -135,6 +138,57 @@ export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModif
     }
     dlg.definirResultat(message({ texte: `Arrêt impossible : ${sansPoint(r.message)}.`, variante: "erreur" }));
     boutonDe(fichier, "arreter").focus();
+  }
+
+  // REQ-282 : la question C-007 `centre` par-dessus la liste. Annuler ou Échap : seule la question se ferme, le focus revient sur « Supprimer <nom> ».
+  function demanderSuppression(fichier) {
+    const w = workflows.find((x) => x.fichier === fichier);
+    if (!w || !dlg) return;
+    dlg.definirResultat();
+    const phrase = document.createElement("p");
+    phrase.id = `workflow-suppression-${++compteurQuestions}-phrase`;
+    phrase.textContent = "Son fichier dans .yaide/workflows/ sera effacé. Cette action est définitive.";
+    const annuler = bouton({ libelle: "Annuler" });
+    const ok = bouton({ libelle: "Supprimer", variante: "danger" });
+    let occupe = false;
+    const abandonner = () => {
+      if (occupe) return;
+      question.fermer({ rendreFocus: false });
+      boutonDe(fichier, "supprimer")?.focus();
+    };
+    const question = dialogue({ titre: `Supprimer ${w.nom} ?`, contenu: [phrase], actions: [annuler, ok], focusInitial: annuler, surAnnuler: abandonner });
+    question.element.setAttribute("aria-describedby", phrase.id);
+    annuler.addEventListener("click", abandonner);
+    ok.addEventListener("click", async () => {
+      question.definirResultat();
+      occupe = true;
+      question.enCours(true, "Suppression…");
+      const r = await supprimerWorkflow(fichier);
+      occupe = false;
+      if (!dlg) return question.fermer({ rendreFocus: false });
+      question.enCours(false, "Suppression…");
+      if (r.coupure || (r.cause && r.cause !== "publie" && r.cause !== "inconnu")) {
+        question.definirResultat(r.coupure ? messageCoupure() : message({ texte: `Suppression impossible : ${sansPoint(r.message)}.`, variante: "erreur" }));
+        return ok.focus();
+      }
+      question.fermer({ rendreFocus: false });
+      if (!r.cause) workflowSupprime(fichier);
+      const lu = await listerWorkflows();
+      if (!dlg) return;
+      if (lu.workflows) {
+        workflows = [...lu.workflows].sort(parNom);
+        erreurs = lu.erreurs;
+      } else if (r.cause === "publie") w.publie = true;
+      else workflows = workflows.filter((x) => x.fichier !== fichier);
+      afficherListe();
+      if (r.cause === "publie") {
+        dlg.definirResultat(message({ texte: "Ce workflow est publié. Dépubliez-le, puis réessayez.", variante: "erreur" }));
+        boutonDe(fichier, "premier")?.focus();
+      } else {
+        dlg.definirResultat(message({ texte: r.cause ? `${w.nom} n'existe plus.` : `${w.nom} est supprimé.`, variante: r.cause ? "erreur" : "succes" }));
+      }
+    });
+    question.ouvrir();
   }
 
   function afficherFiche({ valeur = "", erreur } = {}) {

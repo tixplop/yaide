@@ -91,7 +91,7 @@ const avecApercu = (chemin) => /\.(md|markdown|html|htm|svg|mmd)$/i.test(chemin)
  * Un onglet de workflow (REQ-191) l'est aussi : `{ workflow: true, fichier, nom, publie }`, sa clé `chemin` (`.yaide/workflows/<fichier>.json`) ne désigne aucun fichier lu par la route des fichiers.
  * Le champ `agent` d'un onglet désigne un sous-agent opencode : l'onglet Agent a son propre drapeau.
  * Chaque onglet a un `groupe` ; `barre`, `fil`, `code` et `question` sont ceux du premier groupe, `groupes()` rend l'arbre de tous.
- * Rend `{ definirStatuts(statuts), barre, fil, code, groupes(), questions(), deplacer(id, groupe, zone), lecture(oui), definirEtat(etat), ouvrir(…), ouvrirClaude({ id, session, environnement }), ouvrirAgent({ equipe, message }), relireReglagesAgents(), ouvrirOpencode({ sessionId, titre, environnement }), ouvrirWorkflow(fichier), workflowModifie(fichier), etatWorkflow(fichier, publie), renomme(…), supprime(…), restaurer(), detruire() }`.
+ * Rend `{ definirStatuts(statuts), barre, fil, code, groupes(), questions(), deplacer(id, groupe, zone), lecture(oui), definirEtat(etat), ouvrir(…), ouvrirClaude({ id, session, environnement }), ouvrirAgent({ equipe, message }), relireReglagesAgents(), ouvrirOpencode({ sessionId, titre, environnement }), ouvrirWorkflow(fichier), workflowModifie(fichier), etatWorkflow(fichier, publie), workflowSupprime(fichier), renomme(…), supprime(…), restaurer(), detruire() }`.
  */
 export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () => {}, surAttente = () => {}, surActif = () => {}, surCourant = () => {}, surSauvegarde = () => {}, surCtrlS = () => {}, surGroupes = () => {}, surLien = () => {}, claude = true, agents = true, lsp = null, surReferences = () => {} }) {
   const liste = []; // { chemin, groupe, zone, disque (texte de base), version (de base), apercu, hybride, modifie, question, supprime, avis }
@@ -1309,6 +1309,11 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
 
   /** Vrai si l'onglet du workflow `fichier` a des modifications non enregistrées. */
   const workflowModifie = (fichier) => Boolean(trouver(cheminWorkflow(fichier))?.modifie);
+
+  /** Le workflow `fichier` est supprimé (REQ-282) : son onglet, s'il est ouvert, se ferme, même modifié, sans question. */
+  function workflowSupprime(fichier) {
+    retirer(cheminWorkflow(fichier));
+  }
 
   /** Le workflow `fichier` est publié ou dépublié : son onglet, s'il est ouvert, change d'état sur place. */
   function etatWorkflow(fichier, publie) {
@@ -2652,6 +2657,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     ouvrirWorkflow,
     workflowModifie,
     etatWorkflow,
+    workflowSupprime,
     ouvrirDiff,
     fermerDiff,
     ouvrirComparaison,

@@ -317,6 +317,15 @@ async function ecritureWorkflow(chemin, options) {
   if (r.status === 422 && Array.isArray(corps.messages)) return { problemes: corps.messages };
   return { cause: "erreur", message: corps.message ?? corps.erreur ?? `erreur ${r.status}` };
 }
+/** Supprime un brouillon (REQ-282) : `{}`, `{ cause: "publie" }` (409), `{ cause: "inconnu" }` (404), `{ cause, message }` ou `{ coupure: true }`. */
+export async function supprimerWorkflow(fichier) {
+  const r = await appeler(`/api/workflows/${q(fichier)}`, { method: "DELETE" });
+  if (!r) return { coupure: true };
+  if (r.ok) return {};
+  if (r.status === 409) return { cause: "publie" };
+  if (r.status === 404) return { cause: "inconnu" };
+  return erreurServeur(r);
+}
 export const creerWorkflow = (nom) => ecritureWorkflow("/api/workflows", json("POST", { nom }));
 export const publierWorkflow = (fichier) => ecritureWorkflow(`/api/workflows/${q(fichier)}/publier`, { method: "POST" });
 export const depublierWorkflow = (fichier) => ecritureWorkflow(`/api/workflows/${q(fichier)}/depublier`, { method: "POST" });

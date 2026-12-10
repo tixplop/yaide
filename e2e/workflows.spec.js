@@ -299,3 +299,38 @@ test("REQ197_AC2_REQ197_AC8_REQ197_AC9_REQ204_AC7_REQ199_AC1_REQ199_AC4_REQ199_A
   expect(geoPanneau.modeles).toBe(true);
   await expect(panneau.getByRole("button", { name: "Modèles d'expression cron" })).toBeVisible();
 });
+
+test("REQ282_AC2_REQ282_AC6_parcours_244_supprimer_un_brouillon_ouvert_dans_un_onglet_puis_trois_boutons_entiers_a_800_x_480", async ({ page }) => {
+  const dossier = depotExemple();
+  const wf = path.join(dossier, ".yaide", "workflows");
+  fs.mkdirSync(wf, { recursive: true });
+  const ecrire = (f, nom, publie) => fs.writeFileSync(path.join(wf, `${f}.json`), JSON.stringify({ nom, publie, noeuds: [], liens: [] }));
+  ecrire("a", "A", false);
+  ecrire("b", "b", true);
+  ecrire("essai-du-lundi", "Essai du lundi", false);
+  yaide = await lancerYaide({ dossier, claude: fauxClaude(), opencode: fauxOpencode(), intervalle: 100 });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  const ouvrir = () => page.getByRole("button", { name: "Workflows", exact: true }).click();
+  const liste = page.getByRole("dialog", { name: "Workflows" });
+
+  await ouvrir();
+  await liste.getByRole("button", { name: "Modifier A", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "A", exact: true })).toHaveAttribute("aria-selected", "true");
+  await ouvrir();
+  await liste.getByRole("button", { name: "Supprimer A", exact: true }).click();
+  const question = page.getByRole("dialog", { name: "Supprimer A ?" });
+  await expect(question).toBeVisible();
+  await expect(question.getByRole("button", { name: "Annuler" })).toBeFocused();
+  await question.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await expect(question).toBeHidden();
+  await expect(liste.getByRole("status").filter({ hasText: "A est supprimé." })).toBeVisible();
+  await expect(liste.getByRole("button", { name: /^(Modifier|Publier|Supprimer) A$/ })).toHaveCount(0);
+  await expect(liste.getByRole("button", { name: "Suivre b", exact: true })).toBeVisible();
+  expect(fs.existsSync(path.join(wf, "a.json"))).toBe(false);
+  expect(fs.existsSync(path.join(wf, "b.json"))).toBe(true);
+  await expect(page.getByRole("tab", { name: "A", exact: true })).toHaveCount(0);
+
+  // À 800 × 480, les trois boutons d'une ligne de brouillon sont entiers et visibles.
+  await page.setViewportSize({ width: 800, height: 480 });
+  for (const nom of ["Modifier", "Publier", "Supprimer"]) await expect(liste.getByRole("button", { name: `${nom} Essai du lundi`, exact: true })).toBeInViewport({ ratio: 1 });
+});

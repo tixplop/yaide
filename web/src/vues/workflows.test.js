@@ -89,8 +89,8 @@ test("REQ190_AC5_AC8_liste_par_ordre_alphabetique_sans_casse_boutons_noms_et_foc
   const d = dlg();
   expect(d.querySelector("ul").getAttribute("aria-label")).toBe("Workflows");
   expect(lignes()).toEqual([["A", "Brouillon"], ["b", "Publié"]]);
-  expect(bouts(d).map(nomDe)).toEqual(["Modifier A", "Publier A", "Suivre b", "Dépublier b", "Fermer", "Nouveau workflow"]);
-  expect(bouts(d).slice(0, 4).map((b) => b.textContent)).toEqual(["Modifier", "Publier", "Suivre", "Dépublier"]);
+  expect(bouts(d).map(nomDe)).toEqual(["Modifier A", "Publier A", "Supprimer A", "Suivre b", "Dépublier b", "Fermer", "Nouveau workflow"]);
+  expect(bouts(d).slice(0, 5).map((b) => b.textContent)).toEqual(["Modifier", "Publier", "Supprimer", "Suivre", "Dépublier"]);
   expect(parNom("Modifier b")).toBeUndefined();
   expect(document.activeElement).toBe(parNom("Modifier A"));
   parNom("Modifier A").click();
@@ -329,4 +329,147 @@ test("REQ197_AC7_depublier_pendant_l_execution_l_etat_reste_Brouillon_en_cours",
   parNom("Dépublier Revue des notes").click();
   await vi.waitFor(() => expect(lignes()).toEqual([["Revue des notes", "Brouillon, en cours"]]));
   expect(bouts(dlg()).slice(0, 3).map((b) => b.textContent)).toEqual(["Modifier", "Arrêter", "Publier"]);
+});
+
+// REQ-282 : liste relue après chaque suppression ; `etat.liste` change entre deux lectures.
+function monterSuppression({ liste = [A, B], reponses = [] } = {}) {
+  const etat = { liste };
+  const lecture = { ok: true, status: 200, json: async () => ({ workflows: etat.liste, erreurs: [] }) };
+  const m = monter({ liste: lecture, reponses });
+  const supprimes = [];
+  const v = vueWorkflows({ surEtat: () => {}, ouvrirWorkflow: () => {}, workflowModifie: () => false, etatWorkflow: () => {}, workflowSupprime: (f) => supprimes.push(f) });
+  return { ...m, v, etat, supprimes };
+}
+const question = () => document.querySelectorAll("dialog")[1];
+const resultat = () => dlg().querySelector(".dialogue-resultat");
+const supprimerA = async (m) => {
+  await m.v.ouvrir();
+  parNom("Supprimer A").click();
+};
+
+test("REQ282_AC1_un_brouillon_a_Modifier_Publier_Supprimer_dans_cet_ordre_un_publie_n_a_pas_Supprimer", async () => {
+  const m = monterSuppression();
+  await m.v.ouvrir();
+  expect(bouts(dlg()).map(nomDe)).toEqual(["Modifier A", "Publier A", "Supprimer A", "Suivre b", "Dépublier b", "Fermer", "Nouveau workflow"]);
+  expect(parNom("Supprimer A").className).not.toContain("danger");
+  expect(parNom("Supprimer b")).toBeUndefined();
+});
+
+test("REQ282_AC7_un_brouillon_en_cours_n_a_pas_Supprimer_il_revient_apres_Arreter", async () => {
+  const m = monterSuppression({ liste: [{ ...A, enCours: "n1" }], reponses: [rep({})] });
+  await m.v.ouvrir();
+  expect(bouts(dlg()).map(nomDe).slice(0, 3)).toEqual(["Modifier A", "Arrêter A", "Publier A"]);
+  expect(parNom("Supprimer A")).toBeUndefined();
+  parNom("Arrêter A").click();
+  await vi.waitFor(() => expect(parNom("Supprimer A")).toBeDefined());
+  expect(bouts(dlg()).map(nomDe).slice(0, 3)).toEqual(["Modifier A", "Publier A", "Supprimer A"]);
+});
+
+test("REQ282_AC6_la_question_est_un_dialog_modal_titre_decrit_avec_Annuler_puis_Supprimer_focus_sur_Annuler", async () => {
+  const m = monterSuppression();
+  await supprimerA(m);
+  const q = question();
+  expect(document.getElementById(q.getAttribute("aria-labelledby")).textContent).toBe("Supprimer A ?");
+  expect(document.getElementById(q.getAttribute("aria-describedby")).textContent).toBe("Son fichier dans .yaide/workflows/ sera effacé. Cette action est définitive.");
+  expect(q.className).toBe("dialogue");
+  expect(bouts(q).map((b) => b.textContent)).toEqual(["Annuler", "Supprimer"]);
+  expect(bouts(q)[1].classList.contains("ya-btn-danger")).toBe(true);
+  expect(document.activeElement).toBe(bouts(q)[0]);
+  expect(ecritures(m.appels)).toEqual([]);
+});
+
+test("REQ282_AC3_AC6_AC8_Annuler_et_Echap_ferment_seule_la_question_le_focus_revient_sur_Supprimer_rien_ne_change", async () => {
+  const m = monterSuppression();
+  await supprimerA(m);
+  parNom("Annuler").click();
+  expect(document.querySelectorAll("dialog").length).toBe(1);
+  expect(document.activeElement).toBe(parNom("Supprimer A"));
+  parNom("Supprimer A").click();
+  question().dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(document.querySelectorAll("dialog").length).toBe(1);
+  expect(document.activeElement).toBe(parNom("Supprimer A"));
+  expect(ecritures(m.appels)).toEqual([]);
+  expect(lignes()).toEqual([["A", "Brouillon"], ["b", "Publié"]]);
+});
+
+test("REQ282_AC2_AC6_AC8_confirmer_Suppression_boutons_desactives_puis_liste_relue_message_status_focus_et_onglet_ferme", async () => {
+  let fin;
+  const m = monterSuppression({ reponses: [() => new Promise((r) => (fin = r))] });
+  await supprimerA(m);
+  parNom("Supprimer").click();
+  const q = question();
+  await vi.waitFor(() => expect(bouts(q).map((b) => b.textContent)).toEqual(["Annuler", "Suppression…"]));
+  expect(bouts(q).every((b) => b.disabled)).toBe(true);
+  m.etat.liste = [B];
+  fin(rep({ nom: "A", fichier: "a", publie: false }));
+  await vi.waitFor(() => expect(document.querySelectorAll("dialog").length).toBe(1));
+  expect(ecritures(m.appels)).toEqual([{ url: "/api/workflows/a", methode: "DELETE", corps: undefined }]);
+  expect(m.supprimes).toEqual(["a"]);
+  expect(lignes()).toEqual([["b", "Publié"]]);
+  expect(resultat().querySelector("[role=status]").textContent).toBe("A est supprimé.");
+  expect(document.activeElement).toBe(parNom("Suivre b"));
+});
+
+test("REQ282_AC6_sans_workflow_restant_le_focus_va_sur_Nouveau_workflow", async () => {
+  const m = monterSuppression({ liste: [A], reponses: [rep({})] });
+  await supprimerA(m);
+  m.etat.liste = [];
+  parNom("Supprimer").click();
+  await vi.waitFor(() => expect(dlg().textContent).toContain("Aucun workflow."));
+  expect(resultat().textContent).toBe("A est supprimé.");
+  expect(document.activeElement).toBe(parNom("Nouveau workflow"));
+});
+
+test("REQ282_AC5_AC8_refus_du_disque_la_question_reste_alerte_boutons_reactives_focus_sur_Supprimer_message_retire_au_nouvel_essai", async () => {
+  const m = monterSuppression({ reponses: [rep({ cause: "droits", message: "droits insuffisants" }, 403), rep({})] });
+  await supprimerA(m);
+  parNom("Supprimer").click();
+  await vi.waitFor(() => expect(question().querySelector("[role=alert]")).not.toBeNull());
+  const q = question();
+  expect(q.querySelector("[role=alert]").textContent).toBe("Suppression impossible : droits insuffisants.");
+  const enfants = [...q.children].map((e) => e.className);
+  expect(enfants.indexOf("dialogue-resultat")).toBeGreaterThan(enfants.indexOf("dialogue-contenu"));
+  expect(enfants.indexOf("dialogue-resultat")).toBeLessThan(enfants.indexOf("dialogue-actions"));
+  expect(bouts(q).map((b) => [b.textContent, b.disabled])).toEqual([["Annuler", false], ["Supprimer", false]]);
+  expect(document.activeElement).toBe(bouts(q)[1]);
+  expect(m.supprimes).toEqual([]);
+  m.etat.liste = [B];
+  bouts(q)[1].click();
+  expect(q.querySelector("[role=alert]")).toBeNull();
+  await vi.waitFor(() => expect(document.querySelectorAll("dialog").length).toBe(1));
+  expect(m.supprimes).toEqual(["a"]);
+});
+
+test("REQ282_AC8_connexion_perdue_la_question_reste_avec_Connexion_perdue", async () => {
+  const m = monterSuppression({ reponses: ["coupure"] });
+  await supprimerA(m);
+  parNom("Supprimer").click();
+  await vi.waitFor(() => expect(question().querySelector("[role=alert]")?.textContent).toBe("Connexion perdue. Réessayez au retour."));
+  expect(document.activeElement).toBe(bouts(question())[1]);
+  expect(m.supprimes).toEqual([]);
+});
+
+test("REQ282_AC8_publie_entre_temps_409_la_question_se_ferme_liste_relue_alerte_sous_la_liste_focus_sur_Suivre", async () => {
+  const m = monterSuppression({ reponses: [rep("Ce workflow est publié.", 409)] });
+  await supprimerA(m);
+  m.etat.liste = [{ ...A, publie: true }, B];
+  parNom("Supprimer").click();
+  await vi.waitFor(() => expect(document.querySelectorAll("dialog").length).toBe(1));
+  await vi.waitFor(() => expect(resultat().textContent).not.toBe(""));
+  expect(lignes()).toEqual([["A", "Publié"], ["b", "Publié"]]);
+  expect(resultat().querySelector("[role=alert]").textContent).toBe("Ce workflow est publié. Dépubliez-le, puis réessayez.");
+  expect(document.activeElement).toBe(parNom("Suivre A"));
+  expect(m.supprimes).toEqual([]);
+});
+
+test("REQ282_AC8_deja_efface_404_la_question_se_ferme_liste_relue_alerte_n_existe_plus", async () => {
+  const m = monterSuppression({ reponses: [rep({}, 404)] });
+  await supprimerA(m);
+  m.etat.liste = [B];
+  parNom("Supprimer").click();
+  await vi.waitFor(() => expect(document.querySelectorAll("dialog").length).toBe(1));
+  await vi.waitFor(() => expect(resultat().textContent).toBe("A n'existe plus."));
+  expect(resultat().querySelector("[role=alert]")).not.toBeNull();
+  expect(lignes()).toEqual([["b", "Publié"]]);
+  expect(document.activeElement).toBe(parNom("Suivre b"));
 });

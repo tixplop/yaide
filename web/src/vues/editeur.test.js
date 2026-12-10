@@ -3227,6 +3227,20 @@ test("REQ192_AC5_depublie_pendant_que_l_onglet_est_ouvert_il_redevient_modifiabl
   expect(serveur.gets).toBe(1);
 });
 
+test("REQ282_AC2_workflowSupprime_ferme_l_onglet_meme_modifie_sans_question", async () => {
+  const noeud = { id: "n1", type: "dossier", titre: "Fichiers d'un dossier 1", x: 0, y: 0, reglages: { dossier: ".", evenements: ["cree"] } };
+  const { e } = await monterWf(WF({ noeuds: [noeud] }));
+  typeWf("Commande shell").click();
+  expect(onglet("Revue des notes").dataset.modifie).toBe("true");
+  e.workflowSupprime("autre");
+  expect(onglet("Revue des notes")).toBeDefined();
+  e.workflowSupprime("revue");
+  expect(onglet("Revue des notes")).toBeUndefined();
+  expect(surfaceWf()).toBeNull();
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(e.workflowModifie("revue")).toBe(false);
+});
+
 test("REQ191_AC7_workflow_illisible_dit_pourquoi_sans_barre_d_outils_ni_ctrl_s", async () => {
   const puts = [];
   vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
