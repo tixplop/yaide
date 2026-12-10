@@ -2831,6 +2831,7 @@ fn workflow_rep(r: Result<serde_json::Value, crate::workflows::Erreur>) -> Respo
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({ "erreur": m }),
         ),
+        Err(Erreur::Droits) => erreur_fichier(fichiers::Erreur::Droits),
     }
 }
 
@@ -2919,6 +2920,13 @@ async fn workflows_publier(
     axum::extract::Path(fichier): axum::extract::Path<String>,
 ) -> Response {
     workflow_rep(etat.workflows.publier(&fichier))
+}
+
+async fn workflows_supprimer(
+    State(etat): State<Partage>,
+    axum::extract::Path(fichier): axum::extract::Path<String>,
+) -> Response {
+    workflow_rep(etat.workflows.supprimer(&fichier))
 }
 
 async fn workflows_depublier(
@@ -3369,7 +3377,9 @@ pub async fn servir(
         .route("/api/workflows", get(workflows_liste).post(workflows_creer))
         .route(
             "/api/workflows/{fichier}",
-            get(workflows_lire).put(workflows_enregistrer),
+            get(workflows_lire)
+                .put(workflows_enregistrer)
+                .delete(workflows_supprimer),
         )
         .route(
             "/api/workflows/{fichier}/execution",

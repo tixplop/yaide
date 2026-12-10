@@ -694,6 +694,90 @@ fn REQ190_routes_exigent_session_et_origine() {
     assert!(!s.yaide().exists());
 }
 
+#[test]
+fn REQ282_AC4_suppression_inconnu_malsain_publie_session_et_brouillon() {
+    let racine = preparer("282ac4");
+    let s = demarrer(&racine, "p");
+    let noeuds = json!([
+        noeud("d", "appel", "Appel par un agent 1", json!({})),
+        noeud(
+            "a",
+            "shell",
+            "Commande shell 1",
+            json!({ "commande": "ls" })
+        ),
+    ]);
+    let liens = json!([{ "de": "d", "vers": "a" }]);
+    let pub_f = creer(&s, "Pub", noeuds, liens);
+    s.appel(
+        "POST",
+        &format!("/api/workflows/{pub_f}/publier"),
+        &Value::Null,
+    );
+    let brouillon = creer(&s, "Brouillon", json!([]), json!([]));
+    std::fs::write(s.yaide().join("x.json"), "{}").unwrap();
+
+    let r = s.appel("DELETE", "/api/workflows/inconnu", &Value::Null);
+    assert_eq!(r.code, 404);
+    let r = s.appel("DELETE", "/api/workflows/..%2Fx", &Value::Null);
+    assert_eq!(r.code, 404);
+    assert!(s.yaide().join("x.json").is_file());
+
+    let r = s.appel("DELETE", &format!("/api/workflows/{pub_f}"), &Value::Null);
+    assert_eq!(r.code, 409);
+    assert_eq!(
+        r.corps,
+        "Ce workflow est publié. Dépubliez-le, puis réessayez."
+    );
+    assert!(s.yaide().join(format!("workflows/{pub_f}.json")).is_file());
+
+    let r = requete(
+        s.port,
+        "DELETE",
+        &format!("/api/workflows/{brouillon}"),
+        "",
+        &format!("https://127.0.0.1:{}", s.port),
+        b"",
+    );
+    assert_eq!(r.code, 401);
+    assert!(s
+        .yaide()
+        .join(format!("workflows/{brouillon}.json"))
+        .is_file());
+
+    let r = s.appel(
+        "DELETE",
+        &format!("/api/workflows/{brouillon}"),
+        &Value::Null,
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    assert!(!s
+        .yaide()
+        .join(format!("workflows/{brouillon}.json"))
+        .exists());
+    let r = s.appel("GET", &format!("/api/workflows/{brouillon}"), &Value::Null);
+    assert_eq!(r.code, 404);
+}
+
+#[test]
+fn REQ282_AC5_dossier_en_lecture_seule_refuse_en_403_et_le_fichier_reste() {
+    use std::os::unix::fs::PermissionsExt;
+    let racine = preparer("282ac5");
+    let s = demarrer(&racine, "p");
+    let f = creer(&s, "Brouillon", json!([]), json!([]));
+    let dossier = s.yaide().join("workflows");
+    std::fs::set_permissions(&dossier, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let r = s.appel("DELETE", &format!("/api/workflows/{f}"), &Value::Null);
+    std::fs::set_permissions(&dossier, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // Root passe outre les droits : le test ne vaut que pour un utilisateur ordinaire.
+    if unsafe { libc::geteuid() } != 0 {
+        assert_eq!(r.code, 403, "{}", r.corps);
+        assert!(r.corps.contains("\"cause\":\"droits\""), "{}", r.corps);
+        assert!(r.corps.contains("droits insuffisants"), "{}", r.corps);
+        assert!(dossier.join(format!("{f}.json")).is_file());
+    }
+}
+
 // ---- Exécution (REQ-193, REQ-194, REQ-195) ----
 
 fn attendre(mut ok: impl FnMut() -> bool) -> bool {

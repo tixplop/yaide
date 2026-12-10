@@ -53,6 +53,8 @@ pub enum Erreur {
     /// Problèmes de la vérification.
     Messages(Vec<String>),
     Systeme(String),
+    /// Le disque refuse l'effacement.
+    Droits,
 }
 
 pub struct Workflows {
@@ -246,6 +248,25 @@ impl Workflows {
         let mut w = self.lire_fichier(fichier).ok_or(Erreur::Inconnu)?;
         w.publie = false;
         self.ecrire(fichier, &w)?;
+        Ok(Self::vue(fichier, &w))
+    }
+
+    /// Efface le fichier d'un brouillon, sans corbeille.
+    pub fn supprimer(&self, fichier: &str) -> Result<Value, Erreur> {
+        let _g = self.verrouiller();
+        if !fichier_sain(fichier) {
+            return Err(Erreur::Inconnu);
+        }
+        let w = self.lire_fichier(fichier).ok_or(Erreur::Inconnu)?;
+        if w.publie {
+            return Err(Erreur::Publie);
+        }
+        std::fs::remove_file(self.dossier.join(format!("{fichier}.json"))).map_err(|e| match e
+            .kind()
+        {
+            std::io::ErrorKind::PermissionDenied => Erreur::Droits,
+            _ => Erreur::Systeme(e.to_string()),
+        })?;
         Ok(Self::vue(fichier, &w))
     }
 }
