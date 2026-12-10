@@ -543,6 +543,12 @@ pub fn definitions() -> Vec<DefOutil> {
             json!({"name": texte("Workflow name, whatever the case"), "input": texte("Text given to the workflow as its input; empty by default")}),
             &["name"],
         ),
+        def(
+            "delete_workflow",
+            "Delete a draft workflow of the project, for good (no trash). Only when the user asks for it. Fails if the workflow is published: the user must unpublish it first.",
+            json!({"name": texte("Workflow name, whatever the case")}),
+            &["name"],
+        ),
     ];
     outils.extend(outils_config::definitions());
     outils
@@ -644,7 +650,7 @@ pub fn argument_principal(nom: &str, arguments: &Value) -> String {
         "websearch" => "query",
         "webfetch" => "url",
         "subagent" => "prompt",
-        "run_workflow" => "name",
+        "run_workflow" | "delete_workflow" => "name",
         "knowledge_search" => "query",
         "knowledge_list" => return String::new(),
         "save_agent" => {
@@ -709,6 +715,9 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
             entier(a, "limit")?,
         )
         .map(ok),
+        "delete_workflow" => crate::workflows::Workflows::new(projet.join(".yaide"))
+            .supprimer_par_nom(requis(a, "name")?)
+            .map(ok),
         "write" => {
             let (chemin, contenu) = (requis(a, "path")?, requis(a, "content")?);
             if fichiers::resoudre(projet, chemin).map_err(phrase)?.is_dir() {
@@ -1766,6 +1775,8 @@ mod tests {
                 "save_agent",
                 "subagent",
                 "run_workflow",
+                // REQ283_AC4
+                "delete_workflow",
                 "get_config",
                 "save_provider",
                 "save_profile",
@@ -1814,6 +1825,7 @@ mod tests {
         );
         assert_eq!(a("list_agent_templates", json!({})), "");
         assert_eq!(a("run_workflow", json!({"name": "Revue"})), "Revue");
+        assert_eq!(a("delete_workflow", json!({"name": "Revue"})), "Revue");
     }
 
     const DEUX: &str = "{\n  \"version\": 1,\n  \"boxes\": [\n    {\"id\": \"b1\", \"x\": 40, \"y\": 80, \"width\": 160, \"height\": 80, \"text\": \"Début\"},\n    {\"id\": \"b2\", \"x\": 300, \"y\": 80, \"width\": 160, \"height\": 80, \"text\": \"Fin\"}\n  ],\n  \"links\": [\n    {\"id\": \"l1\", \"from\": \"b1\", \"to\": \"b2\"}\n  ]\n}\n";

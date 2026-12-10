@@ -251,6 +251,45 @@ impl Workflows {
         Ok(Self::vue(fichier, &w))
     }
 
+    /// L'outil `delete_workflow` (REQ-283) : supprime le brouillon que `nom` désigne, sans tenir
+    /// compte de la casse. Renvoie le texte du résultat, ou celui de l'échec.
+    pub fn supprimer_par_nom(&self, nom: &str) -> Result<String, String> {
+        let (lus, _) = {
+            let _g = self.verrouiller();
+            self.parcourir()
+        };
+        let Some((fichier, w)) = lus
+            .iter()
+            .find(|(_, w)| w.nom.to_lowercase() == nom.to_lowercase())
+        else {
+            let noms: Vec<&str> = lus.iter().map(|(_, w)| w.nom.as_str()).collect();
+            let dispo = if noms.is_empty() {
+                "aucun".to_string()
+            } else {
+                noms.join(", ")
+            };
+            return Err(format!(
+                "Aucun workflow « {nom} ». Workflows du projet : {dispo}."
+            ));
+        };
+        match self.supprimer(fichier) {
+            Ok(_) => Ok(format!("Workflow « {} » supprimé.", w.nom)),
+            Err(Erreur::Publie) => Err(format!(
+                "Le workflow « {} » est publié. Dépubliez-le dans Workflows, puis réessayez.",
+                w.nom
+            )),
+            Err(Erreur::Droits) => Err(format!(
+                "Le workflow « {} » n'a pas pu être supprimé : droits insuffisants.",
+                w.nom
+            )),
+            Err(Erreur::Systeme(m)) => Err(format!(
+                "Le workflow « {} » n'a pas pu être supprimé : {m}.",
+                w.nom
+            )),
+            Err(_) => Err(format!("Aucun workflow « {nom} ».")),
+        }
+    }
+
     /// Efface le fichier d'un brouillon, sans corbeille.
     pub fn supprimer(&self, fichier: &str) -> Result<Value, Erreur> {
         let _g = self.verrouiller();
@@ -268,5 +307,55 @@ impl Workflows {
             _ => Erreur::Systeme(e.to_string()),
         })?;
         Ok(Self::vue(fichier, &w))
+    }
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn projet(nom: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("yaide-wf-{nom}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("workflows")).unwrap();
+        d
+    }
+
+    fn ecrire(d: &Path, fichier: &str, nom: &str, publie: bool) {
+        let w = json!({"nom": nom, "publie": publie, "noeuds": [], "liens": []});
+        std::fs::write(d.join(format!("workflows/{fichier}.json")), w.to_string()).unwrap();
+    }
+
+    #[test]
+    fn REQ283_AC2_echecs_inconnu_aucun_workflow_et_publie() {
+        let d = projet("ac2");
+        let w = Workflows::new(d.clone());
+        assert_eq!(
+            w.supprimer_par_nom("x"),
+            Err("Aucun workflow « x ». Workflows du projet : aucun.".to_string())
+        );
+        ecrire(&d, "revue", "Revue", false);
+        assert_eq!(
+            w.supprimer_par_nom("x"),
+            Err("Aucun workflow « x ». Workflows du projet : Revue.".to_string())
+        );
+        ecrire(&d, "revue", "Revue", true);
+        assert_eq!(
+            w.supprimer_par_nom("REVUE"),
+            Err(
+                "Le workflow « Revue » est publié. Dépubliez-le dans Workflows, puis réessayez."
+                    .to_string()
+            )
+        );
+        assert!(d.join("workflows/revue.json").exists());
+        ecrire(&d, "revue", "Revue", false);
+        assert_eq!(
+            w.supprimer_par_nom("revue"),
+            Ok("Workflow « Revue » supprimé.".to_string())
+        );
+        assert!(!d.join("workflows/revue.json").exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

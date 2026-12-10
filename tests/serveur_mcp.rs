@@ -1560,6 +1560,73 @@ fn REQ196_AC4_agent_personnalise_et_sous_agent_recoivent_run_workflow() {
     assert!(attendre_fichier(&s, "r.txt", "sa"));
 }
 
+fn appel_delete_workflow(arguments: Value) -> Value {
+    json!({"choices": [{"message": {"content": null, "tool_calls": [{"id": "c1", "type": "function",
+        "function": {"name": "delete_workflow", "arguments": arguments.to_string()}}]}}],
+        "usage": {"prompt_tokens": 7, "completion_tokens": 1}})
+}
+
+#[test]
+fn REQ283_AC1_AC3_conversation_et_mcp_suppriment_un_brouillon() {
+    let s = nouvelle("del1");
+    let (adresse, etat) = provider_scenarise(
+        vec![appel_delete_workflow(json!({"name": "revue"})), dit("fait")],
+        0,
+    );
+    let profil = configurer(&s, &adresse, "sk-x");
+    publier_workflow(&s, "Revue", "appel", ecrire_entree("r.txt"), false);
+    let fichier = s.projet.join(".yaide/workflows/revue.json");
+    assert!(fichier.exists());
+    let (code, v) = s.appel(
+        "POST",
+        "/api/agent/messages",
+        &json!({"profil": profil, "texte": "supprime"}),
+    );
+    assert_eq!(code, 200);
+    let c = attendre_fin_du_tour(&s, v["conversation"].as_str().unwrap());
+    let o = c["entrees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["nom"] == "delete_workflow")
+        .unwrap_or_else(|| panic!("{c}"));
+    assert_eq!(o["etat"], "reussi");
+    assert_eq!(o["resultat"], "Workflow « Revue » supprimé.");
+    assert!(!fichier.exists());
+    let requete = etat.lock().unwrap().1[0].clone();
+
+    // Le serveur MCP : même description et même schéma, même résultat, mêmes échecs.
+    let (mut m, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let outils = m.outils();
+    let mcp = outils
+        .iter()
+        .find(|t| t["name"] == "delete_workflow")
+        .unwrap();
+    let agent = requete["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["function"]["name"] == "delete_workflow")
+        .unwrap();
+    assert_eq!(mcp["description"], agent["function"]["description"]);
+    assert_eq!(mcp["inputSchema"], agent["function"]["parameters"]);
+    assert_eq!(mcp["inputSchema"]["required"], json!(["name"]));
+    publier_workflow(&s, "Revue", "appel", ecrire_entree("r.txt"), false);
+    assert!(fichier.exists());
+    assert_eq!(
+        m.appeler("delete_workflow", json!({"name": "REVUE"})),
+        (false, "Workflow « Revue » supprimé.".to_string())
+    );
+    assert!(!fichier.exists());
+    assert_eq!(
+        m.appeler("delete_workflow", json!({"name": "x"})),
+        (
+            true,
+            "Aucun workflow « x ». Workflows du projet : aucun.".to_string()
+        )
+    );
+}
+
 #[test]
 #[allow(non_snake_case)]
 fn REQ189_AC16_readme_dit_le_risque_du_serveur_mcp() {
