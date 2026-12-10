@@ -2,7 +2,7 @@
 autotests = false
 autolib = false
 name = "yaide"
-version = "0.124.1"
+version = "0.124.2"
 edition = "2021"
 
 [workspace]
