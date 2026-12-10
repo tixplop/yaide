@@ -46,3 +46,13 @@ export function resoudreImage(nom, document, chemins) {
   trouves.sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0));
   return trouves[0] ?? null;
 }
+
+/** Charge l'image `src` à part (classe `ya-image-md`) : `apres(img)` au chargement, `echec()` sinon (REQ-175, REQ-281). */
+export function chargerImage(src, apres, echec) {
+  const neuve = new Image();
+  neuve.className = "ya-image-md";
+  neuve.draggable = false;
+  neuve.onload = () => apres(neuve);
+  neuve.onerror = echec;
+  neuve.src = src;
+}

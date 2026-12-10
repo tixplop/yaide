@@ -1,4 +1,4 @@
-import { adresseApercu, arreterWorkflow, ouvrirClaude as relancerClaude, depublierWorkflow, ecrireFichier, ecrireWorkflow, executionWorkflow, fermerShell, jetonApercu, ecrireClasseurTexte, lireClasseurTexte, lireFichier, lireWorkflow, listerAgents, listerChemins, oublierJetonApercu, listeShells, publierWorkflow, versionsFichiers } from "../api.js";
+import { adresseApercu, arreterWorkflow, ouvrirClaude as relancerClaude, depublierWorkflow, ecrireFichier, ecrireWorkflow, executionWorkflow, fermerShell, jetonApercu, ecrireClasseurTexte, lireClasseurTexte, lireFichier, lireWorkflow, listerAgents, listerChemins, oublierJetonApercu, listeShells, publierWorkflow, versionsFichiers, empreintesFichiers } from "../api.js";
 import { decider, texteAttente } from "../brouillons.js";
 import { decisionDisque } from "../disque.js";
 import { formatable, formater as formaterTexte } from "../formatage.js";
@@ -28,7 +28,8 @@ import { lister as listerWorktrees } from "../worktree.js";
 import { workflow } from "../ui/workflow.js";
 import { ZOOM_MAX, ZOOM_MIN, cadrer, zoomer } from "../workflow.js";
 import { vueAgent } from "./agent.js";
-import { resoudreImage, separerNom } from "../images-md.js";
+import { chargerImage, resoudreImage, separerNom } from "../images-md.js";
+import { deciderReferences, fichiersCites } from "../references-md.js";
 import { dessinerClasseurFichier, dessinerFichier, estClasseurMd, estDessin } from "../ui/dessin-md.js";
 import { adresseDiagramme } from "../ui/diagramme.js";
 import { depuisProjet, lienDeDocument, ligneDuTitre } from "../references.js";
@@ -623,17 +624,67 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
         const adresse = d ? adresseDiagramme(d.svg) : null;
         o.dessins ??= new Map();
         if (o.dessins.has(cle) && o.dessins.get(cle) === adresse) return;
+        if (adresse && o.dessins.get(cle)) await precharger(o, adresse); // un dessin déjà affiché est remplacé d'un coup, par le nouveau chargé à part (REQ-281)
+        const ancienne = o.dessins.get(cle);
         o.dessins.set(cle, adresse);
         o.zone?.majImages?.();
+        if (ancienne) o.zone?.imagesChargees?.delete(ancienne); // l'ancien dessin n'est plus montré
       })
       .catch(() => {}) // coupure : le dessin déjà connu reste, la lecture reprend au prochain retour sur l'onglet
       .finally(() => o.lectures.delete(cle));
+  }
+  // Image chargée à part, posée dans la table de l'onglet : l'aperçu la montre dès qu'il la voit, l'ancienne reste jusque-là (REQ-281). Faux si elle ne se charge pas.
+  function precharger(o, src) {
+    const chargees = o.zone?.imagesChargees;
+    if (!chargees || chargees.has(src)) return Promise.resolve(true);
+    return new Promise((fin) =>
+      chargerImage(
+        src,
+        (neuve) => {
+          chargees.set(src, neuve);
+          fin(true);
+        },
+        () => fin(false),
+      ),
+    );
+  }
+  // Fichiers cités par les documents markdown ouverts (REQ-281) : version vue au dernier passage.
+  let versionsCitees = new Map();
+  const absentsCites = new Set(); // cités puis supprimés : surveillés jusqu'à leur retour
+  const dansDocument = (o, chemin) => o.zone?.majImages && estMarkdown(o.chemin) && o.zone.contenu && fichiersCites(o.zone.contenu(), o.chemin, fichiersProjet).has(chemin);
+  function relireReference(chemin, version) {
+    if (!jetonImages) return;
+    for (const o of liste) {
+      if (estDessin(chemin)) {
+        for (const cle of o.dessins?.keys() ?? []) if (cle.split("\0")[0] === chemin) lireDessin(o, cle);
+      } else if (dansDocument(o, chemin)) {
+        const src = adresseApercu(jetonImages, chemin) + "?v=" + encodeURIComponent(version);
+        precharger(o, src).then((ok) => {
+          if (!ok) return;
+          const ancienne = o.adresses?.get(chemin) ?? adresseApercu(jetonImages, chemin);
+          (o.adresses ??= new Map()).set(chemin, src);
+          o.zone?.majImages?.();
+          o.zone?.imagesChargees?.delete(ancienne);
+        });
+      }
+    }
+  }
+  // Fichier supprimé : le dessin gardé s'oublie, la liste des fichiers est relue tout de suite et la balise revient en texte.
+  function oublierReference(chemin) {
+    for (const o of liste) {
+      for (const cle of [...(o.dessins?.keys() ?? [])]) if (cle.split("\0")[0] === chemin) o.dessins.delete(cle);
+      o.adresses?.delete(chemin);
+      if (jetonImages) o.zone?.imagesChargees?.delete(adresseApercu(jetonImages, chemin));
+    }
+    absentsCites.add(chemin);
+    listeLueA = 0;
+    chargerImages();
   }
   const adresseImage = (o) => (nom) => {
     chargerImages();
     const chemin = jetonImages ? resoudreImage(nom, o.chemin, fichiersProjet) : null;
     if (!chemin) return null;
-    if (!estDessin(chemin)) return adresseApercu(jetonImages, chemin);
+    if (!estDessin(chemin)) return o.adresses?.get(chemin) ?? adresseApercu(jetonImages, chemin);
     const cle = estClasseurMd(chemin) ? `${chemin}\0${separerNom(nom).suite}` : chemin;
     if (!o.dessins?.has(cle)) lireDessin(o, cle);
     return o.dessins?.get(cle) ?? null;
@@ -1951,12 +2002,32 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     garderListe();
   }
 
+  // Fichiers cités : relus seulement si leur contenu a changé (empreinte du serveur, REQ-281).
+  async function suivreReferences(cites) {
+    const cherches = [...new Set([...cites, ...absentsCites])];
+    if (!cherches.length) return;
+    const empreintes = await empreintesFichiers(cherches);
+    if (!empreintes || detruit) return;
+    const suite = deciderReferences(versionsCitees, empreintes, cites);
+    versionsCitees = suite.suivantes;
+    for (const c of suite.supprimes) oublierReference(c);
+    for (const c of [...absentsCites]) {
+      if (!empreintes[c]) continue;
+      absentsCites.delete(c); // recréé : la liste des fichiers est relue tout de suite, la balise est de nouveau dessinée
+      listeLueA = 0;
+      chargerImages();
+    }
+    for (const c of suite.relire) relireReference(c, empreintes[c]);
+  }
+
   async function verifierDisque() {
     const fichiers = () => liste.filter(estFichier);
     if (coupe || !pret || detruit || sondageEnCours || fichiers().length === 0) return;
     sondageEnCours = true;
     try {
       const instantane = new Map(fichiers().map((o) => [o, o.rev]));
+      const cites = new Set(fichiers().flatMap((o) => (o.zone?.majImages && estMarkdown(o.chemin) && o.zone.contenu && fichiersProjet ? [...fichiersCites(o.zone.contenu(), o.chemin, fichiersProjet)] : [])));
+      await suivreReferences(cites);
       const versions = await versionsFichiers(fichiers().map((o) => o.chemin));
       if (!versions || detruit) return;
       const inchange = (o) => liste.includes(o) && o.rev === instantane.get(o) && !o.ecriture;

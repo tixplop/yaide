@@ -344,3 +344,22 @@ export function ecrireClasseurLarge(chemin) {
   m.evaluate();
   fs.writeFileSync(chemin, m.toXlsx());
 }
+
+const morceau = (type, donnees) => {
+  const t = Buffer.concat([Buffer.from(type), donnees]);
+  const tete = Buffer.alloc(4);
+  tete.writeUInt32BE(donnees.length);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(zlib.crc32(t));
+  return Buffer.concat([tete, t, crc]);
+};
+/** PNG gris `n` × `n`, opaque. */
+export function logo(n) {
+  const brut = Buffer.alloc((n + 1) * n, 0x60);
+  for (let y = 0; y < n; y++) brut[y * (n + 1)] = 0;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(n, 0);
+  ihdr.writeUInt32BE(n, 4);
+  ihdr[8] = 8;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), morceau("IHDR", ihdr), morceau("IDAT", zlib.deflateSync(brut)), morceau("IEND", Buffer.alloc(0))]);
+}

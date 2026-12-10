@@ -1329,10 +1329,26 @@ async fn supprimer_fichier(State(etat): State<Partage>, Query(q): Requete) -> Re
 /// Corps : un chemin par ligne.
 async fn versions_fichiers(State(etat): State<Partage>, corps: String) -> Response {
     let r = sur_disque(&etat, move |p| {
-        let chemins: Vec<&str> = corps.lines().filter(|l| !l.is_empty()).collect();
-        fichiers::versions(p, &chemins)
+        fichiers::versions(p, &lignes_de_chemins(&corps))
     })
     .await;
+    reponse_versions(r)
+}
+
+/// Empreinte du contenu de chaque chemin, relue seulement si date ou taille ont changé (REQ-281).
+async fn empreintes_fichiers(State(etat): State<Partage>, corps: String) -> Response {
+    let r = sur_disque(&etat, move |p| {
+        fichiers::empreintes(p, &lignes_de_chemins(&corps))
+    })
+    .await;
+    reponse_versions(r)
+}
+
+fn lignes_de_chemins(corps: &str) -> Vec<&str> {
+    corps.lines().filter(|l| !l.is_empty()).collect()
+}
+
+fn reponse_versions(r: Result<Vec<(String, Option<String>)>, fichiers::Erreur>) -> Response {
     match r {
         Ok(l) => {
             let l: Vec<String> = l
@@ -3335,6 +3351,7 @@ pub async fn servir(
             post(presse_papiers_windows).get(presse_papiers_windows_lire),
         )
         .route("/api/fichiers/versions", post(versions_fichiers))
+        .route("/api/fichiers/empreintes", post(empreintes_fichiers))
         .route("/api/recherche", get(chercher))
         .route("/api/chemins", get(chemins))
         .route("/api/agent/reglages", get(agent_reglages))

@@ -3,7 +3,7 @@ import { StateEffect, StateField } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
 import { rendreMarkdown } from "./apercu.js";
-import { separerNom } from "../images-md.js";
+import { chargerImage, separerNom } from "../images-md.js";
 import { estMac, lienDeDocument } from "../references.js";
 import { bouton } from "./bouton.js";
 import { correspond } from "../raccourcis.js";
@@ -1117,19 +1117,18 @@ export function hybride({ surLien, surSurvol, images, chargees = new Map() } = {
       charger(src) {
         if (this.enChargement.has(src) || this.echecs.has(src)) return;
         this.enChargement.add(src);
-        const neuve = new Image();
-        neuve.className = "ya-image-md";
-        neuve.draggable = false;
-        neuve.onload = () => {
-          this.enChargement.delete(src);
-          chargees.set(src, neuve);
-          this.relire();
-        };
-        neuve.onerror = () => {
-          this.enChargement.delete(src);
-          this.echecs.add(src);
-        };
-        neuve.src = src;
+        chargerImage(
+          src,
+          (neuve) => {
+            this.enChargement.delete(src);
+            chargees.set(src, neuve);
+            this.relire();
+          },
+          () => {
+            this.enChargement.delete(src);
+            this.echecs.add(src);
+          },
+        );
       }
       relire() {
         if (!this.detruit) this.vue.dispatch({ effects: majImagesHybride.of(false) });

@@ -159,6 +159,13 @@ impl Serveur {
             chemins.join("\n").as_bytes(),
         )
     }
+    fn empreintes(&self, chemins: &[&str]) -> Rep {
+        self.appel(
+            "POST",
+            "/api/fichiers/empreintes",
+            chemins.join("\n").as_bytes(),
+        )
+    }
     fn ecrire_disque(&self, c: &str, contenu: &[u8]) {
         let p = self.projet.join(c);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -294,6 +301,7 @@ fn req006_ac1_sans_session_401() {
         ("POST", "/api/fichiers/creer?chemin=b&type=fichier"),
         ("POST", "/api/fichiers/renommer?de=a.txt&vers=b.txt"),
         ("POST", "/api/fichiers/versions"),
+        ("POST", "/api/fichiers/empreintes"),
     ] {
         let r = requete(s.port, m, c, "", &origine, b"x");
         assert_eq!(r.code, 401, "{m} {c}");
@@ -334,6 +342,7 @@ fn req006_ac3_chemins_hors_projet_refuses() {
         assert_eq!(s.renommer(c, "x.txt").code, 403, "renommer de {c}");
         assert_eq!(s.renommer("a.txt", c).code, 403, "renommer vers {c}");
         assert_eq!(s.versions(&[c]).code, 403, "versions {c}");
+        assert_eq!(s.empreintes(&[c]).code, 403, "empreintes {c}");
     }
     // Un lien vers l'extérieur ne se lit ni ne s'écrit ; supprimer ou renommer n'agit que sur le lien.
     assert_eq!(s.lire("lien.txt").code, 403);
@@ -630,6 +639,26 @@ fn req017_ac1_etat_des_versions() {
     let r = s.versions(&["a.txt"]);
     assert!(!r.corps.contains(&va), "{}", r.corps);
     assert_eq!(s.versions(&[]).corps, "{}");
+}
+
+#[test]
+fn req281_ac4_empreinte_du_contenu_une_date_seule_ne_compte_pas() {
+    let s = lancer("ac281-4");
+    s.ecrire_disque("a.txt", b"abc");
+    let r = s.empreintes(&["a.txt", "absent.txt"]);
+    assert_eq!(r.code, 200, "{}", r.corps);
+    assert!(r.corps.contains("\"absent.txt\":null"), "{}", r.corps);
+    assert!(!r.corps.contains("\"a.txt\":null"), "{}", r.corps);
+    let avant = s.versions(&["a.txt"]).corps;
+    // Même contenu, autre date : la version change, l'empreinte non.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    s.ecrire_disque("a.txt", b"abc");
+    assert_ne!(s.versions(&["a.txt"]).corps, avant);
+    assert_eq!(s.empreintes(&["a.txt", "absent.txt"]).corps, r.corps);
+    // Même taille, autre contenu : l'empreinte change.
+    s.ecrire_disque("a.txt", b"abd");
+    assert_ne!(s.empreintes(&["a.txt", "absent.txt"]).corps, r.corps);
+    assert_eq!(s.empreintes(&[]).corps, "{}");
 }
 
 #[test]

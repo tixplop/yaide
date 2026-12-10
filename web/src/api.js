@@ -366,9 +366,9 @@ export async function prochainesFoisCron(expression) {
   return { indisponible: true };
 }
 
-/** Version de chaque chemin (`null` si le fichier n'existe plus), ou null si le serveur ne répond pas. */
-export async function versionsFichiers(chemins) {
-  const r = await appeler("/api/fichiers/versions", { method: "POST", body: chemins.join("\n"), signal: AbortSignal.timeout(2000) });
+/** `{ chemin: texte | null }` d'une route qui répond pour une liste de chemins, ou null si le serveur ne répond pas. */
+async function parChemins(route, chemins) {
+  const r = await appeler(route, { method: "POST", body: chemins.join("\n"), signal: AbortSignal.timeout(2000) });
   if (!r || !r.ok) return null;
   try {
     return await r.json();
@@ -376,6 +376,12 @@ export async function versionsFichiers(chemins) {
     return null;
   }
 }
+
+/** Version de chaque chemin (`null` si le fichier n'existe plus), ou null si le serveur ne répond pas. */
+export const versionsFichiers = (chemins) => parChemins("/api/fichiers/versions", chemins);
+
+/** Empreinte du contenu de chaque chemin (`null` si le fichier n'existe plus) : une date seule ne la change pas (REQ-281). Null si le serveur ne répond pas. */
+export const empreintesFichiers = (chemins) => parChemins("/api/fichiers/empreintes", chemins);
 
 /** GET d'une route git : le JSON, `{ cause, message }` ou `{ coupure: true }`. */
 async function lireGit(chemin) {

@@ -620,6 +620,7 @@ export function zoneCode({ contenu = "", langage, mode = "edition", apercu = fal
     racine.classList.toggle("zone-code-avec-apercu", actif);
   };
   racine.rechargerApercu = () => ap?.recharger?.();
+  racine.imagesChargees = imagesChargees;
   racine.majImages = () => {
     ap?.majImages?.();
     if (hybrideActif) vue.dispatch({ effects: majImagesHybride.of(true) });

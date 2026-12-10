@@ -1,8 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import zlib from "node:zlib";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, ouvrirPourEcrire, ecrireClasseurLarge } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, ouvrirPourEcrire, ecrireClasseurLarge, logo } from "./aides.js";
 
 // P-140 (whiteboard dans l'aperçu d'un markdown) puis P-141 (réduction à la largeur, export en PDF) : REQ-179.
 const ligne = (page, nom) => page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne(nom) });
@@ -25,23 +24,6 @@ const PLAN = jdiag(
 );
 const DEUX = (x2, y2) => jdiag([boite("b1", 0, 0, "A", { width: 100, height: 60 }), boite("b2", x2, y2, "B", { width: 100, height: 60 })]);
 
-const morceau = (type, donnees) => {
-  const t = Buffer.concat([Buffer.from(type), donnees]);
-  const tete = Buffer.alloc(4);
-  tete.writeUInt32BE(donnees.length);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(zlib.crc32(t));
-  return Buffer.concat([tete, t, crc]);
-};
-function logo(n) {
-  const brut = Buffer.alloc((n + 1) * n, 0x60);
-  for (let y = 0; y < n; y++) brut[y * (n + 1)] = 0;
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(n, 0);
-  ihdr.writeUInt32BE(n, 4);
-  ihdr[8] = 8;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), morceau("IHDR", ihdr), morceau("IDAT", zlib.deflateSync(brut)), morceau("IEND", Buffer.alloc(0))]);
-}
 const texteDuPdf = (pdf) => [...pdf.matchAll(/<([0-9a-f]+)>/g)].map((m) => Buffer.from(m[1], "hex").toString("latin1")).join("");
 
 // Le SVG `data:` d'une image de l'aperçu, en texte.

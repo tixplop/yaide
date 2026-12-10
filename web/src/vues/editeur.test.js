@@ -4222,3 +4222,65 @@ test("REQ222_AC4_carte_sans_numero_s_ouvre_sans_point_T_5_sur_Relire_deplacee_et
   expect(Object.fromEntries(doc.cards.map((c) => [c.id, c.number]))).toEqual({ card1: 6, card2: 5 });
   expect(identsKb().sort()).toEqual(["T-5|Relire", "T-6|Écrire la doc"]);
 });
+
+// ---- Fichiers cités par un document markdown (REQ-281) ----
+
+test("REQ281_AC1_AC4_dessin_cite_relu_si_son_contenu_change_pas_apres_un_touch_ancien_dessin_garde_jusqu_au_nouveau", async () => {
+  const creees = [];
+  vi.stubGlobal("Image", class {
+    constructor() {
+      const img = document.createElement("img");
+      creees.push(img);
+      return img;
+    }
+  });
+  const plan = (texte) => JSON.stringify({ version: 1, boxes: [{ id: "a", x: 0, y: 0, width: 100, height: 60, shape: "rectangle", color: "default", text: texte }], links: [], arrows: [] });
+  const etat = { texte: "Début", empreinte: "e1", lectures: 0, empreintes: 0 };
+  vi.stubGlobal("fetch", vi.fn(async (url) => {
+    const u = String(url);
+    if (u === "/api/apercu") return { ok: true, status: 200, json: async () => ({ jeton: "jt" }) };
+    if (u === "/api/chemins") return { ok: true, status: 200, json: async () => ({ chemins: ["docs/guide.md", "docs/plan.jdiag"] }) };
+    if (u === "/api/fichiers/versions") return { ok: true, status: 200, json: async () => ({ "docs/guide.md": "1" }) };
+    if (u === "/api/fichiers/empreintes") {
+      etat.empreintes++;
+      return { ok: true, status: 200, json: async () => ({ "docs/plan.jdiag": etat.empreinte }) };
+    }
+    if (u === "/apercu/jt/docs/plan.jdiag") {
+      etat.lectures++;
+      return { ok: true, status: 200, text: async () => plan(etat.texte) };
+    }
+    return { ok: false, status: 404, headers: new Headers() };
+  }));
+  const e = vueEditeur({ dire: vi.fn(), chemin: PROJET });
+  editeurs.push(e);
+  document.body.append(e.fil, e.barre, e.code);
+  await e.restaurer();
+  e.ouvrir({ chemin: "docs/guide.md", contenu: "![[plan.jdiag]]\n", version: "1" });
+  const z = e.code.querySelector(".zone-code");
+  z.definirApercu(true);
+  await vi.waitFor(() => expect(creees.length).toBe(1));
+  creees[0].dispatchEvent(new Event("load"));
+  const img = () => z.querySelector(".zone-code-apercu img.ya-image-md");
+  const premiere = img();
+  premiere.dataset.marque = "meme";
+  const src = premiere.getAttribute("src");
+  // Premier passage : l'empreinte est notée, rien n'est relu ; passages sans changement ou après un `touch` (l'empreinte ne bouge pas) : rien non plus.
+  for (let i = 0; i < 3; i++) await e.relireDisque();
+  expect(etat.empreintes).toBe(3);
+  expect(etat.lectures).toBe(1);
+  expect(creees.length).toBe(1);
+  expect(img()).toBe(premiere);
+  expect(img().getAttribute("src")).toBe(src);
+  // Contenu changé : relu, l'ancien dessin reste affiché jusqu'au chargement du nouveau, puis le remplace d'un coup.
+  etat.texte = "Nouvelle";
+  etat.empreinte = "e2";
+  await e.relireDisque();
+  await vi.waitFor(() => expect(creees.length).toBe(2));
+  expect(etat.lectures).toBe(2);
+  expect(img().getAttribute("src")).toBe(src);
+  expect(z.querySelector(".zone-code-apercu").textContent).not.toContain("![[plan.jdiag]]");
+  creees[1].dispatchEvent(new Event("load"));
+  await vi.waitFor(() => expect(img().getAttribute("src")).not.toBe(src));
+  expect(decodeURIComponent(img().getAttribute("src"))).toContain("Nouvelle");
+  expect(z.querySelector(".zone-code-apercu").textContent).not.toContain("![[plan.jdiag]]");
+});

@@ -1,8 +1,12 @@
 use crate::depot;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 
 static COMPTEUR: AtomicU64 = AtomicU64::new(0);
@@ -525,6 +529,40 @@ pub fn versions(racine: &Path, chemins: &[&str]) -> Result<Vec<(String, Option<S
             let (r, rel) = aiguiller(racine, c, &mut cache)?;
             let p = resoudre(&r, &rel)?;
             Ok((c.to_string(), fs::metadata(p).ok().map(|m| version_de(&m))))
+        })
+        .collect()
+}
+
+/// Empreinte du contenu de chaque chemin ; `None` pour un fichier absent (REQ-281). Le fichier n'est relu
+/// que si sa date ou sa taille a changé depuis la dernière empreinte : un `touch` ne change pas l'empreinte.
+pub fn empreintes(
+    racine: &Path,
+    chemins: &[&str],
+) -> Result<Vec<(String, Option<String>)>, Erreur> {
+    static CONNUES: OnceLock<Mutex<HashMap<PathBuf, (String, String)>>> = OnceLock::new();
+    let connues = CONNUES.get_or_init(Default::default);
+    let mut cache = None;
+    chemins
+        .iter()
+        .map(|c| {
+            let (r, rel) = aiguiller(racine, c, &mut cache)?;
+            let p = resoudre(&r, &rel)?;
+            let Ok(m) = fs::metadata(&p) else {
+                return Ok((c.to_string(), None));
+            };
+            let version = version_de(&m);
+            let mut table = connues.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((_, e)) = table.get(&p).filter(|(v, _)| *v == version) {
+                return Ok((c.to_string(), Some(e.clone())));
+            }
+            let Ok(octets) = fs::read(&p) else {
+                return Ok((c.to_string(), None));
+            };
+            let mut h = DefaultHasher::new();
+            octets.hash(&mut h);
+            let empreinte = format!("{:016x}-{}", h.finish(), octets.len());
+            table.insert(p, (version, empreinte.clone()));
+            Ok((c.to_string(), Some(empreinte)))
         })
         .collect()
 }
