@@ -422,3 +422,52 @@ test("REQ278_AC3_shell_garde_les_codes_d_avant", () => {
   retour(t, { ctrlKey: true });
   expect(flux.envoyes).toEqual(["\r", "\x08"]);
 });
+
+// ---- Image collée dans une session Claude (REQ-285)
+function coller(t, { texte = "", types = [] } = {}) {
+  const e = new Event("paste", { bubbles: true, cancelable: true });
+  e.clipboardData = {
+    getData: (m) => (m === "text/plain" ? texte : ""),
+    items: types.map((type) => ({ type, kind: "file" })),
+  };
+  t.querySelector("textarea").dispatchEvent(e);
+  return e;
+}
+
+test("REQ285_AC1_image_seule_envoie_ctrl_v_une_fois_dans_claude", () => {
+  const { flux, t } = monter({ codesClaude: true });
+  const e = coller(t, { types: ["image/png"] });
+  expect(flux.envoyes).toEqual(["\x16"]);
+  expect(e.defaultPrevented).toBe(true);
+});
+
+test("REQ285_AC2_texte_colle_reste_celui_de_xterm_avec_ou_sans_image", () => {
+  const { flux, t } = monter({ codesClaude: true });
+  coller(t, { texte: "echo collé" });
+  expect(flux.envoyes).toEqual(["echo collé"]);
+  coller(t, { texte: "echo collé", types: ["text/plain", "image/png"] });
+  expect(flux.envoyes).toEqual(["echo collé", "echo collé"]);
+});
+
+test("REQ285_AC3_shell_ordinaire_image_seule_n_envoie_pas_ctrl_v", () => {
+  const { flux, t } = monter();
+  coller(t, { types: ["image/png"] });
+  expect(flux.envoyes).not.toContain("\x16");
+});
+
+test("REQ285_AC4_session_arretee_image_seule_n_envoie_rien", () => {
+  const { flux, t } = monter({ codesClaude: true, arrete: { code: 0 } });
+  coller(t, { types: ["image/png"] });
+  expect(flux.envoyes).toEqual([]);
+});
+
+test("REQ285_AC5_macos_image_seule_n_envoie_pas_ctrl_v", () => {
+  vi.stubGlobal("navigator", { platform: "MacIntel" });
+  try {
+    const { flux, t } = monter({ codesClaude: true });
+    coller(t, { types: ["image/png"] });
+    expect(flux.envoyes).not.toContain("\x16");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

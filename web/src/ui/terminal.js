@@ -117,6 +117,21 @@ export function terminal({ flux, connecte = true, nom, arrete, surTaille, theme,
     }
     return true;
   });
+  // Session Claude (REQ-285) : une image seule collée envoie Ctrl+V, Claude Code lit alors lui-même l'image du presse-papiers.
+  // En capture, avant xterm : sinon il enverrait un collage vide entre crochets.
+  if (codesClaude && !estMac()) {
+    zone.addEventListener(
+      "paste",
+      (e) => {
+        const presse = e.clipboardData;
+        if (!presse || presse.getData("text/plain") || ![...(presse.items ?? [])].some((i) => i.type.startsWith("image/"))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!fini) flux.send("\x16");
+      },
+      true,
+    );
+  }
   flux.binaryType = "arraybuffer";
   term.onData((d) => flux.send(d));
   flux.addEventListener("message", (e) => {
