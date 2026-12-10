@@ -234,14 +234,9 @@ pub(crate) fn relever_planification(
 }
 
 /// Les fichiers d'un dossier du projet, sans les fichiers ignorés par git, `.git/` ni `.yaide/`.
-/// Un fichier dont la taille et la date n'ont pas bougé garde son empreinte.
-pub(crate) fn parcourir(
-    projet: &Path,
-    chemin: &str,
-    avant: Option<&HashMap<String, Empreinte>>,
-) -> HashMap<String, Empreinte> {
+pub(crate) fn marcher(projet: &Path, chemin: &str) -> impl Iterator<Item = ignore::DirEntry> {
     let git = crate::depot::est_un_depot(projet);
-    let marche = ignore::WalkBuilder::new(projet.join(chemin))
+    ignore::WalkBuilder::new(projet.join(chemin))
         .hidden(false)
         .ignore(false)
         .git_ignore(git)
@@ -249,12 +244,20 @@ pub(crate) fn parcourir(
         .git_global(git)
         .parents(git)
         .filter_entry(|e| e.file_name() != ".git" && e.file_name() != ".yaide")
-        .build();
+        .build()
+        .flatten()
+        .filter(|e| e.file_type().is_some_and(|t| t.is_file()))
+}
+
+/// Les fichiers d'un dossier du projet (voir `marcher`) avec leur empreinte.
+/// Un fichier dont la taille et la date n'ont pas bougé garde son empreinte.
+pub(crate) fn parcourir(
+    projet: &Path,
+    chemin: &str,
+    avant: Option<&HashMap<String, Empreinte>>,
+) -> HashMap<String, Empreinte> {
     let mut sortie = HashMap::new();
-    for e in marche.flatten() {
-        if !e.file_type().is_some_and(|t| t.is_file()) {
-            continue;
-        }
+    for e in marcher(projet, chemin) {
         let rel = e
             .path()
             .strip_prefix(projet)

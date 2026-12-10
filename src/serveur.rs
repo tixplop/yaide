@@ -3198,6 +3198,7 @@ pub async fn servir(
     });
     let surveillance = etat.clone();
     let surveillance = tokio::spawn(async move {
+        let mut graphiques = graphique::suivi::Suivi::default();
         loop {
             crate::agent::declencheurs::passer(
                 &surveillance.projet_dir,
@@ -3205,6 +3206,7 @@ pub async fn servir(
                 &surveillance.agent,
                 &surveillance.shells,
             );
+            graphiques.passer(&surveillance.projet_dir);
             crate::workflows::execution::passer(
                 &surveillance.executions,
                 &surveillance.projet_dir,

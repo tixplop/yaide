@@ -8,6 +8,7 @@ pub mod metadonnees;
 pub mod plages;
 pub mod png;
 mod secteurs;
+pub mod suivi;
 pub mod svg;
 
 use crate::fichiers;
@@ -518,19 +519,26 @@ pub fn resoudre(projet: &Path, p: &Parametres) -> Result<Donnees, Erreur> {
 /// Fichiers cités par une plage qui n'existent plus (REQ-274) : une feuille ou une plage
 /// invalide dans un fichier présent n'en fait pas partie.
 pub fn sources_absentes(projet: &Path, p: &Parametres) -> Vec<String> {
+    let mut fichiers = fichiers_cites(p);
+    fichiers.retain(|f| plages::disparu(projet, f));
+    fichiers
+}
+
+/// Fichiers cités par les plages des séries et des catégories, chacun une fois.
+pub fn fichiers_cites(p: &Parametres) -> Vec<String> {
     let categories = match &p.categories {
         Some(Categories::Source(s)) => Some(s),
         _ => None,
     };
-    let mut absents: Vec<String> = Vec::new();
+    let mut cites: Vec<String> = Vec::new();
     for s in p.series.iter().map(|s| &s.source).chain(categories) {
         if let Source::File { file, .. } = s {
-            if !absents.contains(file) && plages::disparu(projet, file) {
-                absents.push(file.clone());
+            if !cites.contains(file) {
+                cites.push(file.clone());
             }
         }
     }
-    absents
+    cites
 }
 
 /// Échec d'une écriture, d'une lecture ou d'un rafraîchissement.
@@ -616,9 +624,7 @@ pub fn ecrire(
 /// reste) et rend `SourcesPerdues`.
 pub fn lire(projet: &Path, chemin: &str) -> Result<Parametres, Echec> {
     let (octets, _) = fichiers::lire_octets(projet, chemin).map_err(Echec::Fichier)?;
-    let p: Parametres = metadonnees::lire(&octets)
-        .and_then(|j| serde_json::from_str(&j).ok())
-        .ok_or(Echec::NonGraphique)?;
+    let p = parametres_de(&octets).ok_or(Echec::NonGraphique)?;
     if !sources_absentes(projet, &p).is_empty() {
         if let Some(sans) = metadonnees::retirer(&octets) {
             fichiers::ecrire(projet, chemin, None, &sans).map_err(Echec::Fichier)?;
@@ -627,6 +633,25 @@ pub fn lire(projet: &Path, chemin: &str) -> Result<Parametres, Echec> {
         return Err(Echec::SourcesPerdues(nom.into()));
     }
     Ok(p)
+}
+
+/// Réglages de Yaide gardés dans les octets d'une image, s'il y en a.
+pub fn parametres_de(octets: &[u8]) -> Option<Parametres> {
+    metadonnees::lire(octets).and_then(|j| serde_json::from_str(&j).ok())
+}
+
+/// Redessine l'image d'après ses réglages et les sources du moment, sans rien retirer : une
+/// source absente ou invalide laisse l'image et ses réglages tels quels (REQ-280). N'écrit que
+/// si le dessin diffère ; rend `true` si l'image a été écrite.
+pub fn redessiner(projet: &Path, chemin: &str) -> Result<bool, Echec> {
+    let (octets, _) = fichiers::lire_octets(projet, chemin).map_err(Echec::Fichier)?;
+    let p = parametres_de(&octets).ok_or(Echec::NonGraphique)?;
+    let (chemin, neuf) = dessin(projet, chemin, &p)?;
+    if neuf == octets {
+        return Ok(false);
+    }
+    fichiers::ecrire(projet, &chemin, None, &neuf).map_err(Echec::Fichier)?;
+    Ok(true)
 }
 
 /// Redessine l'image d'après ses réglages et les sources du moment ; rend les réglages.

@@ -2962,3 +2962,50 @@ fn REQ258_AC1_AC8_route_des_skills_des_agents() {
     );
     assert_eq!(r.code, 401);
 }
+
+#[test]
+fn REQ280_AC1_classeur_change_par_spreadsheet_write_redessine_le_graphique() {
+    let (adresse, _) = faux_provider(vec![
+        rep_outil(
+            "s1",
+            "spreadsheet_write",
+            json!({"path": "calc.xlsx", "changes": [{"sheet": "Stats", "cell": "B2", "input": "30"}]}),
+        ),
+        rep_texte("fait"),
+    ]);
+    let racine = preparer("ac280-1");
+    let s = demarrer_avec_env(&racine, "projet", &[("YAIDE_INTERVALLE_BASE_MS", "100")]);
+    let p = configurer(&s, "openai", &adresse);
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/classeurs/calc.xlsx"),
+        s.projet.join("calc.xlsx"),
+    )
+    .unwrap();
+    let params = json!({"type": "bar", "series": [
+        {"file": "calc.xlsx", "sheet": "Stats", "range": "B2:B4"}]});
+    let ecrire = |chemin: &str| {
+        let c = json!({"chemin": chemin, "parametres": params, "remplacer": true});
+        let r = s.appel("POST", "/api/graphique", &c);
+        assert_eq!(r.code, 200, "{}", r.corps);
+    };
+    ecrire("g/stats.svg");
+    let avant = std::fs::read(s.projet.join("g/stats.svg")).unwrap();
+    let lire = || s.appel("GET", "/api/graphique?chemin=g%2Fstats.svg", &Value::Null);
+    let reglages = lire().json();
+    assert_eq!(reglages["parametres"], params);
+
+    // Un seul `spreadsheet_write` de l'agent change B2.
+    attendre_fin(&s, &message(&s, &p, "change B2"));
+    ecrire("t/stats.svg");
+    let attendu = std::fs::read(s.projet.join("t/stats.svg")).unwrap();
+    assert_ne!(attendu, avant);
+    let fin = std::time::Instant::now() + Duration::from_secs(5);
+    while std::fs::read(s.projet.join("g/stats.svg")).unwrap() != attendu {
+        assert!(
+            std::time::Instant::now() < fin,
+            "g/stats.svg n'a pas été redessiné en moins de 5 s"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(lire().json(), reglages);
+}

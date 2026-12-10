@@ -16,6 +16,7 @@ pub(crate) struct Serveur {
     port: u16,
     cookie: String,
     pub(crate) projet: PathBuf,
+    env: Vec<(&'static str, &'static str)>,
 }
 
 impl Drop for Serveur {
@@ -121,6 +122,11 @@ impl Serveur {
 }
 
 pub(crate) fn lancer(nom: &str) -> Serveur {
+    lancer_avec(nom, &[])
+}
+
+/// Comme `lancer`, avec des variables d'environnement de plus pour le serveur.
+pub(crate) fn lancer_avec(nom: &str, env: &[(&'static str, &'static str)]) -> Serveur {
     let d = std::env::temp_dir().join(format!("classeur-{nom}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -140,35 +146,66 @@ pub(crate) fn lancer(nom: &str) -> Serveur {
     let projet = d.join("projet");
     std::fs::create_dir_all(&projet).unwrap();
     let port = port_libre();
-    let child = Command::new(EXE)
-        .arg(&projet)
-        .args(["--port", &port.to_string()])
-        .env("XDG_CONFIG_HOME", &cfg)
-        .env("HOME", &d)
-        .env("GIT_CEILING_DIRECTORIES", &d)
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
     let mut s = Serveur {
-        child,
+        child: demarrer(&d, &projet, port, env),
         port,
         cookie: String::new(),
         projet,
+        env: env.to_vec(),
     };
-    for _ in 0..1000 {
-        if requete(port, "GET", "/api/info", "", b"").code == 200 {
-            let r = requete(port, "POST", "/api/connexion", "", b"mdp");
-            let ligne = r
-                .entetes
-                .lines()
-                .find(|l| l.to_lowercase().starts_with("set-cookie:"))
-                .expect("pas de Set-Cookie");
-            s.cookie = ligne[11..].trim().split(';').next().unwrap().to_string();
-            return s;
+    s.connecter();
+    s
+}
+
+fn demarrer(
+    d: &std::path::Path,
+    projet: &std::path::Path,
+    port: u16,
+    env: &[(&str, &str)],
+) -> Child {
+    Command::new(EXE)
+        .arg(projet)
+        .args(["--port", &port.to_string()])
+        .env("XDG_CONFIG_HOME", d.join("cfg"))
+        .env("HOME", d)
+        .env("GIT_CEILING_DIRECTORIES", d)
+        .envs(env.iter().copied())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+impl Serveur {
+    /// Attend le serveur et ouvre une session.
+    fn connecter(&mut self) {
+        for _ in 0..1000 {
+            if requete(self.port, "GET", "/api/info", "", b"").code == 200 {
+                let r = requete(self.port, "POST", "/api/connexion", "", b"mdp");
+                let ligne = r
+                    .entetes
+                    .lines()
+                    .find(|l| l.to_lowercase().starts_with("set-cookie:"))
+                    .expect("pas de Set-Cookie");
+                self.cookie = ligne[11..].trim().split(';').next().unwrap().to_string();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
-        std::thread::sleep(Duration::from_millis(10));
+        panic!("le serveur ne répond pas");
     }
-    panic!("le serveur ne répond pas");
+
+    /// Arrête le serveur.
+    pub(crate) fn arreter(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    /// Relance le serveur sur le même projet, après `arreter`.
+    pub(crate) fn relancer(&mut self) {
+        let d = self.projet.parent().unwrap().to_path_buf();
+        self.child = demarrer(&d, &self.projet, self.port, &self.env);
+        self.connecter();
+    }
 }
 
 /// Relit un `.xlsx` posé sur le disque avec la crate `ironcalc`, valeurs calculées.
