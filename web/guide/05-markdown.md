@@ -10,7 +10,7 @@ Un fichier markdown (`.md`) s'écrit en texte simple, et Yaide le montre mis en 
 
 ## L'aperçu
 
-Cliquez sur « Aperçu » pour voir le document rendu à côté du texte. L'aperçu suit votre frappe. Cliquez de nouveau pour le masquer. Un clic sur un lien de l'aperçu le suit. Un fichier HTML a aussi un « Aperçu » : il montre la page, mise à jour à chaque sauvegarde.
+Cliquez sur « Aperçu » pour voir le document rendu à côté du texte. L'aperçu suit votre frappe. Cliquez de nouveau pour le masquer. Un clic sur un lien de l'aperçu le suit. Un fichier HTML a aussi un « Aperçu » : il montre la page, mise à jour à chaque sauvegarde. Une copie faite dans l'aperçu d'un HTML garde son style au collage.
 
 ## La barre « Mise en forme »
 
@@ -26,13 +26,15 @@ Un tableau s'affiche comme un vrai tableau. Cliquez dans une cellule pour la mod
 
 Écrivez `- [ ] à faire` pour une case vide et `- [x] fait` pour une case cochée. Cliquez sur la case, dans l'aperçu ou en mode hybride, pour la cocher : Yaide change le texte du fichier, et Ctrl+Z annule.
 
+Les listes imbriquées se distinguent par leur retrait et leur puce : « • », « ◦ » puis « ▪ ».
+
 ## Les liens
 
 Dans l'aperçu, cliquez sur un lien pour le suivre. En mode hybride, un clic place le curseur : appuyez sur Ctrl+clic pour suivre le lien.
 
 ## Les images et les whiteboards
 
-Écrivez `![[logo.png]]` pour afficher l'image `logo.png` du projet. Écrivez `![[plan.jdiag]]` pour afficher un whiteboard, `![[calc.xlsx]]` pour afficher les cellules d'un classeur (voir le chapitre « Les fichiers CSV en tableur »). Yaide cherche d'abord à côté du document, puis dans tout le projet. Le PDF exporté contient les images, les whiteboards, les kanbans et les classeurs.
+Écrivez `![[logo.png]]` pour afficher l'image `logo.png` du projet. Écrivez `![[plan.jdiag]]` pour afficher un whiteboard, `![[calc.xlsx]]` pour afficher les cellules d'un classeur (voir le chapitre « Tableurs et graphiques »). Yaide cherche d'abord à côté du document, puis dans tout le projet. Comme les images, les whiteboards et les classeurs, un kanban s'affiche par sa balise : `![[suivi.jkbn]]`. Le document ouvert se redessine quand ces fichiers changent sur le disque, sans perdre votre place ni votre texte. Le PDF exporté contient les images, les whiteboards, les kanbans et les classeurs.
 
 ## Les diagrammes mermaid
 

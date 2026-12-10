@@ -28,6 +28,10 @@ Cliquez sur une icône du rail pour changer de vue. Quand le focus est sur le ra
 
 Yaide garde les replis et les tailles dans votre navigateur : vous les retrouvez au rechargement.
 
+## Les couleurs et le logo
+
+Les icônes des rails et de la barre d'état sont en couleur : cela aide à les reconnaître d'un coup d'œil, sans rien dire de l'état. Un clic sur le logo de la barre de titre ouvre « À propos de Yaide » : la version et une présentation de Yaide. Le logo et l'icône de l'onglet du navigateur prennent la couleur du projet, pour le reconnaître parmi vos onglets. Pour la changer, voir « Couleur de l'onglet » dans le chapitre « Configuration et environnements ».
+
 ## Changer de thème
 
 Cliquez sur « Thème clair » pour passer au thème clair. Cliquez de nouveau dessus pour revenir au thème sombre. Yaide garde votre choix dans votre navigateur.

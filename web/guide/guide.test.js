@@ -54,7 +54,7 @@ const TITRES = [
   "Écrire en markdown",
   "Rechercher et remplacer",
   "L'intelligence de code",
-  "Les fichiers CSV en tableur",
+  "Tableurs et graphiques",
   "Les whiteboards",
   "Les kanbans",
   "Les shells",
@@ -122,4 +122,65 @@ test("REQ257_AC5_la_section_dit_que_les_sessions_ouvertes_dans_yaide_n_ont_ses_o
   expect(premier).toBe(
     "Les sessions Claude et opencode ouvertes dans Yaide n'ont les outils de Yaide que si la case « Brancher Claude et opencode lancés par Yaide » est cochée, dans Configuration, section « Interface ». Le dialogue ci-dessous sert à un Claude Code ou un opencode lancé hors de Yaide.",
   );
+});
+
+const tousLesChapitres = () => fichiers.map((f) => ({ f, texte: lire(f) }));
+
+test("REQ217_AC14_le_chapitre_8_s_appelle_Tableurs_et_graphiques_et_decrit_classeurs_et_graphiques", () => {
+  expect(chapitre("Tableurs et graphiques")).toBe("08-tableur.md");
+  for (const { f, texte } of tousLesChapitres()) expect(texte, f).not.toContain("Les fichiers CSV en tableur");
+  const texte = lire("08-tableur.md");
+  for (const mot of [
+    "Nouveau classeur",
+    "Ctrl+C",
+    "Ctrl+V",
+    "Créer un graphique…",
+    "SVG",
+    "PNG",
+    "Rafraîchir le graphique",
+    "Modifier le graphique…",
+    "`chart_write`",
+    "`chart_read`",
+    "`chart_refresh`",
+  ])
+    expect(texte, mot).toContain(mot);
+  expect(texte).toMatch(/largeur d'une colonne/);
+  expect(texte).toMatch(/hauteur d'une ligne/);
+  expect(texte).toMatch(/double-clic/);
+  expect(texte).toMatch(/valeurs[^.]*CSV[^.]*classeur[^.]*fonction/);
+  expect(texte).toMatch(/refait seul|redessiné seul|se redessine seul/);
+  expect(texte).toMatch(/image simple/);
+  expect(images(texte).map((i) => i.chemin)).toContain("images/graphique-dialogue.png");
+  expect(images(texte).find((i) => i.chemin.endsWith("graphique-dialogue.png")).alt).toContain("Créer un graphique");
+});
+
+test("REQ217_AC15_les_chapitres_1_2_et_19_citent_port_garde_evolutions_a_propos_couleurs_et_couleur_de_l_onglet", () => {
+  const demarrer = lire("01-demarrer.md");
+  expect(demarrer).toMatch(/port[^.]*gardé pour le projet[^.]*sans `--port`/);
+  expect(demarrer).toContain("« Évolutions de Yaide »");
+  expect(demarrer).toMatch(/version installée/);
+  const ecran = lire("02-ecran.md");
+  expect(ecran).toMatch(/logo[^.]*barre de titre[^.]*« À propos de Yaide »/);
+  expect(ecran).toMatch(/icônes des rails et de la barre d'état sont en couleur/);
+  expect(ecran).toContain("« Couleur de l'onglet »");
+  expect(ecran).toMatch(/icône de l'onglet du navigateur/);
+  const configuration = lire("19-configuration.md");
+  expect(configuration.split("La section « Couleurs markdown »")[0]).toContain("« Couleur de l'onglet »");
+});
+
+test("REQ217_AC16_les_chapitres_3_4_et_5_citent_suppression_multiple_nouveau_classeur_jauge_svg_et_balises", () => {
+  const fichiersChapitre = lire("03-fichiers.md");
+  expect(fichiersChapitre).not.toMatch(/Seuls « Copier »/);
+  expect(fichiersChapitre).toMatch(/« Supprimer »[^.]*plusieurs lignes[^.]*une seule confirmation/);
+  expect(fichiersChapitre).toContain("« Nouveau classeur »");
+  expect(fichiersChapitre).toMatch(/jauge[^.]*barre d'état[^.]*explorateur/);
+  const editeur = lire("04-editeur.md");
+  expect(editeur).toMatch(/fichier SVG[^.]*« Mode hybride »[^.]*« Aperçu »/);
+  const markdown = lire("05-markdown.md");
+  expect(markdown).toContain("`![[suivi.jkbn]]`");
+  expect(markdown).toMatch(/images, les whiteboards et les classeurs/);
+  expect(markdown).toMatch(/se redessine[^.]*changent sur le disque/);
+  expect(markdown).toMatch(/retrait et leur puce/);
+  expect(markdown).toMatch(/copie[^.]*aperçu d'un HTML[^.]*style/);
+  expect(markdown).toContain("« Tableurs et graphiques »");
 });

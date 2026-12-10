@@ -10,6 +10,7 @@ Double-cliquez sur un fichier de l'arborescence, ou appuyez sur Ctrl+P et tapez 
 
 - Le code est coloré pour la plupart des langages (Rust, JavaScript, Python, Go, HTML, CSS, JSON, YAML, Markdown, SQL, shell…). Les autres fichiers s'affichent en texte simple.
 - Une image (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO) s'ouvre dans un onglet d'image.
+- Un fichier SVG s'ouvre en texte et a, comme un fichier HTML, « Mode hybride » et « Aperçu » : l'aperçu montre le dessin seul, le mode hybride le texte et le dessin côte à côte.
 - Un fichier binaire, ou de plus de 5 Mo, ne s'ouvre pas : Yaide le dit.
 
 ## Sauvegarder

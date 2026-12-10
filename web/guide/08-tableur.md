@@ -1,6 +1,8 @@
-# Les fichiers CSV en tableur
+# Tableurs et graphiques
 
-Yaide ouvre un fichier `.csv` comme un tableur : une grille de cellules que vous modifiez sur place, sans voir les virgules ni les guillemets du fichier.
+Yaide ouvre un fichier `.csv` comme un tableur, ouvre les classeurs Excel et OpenOffice, et dessine des graphiques en image. Ce chapitre dit comment modifier une grille, créer un classeur, copier des cellules et tracer un graphique.
+
+Un fichier `.csv` s'ouvre comme une grille de cellules que vous modifiez sur place, sans voir les virgules ni les guillemets du fichier.
 
 ## Ouvrir un fichier CSV
 
@@ -47,6 +49,44 @@ La barre « Mise en forme des cellules » règle la police, la taille, le gras, 
 
 Les agents lisent et modifient les classeurs avec deux outils, `spreadsheet_read` et `spreadsheet_write`.
 
+### Créer un classeur
+
+Faites un clic droit sur une ligne de la vue « Fichiers », ou dans sa partie vide, puis « Nouveau… » et « Nouveau classeur ». Tapez le chemin, par exemple `docs/budget` : Yaide ajoute `.ods` s'il manque, crée le fichier avec une feuille vide « Feuil1 » et l'ouvre aussitôt. Un nom déjà pris est refusé.
+
+### Copier et coller des cellules
+
+Choisissez des cellules, puis appuyez sur Ctrl+C. Placez-vous sur une cellule et appuyez sur Ctrl+V : les valeurs, les formules et la mise en forme arrivent à partir de cette cellule. Cela marche d'un classeur à un autre, et avec les autres tableurs (Excel, LibreOffice). Une ligne en tirets marque les cellules copiées.
+
+### Changer la taille des colonnes et des lignes
+
+Glissez la séparation d'un en-tête pour changer la largeur d'une colonne ou la hauteur d'une ligne : un trait montre la future limite, Échap abandonne. Un double-clic sur la séparation ajuste la taille au texte le plus long ou au contenu le plus haut.
+
 ### Un classeur dans un markdown
 
 Écrivez `![[calc.xlsx]]` dans un document markdown : l'aperçu et le mode hybride montrent en lecture seule les cellules de la première feuille à la place de la balise. Après le nom du fichier, `#` ou `:` choisit la partie à montrer : `![[calc.xlsx:Stats]]` la feuille « Stats », `![[calc.xlsx:Stats:A1:C12]]` les cellules de A1 à C12, `![[calc.xlsx:Stats:A3]]` de A3 à la dernière cellule remplie, `![[calc.xlsx#A1:C12]]` la plage de la première feuille. Yaide cherche le fichier comme une image. Le dessin est celui du fichier enregistré : après un changement dans l'onglet du classeur, faites Ctrl+S pour le voir dans le document. Si le fichier, la feuille ou la plage n'existe pas, ou si la plage est vide ou dépasse 10 000 cellules, la balise reste du texte. Le PDF et le HTML exportés contiennent aussi le dessin.
+
+## Les graphiques
+
+Un graphique est une image `.svg` ou `.png` que Yaide dessine lui-même, sans autre programme. Il en existe neuf types : « Courbes », « Points », « Aires », « Barres », « Barres horizontales », « Barres empilées », « Histogramme », « Secteurs » et « Anneau ».
+
+### Créer un graphique
+
+Dans la grille d'un fichier CSV ou d'un classeur, choisissez des cellules, faites un clic droit sur l'une d'elles, puis cliquez sur « Créer un graphique… ». Le dialogue « Créer un graphique » s'ouvre, déjà rempli d'après votre choix.
+
+![Le dialogue « Créer un graphique » : le type, le titre, les catégories, une série, le format et le fichier à créer.](images/graphique-dialogue.png)
+
+Réglez le type, le titre et les catégories, puis les séries. Chaque série a un nom et une source : une plage d'un fichier du projet (`ventes.ods:Feuil1:B2:B13`), des valeurs séparées par `;` (`10; 20; 15`) ou une fonction de x (`sin(x)`, avec ses bornes « De » et « À »). Les valeurs d'une série viennent donc de valeurs écrites à la main, d'un CSV, d'un classeur ou d'une fonction. « Ajouter une série » en ajoute une, jusqu'à 20. « Afficher la légende » la montre ou la cache.
+
+Choisissez le « Format » : « SVG » ou « PNG ». Le champ « Fichier » prend le chemin de l'image ; un fichier qui existe déjà est refusé. Cliquez sur « Créer » : l'image s'ouvre dans un onglet.
+
+### Rafraîchir et modifier un graphique
+
+Yaide garde les réglages dans l'image. Faites un clic droit sur elle dans la vue « Fichiers » : « Rafraîchir le graphique » la redessine d'après ses sources, « Modifier le graphique… » rouvre le dialogue avec ses réglages, et « Enregistrer » la réécrit. Un autre nom dans « Fichier » crée une nouvelle image et laisse l'ancienne telle quelle.
+
+Vous n'avez pas besoin de rafraîchir : quand un fichier cité par une plage change, quel que soit celui qui le change, le dessin est refait seul, en quelques secondes, sans message. Pour un classeur ou un CSV ouvert avec des modifications non enregistrées, le graphique suit le fichier enregistré : faites Ctrl+S.
+
+Si les fichiers cités n'existent plus, Yaide retire les réglages et le dit : l'image reste, mais c'est une image simple, sans les deux commandes du menu.
+
+### Les graphiques des agents
+
+Les agents dessinent et suivent les graphiques avec trois outils : `chart_write` écrit l'image, `chart_read` lit ses réglages et `chart_refresh` la redessine.

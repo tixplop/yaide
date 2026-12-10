@@ -20,13 +20,13 @@ Les boutons à droite du nom du projet agissent sur la ligne choisie :
 
 ## Le menu d'une ligne
 
-Faites un clic droit sur une ligne pour ouvrir son menu : « Nouveau… » (fichier, dossier, whiteboard ou kanban), « Copier », « Coller », « Renommer », « Supprimer », « Indexer » et « Commit ». « Indexer » ajoute le fichier à l'index git. « Commit » vous mène au panneau « Git ». Un clic droit dans la partie vide de l'arbre agit sur le projet entier.
+Faites un clic droit sur une ligne pour ouvrir son menu : « Nouveau… » (fichier, dossier, whiteboard, kanban ou « Nouveau classeur »), « Copier », « Coller », « Renommer », « Supprimer », « Indexer » et « Commit ». « Indexer » ajoute le fichier à l'index git. « Commit » vous mène au panneau « Git ». Un clic droit dans la partie vide de l'arbre agit sur le projet entier.
 
 ![Le menu d'une ligne de l'arborescence, avec « Nouveau… », « Copier », « Coller », « Renommer » et « Supprimer ».](images/menu-arbre.png)
 
 ## Choisir plusieurs lignes
 
-Ctrl+clic ajoute une ligne à la sélection. Maj+clic choisit toutes les lignes entre deux clics. Les fichiers et les dossiers se choisissent de la même façon. Seuls « Copier », le glisser-déposer, l'ajout et la mise à jour dans la base de connaissance, et « Soumettre à un agent… » agissent sur plusieurs lignes.
+Ctrl+clic ajoute une ligne à la sélection. Maj+clic choisit toutes les lignes entre deux clics. Les fichiers et les dossiers se choisissent de la même façon. « Supprimer » agit aussi sur plusieurs lignes choisies, après une seule confirmation qui les liste. « Copier », le glisser-déposer, l'ajout et la mise à jour dans la base de connaissance, et « Soumettre à un agent… » agissent aussi sur plusieurs lignes.
 
 ## Déplacer par glisser-déposer
 
@@ -40,6 +40,8 @@ Cela marche aussi avec l'explorateur de votre bureau :
 
 - Copiez des fichiers dans l'explorateur, puis appuyez sur Ctrl+V sur une ligne de l'arborescence. Les fichiers et les dossiers arrivent dans le projet.
 - Dans Yaide, copiez des lignes, puis collez-les dans l'explorateur de Windows.
+
+Une jauge de la barre d'état montre l'avancée d'un collage venu de l'explorateur ; elle disparaît à la fin.
 
 Sur macOS, remplacez Ctrl par Cmd.
 

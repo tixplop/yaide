@@ -28,7 +28,7 @@ Le port par défaut est 8443. Pour en choisir un autre, ajoutez `--port` :
 yaide mon-projet --port 9000
 ```
 
-Si le port est pris, Yaide essaie les 10 suivants et affiche celui qu'il a gardé. Vous pouvez lancer plusieurs instances, chacune sur son dossier et son port.
+Si le port est pris, Yaide essaie les 10 suivants et affiche celui qu'il a gardé. Le port choisi ou trouvé est gardé pour le projet : au lancement suivant, sans `--port`, Yaide le reprend. Vous pouvez lancer plusieurs instances, chacune sur son dossier et son port.
 
 Ouvrez ensuite `https://localhost:8443` dans votre navigateur. Depuis une autre machine, écrivez `https://<adresse de la machine>:8443`. N'ouvrez pas `https://0.0.0.0:8443`.
 
@@ -58,6 +58,8 @@ Aucun des deux ne pose de question. Ensuite, un message confirme que vous êtes 
 La barre d'état, en bas, dit à droite si le serveur répond (« Connecté » ou « Déconnecté ») et quelle version tourne.
 
 ![La barre d'état : le nom de la branche, « Connecté » et la version de Yaide.](images/barre-etat.png)
+
+Un clic sur la version ouvre le dialogue « Évolutions de Yaide » : une phrase par évolution, version par version, avec la version installée en tête.
 
 Quand une version plus récente existe, la barre d'état l'annonce avec un bouton « Mettre à jour ». Il installe la dernière version, sans redémarrer Yaide. Relancez Yaide ensuite pour l'utiliser.
 

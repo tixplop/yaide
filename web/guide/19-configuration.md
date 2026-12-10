@@ -12,10 +12,11 @@ Tapez Ctrl+P, puis `>`. Cinq commandes sont proposées : « Providers LLM », «
 
 ![Le dialogue « Configuration » sur la section « Interface » : les replis des panneaux et les cases des fonctions.](images/config-interface.png)
 
-La section « Interface » écrit `.yaide/interface.json`. Elle règle deux choses :
+La section « Interface » écrit `.yaide/interface.json`. Elle règle trois choses :
 
 - L'état des panneaux à l'ouverture : « Panneau de gauche », « Colonne de l'agent » et « Zone des shells » se mettent sur « Replié », « Déplié » ou « Comme la dernière fois ».
 - Les fonctions activées : « Recherche », « Git », « Shells », « Agents » et « Claude ». Décochez une fonction pour retirer son bouton et ses commandes.
+- « Couleur de l'onglet » : le fond du logo et de l'icône de l'onglet du navigateur. Laissez le champ vide pour la couleur calculée d'après le projet, ou tapez un code `#RRGGBB`.
 
 Cliquez sur « Enregistrer » : l'interface change au prochain rechargement de la page. Une fonction désactivée garde ses données ; recochez-la pour la retrouver. Le dialogue reste ouvert par Ctrl+P même avec toutes les fonctions désactivées.
 
