@@ -356,6 +356,38 @@ fn req068_ac1_detection_selon_le_path() {
 }
 
 #[test]
+fn req284_ac4_claude_hors_du_path_dans_home_local_bin_ou_claude_local() {
+    for sous in [".local/bin", ".claude/local"] {
+        let nom = format!("sec{}", sous.len());
+        let (bin, temoin) = faux_claude(&nom);
+        let s = lancer(&nom, "/usr/bin:/bin");
+        let (code, corps) = http(s.port, "GET", "/api/claude", &s.cookie, "");
+        assert_eq!(
+            (code, corps.as_str()),
+            (200, "{\"disponible\":false}"),
+            "{sous}"
+        );
+        let cible = s.projet.parent().unwrap().join(sous);
+        std::fs::create_dir_all(&cible).unwrap();
+        std::fs::rename(
+            PathBuf::from(bin.split(':').next().unwrap()).join("claude"),
+            cible.join("claude"),
+        )
+        .unwrap();
+        let (code, corps) = http(s.port, "GET", "/api/claude", &s.cookie, "");
+        assert_eq!(
+            (code, corps.as_str()),
+            (200, "{\"disponible\":true}"),
+            "{sous}"
+        );
+        let _id = ouvrir(&s);
+        let t = lire_temoin(&temoin);
+        assert!(est_uuid_v4(&uuid_de(&t)), "{sous} {t}");
+        assert!(t.contains(&format!("pwd={}\n", s.projet.display())), "{t}");
+    }
+}
+
+#[test]
 fn req068_ac3_commande_arguments_et_dossier_du_projet() {
     let (path, temoin) = faux_claude("args");
     let s = lancer("args", &path);

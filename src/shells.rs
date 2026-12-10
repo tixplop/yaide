@@ -405,9 +405,25 @@ pub fn dans_le_path(nom: &str) -> Option<std::path::PathBuf> {
     executable_dans(std::env::split_paths(&std::env::var_os("PATH")?), nom)
 }
 
-/// Premier fichier exécutable `claude` dans les dossiers du `PATH`.
+/// Premier fichier exécutable `nom` : le `PATH` d'abord, puis les dossiers `secours` dans l'ordre (DEC-173).
+pub fn trouver(nom: &str, secours: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    dans_le_path(nom).or_else(|| executable_dans(secours.iter().cloned(), nom))
+}
+
+/// Sous-dossiers de `$HOME` donnés, dans l'ordre (dossiers de secours des programmes de l'utilisateur).
+pub fn dans_home(sous_dossiers: &[&str]) -> Vec<std::path::PathBuf> {
+    let Some(home) = std::env::var_os("HOME") else {
+        return Vec::new();
+    };
+    sous_dossiers
+        .iter()
+        .map(|d| std::path::Path::new(&home).join(d))
+        .collect()
+}
+
+/// `claude` : le `PATH`, puis `~/.local/bin` et `~/.claude/local` (REQ-284).
 pub fn trouver_claude() -> Option<std::path::PathBuf> {
-    dans_le_path("claude")
+    trouver("claude", &dans_home(&[".local/bin", ".claude/local"]))
 }
 
 impl Shell {
@@ -540,7 +556,7 @@ impl Registre {
         variables: &[(String, String)],
         reprise: Option<&str>,
     ) -> Result<(u32, String), String> {
-        let chemin = trouver_claude().ok_or("la commande claude est introuvable dans le PATH")?;
+        let chemin = trouver_claude().ok_or("la commande claude est introuvable")?;
         let programme = chemin.to_string_lossy().into_owned();
         let _verrou = self.reprises.lock().unwrap();
         let (uuid, option) = match reprise {
@@ -779,6 +795,35 @@ impl Registre {
 mod tests {
     use super::*;
     use tokio::time::Instant;
+
+    fn faux_executable(dossier: &std::path::Path, nom: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dossier).unwrap();
+        let f = dossier.join(nom);
+        std::fs::write(&f, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn req284_ac3_trouver_cherche_le_path_puis_les_dossiers_de_secours_dans_l_ordre() {
+        let racine = std::path::PathBuf::from(std::env::var("TMPDIR").unwrap_or("/tmp".into()))
+            .join(format!("trouver-{}", std::process::id()));
+        let (a, b) = (racine.join("usr-bin"), racine.join("bin"));
+        let nom = "yaide-programme-inconnu";
+        let secours = [a.clone(), b.clone()];
+        assert_eq!(trouver(nom, &secours), None);
+        faux_executable(&b, nom);
+        assert_eq!(trouver(nom, &secours), Some(b.join(nom)));
+        faux_executable(&a, nom);
+        assert_eq!(trouver(nom, &secours), Some(a.join(nom)));
+        // Un fichier non exécutable n'est pas retenu.
+        let c = racine.join("sans-droit");
+        std::fs::create_dir_all(&c).unwrap();
+        std::fs::write(c.join(nom), "").unwrap();
+        assert_eq!(trouver(nom, &[c]), None);
+        // Le `PATH` passe avant les dossiers de secours (`sh` est dans le `PATH` de test).
+        assert_eq!(trouver("sh", &[a]), dans_le_path("sh"));
+    }
 
     #[test]
     fn delai_sigkill_3_s_par_defaut_ou_si_illisible_ou_nul_sinon_la_valeur() {

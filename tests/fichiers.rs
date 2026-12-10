@@ -214,29 +214,67 @@ fn lancer_avec(nom: &str, mode: &str) -> Serveur {
         std::fs::create_dir_all(&vide).unwrap();
         path = vide.display().to_string();
     }
-    if mode == "wsl" {
+    // `YAIDE_MONTAGES` : table vide par défaut, jamais le vrai `/proc/mounts` de la machine.
+    let table = d.join("montages");
+    std::fs::write(&table, "").unwrap();
+    if mode == "wsl" || mode.starts_with("montage") {
         let faux = d.join("faux");
         std::fs::create_dir_all(&faux).unwrap();
-        let ecrire = |nom: &str, script: String| {
-            let f = faux.join(nom);
+        let ecrire = |dossier: &Path, nom: &str, script: String| {
+            std::fs::create_dir_all(dossier).unwrap();
+            let f = dossier.join(nom);
             std::fs::write(&f, script).unwrap();
             std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
         };
         ecrire(
+            &faux,
             "wslpath",
             "#!/bin/sh\n[ \"$1\" = -w ] || exit 1\nprintf 'W:%s\\n' \"$2\"\n".into(),
         );
-        ecrire(
-            "powershell.exe",
+        let powershell = |marque: &str| {
             format!(
-                "#!/bin/sh\ncase \"$*\" in *Set-Clipboard*) ;; *Get-Clipboard*) [ -e \"{0}/lent\" ] && exec sleep 5; [ -e \"{0}/erreur\" ] && exit 1; cat \"{0}/presse\" 2>/dev/null; exit 0;; esac\ncase \"$*\" in *Set-Clipboard*) [ -e \"{0}/echec-copie\" ] && exit 1;; esac\n{{ echo \"ARGS:$*\"; echo \"P0=$YAIDE_P0\"; echo \"P1=$YAIDE_P1\"; echo \"P2=$YAIDE_P2\"; echo \"WSLENV=$WSLENV\"; echo FIN; }} >> \"{0}/appels\"\n",
-                d.display()
-            ),
-        );
-        path = format!("{}:{path}", faux.display());
+                "#!/bin/sh\ncase \"$*\" in *Set-Clipboard*) ;; *Get-Clipboard*) [ -e \"{0}/lent\" ] && exec sleep 5; [ -e \"{0}/erreur\" ] && exit 1; cat \"{0}/presse\" 2>/dev/null; exit 0;; esac\ncase \"$*\" in *Set-Clipboard*) [ -e \"{0}/echec-copie\" ] && exit 1;; esac\n{{ echo \"ARGS:$*\"; echo \"P0=$YAIDE_P0\"; echo \"P1=$YAIDE_P1\"; echo \"P2=$YAIDE_P2\"; echo \"WSLENV=$WSLENV\"; echo \"{1}\"; echo FIN; }} >> \"{0}/appels\"\n",
+                d.display(),
+                marque
+            )
+        };
+        if mode.starts_with("montage") {
+            // `PATH` maîtrisé : jamais le vrai `powershell.exe` de la machine.
+            path = "/usr/bin:/bin".into();
+        }
+        if mode == "wsl" || mode == "montage-path" {
+            ecrire(&faux, "powershell.exe", powershell("DEPUIS:path"));
+            path = format!("{}:{path}", faux.display());
+        } else {
+            // `wslpath` seul est dans le `PATH` ; `powershell.exe` n'est que sur le lecteur monté.
+            let sans_ps = d.join("seul");
+            std::fs::create_dir_all(&sans_ps).unwrap();
+            std::os::unix::fs::symlink(faux.join("wslpath"), sans_ps.join("wslpath")).unwrap();
+            path = format!("{}:{path}", sans_ps.display());
+        }
+        if mode.starts_with("montage") {
+            let lecteur = d.join("lecteur");
+            ecrire(
+                &lecteur.join("Windows/System32/WindowsPowerShell/v1.0"),
+                "powershell.exe",
+                powershell("DEPUIS:montage"),
+            );
+            let l = lecteur.display();
+            let ligne = match mode {
+                "montage-drvfs" => format!("C:\\ {l} drvfs rw,noatime 0 0\n"),
+                "montage-ext4" => format!("/dev/sdb {l} ext4 rw 0 0\n"),
+                _ => format!("C:\\134 {l} 9p rw,noatime,aname=drvfs;path=C:\\;uid=1000 0 0\n"),
+            };
+            std::fs::write(
+                &table,
+                format!("tools /usr/lib/wsl/lib 9p rw,aname=tools 0 0\n{ligne}"),
+            )
+            .unwrap();
+        }
     }
     let child = Command::new(EXE)
         .env("PATH", path)
+        .env("YAIDE_MONTAGES", &table)
         .arg(&projet)
         .args(["--port", &port.to_string()])
         .env("XDG_CONFIG_HOME", &cfg)
@@ -1208,6 +1246,57 @@ fn req181_ac4_chemins_hors_projet_refuses_rien_lance() {
         assert_eq!(s.windows(&["a.txt", c]).code, 403, "a.txt + {c}");
     }
     assert_eq!(s.appels(), "", "powershell.exe ne doit pas être lancé");
+}
+
+/// Serveur dont `powershell.exe` n'est que sur un lecteur déclaré par `YAIDE_MONTAGES`
+/// (`mode` : `montage-9p`, `montage-drvfs`, `montage-ext4`) ou aussi dans le `PATH` (`montage-path`).
+fn copie_par_montage(nom: &str, mode: &str) -> (Serveur, Rep) {
+    let s = lancer_avec(nom, mode);
+    s.ecrire_disque("a.txt", b"a");
+    let r = s.windows(&["a.txt"]);
+    (s, r)
+}
+
+#[test]
+fn req284_ac1_powershell_trouve_sur_le_lecteur_monte_9p_et_drvfs() {
+    for mode in ["montage-9p", "montage-drvfs"] {
+        let (s, r) = copie_par_montage(&format!("ac284-1{mode}"), mode);
+        assert_eq!(
+            (r.code, r.corps.as_str()),
+            (200, "{\"wsl\":true}"),
+            "{mode}"
+        );
+        let a = s.appels();
+        assert_eq!(a.matches("FIN").count(), 1, "{mode} {a}");
+        assert!(a.contains("DEPUIS:montage"), "{mode} {a}");
+        assert!(
+            a.contains("Set-Clipboard -LiteralPath $env:YAIDE_P0; "),
+            "{a}"
+        );
+        assert!(
+            a.contains(&format!("P0=W:{}", s.projet.join("a.txt").display())),
+            "{a}"
+        );
+    }
+}
+
+#[test]
+fn req284_ac1_montage_d_un_autre_type_non_retenu() {
+    let (s, r) = copie_par_montage("ac284-1e", "montage-ext4");
+    assert_eq!((r.code, r.corps.as_str()), (200, "{\"wsl\":false}"));
+    assert_eq!(s.appels(), "");
+}
+
+#[test]
+fn req284_ac2_powershell_du_path_prime_sur_le_montage() {
+    let (s, r) = copie_par_montage("ac284-2", "montage-path");
+    assert_eq!((r.code, r.corps.as_str()), (200, "{\"wsl\":true}"));
+    let a = s.appels();
+    assert_eq!(a.matches("FIN").count(), 1, "{a}");
+    assert!(
+        a.contains("DEPUIS:path") && !a.contains("DEPUIS:montage"),
+        "{a}"
+    );
 }
 
 #[test]

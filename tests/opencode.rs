@@ -254,6 +254,47 @@ fn REQ072_AC1_detection_v2_v1_absent_illisible() {
 }
 
 #[test]
+fn REQ284_AC5_opencode_hors_du_path_dans_home_opencode_bin_ou_local_bin() {
+    for sous in [".opencode/bin", ".local/bin"] {
+        let s = lancer("secours", &[("PATH", "/usr/bin:/bin")]);
+        let (_, _, corps) = http(&s, "GET", "/api/opencode", "");
+        assert_eq!(corps, "{\"disponible\":false}", "{sous}");
+        let cible = s.dir.join(sous);
+        std::fs::create_dir_all(&cible).unwrap();
+        std::fs::rename(s.dir.join("bin/opencode"), cible.join("opencode")).unwrap();
+        let (_, _, corps) = http(&s, "GET", "/api/opencode", "");
+        assert_eq!(corps, "{\"disponible\":true}", "{sous}");
+        std::fs::write(
+            cible.join("opencode"),
+            "#!/bin/sh\necho 'opencode v2.2.5'\n",
+        )
+        .unwrap();
+        let (_, _, corps) = http(&s, "GET", "/api/opencode", "");
+        assert_eq!(corps, "{\"disponible\":true}", "{sous} version");
+    }
+}
+
+#[test]
+fn REQ284_AC5_opencode_serve_lance_par_le_programme_de_home() {
+    let s = lancer("secours-serve", &[("PATH", "/usr/bin:/bin")]);
+    let cible = s.dir.join(".opencode/bin");
+    std::fs::create_dir_all(&cible).unwrap();
+    std::fs::rename(s.dir.join("bin/opencode"), cible.join("opencode")).unwrap();
+    let (code, _, _) = http(&s, "GET", "/api/opencode/api/info", "");
+    assert_eq!(code, 200);
+    let l = s.lancements();
+    assert_eq!(l.len(), 1, "un seul serveur opencode");
+    let args: Vec<&str> = l[0]["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    assert_eq!(&args[..4], ["serve", "--hostname", "127.0.0.1", "--port"]);
+    assert_eq!(args.len(), 5);
+}
+
+#[test]
 fn REQ072_AC2_serve_arguments_dossier_et_mot_de_passe() {
     let s = lancer("serve", &[]);
     assert!(

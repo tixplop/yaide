@@ -13,14 +13,15 @@ use tokio::sync::Mutex;
 use crate::environnements;
 use crate::journal::{Journal, Severite};
 use crate::shells::{
-    dans_le_path, delai_sigkill, descendants, garder_fin_stderr, signaler_pid, vivant,
+    dans_home, delai_sigkill, descendants, garder_fin_stderr, signaler_pid,
+    trouver as trouver_programme, vivant,
 };
 
 pub const RAISON_PAR_DEFAUT: &str = "le serveur opencode ne répond pas";
 const STDERR_MAX: usize = 4096;
 
 fn trouver() -> Option<PathBuf> {
-    dans_le_path("opencode")
+    trouver_programme("opencode", &dans_home(&[".opencode/bin", ".local/bin"]))
 }
 
 /// Vrai si la sortie de `opencode --version` annonce une version 2.x.

@@ -1580,6 +1580,32 @@ fn REQ195_AC4_REQ257_AC2_session_claude_avec_le_path_et_mcp_config_puis_sans_cla
     );
 }
 
+#[test]
+fn REQ284_AC4_session_claude_d_un_workflow_trouve_claude_dans_home_local_bin() {
+    let racine = preparer("ac284-4");
+    let (_, temoin) = faux_claude(&racine);
+    let cible = racine.join(".local/bin");
+    std::fs::create_dir_all(&cible).unwrap();
+    std::fs::rename(racine.join("bin/claude"), cible.join("claude")).unwrap();
+    let s = demarrer_avec_env(&racine, "p", &[("PATH", "/usr/bin:/bin")]);
+    publier_sur_notes(
+        &s,
+        "Revue des notes",
+        vec![
+            json!({ "id": "a", "type": "claude", "titre": "Session Claude 1", "x": 0.0, "y": 1.0,
+                    "reglages": { "demande": "Bonjour" } }),
+        ],
+        json!([{ "de": "t", "vers": "a" }]),
+    );
+    ecrire_projet(&s, "notes/a.md", "1");
+    attendre_termine(&s, "Revue des notes", 1);
+    let t = std::fs::read_to_string(&temoin).unwrap();
+    assert_eq!(
+        t,
+        format!("arg=-p\narg=Bonjour\npwd={}\n", s.projet.display())
+    );
+}
+
 type Recues = std::sync::Arc<std::sync::Mutex<Vec<Value>>>;
 
 /// Faux provider compatible OpenAI : répond toujours `texte` ; chaque requête est notée.

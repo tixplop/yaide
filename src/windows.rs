@@ -1,5 +1,5 @@
 //! Presse-papiers de Windows rempli par le serveur quand Yaide tourne dans WSL (REQ-181).
-use crate::shells::dans_le_path;
+use crate::shells::trouver;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -12,9 +12,76 @@ pub struct Erreur {
     pub detail: String,
 }
 
-/// Vrai si `powershell.exe` et `wslpath` sont dans le `PATH` (lu à chaque appel).
+/// Points de montage des lecteurs Windows dans une table de montages : type `drvfs`,
+/// ou `9p` dont les options contiennent `aname=drvfs`. `\040` et autres `\ooo` sont décodés.
+fn lecteurs_windows(table: &str) -> Vec<PathBuf> {
+    table
+        .lines()
+        .filter_map(|ligne| {
+            let mut champs = ligne.split_whitespace();
+            let (_, point, type_, options) = (
+                champs.next()?,
+                champs.next()?,
+                champs.next()?,
+                champs.next().unwrap_or(""),
+            );
+            let drvfs = type_ == "drvfs" || (type_ == "9p" && options.contains("aname=drvfs"));
+            drvfs.then(|| PathBuf::from(decoder_octal(point)))
+        })
+        .collect()
+}
+
+/// Décode les `\ooo` (octal, trois chiffres) d'un champ de la table des montages.
+fn decoder_octal(champ: &str) -> String {
+    let octets = champ.as_bytes();
+    let mut sortie = Vec::new();
+    let mut i = 0;
+    while i < octets.len() {
+        let code = octets
+            .get(i + 1..i + 4)
+            .filter(|c| octets[i] == b'\\' && c.iter().all(|b| (b'0'..=b'7').contains(b)))
+            .and_then(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 8).ok());
+        match code {
+            Some(o) => {
+                sortie.push(o);
+                i += 4;
+            }
+            None => {
+                sortie.push(octets[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&sortie).into_owned()
+}
+
+/// `powershell.exe` : le `PATH`, puis chaque lecteur Windows monté (`YAIDE_MONTAGES` ou `/proc/mounts`).
+fn trouver_powershell() -> Option<PathBuf> {
+    let fichier = std::env::var_os("YAIDE_MONTAGES").unwrap_or_else(|| "/proc/mounts".into());
+    let table = std::fs::read_to_string(fichier).unwrap_or_default();
+    let secours: Vec<PathBuf> = lecteurs_windows(&table)
+        .into_iter()
+        .map(|p| p.join("Windows/System32/WindowsPowerShell/v1.0"))
+        .collect();
+    trouver("powershell.exe", &secours)
+}
+
+/// Dossiers où chercher `wslpath` s'il n'est pas dans le `PATH`, dans l'ordre.
+const SECOURS_WSLPATH: [&str; 2] = ["/usr/bin", "/bin"];
+
+/// `wslpath` : le `PATH`, puis `/usr/bin` et `/bin`.
+fn trouver_wslpath() -> Option<PathBuf> {
+    let secours: Vec<PathBuf> = SECOURS_WSLPATH.iter().map(PathBuf::from).collect();
+    trouver("wslpath", &secours)
+}
+
+fn texte(chemin: Option<PathBuf>, defaut: &str) -> String {
+    chemin.map_or_else(|| defaut.to_string(), |c| c.display().to_string())
+}
+
+/// Vrai si `powershell.exe` et `wslpath` sont trouvés (recherche refaite à chaque appel, REQ-284).
 pub fn disponible() -> bool {
-    dans_le_path("powershell.exe").is_some() && dans_le_path("wslpath").is_some()
+    trouver_powershell().is_some() && trouver_wslpath().is_some()
 }
 
 fn chemin_windows(wslpath: &str, chemin: &Path) -> Result<String, Erreur> {
@@ -45,7 +112,12 @@ const PAUSE: Duration = Duration::from_millis(200);
 /// Met les chemins (absolus, dans l'ordre donné) dans le presse-papiers de Windows.
 /// Les chemins passent par des variables d'environnement, jamais par le texte de la commande.
 pub fn copier(chemins: &[PathBuf], delai: Duration) -> Result<Vec<String>, Erreur> {
-    copier_avec("wslpath", "powershell.exe", chemins, delai)
+    copier_avec(
+        &texte(trouver_wslpath(), "wslpath"),
+        &texte(trouver_powershell(), "powershell.exe"),
+        chemins,
+        delai,
+    )
 }
 
 fn copier_avec(
@@ -155,7 +227,11 @@ fn lancer(mut cmd: Command, delai: Duration) -> Result<(ExitStatus, String, Stri
 /// Vrai si le presse-papiers de Windows contient encore exactement `attendus` (REQ-180, DEC-170).
 /// Hors WSL, sur erreur ou sans réponse dans `delai` : faux. Les chemins ne passent pas par la commande.
 pub fn contient_encore(attendus: &[String], delai: Duration) -> bool {
-    contient_encore_avec("powershell.exe", attendus, delai)
+    contient_encore_avec(
+        &texte(trouver_powershell(), "powershell.exe"),
+        attendus,
+        delai,
+    )
 }
 
 fn contient_encore_avec(powershell: &str, attendus: &[String], delai: Duration) -> bool {
@@ -202,6 +278,28 @@ mod tests {
             std::fs::set_permissions(f, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         (wsl, ps.to_str().unwrap().to_string())
+    }
+
+    #[test]
+    fn req284_ac3_wslpath_cherche_dans_usr_bin_puis_bin() {
+        assert_eq!(SECOURS_WSLPATH, ["/usr/bin", "/bin"]);
+    }
+
+    #[test]
+    fn req284_montages_drvfs_et_9p_retenus_autres_ignores_octal_decode() {
+        let table = "C:\\134 /mnt/c 9p rw,noatime,aname=drvfs;path=C:\\;uid=1000 0 0\n\
+                     D:\\ /mnt/d drvfs rw,noatime 0 0\n\
+                     X: /mnt/mon\\040lecteur 9p rw,aname=drvfs 0 0\n\
+                     /dev/sdb /mnt/e ext4 rw 0 0\n\
+                     tools /usr/lib/wsl/lib 9p rw,aname=tools 0 0\n";
+        assert_eq!(
+            lecteurs_windows(table),
+            [
+                PathBuf::from("/mnt/c"),
+                PathBuf::from("/mnt/d"),
+                PathBuf::from("/mnt/mon lecteur")
+            ]
+        );
     }
 
     #[test]
