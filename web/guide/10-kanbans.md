@@ -44,6 +44,10 @@ Yaide remplace `{n}` par le numéro de la carte : « T-1 », « T-2 »… Un mod
 
 L'identifiant s'affiche au-dessus du nom de la carte. Le numéro d'une carte ne change plus, même si vous la déplacez.
 
+## Les agents et les kanbans
+
+Les agents de Yaide lisent et modifient un kanban avec les outils `kanban_read` et `kanban_write`.
+
 ## Dans un markdown
 
 Écrivez `![[suivi.jkbn]]` dans un document markdown : l'aperçu montre le tableau enregistré, et les exports en PDF et en HTML du document l'incluent.

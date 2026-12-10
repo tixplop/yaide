@@ -4,7 +4,7 @@ Claude Code et opencode sont deux assistants de programmation que vous avez inst
 
 ## Afficher les boutons
 
-Les boutons « Claude » et « opencode » sont dans le rail de droite, sous « Agents ». Ils n'apparaissent que si la commande `claude` ou la commande `opencode` (version 2) est trouvée dans le `PATH` du serveur Yaide. Sans elle, le bouton n'existe pas et le reste de l'écran ne change pas. Yaide cherche ces commandes à chaque chargement de la page.
+Les boutons « Claude » et « opencode » sont dans le rail de droite, sous « Agents ». Ils n'apparaissent que si la commande `claude` ou la commande `opencode` (version 2) est trouvée : Yaide la cherche aussi hors du `PATH` du serveur, aux endroits où `claude` et `opencode` s'installent d'ordinaire. Sans elle, le bouton n'existe pas et le reste de l'écran ne change pas. Yaide cherche ces commandes à chaque chargement de la page.
 
 ## Ouvrir une session Claude Code
 
@@ -12,7 +12,7 @@ Cliquez sur « Claude ». Un onglet « Claude 1 » s'ouvre à côté de vos fich
 
 ![Un onglet « Claude 1 » : le terminal de Claude Code, lancé dans le dossier du projet.](images/claude-onglet.png)
 
-Tapez votre demande, comme dans un terminal. Le terminal reçoit Ctrl+P et Ctrl+S : ils n'ouvrent rien dans Yaide. Pour sortir du terminal, tapez Ctrl+Maj+F : le focus va au rail.
+Tapez votre demande, comme dans un terminal. Maj+Entrée va à la ligne sans l'envoyer, et Ctrl+Retour arrière efface le dernier mot. Ctrl+V colle une image copiée : Claude Code la reçoit avec votre message. Le bouton « Thème clair de Claude » passe le terminal de Claude en clair ou en sombre. Le terminal reçoit Ctrl+P et Ctrl+S : ils n'ouvrent rien dans Yaide. Pour brancher Claude sur les outils de Yaide, voir le chapitre « Les serveurs MCP ». Pour sortir du terminal, tapez Ctrl+Maj+F : le focus va au rail.
 
 Quand Claude Code écrit dans un fichier ouvert, l'onglet du fichier montre le nouveau contenu. Fermer l'onglet arrête la session.
 

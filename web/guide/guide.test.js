@@ -184,3 +184,37 @@ test("REQ217_AC16_les_chapitres_3_4_et_5_citent_suppression_multiple_nouveau_cla
   expect(markdown).toMatch(/copie[^.]*aperçu d'un HTML[^.]*style/);
   expect(markdown).toContain("« Tableurs et graphiques »");
 });
+
+test("REQ217_AC17_les_chapitres_whiteboards_et_kanbans_citent_le_routage_la_reorganisation_et_les_outils_des_agents", () => {
+  const wb = lire(chapitre("Les whiteboards"));
+  for (const mot of ["Router les liens", "Router les liens de la sélection", "Réorganiser les boîtes", "Réorganiser les boîtes choisies", "`whiteboard_read`", "`whiteboard_write`", "`whiteboard_layout`"]) expect(wb, mot).toContain(mot);
+  expect(wb).toContain("## Ranger les liens et les boîtes\n");
+  expect(wb.split("## Ranger les liens et les boîtes\n")[1].split("\n## ")[0]).toMatch(/Ctrl\+Z défait un routage ou une réorganisation/);
+  expect(wb).toMatch(/poignées[^.]*milieu[^.]*segments[^.]*lien/);
+  const kb = lire(chapitre("Les kanbans"));
+  for (const mot of ["`kanban_read`", "`kanban_write`"]) expect(kb, mot).toContain(mot);
+});
+
+test("REQ217_AC18_les_chapitres_shells_et_claude_opencode_citent_theme_clair_touches_image_et_commandes_hors_du_PATH", () => {
+  const sh = lire(chapitre("Les shells"));
+  expect(sh).toContain("« Thème clair des shells »");
+  expect(sh).toMatch(/copier dans le presse-papiers[^.]*sans pouvoir le lire/);
+  const cl = lire(chapitre("Claude Code et opencode"));
+  for (const mot of ["« Thème clair de Claude »", "Maj+Entrée", "Ctrl+Retour arrière", "Ctrl+V", "« Les serveurs MCP »"]) expect(cl, mot).toContain(mot);
+  expect(cl).toMatch(/`claude`[^.]*`opencode`[^.]*hors du `PATH`/);
+  expect(cl).not.toContain("trouvée dans le `PATH`");
+  expect(cl).toMatch(/Ctrl\+V[^.]*image/);
+});
+
+test("REQ217_AC19_le_chapitre_git_decrit_l_historique_la_comparaison_le_report_de_bloc_et_l_image_git_historique", () => {
+  const texte = lire(chapitre("Git et les worktrees"));
+  const section = texte.split("## Lire l'historique\n")[1];
+  expect(section, "section").toBeDefined();
+  expect(texte.indexOf("## Branches, pull et push")).toBeLessThan(texte.indexOf("## Lire l'historique"));
+  for (const mot of ["« Historique »", "« Comparer avec »", "« Reprendre ce bloc du commit »", "Ctrl+S"]) expect(section, mot).toContain(mot);
+  expect(section).toMatch(/branches[^.]*tags/);
+  expect(section).toMatch(/info-bulle/);
+  const image = images(texte).find((i) => i.chemin === "images/git-historique.png");
+  expect(image.alt).toContain("Historique");
+  expect(NOMS).toContain("git-historique");
+});

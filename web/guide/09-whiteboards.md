@@ -37,6 +37,18 @@ Cliquez sur « Symboles » dans la boîte à outils : un dialogue montre les sym
 
 ![Le dialogue « Symboles » : la grille des symboles, chacun avec son dessin et son nom.](images/whiteboard-symboles.png)
 
+## Ranger les liens et les boîtes
+
+Deux boutons, à droite des onglets, rangent le whiteboard ouvert.
+
+- « Router les liens » refait le tracé de tous les liens pour qu'ils évitent les boîtes et ne se croisent plus. « Réorganiser les boîtes » replace les boîtes pour que le schéma se lise mieux.
+- Choisissez d'abord des boîtes : les boutons deviennent « Router les liens de la sélection » et « Réorganiser les boîtes choisies », et ne touchent qu'à elles.
+- Ctrl+Z défait un routage ou une réorganisation en un seul pas, Ctrl+Y le rétablit.
+
+Pour ajuster un lien à la main, choisissez-le. Les poignées au milieu des segments d'un lien coudé ou courbe choisi ajustent son tracé : glissez-en une pour déplacer ce segment.
+
+Les agents de Yaide lisent et écrivent les whiteboards avec les outils `whiteboard_read`, `whiteboard_write` et `whiteboard_layout`.
+
 ## Se déplacer, zoomer, annuler
 
 - Glissez une partie vide, ou utilisez la molette, pour déplacer la vue.

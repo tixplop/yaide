@@ -24,6 +24,16 @@ Choisissez une branche locale dans la liste « Branche » : le changement part d
 
 « Pull » et « Push » lancent la commande. Si git refuse ou veut un mot de passe, le message de git s'affiche et vous renvoie vers le shell.
 
+## Lire l'historique
+
+Sous les changements, la section « Historique » liste les commits, du plus récent au plus ancien. Chaque ligne montre le graphe des branches, l'étiquette « HEAD » sur le commit courant, les branches et les tags posés sur le commit, puis le début du message. Survolez une ligne : l'info-bulle donne le hash court, l'auteur, la date et le message entier. Les 500 derniers commits sont affichés. La section suit les commits faits dans un shell, en quelques secondes.
+
+![La section « Historique » du panneau Git : le graphe des commits, l'étiquette « HEAD » sur « main », les branches « fonction » et « essai » et le tag « v1 ».](images/git-historique.png)
+
+Cliquez sur une ligne, ou tapez Entrée : l'onglet « Comparer avec » s'ouvre. À gauche, vos fichiers sur le disque ; à droite, les fichiers du commit. Choisissez un fichier dans la liste « Fichiers qui diffèrent » pour voir ses différences. Choisir un autre commit change le même onglet.
+
+Pour revenir à la version du commit, cliquez sur « Reprendre ce bloc du commit » à côté d'un bloc : il remplace le texte du disque. Ctrl+Z défait le report, Ctrl+S écrit le fichier.
+
 ## Travailler dans un worktree
 
 Un worktree est un autre dossier de travail du même dépôt, sur sa propre branche. Créez-le dans un shell :

@@ -20,6 +20,10 @@ Quand le focus est dans un shell, toutes les touches vont au shell, Ctrl+S et Ct
 
 Les programmes plein écran, comme `vim` ou `top`, s'affichent à la bonne taille. Glissez la poignée au-dessus de la zone pour la hauteur que vous voulez.
 
+Le bouton « Thème clair des shells » passe tous les shells en clair ou en sombre.
+
+Un programme du terminal peut copier dans le presse-papiers, sans pouvoir le lire : votre presse-papiers reste privé.
+
 Glissez un onglet dans la barre pour changer l'ordre des shells.
 
 ## Réduire un shell
