@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { history, undo, redo, undoDepth } from "@codemirror/commands";
 import { afterEach, expect, test, vi } from "vitest";
 import { apercu } from "./apercu.js";
+import { resoudreImage } from "../images-md.js";
 import { zoneCode } from "./zone-code.js";
 import { whiteboard } from "./mise-en-forme.js";
 import { majImagesHybride, diagrammesHybride, bornesCellule, texteSaisie, sourceApres, validerSaisie, fondsRegles, decorationsHybride, hybride, lienA, tableauxHybride, insererColonne, insererLigne, supprimerColonne, supprimerLigne, zonesAides } from "./hybride.js";
@@ -1742,4 +1743,74 @@ test("REQ235_AC3 Enregistrer réglé ailleurs : la saisie d'une cellule le valid
     await retablir("enregistrer");
     vi.unstubAllGlobals();
   }
+});
+
+// Options de placement `![[nom:options]]` en mode hybride (REQ-175).
+const adresseOptionsH = (nom) => (resoudreImage(nom, "a.md", ["logo.png"]) ? "/apercu/j/img/logo.png" : null);
+function montrerOptions(doc, anchor = 0) {
+  const creees = [];
+  vi.stubGlobal("Image", class {
+    constructor() {
+      const img = document.createElement("img");
+      creees.push(img);
+      return img;
+    }
+  });
+  const m = monterH(doc, anchor, { images: adresseOptionsH, chargees: new Map() });
+  const charger = () => {
+    Object.defineProperty(creees[0], "naturalWidth", { value: 640 });
+    Object.defineProperty(creees[0], "naturalHeight", { value: 400 });
+    creees[0].dispatchEvent(new Event("load"));
+  };
+  return { ...m, creees, charger };
+}
+
+test("REQ175_AC25_AC26_options_rangee_style_et_clic_dans_le_blanc_en_hybride", () => {
+  const m = montrerOptions("x\n\n![[logo.png:w=320px;h=200px;align=center]]\n![[logo.png:w=320]]\nfin");
+  m.charger();
+  const rangee = m.parent.querySelector(".ya-image-md-rangee");
+  expect(rangee.className).toBe("ya-image-md-rangee ya-aligne-centre");
+  const img = rangee.querySelector("img");
+  expect(img.getAttribute("alt")).toBe("logo.png");
+  expect(img.getAttribute("draggable")).toBe("false");
+  for (const a of ["title", "tabindex", "width", "height"]) expect(img.hasAttribute(a)).toBe(false);
+  expect(img.style.width).toBe("320px");
+  expect(img.style.aspectRatio).toBe("320 / 200");
+  expect(m.parent.querySelectorAll(".ya-image-md-rangee").length).toBe(1);
+  const simple = m.parent.querySelectorAll("img.ya-image-md")[1];
+  expect(simple.closest(".ya-image-md-rangee")).toBeNull();
+  expect(simple.style.width).toBe("320px");
+  const e = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+  rangee.dispatchEvent(e); // le blanc à gauche de l'image est la rangée
+  expect(e.defaultPrevented).toBe(true);
+  expect(m.vue.state.selection.main.head).toBe(m.vue.state.doc.line(3).from);
+  expect(m.parent.querySelectorAll(".cm-line")[2].textContent).toBe("![[logo.png:w=320px;h=200px;align=center]]");
+  expect(m.parent.querySelector(".ya-image-md-rangee")).toBeNull();
+  m.fin();
+});
+
+test("REQ175_AC24_ligne_du_curseur_marques_et_ecriture_fausse_reste_du_texte", () => {
+  const m = montrerOptions("x\n\n![[logo.png:w=320px;align=center]]\n![[logo.png:align=centre]]\nfin", 3);
+  expect(m.parent.querySelectorAll("img").length).toBe(0);
+  const marques = [...m.parent.querySelectorAll(".cm-line")[2].querySelectorAll(".cm-hy-marque")].map((e) => e.textContent);
+  expect(marques).toEqual(["![[", "]]"]);
+  expect(m.parent.querySelectorAll(".cm-line")[2].textContent).toBe("![[logo.png:w=320px;align=center]]");
+  const fausse = m.parent.querySelectorAll(".cm-line")[3];
+  expect(fausse.textContent).toBe("![[logo.png:align=centre]]");
+  expect(fausse.querySelectorAll(".cm-hy-marque, img, [title]").length).toBe(0);
+  expect(m.creees.length).toBe(0); // aucune requête : ni pour la ligne du curseur, ni pour l'écriture fausse
+  m.fin();
+});
+
+test("REQ175_AC22_modifier_une_option_redessine_l_image", () => {
+  const m = montrerOptions("x\n\n![[logo.png:w=320px;align=center]]\nfin");
+  m.charger();
+  expect(m.parent.querySelector(".ya-image-md-rangee img").style.width).toBe("320px");
+  m.vue.dispatch({ selection: { anchor: 3 } });
+  const pos = m.vue.state.doc.toString().indexOf("320");
+  m.vue.dispatch({ changes: { from: pos, to: pos + 3, insert: "160" } });
+  m.vue.dispatch({ selection: { anchor: 0 } });
+  expect(m.parent.querySelector(".ya-image-md-rangee img").style.width).toBe("160px");
+  expect(m.creees.length).toBe(1);
+  m.fin();
 });

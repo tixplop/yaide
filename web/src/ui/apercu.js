@@ -1,7 +1,7 @@
 import MarkdownIt from "markdown-it";
 import { highlightCode } from "@lezer/highlight";
 import { couleurs } from "./couleurs-code.js";
-import { chargerImage, separerNom } from "../images-md.js";
+import { chargerImage, placerImage } from "../images-md.js";
 import { lienDeDocument, identifiantTitre } from "../references.js";
 import { langagePourMot, supportLangage } from "./langages.js";
 import { chargerMermaid, adresseDiagramme, dessinerTexte } from "./diagramme.js";
@@ -421,8 +421,7 @@ export function apercu({ document: cheminDocument, surLien, surCase, images, cha
       const img = chargees.get(src);
       if (img) {
         const e = el.contains(img) ? img.cloneNode() : img;
-        e.alt = separerNom(span.dataset.nom).fichier;
-        span.replaceWith(e);
+        span.replaceWith(placerImage(e, img, span.dataset.nom));
       } else if (!enChargement.has(src) && !echecs.has(src)) {
         enChargement.add(src);
         chargerImage(

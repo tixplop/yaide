@@ -1818,7 +1818,13 @@ body { margin: 0; }
 
 /* Image `![[nom]]` d'un document markdown (REQ-175). */
 .cm-hybride .ya-image-md { cursor: text; }
+.cm-hybride .ya-image-md-rangee { cursor: text; }
 .ya-image-md { display: inline-block; vertical-align: text-bottom; max-width: 100%; height: auto; border: 0; background: var(--apercu-page); }
+.ya-image-md-rangee { display: block; line-height: 0; }
+.ya-image-md-rangee .ya-image-md { vertical-align: top; }
+.ya-aligne-gauche { text-align: left; }
+.ya-aligne-centre { text-align: center; }
+.ya-aligne-droite { text-align: right; }
 @media (forced-colors: active) {
   /* REQ-247 : icônes des rails et de la barre d'état en couleur système ; le filet de l'onglet actif reste, en bordure (box-shadow et dégradé sont retirés). */
   [data-teinte] { --teinte: CanvasText; --teinte-vif: CanvasText; }

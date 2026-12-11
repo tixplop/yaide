@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { resoudreImage, separerNom } from "./images-md.js";
+import { resoudreImage, separerNom, lireOptions } from "./images-md.js";
 import { mettreAJour } from "./worktree.js";
 
 test("REQ175_AC2_dossier_du_document_d_abord", () => {
@@ -124,4 +124,40 @@ test("REQ266_AC11_classeur_depuis_la_racine_casse_ignoree", () => {
   expect(resoudreImage("/calc.xlsx", "docs/guide.md", chemins)).toBe(null);
   expect(resoudreImage("/../data/calc.xlsx", "docs/guide.md", chemins)).toBe(null);
   expect(resoudreImage("../data/calc.xlsx#Notes", "docs/a/guide.md", chemins)).toBe("data/calc.xlsx");
+});
+
+test("REQ175_AC21_separerNom_coupe_au_premier_deux_points_apres_l_extension", () => {
+  expect(separerNom("logo.png:w=320")).toEqual({ fichier: "logo.png", suite: ":w=320" });
+  expect(separerNom("logo.png : W = 320PX ; Align = Right")).toEqual({ fichier: "logo.png", suite: ": W = 320PX ; Align = Right" });
+  expect(separerNom("a/b.SVG:h=10")).toEqual({ fichier: "a/b.SVG", suite: ":h=10" });
+  expect(separerNom("logo.png:")).toEqual({ fichier: "logo.png", suite: ":" });
+  expect(separerNom("logo.png")).toEqual({ fichier: "logo.png", suite: "" });
+  expect(separerNom("calc.xlsx:Stats")).toEqual({ fichier: "calc.xlsx", suite: ":Stats" });
+});
+
+test("REQ175_AC21_lireOptions_valeurs_valides", () => {
+  expect(lireOptions(":w=320px;h=200px;align=center")).toEqual({ w: 320, wUnite: "px", h: 200, align: "center" });
+  expect(lireOptions(":w=320")).toEqual({ w: 320, wUnite: "px", h: null, align: null });
+  expect(lireOptions(":width=320px")).toEqual({ w: 320, wUnite: "px", h: null, align: null });
+  expect(lireOptions(": W = 320PX ; Align = Right")).toEqual({ w: 320, wUnite: "px", h: null, align: "right" });
+  expect(lireOptions(":w=50%")).toEqual({ w: 50, wUnite: "%", h: null, align: null });
+  expect(lireOptions(":height=12.5")).toEqual({ w: null, wUnite: null, h: 12.5, align: null });
+  expect(lireOptions(":w=10;w=20;align=left;align=right")).toEqual({ w: 20, wUnite: "px", h: null, align: "right" });
+  expect(lireOptions(":w=10000;h=1")).toMatchObject({ w: 10000, h: 1 });
+  expect(lireOptions(":w=100%")).toMatchObject({ w: 100, wUnite: "%" });
+});
+
+test("REQ175_AC21_lireOptions_ecritures_fausses", () => {
+  for (const s of ["", ":", ":  ", ":w=0", ":w=abc", ":h=50%", ":w=120%", ":w=0%", ":w=10001", ":h=10001px", ":align=top", ":align=centre", ":float=left", ":w", ":w=;h=2", ":w=3;", ":w=1em", ":w=-5", ":w=320 px"]) {
+    expect(lireOptions(s), s).toBeNull();
+  }
+});
+
+test("REQ175_AC21_resoudreImage_ecriture_fausse_ni_fichier_ni_requete", () => {
+  const chemins = ["logo.png", "ok.png"];
+  expect(resoudreImage("logo.png:w=320px;align=center", "a.md", chemins)).toBe("logo.png");
+  expect(resoudreImage("logo.png : W = 320PX ; Align = Right", "a.md", chemins)).toBe("logo.png");
+  for (const n of ["logo.png:w=0", "logo.png:w=abc", "logo.png:h=50%", "logo.png:w=120%", "logo.png:align=top", "logo.png:float=left", "logo.png:", "absent.png:w=320"]) {
+    expect(resoudreImage(n, "a.md", chemins), n).toBeNull();
+  }
 });

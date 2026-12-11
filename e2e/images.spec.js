@@ -576,3 +576,147 @@ test("REQ175_AC1_AC7_AC8_AC13_AC14_REQ170_AC18_parcours_P135_P136_image_dans_le_
     await yaide.arreter();
   }
 });
+
+// P-246 : options de placement `![[nom:options]]` dans l'aperçu et en mode hybride (REQ-175). Un seul lancement de Yaide ;
+// l'analyse des options, les attributs et les classes sont prouvés par les tests unitaires et de composant.
+test("REQ175_AC18_AC19_AC20_AC22_AC25_AC26_parcours_P246_options_de_placement", async ({ page }) => {
+  const dossier = depotExemple();
+  const gris = (y, t) => t.fill(128);
+  ecrire(dossier, "img/logo.png", png(640, 400, 0, gris));
+  ecrire(dossier, "img/ok.png", disque(16, [0, 160, 0]));
+  const balises = [
+    "logo.png:w=320px;h=200px;align=center", // 0
+    "logo.png:w=320", // 1
+    "logo.png:width=320px", // 2
+    "logo.png:h=100px", // 3
+    "logo.png:w=320px;h=100px", // 4
+    "logo.png : W = 320PX ; Align = Right", // 5
+    "ok.png:w=64", // 6
+    "logo.png:w=50%", // 7
+    "logo.png:w=2000px;h=1000px", // 8
+    "logo.png:align=left", // 9
+    "logo.png:align=right", // 10
+  ];
+  ecrire(dossier, "docs/options.md", balises.map((b) => `![[${b}]]`).join("\n\n") + "\n\nAvant ![[ok.png:align=center]] après.\n\n![[logo.png:w=0]]\n");
+  ecrire(dossier, "docs/hybride.md", "x\n\n![[logo.png:w=320px;h=200px;align=center]]\nfin\n");
+  const yaide = await lancerYaide({ dossier });
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const requetes = espionner(page);
+    await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+    await ligne(page, "docs").click();
+    await ouvrirPourEcrire(page, "options.md");
+    await page.getByRole("button", { name: "Mode hybride" }).click();
+    await page.getByRole("button", { name: "Aperçu", exact: true }).click();
+    const apercu = page.locator(".zone-code-apercu:visible");
+    await expect(apercu).toBeVisible();
+    const imgs = apercu.locator("img.ya-image-md");
+    await expect(imgs).toHaveCount(12);
+    await expect.poll(() => imgs.evaluateAll((l) => l.every((i) => i.complete && i.naturalWidth > 0))).toBe(true);
+    const mesurerZone = () => apercu.evaluate((e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return { x: r.x + parseFloat(s.paddingLeft), w: r.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) }; });
+    const zone = await mesurerZone();
+    // AC-175-25 : styles calculés de la rangée (bloc, largeur de la zone, alignement) et de l'image (rien autour, fond blanc), dans les deux thèmes.
+    const styles = async (rangee, largeurZone, alignement) => {
+      expect(await rangee.evaluate((r) => { const s = getComputedStyle(r); return [s.display, s.textAlign]; })).toEqual(["block", alignement]);
+      proche((await boite(rangee)).w, largeurZone, 2);
+      const img = rangee.locator("img");
+      expect(await img.evaluate((i) => { const s = getComputedStyle(i); return [s.borderTopWidth, s.borderLeftWidth, s.boxShadow, s.borderTopLeftRadius, s.marginTop, s.marginLeft, s.backgroundColor]; })).toEqual(["0px", "0px", "none", "0px", "0px", "0px", BLANC]);
+    };
+    const deuxThemes = async (verifier) => {
+      await verifier();
+      await page.getByRole("button", { name: "Thème clair", exact: true }).click();
+      await verifier();
+      await page.getByRole("button", { name: "Thème clair", exact: true }).click();
+    };
+    await deuxThemes(() => styles(apercu.locator(".ya-image-md-rangee").first(), zone.w, "center"));
+    const taille = async (i, w, h) => { const b = await boite(imgs.nth(i)); proche(b.w, w); proche(b.h, h); return b; };
+
+    // AC-175-18 : tailles, centrage, majuscules et espaces, petite image agrandie.
+    const centre = await taille(0, 320, 200);
+    proche(centre.x + centre.w / 2, zone.x + zone.w / 2);
+    await taille(1, 320, 200);
+    await taille(2, 320, 200);
+    await taille(3, 160, 100);
+    await taille(4, 320, 100);
+    const droite = await taille(5, 320, 200);
+    proche(droite.x + droite.w, zone.x + zone.w);
+    await taille(6, 64, 64);
+
+    // AC-175-19 : pourcentage de la zone, réduction à la zone, gauche et droite.
+    await taille(7, zone.w / 2, zone.w / 2 / 1.6);
+    // Zone rétrécie : le pourcentage suit la nouvelle largeur.
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect.poll(async () => (await mesurerZone()).w).toBeLessThan(zone.w - 20);
+    const etroite = await mesurerZone();
+    await expect.poll(async () => Math.abs((await boite(imgs.nth(7))).w - etroite.w / 2)).toBeLessThanOrEqual(1);
+    await taille(7, etroite.w / 2, etroite.w / 2 / 1.6);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect.poll(async () => Math.abs((await mesurerZone()).w - zone.w)).toBeLessThanOrEqual(1);
+    await taille(8, zone.w, zone.w / 2);
+    expect(await apercu.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    const naturel = Math.min(640, zone.w); // plus large que la zone, l'image est réduite à sa largeur
+    const gauche = await taille(9, naturel, naturel / 1.6);
+    proche(gauche.x, zone.x);
+    const bord = await taille(10, naturel, naturel / 1.6);
+    proche(bord.x + bord.w, zone.x + zone.w);
+
+    // AC-175-20 : « Avant » au-dessus, « après. » au-dessous, l'image seule sur sa rangée ; sans option elle reste dans la ligne.
+    const paragraphe = apercu.locator("p", { has: page.locator('img[alt="ok.png"]') }).last();
+    const [avant, apres] = await paragraphe.evaluate((p) => {
+      const t = [...p.childNodes].filter((n) => n.nodeType === 3);
+      const haut = (n) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect(); };
+      return [haut(t[0]).bottom, haut(t[1]).top];
+    });
+    const ok = await boite(imgs.nth(11));
+    expect(avant).toBeLessThanOrEqual(ok.y + 1);
+    expect(apres).toBeGreaterThanOrEqual(ok.y + ok.h - 1);
+    expect(await imgs.nth(11).evaluate((i) => i.parentElement.className)).toContain("ya-image-md-rangee");
+    expect(await imgs.nth(6).evaluate((i) => i.parentElement.tagName)).toBe("P");
+    await expect(apercu.getByText("![[logo.png:w=0]]")).toBeVisible();
+
+    // AC-175-22 : mode hybride, la même image, une seule numérotation, balise en texte sous le curseur, option modifiée sans Ctrl+S.
+    await ouvrirPourEcrire(page, "hybride.md");
+    const contenu = page.locator(".cm-content:visible");
+    const lignes = contenu.locator(".cm-line");
+    const image = lignes.nth(2).locator("img.ya-image-md");
+    await expect(image).toHaveCount(1);
+    await expect.poll(() => image.evaluate((i) => i.complete && i.naturalWidth)).toBe(640);
+    const b = await boite(image);
+    proche(b.w, 320);
+    proche(b.h, 200);
+    const editeur = await contenu.evaluate((e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e.querySelector(".cm-line")); return { x: r.x + parseFloat(s.paddingLeft), w: r.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) }; });
+    proche(b.x + b.w / 2, editeur.x + editeur.w / 2, 2);
+    const rangee = lignes.nth(2).locator(".ya-image-md-rangee");
+    await deuxThemes(() => styles(rangee, editeur.w, "center"));
+    expect(await rangee.evaluate((r) => [getComputedStyle(r).cursor, getComputedStyle(r.firstChild).cursor])).toEqual(["text", "text"]);
+    const numeros = await page.locator(".cm-editor:visible .cm-lineNumbers .cm-gutterElement").evaluateAll((els) => els.filter((e) => e.offsetHeight > 0).map((e) => e.textContent));
+    expect(numeros).toEqual(["1", "2", "3", "4", "5"]);
+
+    // AC-175-26 : clic dans le blanc à gauche de l'image, curseur au début de la balise, rien ne s'ouvre, Tab ne s'y arrête pas.
+    const pages = page.context().pages().length;
+    await page.mouse.click(editeur.x + 4, b.y + b.h / 2);
+    await expect(page.getByText(/Ln \d+, Col \d+/)).toHaveText("Ln 3, Col 1");
+    await expect(lignes.nth(2)).toHaveText("![[logo.png:w=320px;h=200px;align=center]]");
+    expect(page.context().pages().length).toBe(pages);
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.closest(".ya-image-md-rangee, .ya-image-md") === null)).toBe(true);
+    // Modifier `w=320px` en `w=160px`, quitter la ligne : l'image fait 160 × 200 px.
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowRight");
+    for (let i = 0; i < "![[logo.png:w=".length - 1; i++) await page.keyboard.press("ArrowRight");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Delete");
+    await page.keyboard.type("160");
+    await page.keyboard.press("ArrowDown");
+    await expect(lignes.nth(2).locator("img.ya-image-md")).toHaveCount(1);
+    await expect.poll(async () => (await boite(lignes.nth(2).locator("img.ya-image-md"))).w).toBeGreaterThan(0);
+    const b2 = await boite(lignes.nth(2).locator("img.ya-image-md"));
+    proche(b2.w, 160);
+    proche(b2.h, 200);
+    expect(requetes().filter((u) => /\/apercu\//.test(u)).length).toBeGreaterThan(0);
+  } finally {
+    await yaide.arreter();
+  }
+});

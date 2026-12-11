@@ -3,7 +3,7 @@ import { StateEffect, StateField } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
 import { rendreMarkdown } from "./apercu.js";
-import { chargerImage, separerNom } from "../images-md.js";
+import { chargerImage, placerImage } from "../images-md.js";
 import { estMac, lienDeDocument } from "../references.js";
 import { bouton } from "./bouton.js";
 import { correspond } from "../raccourcis.js";
@@ -77,15 +77,15 @@ class ImageMd extends WidgetType {
   }
   toDOM(vue) {
     const img = this.modele.cloneNode();
-    img.alt = separerNom(this.nom).fichier;
     img.draggable = false;
     img.removeAttribute("title");
-    img.addEventListener("mousedown", (e) => {
+    const el = placerImage(img, this.modele, this.nom); // l'image, ou sa rangée avec `align`
+    el.addEventListener("mousedown", (e) => {
       e.preventDefault();
-      vue.dispatch({ selection: { anchor: vue.posAtDOM(img) } });
+      vue.dispatch({ selection: { anchor: vue.posAtDOM(el) } });
       vue.focus();
     });
-    return img;
+    return el;
   }
   ignoreEvent() {
     return true;

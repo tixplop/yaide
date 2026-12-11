@@ -2,7 +2,9 @@
 
 import { lister } from "./worktree.js";
 
-const FORMATS = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg|jdiag|jkbn|xlsx|ods)$/i;
+/** Extensions des images que le navigateur affiche (REQ-120) ; `.svg` s'y ajoute dans une balise `![[…]]`. */
+export const EXTENSIONS_IMAGE = "png|jpe?g|gif|webp|avif|bmp|ico";
+const FORMATS = new RegExp(`\\.(${EXTENSIONS_IMAGE}|svg|jdiag|jkbn|xlsx|ods)$`, "i");
 const SCHEMA = /^[a-z][a-z0-9+.-]*:/i;
 
 // Chemin sans `.` ni `..` ; les `..` de tête restent (document d'un autre worktree).
@@ -16,10 +18,80 @@ function normaliser(chemin) {
   return sortie.join("/");
 }
 
-/** `calc.xlsx:Stats:A1` → `{ fichier: "calc.xlsx", suite: ":Stats:A1" }` : pour un classeur, la suite (après `#` ou `:`) n'est pas dans le nom du fichier. */
+const IMAGE = new RegExp(`^(.*?\\.(?:${EXTENSIONS_IMAGE}|svg))\\s*(:.*)$`, "is");
+
+/** `calc.xlsx:Stats:A1` → `{ fichier: "calc.xlsx", suite: ":Stats:A1" }` : pour un classeur, la suite (après `#` ou `:`) n'est pas dans le nom du fichier. Une image coupe de même au premier `:` qui suit son extension (`logo.png:w=320` → suite `:w=320`, REQ-175). */
 export function separerNom(nom) {
-  const m = /^(.*?\.(?:xlsx|ods))([#:].*)$/is.exec(String(nom).trim());
-  return m ? { fichier: m[1], suite: m[2] } : { fichier: String(nom).trim(), suite: "" };
+  const t = String(nom).trim();
+  const m = /^(.*?\.(?:xlsx|ods))([#:].*)$/is.exec(t) ?? IMAGE.exec(t);
+  return m ? { fichier: m[1].trim(), suite: m[2] } : { fichier: t, suite: "" };
+}
+
+const BORNES = { px: [1, 10000], "%": [1, 100] };
+const DECIMAL = /^(\d+(?:\.\d+)?)(px|%)?$/i;
+
+/** Options d'une image, de la suite `:w=320px;h=200px;align=center` : `{ w, wUnite, h, align }` (`null` pour l'absente) ; null si la suite est vide, ou si une option est inconnue ou hors bornes (REQ-175). */
+export function lireOptions(suite) {
+  const m = /^:(.*)$/s.exec(suite);
+  if (!m || !m[1].trim()) return null;
+  const o = { w: null, wUnite: null, h: null, align: null };
+  for (const part of m[1].split(";")) {
+    const kv = /^\s*([a-z]+)\s*=\s*(.*?)\s*$/i.exec(part);
+    if (!kv) return null;
+    const cle = kv[1].toLowerCase();
+    if (cle === "align") {
+      const v = kv[2].toLowerCase();
+      if (!["left", "center", "right"].includes(v)) return null;
+      o.align = v;
+    } else if (cle === "w" || cle === "width" || cle === "h" || cle === "height") {
+      const n = DECIMAL.exec(kv[2]);
+      const unite = n?.[2]?.toLowerCase() ?? "px";
+      if (!n || (unite === "%" && cle[0] === "h")) return null;
+      const v = Number(n[1]);
+      if (v < BORNES[unite][0] || v > BORNES[unite][1]) return null;
+      if (cle[0] === "w") [o.w, o.wUnite] = [v, unite];
+      else o.h = v;
+    } else return null;
+  }
+  return o;
+}
+
+const ALIGNEMENTS = { left: "gauche", center: "centre", right: "droite" };
+
+/**
+ * Prépare `img` (copie de l'image chargée `modele`) pour la balise `nom` : texte de remplacement, style en ligne des options (taille naturelle de `modele`),
+ * et rend l'élément à poser dans la page : `img`, ou avec `align` sa rangée `span.ya-image-md-rangee` (REQ-175).
+ */
+export function placerImage(img, modele, nom) {
+  const { fichier, suite } = separerNom(nom);
+  img.alt = fichier;
+  img.removeAttribute("style");
+  const o = IMAGE.test(`${fichier}${suite}`) ? lireOptions(suite) : null;
+  if (!o) return img;
+  const nw = modele.naturalWidth;
+  const nh = modele.naturalHeight;
+  const naturel = nw > 0 && nh > 0 ? `${nw} / ${nh}` : "";
+  const regles = ["max-width: 100%"];
+  let ratio = naturel;
+  let hauteur = "auto";
+  if (o.w !== null && o.wUnite === "px") {
+    regles.push(`width: ${o.w}px`);
+    if (o.h !== null) ratio = `${o.w} / ${o.h}`;
+  } else if (o.w !== null) {
+    regles.push(`width: ${o.w}%`);
+    if (o.h !== null) [ratio, hauteur] = ["", `${o.h}px`];
+  } else if (o.h !== null) {
+    if (naturel) regles.push(`width: ${(o.h * nw) / nh}px`);
+    else [ratio, hauteur] = ["", `${o.h}px`];
+  }
+  if (ratio) regles.push(`aspect-ratio: ${ratio}`);
+  regles.push(`height: ${hauteur}`);
+  img.setAttribute("style", regles.join("; "));
+  if (!o.align) return img;
+  const rangee = img.ownerDocument.createElement("span");
+  rangee.className = `ya-image-md-rangee ya-aligne-${ALIGNEMENTS[o.align]}`;
+  rangee.append(img);
+  return rangee;
 }
 
 // `/chemin` : depuis la racine du projet, ou du worktree qui contient le document ; sans recherche par suffixe.
@@ -39,7 +111,8 @@ function depuisRacine(rel, doc, chemins, classeur) {
  */
 export function resoudreImage(nom, document, chemins) {
   if (String(nom).includes("|")) return null;
-  const ecrit = separerNom(nom).fichier;
+  const { fichier: ecrit, suite } = separerNom(nom);
+  if (suite && IMAGE.test(`${ecrit}${suite}`) && !lireOptions(suite)) return null;
   if (!ecrit || ecrit.includes("|") || ecrit.startsWith("//") || SCHEMA.test(ecrit) || !FORMATS.test(ecrit)) return null;
   const doc = String(document ?? "");
   const dossier = doc.split("/").slice(0, -1).join("/");

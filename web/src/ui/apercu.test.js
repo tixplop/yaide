@@ -1,5 +1,6 @@
 import { test, expect, vi, afterEach } from "vitest";
 import { apercu } from "./apercu.js";
+import { resoudreImage } from "../images-md.js";
 import { zoneCode } from "./zone-code.js";
 import { readFileSync } from "node:fs";
 import { ecrireJdiag } from "../jdiag.js";
@@ -556,5 +557,73 @@ test("REQ266_AC3_dessin_alt_nom_du_fichier_et_texte_exact_sans_dessin", () => {
   el.maj("![[calc.xlsx|300]] `![[calc.xlsx]]` ![[absent.xlsx]]");
   expect(el.querySelector("img")).toBeNull();
   expect(el.textContent.trim()).toBe("![[calc.xlsx|300]] ![[calc.xlsx]] ![[absent.xlsx]]");
+  el.remove();
+});
+
+// Options de placement `![[nom:options]]` (REQ-175) : l'adresse vient de `resoudreImage`, une écriture fausse n'a ni image ni requête.
+const adresseOptions = (nom) => (resoudreImage(nom, "a.md", ["logo.png", "ok.png"]) ? "/apercu/j/img/logo.png" : null);
+const naturelle = (img, l, h) => {
+  Object.defineProperty(img, "naturalWidth", { value: l });
+  Object.defineProperty(img, "naturalHeight", { value: h });
+};
+
+test("REQ175_AC25_options_style_rangee_et_attributs_dans_l_apercu", () => {
+  const creees = imagesSimulees();
+  const el = apercu({ document: "a.md", images: adresseOptions });
+  document.body.append(el);
+  el.maj("![[logo.png:w=320px;h=200px;align=center]]\n\n![[logo.png:w=320]]\n\n![[logo.png:h=100px]]\n\n![[logo.png:w=50%]]\n\n![[logo.png:w=50%;h=80px;align=right]]\n\n![[logo.png : W = 320PX ; Align = left]]\n\n![[logo.png:align=right]]");
+  naturelle(creees[0], 640, 400);
+  creees[0].dispatchEvent(new Event("load"));
+  const rangees = [...el.querySelectorAll(".ya-image-md-rangee")];
+  expect(rangees.map((r) => r.className)).toEqual(["ya-image-md-rangee ya-aligne-centre", "ya-image-md-rangee ya-aligne-droite", "ya-image-md-rangee ya-aligne-gauche", "ya-image-md-rangee ya-aligne-droite"]);
+  const imgs = [...el.querySelectorAll("img")];
+  expect(imgs.length).toBe(7);
+  expect(imgs[6].style.width).toBe("");
+  const [centre, ligne, haut, pour, pourH, gauche] = imgs;
+  expect(centre.parentElement).toBe(rangees[0]);
+  expect(centre.style.width).toBe("320px");
+  expect(centre.style.aspectRatio).toBe("320 / 200");
+  expect(centre.style.height).toBe("auto");
+  expect(centre.style.maxWidth).toBe("100%");
+  expect(centre.getAttribute("alt")).toBe("logo.png");
+  expect(centre.getAttribute("draggable")).toBe("false");
+  for (const a of ["title", "tabindex", "width", "height"]) expect(centre.hasAttribute(a)).toBe(false);
+  expect(ligne.closest(".ya-image-md-rangee")).toBeNull();
+  expect(ligne.style.width).toBe("320px");
+  expect(ligne.style.aspectRatio).toBe("640 / 400");
+  expect(haut.style.width).toBe("160px");
+  expect(haut.style.aspectRatio).toBe("640 / 400");
+  expect(pour.style.width).toBe("50%");
+  expect(pour.style.aspectRatio).toBe("640 / 400");
+  expect(pourH.style.width).toBe("50%");
+  expect(pourH.style.height).toBe("80px");
+  expect(pourH.style.aspectRatio).toBe("");
+  expect(gauche.style.width).toBe("320px");
+  expect(gauche.getAttribute("alt")).toBe("logo.png");
+  el.remove();
+});
+
+test("REQ175_AC21_AC25_ecriture_fausse_reste_du_texte_sans_requete_dans_l_apercu", () => {
+  const creees = imagesSimulees();
+  const el = apercu({ document: "a.md", images: adresseOptions });
+  document.body.append(el);
+  const balises = ["![[logo.png:w=0]]", "![[logo.png:w=abc]]", "![[logo.png:h=50%]]", "![[logo.png:align=top]]", "![[logo.png:float=left]]", "![[logo.png:]]", "![[absent.png:w=320]]"];
+  el.maj(balises.join("\n\n"));
+  expect(creees.length).toBe(0);
+  expect(el.querySelectorAll("img").length).toBe(0);
+  expect([...el.querySelectorAll("p")].map((p) => p.textContent)).toEqual(balises);
+  el.remove();
+});
+
+test("REQ175_AC25_deux_balises_meme_image_options_differentes_ne_se_melangent_pas", () => {
+  const creees = imagesSimulees();
+  const el = apercu({ document: "a.md", images: adresseOptions });
+  document.body.append(el);
+  el.maj("![[logo.png:w=100]]\n\n![[logo.png]]");
+  naturelle(creees[0], 640, 400);
+  creees[0].dispatchEvent(new Event("load"));
+  const [a, b] = el.querySelectorAll("img");
+  expect(a.style.width).toBe("100px");
+  expect(b.hasAttribute("style")).toBe(false);
   el.remove();
 });
