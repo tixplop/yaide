@@ -37,6 +37,7 @@ test("REQ281_AC1_AC2_AC3_AC4_parcours_un_markdown_ouvert_suit_les_fichiers_de_se
   ecrire("docs/calc.xlsx", classeur(5));
   ecrire("docs/logo.png", logo(5));
   ecrire("ventes.csv", csv(10));
+  await page.clock.install(); // les passes de la page (1,5 s) avancent par l'horloge, pas par l'attente
   const yaide = await lancerYaide({ dossier, intervalle: 200 });
   try {
     let retard = false;
@@ -71,9 +72,27 @@ test("REQ281_AC1_AC2_AC3_AC4_parcours_un_markdown_ouvert_suit_les_fichiers_de_se
     // aucune lecture d'un fichier cité, mêmes éléments `img` (le composant de `vueEditeur` couvre la durée de 10 s).
     const alts = ["suivi.jkbn", "plan.jdiag", "calc.xlsx", "logo.png", "v.svg"];
     for (const zone of zones) for (const alt of alts) await dessin(zone, alt).evaluate((i) => (i.dataset.marque = "meme"));
-    const passages = async (n) => {
-      for (let i = 0; i < n; i++) await page.waitForResponse((r) => r.url().includes("/api/fichiers/empreintes"));
+    const passe = async () => {
+      let vue = false;
+      const reponse = page.waitForResponse((r) => r.url().includes("/api/fichiers/empreintes")).then(() => (vue = true));
+      // Le minuteur de la page n'existe qu'entre deux passes : on avance l'horloge jusqu'à ce qu'une passe réponde.
+      while (!vue) {
+        await page.clock.fastForward(1500);
+        await Promise.race([reponse, page.waitForTimeout(20)]);
+      }
     };
+    const passages = async (n) => {
+      for (let i = 0; i < n; i++) await passe();
+    };
+    // La valeur lue dans la page doit satisfaire `ok` au plus `max` passes après l'écriture (temps de la page : 1,5 s par passe, 5 s = 3 passes).
+    const apresPasses = async (lire, ok, max, quoi) => {
+      for (let i = 0; ; i++) {
+        if (ok(await lire())) return;
+        if (i >= max) throw new Error(`${quoi} : pas à jour ${max} passes (${max * 1.5} s) après l'écriture`);
+        await passe();
+      }
+    };
+    const contient = (texte) => (v) => v.includes(texte);
     await passages(2);
     const avant = lectures.length;
     const maintenant = new Date();
@@ -89,18 +108,21 @@ test("REQ281_AC1_AC2_AC3_AC4_parcours_un_markdown_ouvert_suit_les_fichiers_de_se
     ecrire("docs/calc.xlsx", classeur(10));
     ecrire("docs/logo.png", logo(13));
     for (const zone of zones) {
-      await expect.poll(() => texteDe(zone, "suivi.jkbn"), { timeout: 5000 }).toContain("Tester");
-      await expect.poll(() => texteDe(zone, "plan.jdiag"), { timeout: 5000 }).toContain("Nouvelle");
-      await expect.poll(() => texteDe(zone, "calc.xlsx"), { timeout: 5000 }).toMatch(/\b10\b/);
-      await expect.poll(() => largeur(dessin(zone, "logo.png")), { timeout: 5000 }).toBe(13);
+      await apresPasses(() => texteDe(zone, "suivi.jkbn"), contient("Tester"), 3, "kanban");
+      await apresPasses(() => texteDe(zone, "plan.jdiag"), contient("Nouvelle"), 3, "whiteboard");
+      await apresPasses(() => texteDe(zone, "calc.xlsx"), (v) => /\b10\b/.test(v), 3, "classeur");
+      await apresPasses(() => largeur(dessin(zone, "logo.png")), (v) => v === 13, 3, "image");
     }
 
     // AC-281-2 : `ventes.csv` change, le graphique de Yaide est redessiné par le serveur puis par le document.
     ecrire("ventes.csv", csv(400));
-    await expect
-      .poll(() => dessin(apercu, "v.svg").evaluate((i) => fetch(i.src).then((r) => r.text())), { timeout: 10000 })
-      .not.toBe(premierGraphique);
-    await expect.poll(() => dessin(hybride, "v.svg").evaluate((i) => fetch(i.src).then((r) => r.text())), { timeout: 10000 }).toContain("400");
+    // Le redessin par le serveur est en temps réel (intervalle de 200 ms) ; le document le reprend dans le reste des 10 s, à 1,5 s par passe.
+    const debutSvg = Date.now();
+    await expect.poll(() => fs.readFileSync(path.join(dossier, "g/v.svg"), "utf8"), { timeout: 10000 }).toContain("400");
+    const passesRestantes = Math.floor((10000 - (Date.now() - debutSvg)) / 1500); // le temps du serveur est pris sur les 10 s
+    const texteSvg = (zone) => () => dessin(zone, "v.svg").evaluate((i) => fetch(i.src).then((r) => r.text()));
+    await apresPasses(texteSvg(apercu), (v) => v !== premierGraphique, passesRestantes, "graphique de l'aperçu");
+    await apresPasses(texteSvg(hybride), contient("400"), passesRestantes, "graphique du mode hybride");
 
     // AC-281-3 : lecture retardée de 2 s : l'ancien dessin reste, puis le remplacement ne bouge ni défilement, ni curseur, ni sélection.
     const etat = () =>
@@ -121,14 +143,16 @@ test("REQ281_AC1_AC2_AC3_AC4_parcours_un_markdown_ouvert_suit_les_fichiers_de_se
         if (l.some((m) => [...m.addedNodes].some((n) => n.nodeType === 1 && (n.matches?.("span[data-image-md]") || n.querySelector?.("span[data-image-md]"))))) window.texteVu = true;
       }).observe(a, { childList: true, subtree: true });
     });
-    await page.waitForTimeout(300);
+    await page.clock.fastForward(300);
     const avantEtat = await etat();
     expect(avantEtat.apercu).toBeGreaterThan(300);
     expect(avantEtat.focus).toBe(true);
     const onglet = await page.getByRole("tab", { name: /guide\.md/ }).getAttribute("aria-label").catch(() => null);
     retard = true;
     ecrire("docs/suivi.jkbn", kanban(["Écrire", "Tester", "Lent"]));
-    await page.waitForTimeout(1200);
+    const lente = page.waitForRequest((r) => r.url().includes("/apercu/") && r.url().endsWith("suivi.jkbn"));
+    await passe(); // la passe voit le changement
+    await lente; // la lecture, retardée de 2 s, est en cours
     for (const zone of zones) {
       await expect(dessin(zone, "suivi.jkbn")).toHaveCount(1);
       expect(await texteDe(zone, "suivi.jkbn")).not.toContain("Lent");
@@ -146,12 +170,12 @@ test("REQ281_AC1_AC2_AC3_AC4_parcours_un_markdown_ouvert_suit_les_fichiers_de_se
 
     // AC-281-4 : fichier supprimé, la balise revient en texte sans message ; recréé, il est de nouveau dessiné.
     fs.rmSync(path.join(dossier, "docs/suivi.jkbn"));
-    await expect(dessin(apercu, "suivi.jkbn")).toHaveCount(0, { timeout: 5000 });
+    await apresPasses(() => dessin(apercu, "suivi.jkbn").count(), (v) => v === 0, 3, "balise supprimée");
     await expect(apercu).toContainText("![[suivi.jkbn]]");
     await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(0);
     ecrire("docs/suivi.jkbn", kanban(["Revenu"]));
-    await expect.poll(() => texteDe(apercu, "suivi.jkbn"), { timeout: 8000 }).toContain("Revenu");
-    await expect.poll(() => texteDe(hybride, "suivi.jkbn"), { timeout: 8000 }).toContain("Revenu");
+    await apresPasses(() => texteDe(apercu, "suivi.jkbn"), contient("Revenu"), 5, "aperçu");
+    await apresPasses(() => texteDe(hybride, "suivi.jkbn"), contient("Revenu"), 5, "mode hybride");
   } finally {
     await yaide.arreter();
   }

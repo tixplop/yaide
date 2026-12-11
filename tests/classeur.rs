@@ -6,6 +6,8 @@ use spreadsheet_ods::{read_ods, Value, WorkBook};
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::Arc;
 use std::time::Duration;
 
 const EXE: &str = env!("CARGO_BIN_EXE_yaide");
@@ -13,6 +15,8 @@ const EXEMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/classeurs");
 
 pub(crate) struct Serveur {
     child: Child,
+    /// Passes de surveillance finies (lignes `Passe de surveillance finie`, avec `YAIDE_TRACE_PASSES`).
+    passes: Arc<AtomicUsize>,
     port: u16,
     cookie: String,
     pub(crate) projet: PathBuf,
@@ -146,8 +150,10 @@ pub(crate) fn lancer_avec(nom: &str, env: &[(&'static str, &'static str)]) -> Se
     let projet = d.join("projet");
     std::fs::create_dir_all(&projet).unwrap();
     let port = port_libre();
+    let (child, passes) = demarrer(&d, &projet, port, env);
     let mut s = Serveur {
-        child: demarrer(&d, &projet, port, env),
+        child,
+        passes,
         port,
         cookie: String::new(),
         projet,
@@ -162,17 +168,30 @@ fn demarrer(
     projet: &std::path::Path,
     port: u16,
     env: &[(&str, &str)],
-) -> Child {
-    Command::new(EXE)
+) -> (Child, Arc<AtomicUsize>) {
+    let mut child = Command::new(EXE)
         .arg(projet)
         .args(["--port", &port.to_string()])
         .env("XDG_CONFIG_HOME", d.join("cfg"))
         .env("HOME", d)
         .env("GIT_CEILING_DIRECTORIES", d)
         .envs(env.iter().copied())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .spawn()
-        .unwrap()
+        .unwrap();
+    // La sortie est lue jusqu'au bout (le tube ne se remplit pas) et les passes sont comptées.
+    let passes = Arc::new(AtomicUsize::new(0));
+    let compte = passes.clone();
+    let sortie = std::io::BufReader::new(child.stdout.take().unwrap());
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        for ligne in sortie.lines().map_while(Result::ok) {
+            if ligne == "Passe de surveillance finie" {
+                compte.fetch_add(1, SeqCst);
+            }
+        }
+    });
+    (child, passes)
 }
 
 impl Serveur {
@@ -194,6 +213,12 @@ impl Serveur {
         panic!("le serveur ne répond pas");
     }
 
+    /// Attend que la surveillance ait fini `n` passes de plus : après deux passes, une passe
+    /// entière a commencé après l'appel (10 s au plus).
+    pub(crate) fn attendre_passes(&self, n: usize) {
+        crate::commun::attendre_passes(&self.passes, n);
+    }
+
     /// Arrête le serveur.
     pub(crate) fn arreter(&mut self) {
         let _ = self.child.kill();
@@ -203,7 +228,7 @@ impl Serveur {
     /// Relance le serveur sur le même projet, après `arreter`.
     pub(crate) fn relancer(&mut self) {
         let d = self.projet.parent().unwrap().to_path_buf();
-        self.child = demarrer(&d, &self.projet, self.port, &self.env);
+        (self.child, self.passes) = demarrer(&d, &self.projet, self.port, &self.env);
         self.connecter();
     }
 }

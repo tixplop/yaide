@@ -360,15 +360,7 @@ fn attendre_fin(s: &Serveur, id: &str) {
 /// Attend que la surveillance ait fini `n` passes de plus : après deux passes, une passe entière
 /// a commencé après l'appel (10 s au plus).
 fn attendre_passes(s: &Serveur, n: usize) {
-    use std::sync::atomic::Ordering::SeqCst;
-    let but = s.passes.load(SeqCst) + n;
-    for _ in 0..1000 {
-        if s.passes.load(SeqCst) >= but {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    panic!("la surveillance n'a pas fini {n} passes en 10 s");
+    crate::commun::attendre_passes(&s.passes, n);
 }
 
 /// Une conversation de la sonde (agent sur `sonde.txt`).

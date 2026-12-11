@@ -173,7 +173,10 @@ fn req274_ac4_sources_disparues_feuille_renommee_et_fonction_seule() {
 
 // REQ-280 : le serveur redessine les graphiques dont une source a changé.
 
-const VITE: &[(&str, &str)] = &[("YAIDE_INTERVALLE_BASE_MS", "100")];
+const VITE: &[(&str, &str)] = &[
+    ("YAIDE_INTERVALLE_BASE_MS", "100"),
+    ("YAIDE_TRACE_PASSES", "1"),
+];
 
 fn serie_csv() -> Value {
     json!({"type": "bar", "title": "Ventes", "series": [
@@ -216,11 +219,6 @@ fn date(s: &Serveur, chemin: &str) -> SystemTime {
         .unwrap()
 }
 
-/// Le serveur a fait au moins quelques passes (intervalle de 100 ms).
-fn laisser_passer() {
-    std::thread::sleep(Duration::from_millis(1500));
-}
-
 #[test]
 fn req280_ac1_source_csv_changee_redessine_svg_et_png_avec_les_memes_parametres() {
     let s = lancer_avec("graphique-suivi-ac1", VITE);
@@ -252,13 +250,13 @@ fn req280_ac2_rien_d_ecrit_si_le_dessin_est_identique_ou_sans_plage() {
 
     // Réécrit à l'identique, puis changé hors de la plage citée.
     csv_avec_b2(&s, 10);
-    laisser_passer();
+    s.attendre_passes(2);
     std::fs::write(
         s.projet.join("ventes.csv"),
         "mois,ventes\njan,10\nfév,20\nmar,15\navr,99\n",
     )
     .unwrap();
-    laisser_passer();
+    s.attendre_passes(2);
     assert_eq!(s.octets("g/v.svg"), v_octets);
     assert_eq!(date(&s, "g/v.svg"), v_date);
     assert_eq!(s.octets("g/sin.svg"), sin_octets);
@@ -287,7 +285,7 @@ fn req280_ac3_source_absente_ou_invalide_laisse_l_image_et_les_parametres() {
     std::fs::remove_file(s.projet.join("ventes.csv")).unwrap();
     // Feuille « Stats » renommée : le classeur n'a plus que d'autres feuilles.
     s.poser("vide.xlsx", "calc.xlsx");
-    laisser_passer();
+    s.attendre_passes(2);
     assert_eq!(s.octets("g/v.svg"), v);
     assert_eq!(s.octets("g/stats.svg"), stats);
     assert!(String::from_utf8(v).unwrap().contains("yaide-graphique"));
@@ -326,7 +324,7 @@ fn req280_ac4_changement_pendant_l_arret_copies_et_dossier_ignore() {
 
     // Une copie faite par un shell est suivie comme l'original.
     std::fs::copy(s.projet.join("g/v.svg"), s.projet.join("g/copie.svg")).unwrap();
-    laisser_passer();
+    s.attendre_passes(2);
     csv_avec_b2(&s, 50);
     let neuf = temoin(&s, "t/v.svg", serie_csv());
     attendre_egal(&s, "g/v.svg", &neuf);
