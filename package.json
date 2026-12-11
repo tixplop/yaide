@@ -1,6 +1,6 @@
 {
   "name": "yaide",
-  "version": "0.124.3",
+  "version": "0.125.0",
   "private": true,
   "type": "module",
   "scripts": {
