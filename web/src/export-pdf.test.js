@@ -362,3 +362,17 @@ test("REQ177_AC16_format_orientation_et_marges_choisis_decoupe_et_images_suivent
   const avecImage = lirePdf(await produire(md(`${para(17)}\n\n![[g.png]]`, { images: { "g.png": png(300, 400) }, mise })));
   expect(avecImage.map((p) => p.images)).toEqual([0, 1]);
 });
+
+test("REQ175_AC23_pdf_options_de_l_image_en_pt_centree_ou_calee_a_droite", () => {
+  const colonne = 595.28 - 2 * ((20 * 72) / 25.4);
+  const images = { "logo.png:w=320px;h=200px;align=center": png(100, 100), "logo.png:w=50%;align=right": png(200, 100), "logo.png:h=100": png(200, 100), "large.png:w=2000": png(400, 100), "logo.png": png(160, 160) };
+  const [centre, droite, haut, large, sans] = md(Object.keys(images).map((n) => `![[${n}]]`).join("\n\n"), { images }).content;
+  expect([centre.width, centre.height, centre.alignment]).toEqual([240, 150, "center"]);
+  expect(droite.width).toBeCloseTo(colonne / 2, 2);
+  expect(droite.height).toBeCloseTo(colonne / 4, 2);
+  expect(droite.alignment).toBe("right");
+  expect([haut.width, haut.height, haut.alignment]).toEqual([150, 75, undefined]);
+  expect(large.width).toBeCloseTo(colonne, 2); // plus large que la colonne : réduite, hauteur dans la même proportion
+  expect(large.height).toBeCloseTo(colonne / 4, 2);
+  expect([sans.width, sans.height, sans.alignment]).toEqual([120, 120, undefined]);
+});

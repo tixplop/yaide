@@ -1,6 +1,7 @@
 // Export en PDF : parties sans DOM, partagées avec le navigateur (REQ-177, DEC-115).
 import { jetonsMarkdown } from "./ui/apercu.js";
 import { lienDeDocument } from "./references.js";
+import { optionsImage } from "./images-md.js";
 
 export const POLICE_TEXTE = "Helvetica";
 export const POLICE_CODE = "JetBrainsMono";
@@ -219,10 +220,19 @@ export function definitionMarkdown(texte, nom, { couleurs, images = {}, mise = {
     return sortie;
   };
 
+  // Image `![[nom:options]]` (REQ-175) : 1 px = 0,75 pt, % de la colonne, plafonnée à la colonne ; `align` la cale à gauche, au centre ou à droite.
   const imageNoeud = (cle, largeur, marge) => {
-    const { png, largeur: w, hauteur: h } = images[cle];
-    const k = Math.min(1, largeur / (w * PX), hauteurPage / (h * PX));
-    return { image: png, width: w * PX * k, height: h * PX * k, unbreakable: true, margin: [0, 0, 0, marge] };
+    const { png, largeur: nw, hauteur: nh } = images[cle];
+    const o = optionsImage(cle);
+    let [w, h] = [nw * PX, nh * PX];
+    if (o?.w != null) {
+      w = o.wUnite === "%" ? (largeur * o.w) / 100 : o.w * PX;
+      h = o.h != null ? o.h * PX : (w * nh) / nw;
+    } else if (o?.h != null) [w, h] = [(o.h * PX * nw) / nh, o.h * PX];
+    const k = Math.min(1, largeur / w, hauteurPage / h);
+    const noeud = { image: png, width: w * k, height: h * k, unbreakable: true, margin: [0, 0, 0, marge] };
+    if (o?.align) noeud.alignment = o.align;
+    return noeud;
   };
 
   // Un jeton `inline` : paragraphes de texte, entrecoupés des images qui s'y trouvent.

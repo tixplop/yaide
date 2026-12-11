@@ -1,7 +1,7 @@
 // Export en HTML : le document, sans DOM de Yaide (REQ-260, DEC-159). `export-html-page.js` rassemble les images et télécharge le fichier.
 import { couleurs as couleursCode } from "./ui/couleurs-code.js";
 import { rendreMarkdown } from "./ui/apercu.js";
-import { separerNom } from "./images-md.js";
+import { optionsImage, separerNom, styleImage } from "./images-md.js";
 
 const LARGEURS = { etroite: "40em", moyenne: "50em", pleine: "none" };
 const TAILLES = { petite: 14, normale: 16, grande: 18 };
@@ -71,11 +71,26 @@ td { color: var(--md-tableau-couleur, var(--ink)); }
 th { color: var(--md-entete-tableau-couleur, var(--ink)); background: var(--md-entete-tableau-fond, var(--apercu-entete)); font-weight: 600; }
 tbody tr:nth-child(even) td { background: var(--md-tableau-fond, var(--apercu-fond)); }
 img { max-width: 100%; height: auto; }
+.ya-image-md-rangee { display: block; line-height: 0; }
+.ya-aligne-gauche { text-align: left; }
+.ya-aligne-centre { text-align: center; }
+.ya-aligne-droite { text-align: right; }
+.ya-image-md-rangee img { margin: 0; vertical-align: top; }
 .ya-diagramme img { display: block; margin: 0; border-radius: 4px; background: var(--apercu-page); }
 ${couleursCode.module.getRules()}`;
 }
 
 const balise = (adresse, alt, { largeur, hauteur }) => `<img src="${echapper(adresse)}" alt="${echapper(alt)}" width="${largeur}" height="${hauteur}">`;
+
+// `<img>` de la balise `![[nom:options]]` (REQ-175) : sans option valide, `balise` ; sinon le style en ligne de l'aperçu et, avec `align`, sa rangée.
+function baliseImage(nom, image) {
+  const o = optionsImage(nom);
+  const fichier = separerNom(nom).fichier;
+  if (!o) return balise(image.png, fichier, image);
+  const { style, classeRangee } = styleImage(o, image.largeur, image.hauteur);
+  const img = `<img src="${echapper(image.png)}" alt="${echapper(fichier)}" style="${style}">`;
+  return classeRangee ? `<span class="${classeRangee}">${img}</span>` : img;
+}
 
 // Le rendu de l'aperçu, ajusté pour un fichier seul : cases désactivées, liens, images et diagrammes en `data:`.
 function contenu(texte, nom, images) {
@@ -83,7 +98,7 @@ function contenu(texte, nom, images) {
     .replace(/<input type="checkbox" class="ya-coche" data-ligne="\d+"( checked)?>/g, '<input type="checkbox" disabled$1>')
     .replace(/<span data-image-md="[^"]*" data-nom="([^"]*)">[^<]*<\/span>/g, (_, ecrit) => {
       const n = desechapper(ecrit);
-      return balise(images[n].png, separerNom(n).fichier, images[n]);
+      return baliseImage(n, images[n]);
     })
     .replace(/<pre data-diagramme="\d+">(<code>([\s\S]*?)<\/code><\/pre>)/g, (_, reste, code) => {
       const image = images[desechapper(code)];

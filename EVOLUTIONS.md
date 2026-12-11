@@ -160,3 +160,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-689 : Les agents et le serveur MCP de Yaide exportent un document markdown en PDF ou en HTML, tant qu'une page de Yaide est ouverte.
 - T-701 : Ctrl+V colle une image du presse-papiers dans une session Claude.
 - T-704 : Le guide décrit les templates et les skills d'agents, la suppression d'agents et de brouillons, et les nouveaux outils de l'agent.
+- T-708 : On règle la taille et la place d'une image avec ![[image.png:w=320px;align=center]], dans l'éditeur, l'aperçu et les exports.

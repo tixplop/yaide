@@ -112,3 +112,17 @@ test("REQ260_AC14 : viewport, color-scheme, fonds, lien sans target ni title, la
   expect(html("x")).toContain("padding: 32px;");
   expect(html("x")).toContain("overflow-wrap: anywhere;");
 });
+
+test("REQ175_AC23 : options de l'image en style en ligne, bloc centré avec align ; sans option inchangé ; alt sans les options", () => {
+  const images = { "logo.png:w=320px;h=200px;align=center": image, "logo.png:w=50%": image, "logo.png": image };
+  const d = doc(Object.keys(images).map((n) => `![[${n}]]`).join("\n\n"), { images });
+  const [centre, pour, nu] = [...d.querySelectorAll("img")];
+  expect(centre.getAttribute("style")).toBe("max-width: 100%; width: 320px; aspect-ratio: 320 / 200; height: auto");
+  expect(centre.parentElement.className).toBe("ya-image-md-rangee ya-aligne-centre");
+  expect(centre.getAttribute("alt")).toBe("logo.png");
+  expect(centre.hasAttribute("width")).toBe(false);
+  expect(pour.getAttribute("style")).toBe("max-width: 100%; width: 50%; aspect-ratio: 40 / 20; height: auto");
+  expect(pour.parentElement.tagName).toBe("P");
+  expect([nu.getAttribute("width"), nu.getAttribute("height"), nu.hasAttribute("style")]).toEqual(["40", "20", false]);
+  expect(html("x")).toContain(".ya-aligne-centre { text-align: center; }");
+});

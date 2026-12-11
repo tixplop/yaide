@@ -58,18 +58,14 @@ export function lireOptions(suite) {
 
 const ALIGNEMENTS = { left: "gauche", center: "centre", right: "droite" };
 
-/**
- * Prépare `img` (copie de l'image chargée `modele`) pour la balise `nom` : texte de remplacement, style en ligne des options (taille naturelle de `modele`),
- * et rend l'élément à poser dans la page : `img`, ou avec `align` sa rangée `span.ya-image-md-rangee` (REQ-175).
- */
-export function placerImage(img, modele, nom) {
+/** Options de la balise `nom` si c'est une image (`![[logo.png:w=320]]`), sinon null : aussi null si les options sont fausses (REQ-175). */
+export function optionsImage(nom) {
   const { fichier, suite } = separerNom(nom);
-  img.alt = fichier;
-  img.removeAttribute("style");
-  const o = IMAGE.test(`${fichier}${suite}`) ? lireOptions(suite) : null;
-  if (!o) return img;
-  const nw = modele.naturalWidth;
-  const nh = modele.naturalHeight;
+  return IMAGE.test(`${fichier}${suite}`) ? lireOptions(suite) : null;
+}
+
+/** Style en ligne de l'`img` pour les options `o` et la taille naturelle `nw` × `nh`, et classe de sa rangée (null sans `align`) (REQ-175). */
+export function styleImage(o, nw, nh) {
   const naturel = nw > 0 && nh > 0 ? `${nw} / ${nh}` : "";
   const regles = ["max-width: 100%"];
   let ratio = naturel;
@@ -86,10 +82,23 @@ export function placerImage(img, modele, nom) {
   }
   if (ratio) regles.push(`aspect-ratio: ${ratio}`);
   regles.push(`height: ${hauteur}`);
-  img.setAttribute("style", regles.join("; "));
-  if (!o.align) return img;
+  return { style: regles.join("; "), classeRangee: o.align ? `ya-image-md-rangee ya-aligne-${ALIGNEMENTS[o.align]}` : null };
+}
+
+/**
+ * Prépare `img` (copie de l'image chargée `modele`) pour la balise `nom` : texte de remplacement, style en ligne des options (taille naturelle de `modele`),
+ * et rend l'élément à poser dans la page : `img`, ou avec `align` sa rangée `span.ya-image-md-rangee` (REQ-175).
+ */
+export function placerImage(img, modele, nom) {
+  img.alt = separerNom(nom).fichier;
+  img.removeAttribute("style");
+  const o = optionsImage(nom);
+  if (!o) return img;
+  const { style, classeRangee } = styleImage(o, modele.naturalWidth, modele.naturalHeight);
+  img.setAttribute("style", style);
+  if (!classeRangee) return img;
   const rangee = img.ownerDocument.createElement("span");
-  rangee.className = `ya-image-md-rangee ya-aligne-${ALIGNEMENTS[o.align]}`;
+  rangee.className = classeRangee;
   rangee.append(img);
   return rangee;
 }
