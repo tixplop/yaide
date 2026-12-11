@@ -21,6 +21,12 @@ const taper = async (page, commande) => {
   await page.keyboard.type(commande);
   await page.keyboard.press("Enter");
 };
+// Fait avancer l'horloge de la page et attend la réponse du sondage de session qu'elle déclenche : l'absence qui suit est alors prouvée après lui.
+const avancerSondage = async (page, ms) => {
+  const reponse = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/session");
+  await page.clock.fastForward(ms);
+  await reponse;
+};
 const onglets = (page) => page.getByRole("tablist", { name: "Shells" }).getByRole("tab");
 
 test("REQ020_AC2_REQ015_AC1_coupure_puis_reprise_sans_recharger_ni_doublon", async ({ page }) => {
@@ -69,6 +75,8 @@ test("REQ021_AC1_arreter_yaide_arrete_les_shells_et_leurs_processus", async ({ p
 });
 
 test("REQ019_AC9_REQ021_AC2_AC4_apres_un_redemarrage_un_message_dit_combien_de_shells_sont_fermes", async ({ page }) => {
+  // Les sondages de la page avancent par l'horloge (avancerSondage), pas par l'attente.
+  await page.clock.install();
   await ouvrirYaide(page, yaide.origine);
   await page.getByRole("button", { name: "Nouveau shell" }).click();
   await expect(onglets(page)).toHaveText(["shell 1", "shell 2"]);
@@ -78,34 +86,34 @@ test("REQ019_AC9_REQ021_AC2_AC4_apres_un_redemarrage_un_message_dit_combien_de_s
   await expect(message).toBeVisible();
   await expect(onglets(page)).toHaveCount(0);
   expect((await page.evaluate(() => fetch("/api/shells").then((r) => r.json()))).shells).toEqual([]);
-  await page.waitForTimeout(1500);
+  await avancerSondage(page, 1500);
   await expect(message).toBeVisible();
   await message.getByRole("button", { name: "Fermer" }).click();
   await expect(message).toHaveCount(0);
 });
 
-test("REQ021_AC3_un_shell_termine_par_exit_n_entraine_pas_le_message", async ({ page }) => {
+test("REQ021_AC3_un_shell_termine_par_exit_n_entraine_pas_le_message_ni_de_faux_message_avec_un_nouveau_shell", async ({ page }) => {
   await ouvrirYaide(page, yaide.origine);
   await taper(page, "exit");
   await expect(page.getByRole("separator", { name: "Hauteur des shells" })).toHaveCount(0);
   yaide = await yaide.relancer();
-  await page.reload();
-  await expect(onglets(page)).toHaveCount(0);
-  await expect(page.getByText("Yaide a été arrêté.")).toHaveCount(0);
-});
-
-test("REQ021_AC3_redemarrage_sans_shell_puis_nouveau_shell_ne_donne_pas_de_faux_message", async ({ page }) => {
-  await ouvrirYaide(page, yaide.origine);
-  await taper(page, "exit");
-  await expect(page.getByRole("separator", { name: "Hauteur des shells" })).toHaveCount(0);
-  yaide = await yaide.relancer();
-  await page.getByRole("button", { name: "Nouveau shell" }).click();
-  await expect(onglets(page)).toHaveText(["shell 1"]);
-  await expect(page.locator(".terminal-attente:visible")).toHaveCount(0, { timeout: 10000 });
-  await page.reload();
-  await expect(onglets(page)).toHaveText(["shell 1"]);
-  await expect(page.getByText("Yaide a été arrêté.")).toHaveCount(0);
-  await expect(page.locator(".terminal-attente:visible")).toHaveCount(0);
+  await test.step("redemarrage_sans_shell_puis_nouveau_shell_sans_recharger_ne_donne_pas_de_faux_message", async () => {
+    await page.getByRole("button", { name: "Nouveau shell" }).click();
+    await expect(onglets(page)).toHaveText(["shell 1"]);
+    await expect(page.locator(".terminal-attente:visible")).toHaveCount(0, { timeout: 10000 });
+    await page.reload();
+    await expect(onglets(page)).toHaveText(["shell 1"]);
+    await expect(page.getByText("Yaide a été arrêté.")).toHaveCount(0);
+    await expect(page.locator(".terminal-attente:visible")).toHaveCount(0);
+  });
+  await test.step("un_shell_termine_par_exit_puis_redemarrage_n_entraine_pas_le_message", async () => {
+    await taper(page, "exit");
+    await expect(page.getByRole("separator", { name: "Hauteur des shells" })).toHaveCount(0);
+    yaide = await yaide.relancer();
+    await page.reload();
+    await expect(onglets(page)).toHaveCount(0);
+    await expect(page.getByText("Yaide a été arrêté.")).toHaveCount(0);
+  });
 });
 
 test("REQ019_un_shell_en_arriere_plan_qui_se_termine_ne_prend_pas_le_focus", async ({ page }) => {
@@ -268,6 +276,7 @@ test("REQ019_AC2_REQ036_AC5_REQ036_AC12_taille_du_terminal", async ({ page }) =>
 });
 
 test("REQ019_AC3_AC5_AC6_REQ018_AC2_REQ020_AC1_shells_ouverts_exit_focus_et_depart_du_navigateur", async ({ page }) => {
+  await page.clock.install();
   await ouvrirYaide(page, yaide.origine);
   await test.step("REQ020_AC1_le_shell_continue_apres_le_depart_du_navigateur", async () => {
     const depart = temoin();
@@ -309,7 +318,7 @@ test("REQ019_AC3_AC5_AC6_REQ018_AC2_REQ020_AC1_shells_ouverts_exit_focus_et_depa
     await taper(page, "exit");
     await expect(page.getByRole("separator", { name: "Hauteur des shells" })).toHaveCount(0);
     await expect(page.getByText("Aucun shell ouvert.")).toHaveCount(0);
-    await page.waitForTimeout(2000);
+    await avancerSondage(page, 2000);
     await expect(onglets(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Nouveau shell" }).click();
     await expect(onglets(page)).toHaveCount(1);
@@ -364,6 +373,7 @@ test("REQ041_AC8_AC9_REQ035_AC13_presentation_de_la_barre_puis_fermeture_refusee
 });
 
 test("REQ019_AC1_REQ035_AC2_AC4_AC9_AC10_REQ041_AC1_AC2_AC3_AC5_AC4_AC6_aucun_shell_puis_fermetures_jusqu_a_zero", async ({ page }) => {
+  await page.clock.install();
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await test.step("REQ019_AC1_aucun_shell_a_l_ouverture_puis_deux_avec_leur_session", async () => {
     const liste = () => page.evaluate(() => fetch("/api/shells").then((r) => r.json()));
@@ -421,7 +431,7 @@ test("REQ019_AC1_REQ035_AC2_AC4_AC9_AC10_REQ041_AC1_AC2_AC3_AC5_AC4_AC6_aucun_sh
     await expect(page.getByRole("separator", { name: "Hauteur des shells" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Nouveau shell" })).toBeFocused();
     await expect(fermer(page)).toBeDisabled();
-    await page.waitForTimeout(1500);
+    await avancerSondage(page, 1500);
     await expect(onglets(page)).toHaveCount(0);
   });
   await test.step("REQ041_AC4_croix_de_l_onglet_actif_voisin_puis_dernier_shell", async () => {
