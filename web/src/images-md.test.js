@@ -1,5 +1,6 @@
 import { test, expect } from "vitest";
 import { resoudreImage, separerNom } from "./images-md.js";
+import { mettreAJour } from "./worktree.js";
 
 test("REQ175_AC2_dossier_du_document_d_abord", () => {
   const chemins = ["docs/logo.png", "img/logo.png"];
@@ -79,4 +80,48 @@ test("REQ266_AC1_classeur_xlsx_ods_casse_et_suite_ignores_pour_la_recherche", ()
   expect(separerNom("calc.xlsx:Stats:A1")).toEqual({ fichier: "calc.xlsx", suite: ":Stats:A1" });
   expect(separerNom("calc.ods#Notes")).toEqual({ fichier: "calc.ods", suite: "#Notes" });
   expect(separerNom("logo.png")).toEqual({ fichier: "logo.png", suite: "" });
+});
+
+test("REQ175_AC15_chemin_depuis_la_racine_du_projet", () => {
+  const chemins = ["img/logo.png", "docs/img/logo.png", "schemas/plan.jdiag", "projet/suivi.jkbn"];
+  for (const doc of ["docs/guide.md", "docs/a/b/notes.md"]) expect(resoudreImage("/img/logo.png", doc, chemins)).toBe("img/logo.png");
+  expect(resoudreImage("/schemas/plan.jdiag", "docs/guide.md", chemins)).toBe("schemas/plan.jdiag");
+  expect(resoudreImage("/projet/suivi.jkbn", "docs/guide.md", chemins)).toBe("projet/suivi.jkbn");
+  expect(resoudreImage("/logo.png", "docs/guide.md", ["docs/logo.png", "img/logo.png"])).toBe(null);
+  expect(resoudreImage("/../img/logo.png", "docs/guide.md", chemins)).toBe(null);
+  expect(resoudreImage("/img/../../img/logo.png", "docs/guide.md", chemins)).toBe(null);
+  expect(resoudreImage("//img/logo.png", "docs/guide.md", chemins)).toBe(null);
+});
+
+test("REQ175_AC16_repli_des_chemins_en_double_point_sur_la_recherche", () => {
+  const chemins = ["assets/img/logo.png", "b/assets/img/logo.png"];
+  expect(resoudreImage("../img/logo.png", "docs/guide.md", chemins)).toBe("assets/img/logo.png");
+  expect(resoudreImage("../../img/logo.png", "docs/guide.md", chemins)).toBe("assets/img/logo.png");
+  expect(resoudreImage("../img/logo.png", "docs/guide.md", [...chemins, "img/logo.png"])).toBe("img/logo.png");
+  expect(resoudreImage("../img/absent.png", "docs/guide.md", chemins)).toBe(null);
+});
+
+test("REQ175_AC17_racine_d_un_document_de_worktree", () => {
+  try {
+    mettreAJour([
+      { chemin: "../essai", nom: "essai", branche: "x", detachee: false },
+      { chemin: ".claude/worktrees/x", nom: "x", branche: "y", detachee: false },
+    ]);
+    expect(resoudreImage("/img/logo.png", "../essai/docs/guide.md", ["img/logo.png"])).toBe("../essai/img/logo.png");
+    expect(resoudreImage("/img/logo.png", ".claude/worktrees/x/docs/guide.md", ["img/logo.png"])).toBe(".claude/worktrees/x/img/logo.png");
+    expect(resoudreImage("/../img/logo.png", "../essai/docs/guide.md", [])).toBe(null);
+    expect(resoudreImage("/img/logo.png", "../autre/docs/guide.md", ["img/logo.png"])).toBe(null);
+    expect(resoudreImage("/img/logo.png", "docs/guide.md", ["img/logo.png"])).toBe("img/logo.png");
+  } finally {
+    mettreAJour([]);
+  }
+});
+
+test("REQ266_AC11_classeur_depuis_la_racine_casse_ignoree", () => {
+  const chemins = ["data/calc.xlsx", "docs/guide.md"];
+  expect(resoudreImage("/data/calc.xlsx:Stats:A1:B2", "docs/guide.md", chemins)).toBe("data/calc.xlsx");
+  expect(resoudreImage("/DATA/CALC.XLSX", "docs/guide.md", chemins)).toBe("data/calc.xlsx");
+  expect(resoudreImage("/calc.xlsx", "docs/guide.md", chemins)).toBe(null);
+  expect(resoudreImage("/../data/calc.xlsx", "docs/guide.md", chemins)).toBe(null);
+  expect(resoudreImage("../data/calc.xlsx#Notes", "docs/a/guide.md", chemins)).toBe("data/calc.xlsx");
 });
