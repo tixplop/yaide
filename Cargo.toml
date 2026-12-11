@@ -40,6 +40,10 @@ opt-level = "s"
 lto = true
 strip = true
 
+[profile.dev.package.noyau]
+# Le test de routage jdiag (50 whiteboards) dépasse 10 s sans optimisation.
+opt-level = 1
+
 [profile.dev]
 debug = "line-tables-only"
 
