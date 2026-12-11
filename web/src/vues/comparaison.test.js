@@ -169,6 +169,51 @@ test("REQ276_AC2_AC14_l_ecriture_du_dernier_fichier_identique_le_retire_de_la_li
   expect(surVide).toHaveBeenCalledTimes(1);
 });
 
+test("REQ276_AC2_une_relecture_silencieuse_lancee_pendant_celle_de_l_ecriture_ne_fait_pas_perdre_le_focus_de_l_onglet", async () => {
+  const s = serveur();
+  const { v, surVide } = await monter();
+  reprendre(boutonsReprise(v)[0]);
+  s.fichiers = [];
+  const reel = fetch;
+  const barrieres = [];
+  vi.stubGlobal("fetch", vi.fn((url, opts) => (url.startsWith("/api/git/comparaison?") ? new Promise((ok) => barrieres.push(() => ok(reel(url, opts)))) : reel(url, opts))));
+  const ecriture = v.enregistrer();
+  await attendre();
+  expect(barrieres).toHaveLength(1);
+  v.relire();
+  expect(barrieres).toHaveLength(2);
+  barrieres[0]();
+  barrieres[1]();
+  expect(await ecriture).toBeNull();
+  await attendre();
+  expect(v.textContent).toContain("Aucune différence avec ce commit.");
+  expect(surVide).toHaveBeenCalledTimes(1);
+});
+
+test("REQ276_AC2_une_relecture_de_relais_en_echec_ne_laisse_pas_le_role_apres_ecriture_a_une_relecture_periodique", async () => {
+  const s = serveur();
+  const { v, surVide } = await monter();
+  reprendre(boutonsReprise(v)[0]);
+  s.fichiers = [];
+  const reel = fetch;
+  const barrieres = [];
+  vi.stubGlobal("fetch", vi.fn((url, opts) => (url.startsWith("/api/git/comparaison?") ? new Promise((ok) => barrieres.push((echec) => ok(echec ? { ok: false, status: 400, json: async () => ({ cause: "commit", message: "Non." }) } : reel(url, opts)))) : reel(url, opts))));
+  const ecriture = v.enregistrer();
+  await attendre();
+  v.relire();
+  barrieres[0]();
+  barrieres[1](true);
+  await ecriture;
+  await attendre();
+  expect(surVide).not.toHaveBeenCalled();
+  vi.stubGlobal("fetch", reel);
+  v.querySelector("[role=option]")?.focus();
+  await v.relire();
+  await attendre();
+  expect(v.textContent).toContain("Aucune différence avec ce commit.");
+  expect(surVide).not.toHaveBeenCalled();
+});
+
 test("REQ276_AC14_un_fichier_de_plus_de_5_Mo_dit_qu_il_est_trop_gros_et_la_liste_reste", async () => {
   serveur({ contenus: { "main.rs": { disque: null, commit: null, binaire: false, trop_gros: true } } });
   const { v } = await monter();

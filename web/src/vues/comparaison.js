@@ -145,11 +145,16 @@ export function vueComparaison({ commit, surModification = () => {}, surPosition
    * Relit la liste. `silencieux` : relecture périodique, sans « Chargement… » ; le fichier montré reste, sauf s'il a quitté la liste sans modification.
    * `apresEcriture` : le focus va dans la liste, ou sur l'onglet quand il n'y a plus de fichier.
    */
+  let ecritureEnAttente = false;
   async function chargerListe({ silencieux = false, apresEcriture = false } = {}) {
+    // Une relecture qui en double une autre venue d'une écriture reprend son rôle : le focus doit quand même suivre. Le rôle ne vaut que pour la relecture qui aboutit (réussie ou non), jamais pour une relecture périodique plus tardive.
+    if (apresEcriture) ecritureEnAttente = true;
+    apresEcriture = ecritureEnAttente;
     const m = ++sequenceListe;
     if (!silencieux && fichiers === null) afficherListe(true);
     const r = await gitComparaison(courantCommit.hash);
     if (detruit || m !== sequenceListe) return;
+    ecritureEnAttente = false;
     if (r.coupure || r.cause || !Array.isArray(r.fichiers)) {
       if (silencieux) return;
       fichiers = null;
