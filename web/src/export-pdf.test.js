@@ -376,3 +376,13 @@ test("REQ175_AC23_pdf_options_de_l_image_en_pt_centree_ou_calee_a_droite", () =>
   expect(large.height).toBeCloseTo(colonne / 4, 2);
   expect([sans.width, sans.height, sans.alignment]).toEqual([120, 120, undefined]);
 });
+
+test("REQ179_AC16_REQ261_AC14_pdf_options_d_un_whiteboard_et_d_un_kanban", () => {
+  const colonne = 595.28 - 2 * ((20 * 72) / 25.4);
+  const images = { "notes.jdiag:w=320px;h=200px;align=center": png(100, 100), "suivi.jkbn:w=50%;align=right": png(200, 100) };
+  const [wb, kb] = md(Object.keys(images).map((n) => `![[${n}]]`).join("\n\n"), { images }).content;
+  expect([wb.width, wb.height, wb.alignment]).toEqual([240, 150, "center"]);
+  expect(kb.width).toBeCloseTo(colonne / 2, 2);
+  expect(kb.height).toBeCloseTo(colonne / 4, 2);
+  expect(kb.alignment).toBe("right");
+});

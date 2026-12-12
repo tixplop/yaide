@@ -1567,7 +1567,7 @@ test("REQ175_AC11_marques_en_muted_sur_la_ligne_du_curseur_et_nom_en_ink", () =>
   const etat = r.etat;
   const liste = decorationsHybride(etat, undefined, { images: (n) => (n === "logo.png" ? "/a/logo.png" : null), chargees: new Map() });
   expect(liste.filter((d) => d.classe === "cm-hy-marque").map((d) => r.doc.slice(d.debut, d.fin))).toEqual(["![[", "]]"]);
-  expect(liste.filter((d) => r.doc.slice(d.debut, d.fin).includes("absent")).length).toBe(0);
+  expect(liste.filter((d) => d.classe !== "cm-hy-nom-balise" && r.doc.slice(d.debut, d.fin).includes("absent")).length).toBe(0);
   const css = readFileSync("web/src/ui/composants.css", "utf8");
   expect(css).toMatch(/cm-hy-marque[^}]*--ink-muted/);
 });
@@ -1746,7 +1746,7 @@ test("REQ235_AC3 Enregistrer réglé ailleurs : la saisie d'une cellule le valid
 });
 
 // Options de placement `![[nom:options]]` en mode hybride (REQ-175).
-const adresseOptionsH = (nom) => (resoudreImage(nom, "a.md", ["logo.png"]) ? "/apercu/j/img/logo.png" : null);
+const adresseOptionsH = (nom) => (resoudreImage(nom, "a.md", ["logo.png", "plan.jdiag", "suivi.jkbn"]) ? "/apercu/j/img/logo.png" : null);
 function montrerOptions(doc, anchor = 0) {
   const creees = [];
   vi.stubGlobal("Image", class {
@@ -1813,4 +1813,43 @@ test("REQ175_AC22_modifier_une_option_redessine_l_image", () => {
   expect(m.parent.querySelector(".ya-image-md-rangee img").style.width).toBe("160px");
   expect(m.creees.length).toBe(1);
   m.fin();
+});
+
+test("REQ179_AC14_REQ261_AC12_jdiag_et_jkbn_rangee_style_et_clic_dans_le_blanc_en_hybride", () => {
+  const m = montrerOptions("x\n\n![[plan.jdiag:w=50%;align=center]]\n![[suivi.jkbn:w=294px]]\nfin");
+  m.charger();
+  const rangee = m.parent.querySelector(".ya-image-md-rangee");
+  expect(rangee.className).toBe("ya-image-md-rangee ya-aligne-centre");
+  const img = rangee.querySelector("img");
+  expect(img.getAttribute("alt")).toBe("plan.jdiag");
+  expect(img.style.width).toBe("50%");
+  expect(img.style.aspectRatio).toBe("640 / 400");
+  expect(m.parent.querySelectorAll(".ya-image-md-rangee").length).toBe(1);
+  expect(m.parent.querySelectorAll("img.ya-image-md")[1].style.width).toBe("294px");
+  const e = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+  rangee.dispatchEvent(e);
+  expect(e.defaultPrevented).toBe(true);
+  expect(m.vue.state.selection.main.head).toBe(m.vue.state.doc.line(3).from);
+  expect(m.parent.querySelectorAll(".cm-line")[2].textContent).toBe("![[plan.jdiag:w=50%;align=center]]");
+  m.fin();
+});
+
+test("REQ179_AC15_AC18_REQ261_AC13_jdiag_et_jkbn_ecriture_fausse_reste_du_texte_en_hybride", () => {
+  const fausses = ["![[plan.jdiag:w=0]]", "![[plan.jdiag:align=top]]", "![[plan.jdiag:]]", "![[absent.jdiag:w=320]]", "![[suivi.jkbn:w=120%]]", "![[suivi.jkbn:align=centre]]"];
+  const m = montrerOptions(`x\n\n${fausses.join("\n")}\nfin`);
+  expect(m.parent.querySelectorAll("img").length).toBe(0);
+  expect(m.creees.length).toBe(0);
+  const lignes = [...m.parent.querySelectorAll(".cm-line")].slice(2, 2 + fausses.length);
+  expect(lignes.map((l) => l.textContent)).toEqual(fausses);
+  expect(lignes.flatMap((l) => [...l.querySelectorAll(".cm-hy-marque, img, [title]")]).length).toBe(0);
+  m.fin();
+});
+
+test("REQ179_AC18_REQ261_AC13_balise_fausse_en_texte_sans_style_de_lien_et_regle_css", () => {
+  const r = deco("x\n![[plan.jdiag:align=centre]]\n![[suivi.jkbn:w=abc]]\n![[plan.jdiag:w=50%]]", { curseur: 0 });
+  const liste = decorationsHybride(r.etat, undefined, { images: (n) => (n === "plan.jdiag:w=50%" ? "/a/p.svg" : null), chargees: new Map() });
+  const noms = liste.filter((d) => d.classe === "cm-hy-nom-balise").map((d) => r.doc.slice(d.debut, d.fin));
+  expect(noms).toEqual(["![[plan.jdiag:align=centre]]", "![[suivi.jkbn:w=abc]]"]);
+  const css = readFileSync("web/src/ui/composants.css", "utf8");
+  expect(css).toMatch(/cm-hy-nom-balise[^}]*color: inherit; text-decoration: none/);
 });

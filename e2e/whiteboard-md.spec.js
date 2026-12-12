@@ -298,3 +298,104 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_REQ266_AC8_
     await yaide.arreter();
   }
 });
+
+test("REQ179_AC17_REQ261_AC15_parcours_P247_options_de_placement_du_kanban_et_du_whiteboard", async ({ page }) => {
+  const dossier = depotExemple();
+  const ecrire = (nom, texte) => {
+    fs.mkdirSync(path.dirname(path.join(dossier, nom)), { recursive: true });
+    fs.writeFileSync(path.join(dossier, nom), texte);
+  };
+  ecrire("schemas/plan.jdiag", jdiag([boite("b1", 0, 0, "Début", { width: 100, height: 60 }), boite("b2", 580, 176, "Fin", { width: 100, height: 60 })]));
+  const colonnes = ["À faire", "En cours", "Fini"].map((name, i) => ({ id: `c${i}`, name }));
+  ecrire("docs/suivi.jkbn", JSON.stringify({ version: 1, columns: colonnes, cards: [{ id: "k1", column: "c0", name: "Écrire", description: "", color: "none" }] }) + "\n");
+  ecrire("docs/guide.md", "# Guide\n\n![[suivi.jkbn:w=600px;align=center]]\n\n![[plan.jdiag:w=50%;align=right]]\n\nfin\n");
+  const yaide = await lancerYaide({ dossier });
+  try {
+    const autres = [];
+    page.on("request", (r) => new URL(r.url()).origin !== yaide.origine && !r.url().startsWith("data:") && autres.push(r.url()));
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+    await ligne(page, "docs").click();
+    await ouvrirPourEcrire(page, "guide.md");
+    await expect(page.getByRole("button", { name: "Mode hybride", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const contenu = page.locator(".cm-content:visible");
+    const lignes = contenu.locator(".cm-line");
+    const mesure = (el) => el.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+    const zoneDe = (el) => el.evaluate((e) => { const s = getComputedStyle(e.querySelector(".cm-line") ?? e); const r = e.getBoundingClientRect(); return { x: r.x + parseFloat(s.paddingLeft), w: r.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) }; });
+    const kanban = lignes.nth(2).locator("img.ya-image-md");
+    const plan = lignes.nth(4).locator("img.ya-image-md");
+    await expect.poll(() => kanban.evaluate((i) => i.complete && i.naturalWidth)).toBeGreaterThan(0);
+    await expect.poll(() => plan.evaluate((i) => i.complete && i.naturalWidth)).toBe(712);
+
+    // Hybride : le kanban fait 600 px de large, centré ; le whiteboard, la moitié de la zone, à droite.
+    const zone = await zoneDe(contenu);
+    const k = await mesure(kanban);
+    proche(k.w, 600);
+    proche(k.x + k.w / 2, zone.x + zone.w / 2);
+    const naturel = await kanban.evaluate((i) => i.naturalHeight / i.naturalWidth);
+    proche(k.h, 600 * naturel);
+    const p = await mesure(plan);
+    proche(p.w, zone.w / 2);
+    proche(p.h, (zone.w / 2) * (268 / 712));
+    proche(p.x + p.w, zone.x + zone.w);
+    expect(await lignes.nth(4).locator(".ya-image-md-rangee").evaluate((r) => { const s = getComputedStyle(r); return [s.display, s.textAlign]; })).toEqual(["block", "right"]);
+    expect(await lignes.nth(2).locator(".ya-image-md-rangee").evaluate((r) => getComputedStyle(r).display)).toBe("block");
+    for (const [img, nom] of [[kanban, "suivi.jkbn"], [plan, "plan.jdiag"]]) {
+      expect(await img.getAttribute("alt")).toBe(nom);
+      expect(await img.getAttribute("draggable")).toBe("false");
+      for (const a of ["title", "tabindex", "width", "height"]) expect(await img.getAttribute(a)).toBeNull();
+      expect(await img.evaluate((i) => { const s = getComputedStyle(i); return [s.borderTopWidth, s.boxShadow, getComputedStyle(i.parentElement).cursor, s.cursor]; })).toEqual(["0px", "none", "text", "text"]);
+    }
+    const numeros = await page.locator(".cm-editor:visible .cm-lineNumbers .cm-gutterElement").evaluateAll((els) => els.filter((e) => e.offsetHeight > 0).map((e) => e.textContent));
+    expect(numeros).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+
+    // Aperçu à côté : même placement, relatif à la largeur de son texte, sans barre de défilement horizontale.
+    await page.getByRole("button", { name: "Aperçu", exact: true }).click();
+    const apercu = page.locator(".zone-code-apercu:visible");
+    const kA = apercu.locator('img[alt="suivi.jkbn"]');
+    const pA = apercu.locator('img[alt="plan.jdiag"]');
+    await expect.poll(() => kA.evaluate((i) => i.complete && i.naturalWidth)).toBeGreaterThan(0);
+    await expect.poll(() => pA.evaluate((i) => i.complete && i.naturalWidth)).toBe(712);
+    const zA = await apercu.evaluate((e) => { const s = getComputedStyle(e); const r = e.getBoundingClientRect(); return { x: r.x + parseFloat(s.paddingLeft), w: r.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) }; });
+    const kb = await mesure(kA);
+    expect(kb.w).toBeLessThan(600);
+    proche(kb.w, zA.w);
+    const pb = await mesure(pA);
+    proche(pb.w, zA.w / 2);
+    proche(pb.x + pb.w, zA.x + zA.w);
+    expect(await apercu.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+
+    // Curseur sur la balise : texte, `![[` et `]]` en --ink-muted, le reste en --ink.
+    const couleur = (v) => page.evaluate((x) => { const d = document.createElement("div"); d.style.color = `var(${x})`; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }, v);
+    await lignes.first().click();
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    const balise = lignes.nth(2);
+    await expect(balise).toHaveText("![[suivi.jkbn:w=600px;align=center]]");
+    await expect(balise.locator("img")).toHaveCount(0);
+    const marques = balise.locator(".cm-hy-marque");
+    await expect(marques).toHaveText(["![[", "]]"]);
+    const muted = await couleur("--ink-muted");
+    expect(await marques.evaluateAll((l) => l.map((e) => getComputedStyle(e).color))).toEqual([muted, muted]);
+    expect(await balise.evaluate((l) => { const t = [...l.querySelectorAll("*")].find((e) => e.children.length === 0 && e.textContent.includes("suivi.jkbn")); const c = getComputedStyle(t ?? l); return [c.color, c.textDecorationLine]; })).toEqual([await couleur("--ink"), "none"]);
+
+    // Curseur ailleurs, clic dans le blanc à droite du dessin : le curseur au début de la balise, aucun onglet ne s'ouvre ; Tab ne s'arrête pas sur le dessin.
+    await page.keyboard.press("Control+End");
+    await expect(kanban).toHaveCount(1);
+    await expect.poll(() => kanban.evaluate((i) => i.complete)).toBe(true);
+    const rangeeK = lignes.nth(2).locator(".ya-image-md-rangee");
+    await expect(rangeeK).toHaveCount(1);
+    const k2 = await mesure(rangeeK);
+    const pages = page.context().pages().length;
+    await rangeeK.click({ position: { x: k2.w - 10, y: k2.h / 2 } }); // dans le blanc à droite du dessin
+    await expect(page.getByText(/Ln \d+, Col \d+/)).toHaveText("Ln 3, Col 1");
+    await expect(lignes.nth(2)).toHaveText("![[suivi.jkbn:w=600px;align=center]]");
+    expect(page.context().pages().length).toBe(pages);
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.closest(".ya-image-md-rangee, .ya-image-md") === null)).toBe(true);
+    expect(autres).toEqual([]);
+  } finally {
+    await yaide.arreter();
+  }
+});

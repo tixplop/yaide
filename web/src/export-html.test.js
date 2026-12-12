@@ -126,3 +126,17 @@ test("REQ175_AC23 : options de l'image en style en ligne, bloc centré avec alig
   expect([nu.getAttribute("width"), nu.getAttribute("height"), nu.hasAttribute("style")]).toEqual(["40", "20", false]);
   expect(html("x")).toContain(".ya-aligne-centre { text-align: center; }");
 });
+
+test("REQ179_AC16_REQ261_AC14 : options d'un whiteboard et d'un kanban en style en ligne, alt sans les options", () => {
+  const dessin = { png: DATA, largeur: 400, hauteur: 250 };
+  const images = { "notes.jdiag:w=320px;h=200px;align=center": dessin, "suivi.jkbn:w=50%;align=right": dessin };
+  const d = doc(Object.keys(images).map((n) => `![[${n}]]`).join("\n\n"), { images });
+  const [wb, kb] = [...d.querySelectorAll("img")];
+  expect(wb.getAttribute("style")).toBe("max-width: 100%; width: 320px; aspect-ratio: 320 / 200; height: auto");
+  expect(wb.parentElement.className).toBe("ya-image-md-rangee ya-aligne-centre");
+  expect(wb.getAttribute("alt")).toBe("notes.jdiag");
+  expect(kb.getAttribute("style")).toBe("max-width: 100%; width: 50%; aspect-ratio: 400 / 250; height: auto");
+  expect(kb.parentElement.className).toBe("ya-image-md-rangee ya-aligne-droite");
+  expect(kb.getAttribute("alt")).toBe("suivi.jkbn");
+  expect(kb.getAttribute("src")).toBe(DATA);
+});

@@ -1,5 +1,5 @@
 import { test, expect } from "vitest";
-import { resoudreImage, separerNom, lireOptions } from "./images-md.js";
+import { resoudreImage, separerNom, lireOptions, optionsImage } from "./images-md.js";
 import { mettreAJour } from "./worktree.js";
 
 test("REQ175_AC2_dossier_du_document_d_abord", () => {
@@ -160,4 +160,21 @@ test("REQ175_AC21_resoudreImage_ecriture_fausse_ni_fichier_ni_requete", () => {
   for (const n of ["logo.png:w=0", "logo.png:w=abc", "logo.png:h=50%", "logo.png:w=120%", "logo.png:align=top", "logo.png:float=left", "logo.png:", "absent.png:w=320"]) {
     expect(resoudreImage(n, "a.md", chemins), n).toBeNull();
   }
+});
+
+test("REQ179_AC15_AC18_REQ261_AC13_jdiag_et_jkbn_coupes_en_fichier_et_options_fausses_en_texte", () => {
+  const chemins = ["plan.jdiag", "suivi.jkbn", "calc.xlsx"];
+  expect(separerNom("plan.jdiag:w=50%;align=center")).toEqual({ fichier: "plan.jdiag", suite: ":w=50%;align=center" });
+  expect(separerNom("suivi.JKBN:w=294px")).toEqual({ fichier: "suivi.JKBN", suite: ":w=294px" });
+  expect(optionsImage("plan.jdiag:w=50%;align=center")).toEqual({ w: 50, wUnite: "%", h: null, align: "center" });
+  expect(optionsImage("suivi.jkbn:w=600px;h=300px;align=right")).toMatchObject({ w: 600, h: 300, align: "right" });
+  expect(optionsImage("plan.jdiag")).toBeNull();
+  expect(resoudreImage("plan.jdiag:w=50%;align=center", "a.md", chemins)).toBe("plan.jdiag");
+  expect(resoudreImage("suivi.jkbn:w=600px", "a.md", chemins)).toBe("suivi.jkbn");
+  for (const n of ["plan.jdiag:w=0", "plan.jdiag:h=50%", "plan.jdiag:align=top", "plan.jdiag:float=left", "plan.jdiag:", "absent.jdiag:w=320", "plan.jdiag:w=abc", "plan.jdiag:align=centre", "suivi.jkbn:w=abc", "suivi.jkbn:w=120%", "suivi.jkbn:align=centre", "suivi.jkbn:"]) {
+    expect(resoudreImage(n, "a.md", chemins), n).toBeNull();
+  }
+  expect(separerNom("calc.xlsx:Stats")).toEqual({ fichier: "calc.xlsx", suite: ":Stats" });
+  expect(optionsImage("calc.xlsx:Stats")).toBeNull();
+  expect(resoudreImage("calc.xlsx:Stats", "a.md", chemins)).toBe("calc.xlsx");
 });

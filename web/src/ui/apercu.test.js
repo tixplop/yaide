@@ -561,7 +561,7 @@ test("REQ266_AC3_dessin_alt_nom_du_fichier_et_texte_exact_sans_dessin", () => {
 });
 
 // Options de placement `![[nom:options]]` (REQ-175) : l'adresse vient de `resoudreImage`, une écriture fausse n'a ni image ni requête.
-const adresseOptions = (nom) => (resoudreImage(nom, "a.md", ["logo.png", "ok.png"]) ? "/apercu/j/img/logo.png" : null);
+const adresseOptions = (nom) => (resoudreImage(nom, "a.md", ["logo.png", "ok.png", "plan.jdiag", "suivi.jkbn"]) ? "/apercu/j/img/logo.png" : null);
 const naturelle = (img, l, h) => {
   Object.defineProperty(img, "naturalWidth", { value: l });
   Object.defineProperty(img, "naturalHeight", { value: h });
@@ -625,5 +625,35 @@ test("REQ175_AC25_deux_balises_meme_image_options_differentes_ne_se_melangent_pa
   const [a, b] = el.querySelectorAll("img");
   expect(a.style.width).toBe("100px");
   expect(b.hasAttribute("style")).toBe(false);
+  el.remove();
+});
+
+test("REQ179_AC13_AC15_AC18_REQ261_AC12_AC13_jdiag_et_jkbn_options_et_ecriture_fausse_dans_l_apercu", () => {
+  const creees = imagesSimulees();
+  const el = apercu({ document: "a.md", images: adresseOptions });
+  document.body.append(el);
+  el.maj("![[plan.jdiag:w=50%;align=center]]\n\n![[suivi.jkbn:w=294px]]\n\n![[plan.jdiag:w=600px;h=100px;align=right]]");
+  for (const c of creees) {
+    naturelle(c, 400, 200);
+    c.dispatchEvent(new Event("load"));
+  }
+  const imgs = [...el.querySelectorAll("img")];
+  expect(imgs.length).toBe(3);
+  expect(imgs[0].style.width).toBe("50%");
+  expect(imgs[0].style.aspectRatio).toBe("400 / 200");
+  expect(imgs[0].parentElement.className).toBe("ya-image-md-rangee ya-aligne-centre");
+  expect(imgs[0].getAttribute("alt")).toBe("plan.jdiag");
+  expect(imgs[1].style.width).toBe("294px");
+  expect(imgs[1].getAttribute("alt")).toBe("suivi.jkbn");
+  expect(imgs[1].closest(".ya-image-md-rangee")).toBeNull();
+  expect(imgs[2].style.aspectRatio).toBe("600 / 100");
+  expect(imgs[2].parentElement.className).toBe("ya-image-md-rangee ya-aligne-droite");
+  el.maj("");
+  const fausses = ["![[plan.jdiag:w=0]]", "![[plan.jdiag:h=50%]]", "![[plan.jdiag:align=top]]", "![[plan.jdiag:float=left]]", "![[plan.jdiag:]]", "![[absent.jdiag:w=320]]", "![[suivi.jkbn:w=abc]]", "![[suivi.jkbn:w=120%]]", "![[suivi.jkbn:align=centre]]", "![[suivi.jkbn:]]"];
+  const avant = creees.length;
+  el.maj(fausses.join("\n\n"));
+  expect(creees.length).toBe(avant);
+  expect(el.querySelectorAll("img").length).toBe(0);
+  expect([...el.querySelectorAll("p")].map((p) => p.textContent)).toEqual(fausses);
   el.remove();
 });

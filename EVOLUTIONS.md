@@ -161,3 +161,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-701 : Ctrl+V colle une image du presse-papiers dans une session Claude.
 - T-704 : Le guide décrit les templates et les skills d'agents, la suppression d'agents et de brouillons, et les nouveaux outils de l'agent.
 - T-708 : On règle la taille et la place d'une image avec ![[image.png:w=320px;align=center]], dans l'éditeur, l'aperçu et les exports.
+- T-710 : On règle aussi la taille et la place d'un whiteboard ou d'un kanban inclus dans un markdown, avec ![[plan.jdiag:w=50%;align=center]].

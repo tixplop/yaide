@@ -270,10 +270,14 @@ export function decorationsHybride(etat, plages = [{ from: 0, to: etat.doc.lengt
           let dansCode = false;
           for (let p = syntaxTree(etat).resolveInner(debut, 1); p; p = p.parent) if (DANS_CODE.has(p.name)) dansCode = true;
           const src = dansCode ? null : images(m[1]);
-          if (!src) continue;
+          if (!src) {
+            if (!dansCode) style(debut, fin, "cm-hy-nom-balise"); // balise laissée en texte : couleur du texte, ni lien ni soulignement
+            continue;
+          }
           if (touche(debut, fin)) {
             style(debut, debut + 3, "cm-hy-marque");
             style(fin - 2, fin, "cm-hy-marque");
+            style(debut + 3, fin - 2, "cm-hy-nom-balise");
           } else if (chargees?.has(src)) sortie.push({ debut, fin, widget: "image", src, nom: m[1], modele: chargees.get(src) });
           else charger?.(src);
         }

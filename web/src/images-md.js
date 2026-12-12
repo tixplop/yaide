@@ -18,7 +18,7 @@ function normaliser(chemin) {
   return sortie.join("/");
 }
 
-const IMAGE = new RegExp(`^(.*?\\.(?:${EXTENSIONS_IMAGE}|svg))\\s*(:.*)$`, "is");
+const IMAGE = new RegExp(`^(.*?\\.(?:${EXTENSIONS_IMAGE}|svg|jdiag|jkbn))\\s*(:.*)$`, "is");
 
 /** `calc.xlsx:Stats:A1` → `{ fichier: "calc.xlsx", suite: ":Stats:A1" }` : pour un classeur, la suite (après `#` ou `:`) n'est pas dans le nom du fichier. Une image coupe de même au premier `:` qui suit son extension (`logo.png:w=320` → suite `:w=320`, REQ-175). */
 export function separerNom(nom) {
