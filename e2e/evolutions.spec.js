@@ -29,6 +29,8 @@ test("REQ241_AC1_AC8_AC9_AC12_parcours_P193_clic_focus_sur_la_version_installee_
   // Dernier arrêt de Tab de la page (AC-241-8).
   await page.getByRole("button", { name: /^Logs/ }).focus();
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Processus", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(version).toBeFocused();
   expect(await contourVisible(version)).toBe(true);
   await page.keyboard.press("Tab");

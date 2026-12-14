@@ -649,9 +649,11 @@ test("REQ172_AC6_AC7_AC8_AC9_parcours_134_toasts_a_800_par_480_puis_1280_par_800
     const maj = page.locator(".cadre-etat").getByRole("button", { name: "Mettre à jour" });
     await expect(maj).toBeVisible();
     await page.locator(".cadre-rail-droit button").last().focus();
-    // Le bouton « Logs » vient après le rail droit et avant « Mettre à jour » (AC-187-4).
+    // « Logs » (AC-187-4) puis « Processus » (AC-287-7) viennent après le rail droit et avant « Mettre à jour ».
     await page.keyboard.press("Tab");
     await expect(page.locator("footer button.ya-logs")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("footer .ya-processus-btn")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(maj).toBeFocused();
     // Le bouton de la version est le dernier arrêt de la barre d'état (AC-241-8).

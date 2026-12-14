@@ -168,7 +168,7 @@ test("REQ037_AC4_AC10_barre_d_etat_texte_sans_action_et_parties_absentes_masquee
   c.definirEtat({ position: "Ln 1, Col 1", langage: "Texte" });
   expect(f.textContent).toBe("Ln 1, Col 1TexteServeur : Connecté");
   expect(f.querySelector(".ya-status-branche").hidden).toBe(true);
-  expect(f.querySelector("button:not(.ya-logs), a, [tabindex]")).toBeNull();
+  expect(f.querySelector("button:not(.ya-logs):not(.ya-processus-btn), a, [tabindex]")).toBeNull();
   expect(regle(".ya-status")).toContain("border-top: var(--trait) solid var(--line)");
   expect(regle(".ya-status")).toContain("cursor: default");
 });
@@ -1037,7 +1037,7 @@ test("REQ092_AC1_version_tout_a_droite_precedee_de_Yaide_pour_les_lecteurs_d_ecr
   expect(v.hidden).toBe(false);
   const sans = cadre({ barreTitre: { projet: "p" }, rail: { onglets: p("r") }, barreEtat: { branche: "main" } });
   expect(etat(sans).querySelector(".ya-status-version").hidden).toBe(true);
-  expect(f.querySelector("button:not(.ya-logs):not(.ya-version), a, [tabindex]")).toBeNull();
+  expect(f.querySelector("button:not(.ya-logs):not(.ya-processus-btn):not(.ya-version), a, [tabindex]")).toBeNull();
   const r = regle(".ya-status-version");
   expect(r).toContain("flex: none");
 });
@@ -1332,7 +1332,9 @@ test("REQ187_AC2_AC3_bouton_logs_premier_element_de_la_barre_d_etat_et_suit_l_et
   const b = premier.querySelector("button.ya-logs");
   expect(b).not.toBeNull();
   expect(etat.querySelector("button")).toBe(b);
-  expect(premier.nextElementSibling.classList.contains("ya-status-branche")).toBe(true);
+  // Le bouton « Processus » (REQ-287) vient juste après, puis la branche.
+  expect(premier.nextElementSibling.querySelector("button.ya-processus-btn")).not.toBeNull();
+  expect(premier.nextElementSibling.nextElementSibling.classList.contains("ya-status-branche")).toBe(true);
   expect(b.getAttribute("aria-label")).toBe("Logs : avertissements");
   c.definirEtat({ branche: "main", logs: "erreurs", surLogs });
   expect(etat.querySelector("button.ya-logs")).toBe(b);
@@ -1344,6 +1346,43 @@ test("REQ187_AC2_AC3_bouton_logs_premier_element_de_la_barre_d_etat_et_suit_l_et
   expect(b.hasAttribute("aria-expanded")).toBe(false);
   // Jamais de zone vivante autour du bouton.
   expect(premier.closest("[aria-live], [role=status], [role=alert]")).toBeNull();
+  document.body.replaceChildren();
+});
+
+test("REQ287_AC7_bouton_processus_apres_logs_nom_info_bulle_sans_etat_et_focus", () => {
+  document.body.replaceChildren();
+  const surProcessus = vi.fn();
+  const c = cadre({ fonctions: { shells: false, agents: false, git: false, recherche: false }, barreEtat: { branche: "main", surProcessus } });
+  document.body.append(c);
+  const etat = c.querySelector("footer.ya-status");
+  const [logs, processus] = [...etat.querySelectorAll("button")];
+  expect(logs.classList.contains("ya-logs")).toBe(true);
+  expect(processus.getAttribute("aria-label")).toBe("Processus");
+  expect(processus.classList.contains("ya-processus-btn")).toBe(true);
+  expect(processus.closest(".bouton-enveloppe").previousElementSibling).toBe(logs.closest(".bouton-enveloppe"));
+  expect(processus.closest(".bouton-enveloppe").nextElementSibling.classList.contains("ya-status-branche")).toBe(true);
+  expect(processus.querySelector("svg").getAttribute("data-icone")).toBe("cpu");
+  expect(processus.hasAttribute("aria-pressed")).toBe(false);
+  expect(processus.hasAttribute("aria-expanded")).toBe(false);
+  expect(processus.disabled).toBe(false);
+  expect(processus.tabIndex).toBe(0);
+  vi.useFakeTimers();
+  processus.closest(".bouton-enveloppe").dispatchEvent(new Event("pointerenter"));
+  vi.advanceTimersByTime(400);
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Processus");
+  vi.useRealTimers();
+  processus.click();
+  expect(surProcessus).toHaveBeenCalledTimes(1);
+  // L'icône ne change jamais, quel que soit l'état des logs.
+  c.definirEtat({ logs: "erreurs" });
+  expect(processus.querySelector("svg").getAttribute("data-icone")).toBe("cpu");
+  expect(processus.getAttribute("aria-label")).toBe("Processus");
+  c.poserFocusProcessus();
+  expect(document.activeElement).toBe(processus);
+  expect(regle(".ya-status > .ya-processus-enveloppe")).toContain("margin-inline-start: calc(var(--space-2) - 2px)");
+  expect(regle(".ya-status .ya-processus-btn svg")).toContain("width: 14px");
+  expect(regle(".ya-processus-btn")).toContain("color: var(--teinte)");
+  expect(regle(".ya-processus-btn:hover")).toContain("color: var(--teinte-vif)");
   document.body.replaceChildren();
 });
 

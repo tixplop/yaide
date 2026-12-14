@@ -268,6 +268,12 @@ export function cadre({ barreTitre = {}, rail = {}, panneau = {}, agent = {}, ra
   const boutonLogs = bouton({ etat: "rien" });
   let surLogs = () => {};
   boutonLogs.addEventListener("click", () => surLogs());
+  // « Processus » (REQ-287) : juste après « Logs », une icône qui ne change jamais ; ni `aria-pressed` ni `aria-expanded`.
+  const boutonProcessus = bouton({ icone: "cpu", nomAccessible: "Processus", taille: "ligne", teinte: "vert", positionInfoBulle: "dessus" });
+  boutonProcessus.classList.add("ya-processus-btn");
+  boutonProcessus.enveloppe.classList.add("ya-processus-enveloppe");
+  let surProcessus = () => {};
+  boutonProcessus.addEventListener("click", () => surProcessus());
   const branche = zone("span", "ya-status-branche");
   const lien = zone("span", "ya-status-lien");
   const espace = zone("span", "ya-status-espace");
@@ -298,13 +304,14 @@ export function cadre({ barreTitre = {}, rail = {}, panneau = {}, agent = {}, ra
   jauge.title = "Téléversement";
   jauge.setAttribute("aria-valuemin", "0");
   jauge.setAttribute("aria-valuemax", "100");
-  const etat = zone("footer", "cadre-etat ya-status", [boutonLogs.enveloppe, branche, lien, espace, position, langage, maj, connexion, version]);
+  const etat = zone("footer", "cadre-etat ya-status", [boutonLogs.enveloppe, boutonProcessus.enveloppe, branche, lien, espace, position, langage, maj, connexion, version]);
   let boutonMaj = null;
   let surMaj = () => {};
   // Texte sans action, sauf « Mettre à jour » : ni bouton, ni arrêt de tabulation ailleurs. Une partie sans texte est masquée.
-  racine.definirEtat = ({ branche: b, lien: li, position: p, langage: l, version: v, maj: m, surMaj: clic, surVersion: clicVersion, connexion: c, televersement: t, logs, surLogs: clicLogs } = {}) => {
+  racine.definirEtat = ({ branche: b, lien: li, position: p, langage: l, version: v, maj: m, surMaj: clic, surVersion: clicVersion, connexion: c, televersement: t, logs, surLogs: clicLogs, surProcessus: clicProcessus } = {}) => {
     boutonLogs.definirEtat(logs === "avertissements" || logs === "erreurs" ? logs : "rien");
     if (clicLogs) surLogs = clicLogs;
+    if (clicProcessus) surProcessus = clicProcessus;
     const etatConnexion = c === "deconnecte" ? "deconnecte" : "connecte";
     connexion.dataset.connexion = etatConnexion;
     mot.data = etatConnexion === "connecte" ? "Connecté" : "Déconnecté";
@@ -423,6 +430,8 @@ export function cadre({ barreTitre = {}, rail = {}, panneau = {}, agent = {}, ra
   };
   // Pose le focus sur le bouton « Logs » (contour visible même après un clic).
   racine.poserFocusLogs = () => boutonLogs.poserFocus();
+  // Pose le focus sur le bouton « Processus » (REQ-287).
+  racine.poserFocusProcessus = () => boutonProcessus.poserFocus();
   racine.definirShellsVisibles = (oui) => {
     if (!avec.shells) return;
     shellsVisibles = Boolean(oui);

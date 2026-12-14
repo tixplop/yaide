@@ -21,6 +21,7 @@ Icônes Lucide (ISC) de la barre « Mise en forme » (REQ-170) : heading, code, 
 Icônes Lucide (ISC) des workflows (REQ-190, REQ-191) : waypoints, folder-search, clock, webhook, bot-message-square, square-terminal, square-asterisk, file-cog ; scroll-text (REQ-195).
 Icône Lucide (ISC) des kanbans (REQ-215) : square-kanban ; calendar (REQ-218) ; file-search (REQ-279).
 Icône Lucide (ISC) du guide (REQ-217) : circle-help.
+Icône Lucide (ISC) du bouton et de l'onglet « Processus » (REQ-287) : cpu.
 Icônes Lucide (ISC) de l'historique git et de la comparaison (REQ-275, REQ-276) : tag, git-compare ; arrow-left (ci-dessus).
 Icône Lucide (ISC) du bouton « Mode Édition » (REQ-212) : settings.
 Icônes Lucide (ISC) du panneau de recherche (REQ-206, REQ-207) : case-sensitive, regex, replace, replace-all.
@@ -87,6 +88,7 @@ const CHEMINS = {
   "clipboard-paste": "<path d=\"M11 14h10\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v1.344\"/><path d=\"m17 18 4-4-4-4\"/><path d=\"M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113\"/><rect x=\"8\" y=\"2\" width=\"8\" height=\"4\" rx=\"1\"/>",
   "locate-fixed": "<path d=\"M2 12h3\"/><path d=\"M19 12h3\"/><path d=\"M12 2v3\"/><path d=\"M12 19v3\"/><circle cx=\"12\" cy=\"12\" r=\"7\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
   "eye": "<path d=\"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
+  "cpu": "<rect width=\"16\" height=\"16\" x=\"4\" y=\"4\" rx=\"2\"/><rect width=\"6\" height=\"6\" x=\"9\" y=\"9\" rx=\"1\"/><path d=\"M15 2v2\"/><path d=\"M15 20v2\"/><path d=\"M2 15h2\"/><path d=\"M2 9h2\"/><path d=\"M20 15h2\"/><path d=\"M20 9h2\"/><path d=\"M9 2v2\"/><path d=\"M9 20v2\"/>",
   "calendar": "<path d=\"M8 2v4\"/><path d=\"M16 2v4\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M3 10h18\"/>",
   "x": "<path d=\"M6 6l12 12M18 6 6 18\"/>",
   "zone-gauche": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path fill=\"currentColor\" stroke=\"none\" d=\"M5 3h7v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\"/>",
