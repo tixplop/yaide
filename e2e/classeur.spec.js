@@ -80,7 +80,7 @@ const onglet = (page, nom) => page.getByRole("tab", { name: nomLigne(nom) });
 // P-227 : ouvrir calc.xlsx, changer B2, enregistrer, puis ce qui arrive à l'onglet.
 test("REQ262_AC1_AC2_AC3_AC8_AC9_REQ263_AC8_REQ264_AC8_parcours_P227_ouvrir_modifier_enregistrer", async ({ page }) => {
   const dossier = depotClasseurs();
-  yaide = await lancerYaide({ dossier });
+  yaide = await lancerYaide({ dossier, intervalle: 300 });
   await page.setViewportSize({ width: 1280, height: 800 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   const fichier = path.join(dossier, "docs", "calc.xlsx");

@@ -25,7 +25,7 @@ function depot() {
 }
 
 async function ouvrir(page, dossier, avecShell = false) {
-  yaide = await lancerYaide({ shell: "/bin/sh", dossier });
+  yaide = await lancerYaide({ shell: "/bin/sh", dossier, intervalle: 300 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: avecShell });
 }
 const panneauGit = async (page) => {

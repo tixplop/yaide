@@ -17,7 +17,7 @@ const g = (dossier, ...args) => {
 
 async function ouvrir(page, dossier = depotExemple(), avecShell = false) {
   g(dossier, "branch", "-M", "main");
-  yaide = await lancerYaide({ shell: "/bin/sh", dossier });
+  yaide = await lancerYaide({ shell: "/bin/sh", dossier, intervalle: 300 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: avecShell });
   return dossier;
 }

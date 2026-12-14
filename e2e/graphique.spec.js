@@ -111,7 +111,7 @@ test("REQ273_AC1_AC2_AC4_AC6_parcours_P237_creer_un_graphique_depuis_un_classeur
 test("REQ274_AC2_AC3_parcours_P239_rafraichir_puis_modifier_un_graphique_depuis_Fichiers", async ({ page }) => {
   const dossier = depotExemple();
   fs.writeFileSync(path.join(dossier, "ventes.csv"), "mois,ventes\njan,10\nfév,20\nmar,15\n");
-  yaide = await lancerYaide({ dossier });
+  yaide = await lancerYaide({ dossier, intervalle: 300 });
   await page.setViewportSize({ width: 1280, height: 800 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   const parametres = { type: "line", series: [{ name: "ventes", file: "ventes.csv", range: "B2:B4" }, { name: "f", function: "sin(x)", from: 0, to: 3 }] };
