@@ -10,7 +10,7 @@ use crate::graphique;
 use crate::journal::{self, Journal, Severite};
 use crate::{
     auth, classeur, commande_mise_a_jour, config, connaissance, depot, fichiers, git, lsp,
-    opencode, raccourcis, recherche, shells, version, windows,
+    opencode, processus, raccourcis, recherche, shells, version, windows,
 };
 use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
@@ -58,6 +58,8 @@ struct Etat {
     journal: Arc<Journal>,
     /// Chemins Windows du dernier « Copier » réussi vers le presse-papiers de Windows (REQ-180, REQ-181).
     liste_windows: std::sync::Mutex<Vec<String>>,
+    /// Temps CPU de la lecture précédente des processus (REQ-286).
+    mesures_processus: processus::Mesures,
 }
 
 type Partage = Arc<Etat>;
@@ -2099,6 +2101,45 @@ fn reponse_mcp(fichier: &Path, r: Result<Vec<mcp::Serveur>, mcp::ErreurMcp>) -> 
     }
 }
 
+/// Les descendants de Yaide : PID, commande, mémoire, CPU (REQ-286).
+async fn processus_lister(State(etat): State<Partage>) -> Response {
+    match tokio::task::spawn_blocking(move || processus::lister(&etat.mesures_processus)).await {
+        Ok(liste) => json_rep(StatusCode::OK, serde_json::json!({ "processus": liste })),
+        Err(e) => erreur_tache(e),
+    }
+}
+
+fn erreur_tache(e: tokio::task::JoinError) -> Response {
+    json_rep(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        serde_json::json!({ "erreur": format!("Lecture des processus impossible : {e}") }),
+    )
+}
+
+/// SIGTERM à un descendant de Yaide : 404 si le PID n'existe pas, 403 s'il n'en descend pas.
+async fn processus_arreter(axum::extract::Path(pid): axum::extract::Path<u32>) -> Response {
+    use processus::ErreurArret::*;
+    let resultat = match tokio::task::spawn_blocking(move || processus::arreter(pid)).await {
+        Ok(r) => r,
+        Err(e) => return erreur_tache(e),
+    };
+    match resultat {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(Absent) => json_rep(
+            StatusCode::NOT_FOUND,
+            serde_json::json!({ "erreur": "Ce processus n'existe plus." }),
+        ),
+        Err(Interdit) => json_rep(
+            StatusCode::FORBIDDEN,
+            serde_json::json!({ "erreur": "Ce processus n'a pas été lancé par Yaide." }),
+        ),
+        Err(Systeme(e)) => json_rep(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            serde_json::json!({ "erreur": e }),
+        ),
+    }
+}
+
 /// `raccourcis.json` de l'utilisateur, relu à chaque demande (REQ-235).
 async fn raccourcis_lire(State(etat): State<Partage>) -> Response {
     let objet = raccourcis::lire(&etat.config, &etat.journal);
@@ -3173,6 +3214,7 @@ pub async fn servir(
         arret_demande: Default::default(),
         journal,
         liste_windows: Default::default(),
+        mesures_processus: Default::default(),
     });
     etat.agent.brancher_workflows(etat.executions.clone());
     etat.journal.ecrire(
@@ -3315,6 +3357,8 @@ pub async fn servir(
             "/api/raccourcis",
             get(raccourcis_lire).put(raccourcis_ecrire),
         )
+        .route("/api/processus", get(processus_lister))
+        .route("/api/processus/{pid}/arreter", post(processus_arreter))
         .route("/api/serveur-mcp", get(serveur_mcp_adresse))
         .route("/api/exports/flux", get(exports_flux))
         .route(

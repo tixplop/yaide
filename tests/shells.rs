@@ -11,10 +11,10 @@ use tungstenite::{Message, WebSocket};
 
 const EXE: &str = env!("CARGO_BIN_EXE_yaide");
 
-struct Serveur {
-    child: Child,
-    port: u16,
-    cookie: String,
+pub(crate) struct Serveur {
+    pub(crate) child: Child,
+    pub(crate) port: u16,
+    pub(crate) cookie: String,
     projet: PathBuf,
 }
 
@@ -34,11 +34,36 @@ fn port_libre() -> u16 {
 }
 
 /// Réponse HTTP : code et corps.
-fn http(port: u16, methode: &str, chemin: &str, cookie: &str, corps: &str) -> (u16, String) {
+pub(crate) fn http(
+    port: u16,
+    methode: &str,
+    chemin: &str,
+    cookie: &str,
+    corps: &str,
+) -> (u16, String) {
+    http_origine(
+        port,
+        methode,
+        chemin,
+        cookie,
+        &format!("https://127.0.0.1:{port}"),
+        corps,
+    )
+}
+
+/// Comme `http`, avec l'en-tête `Origin` donné.
+pub(crate) fn http_origine(
+    port: u16,
+    methode: &str,
+    chemin: &str,
+    cookie: &str,
+    origine: &str,
+    corps: &str,
+) -> (u16, String) {
     let mut cmd = Command::new("curl");
     cmd.args(["-sk", "-i", "--max-time", "10", "-X", methode])
         .arg(format!("https://127.0.0.1:{port}{chemin}"))
-        .args(["-H", &format!("Origin: https://127.0.0.1:{port}")]);
+        .args(["-H", &format!("Origin: {origine}")]);
     if !cookie.is_empty() {
         cmd.args(["-H", &format!("Cookie: {cookie}")]);
     }
@@ -82,7 +107,7 @@ fn dossier(nom: &str) -> PathBuf {
 }
 
 /// Lance Yaide dans un dossier neuf. `shell` : valeur de `SHELL` (`None` : variable absente).
-fn lancer(nom: &str, shell: Option<&str>) -> Serveur {
+pub(crate) fn lancer(nom: &str, shell: Option<&str>) -> Serveur {
     lancer_avec_env(nom, shell, &[])
 }
 
@@ -132,7 +157,7 @@ fn lancer_avec_env(nom: &str, shell: Option<&str>, env: &[(&str, &str)]) -> Serv
     panic!("le serveur ne répond pas");
 }
 
-fn ouvrir(s: &Serveur) -> u32 {
+pub(crate) fn ouvrir(s: &Serveur) -> u32 {
     let (code, corps) = http(s.port, "POST", "/api/shells", &s.cookie, "");
     assert_eq!(code, 201, "{corps}");
     corps
@@ -185,7 +210,7 @@ impl ServerCertVerifier for Tout {
     }
 }
 
-type Ws = WebSocket<StreamOwned<ClientConnection, TcpStream>>;
+pub(crate) type Ws = WebSocket<StreamOwned<ClientConnection, TcpStream>>;
 
 /// Ouvre la WebSocket d'un shell ; `Err(code)` si le serveur refuse.
 fn essayer_ws(port: u16, cookie: &str, origine: &str, id: u32) -> Result<Ws, u16> {
@@ -222,7 +247,7 @@ fn essayer_ws(port: u16, cookie: &str, origine: &str, id: u32) -> Result<Ws, u16
     }
 }
 
-fn ws(s: &Serveur, id: u32) -> Ws {
+pub(crate) fn ws(s: &Serveur, id: u32) -> Ws {
     essayer_ws(
         s.port,
         &s.cookie,
@@ -232,7 +257,7 @@ fn ws(s: &Serveur, id: u32) -> Ws {
     .unwrap()
 }
 
-fn taper(ws: &mut Ws, texte: &str) {
+pub(crate) fn taper(ws: &mut Ws, texte: &str) {
     ws.send(Message::Binary(texte.as_bytes().to_vec().into()))
         .unwrap();
 }
@@ -256,7 +281,7 @@ fn recevoir(ws: &mut Ws) -> Option<Option<Vec<u8>>> {
 }
 
 /// Lit la sortie jusqu'à voir `motif`, et renvoie tout ce qui a été reçu.
-fn lire_jusque(ws: &mut Ws, motif: &str, secondes: u64) -> String {
+pub(crate) fn lire_jusque(ws: &mut Ws, motif: &str, secondes: u64) -> String {
     let fin = Instant::now() + Duration::from_secs(secondes);
     let mut tout = Vec::new();
     while Instant::now() < fin {
@@ -309,7 +334,7 @@ fn attendre(secondes: u64, mut condition: impl FnMut() -> bool) -> bool {
     false
 }
 
-fn vivant(pid: u32) -> bool {
+pub(crate) fn vivant(pid: u32) -> bool {
     match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
         Ok(s) => !s.rsplit(") ").next().unwrap_or("").starts_with('Z'),
         Err(_) => false,

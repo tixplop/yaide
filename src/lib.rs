@@ -18,6 +18,7 @@ mod graphique;
 mod journal;
 mod lsp;
 mod opencode;
+mod processus;
 mod raccourcis;
 mod recherche;
 mod serveur;

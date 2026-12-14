@@ -18,6 +18,7 @@ mod lsp_installation;
 mod lsp_outils;
 mod mise_a_jour;
 mod opencode;
+mod processus;
 mod raccourcis;
 mod recherche;
 mod serveur_mcp;
