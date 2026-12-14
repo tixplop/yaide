@@ -1,4 +1,4 @@
-import { fermerShell, listeShells, lireEnvironnements, ouvrirShell } from "../api.js";
+import { arreterProcessus, fermerShell, listeProcessus, listeShells, lireEnvironnements, ouvrirShell } from "../api.js";
 import { lignes as lignesDuJournal, purger as purgerJournal, suivre as suivreJournal } from "../journal.js";
 import { ecrire, lire } from "../stockage.js";
 import { bouton } from "../ui/bouton.js";
@@ -7,6 +7,7 @@ import { journal } from "../ui/journal.js";
 import { menu, menuDuRail } from "../ui/menu.js";
 import { renommerOnglet } from "./renommer-onglet.js";
 import { message } from "../ui/message.js";
+import { processus } from "../ui/processus.js";
 import { placeVisee } from "../disposition.js";
 import { imageDeGlisse, suivreFocusPression } from "./depot-onglets.js";
 import { fermerInfoBulleDans } from "../ui/info-bulle.js";
@@ -64,6 +65,8 @@ export function fluxVers(s) {
   });
 }
 
+const ICONES_ONGLETS = { logs: "list", processus: "cpu" };
+
 function texteArret(n) {
   return n > 1 ? `Yaide a été arrêté. ${n} shells ont été fermés.` : "Yaide a été arrêté. 1 shell a été fermé.";
 }
@@ -72,13 +75,13 @@ function texteArret(n) {
  * Zone des shells de V-002. `dire({ texte, variante, detail })` affiche un toast.
  * `surZone(oui, replie)` : la zone a au moins un shell visible ou l'onglet « Logs » (REQ-188), ou n'a ni l'un ni l'autre ; `replie` : elle est repliée.
  * `sansShells` : `fonctions.shells` faux, la zone ne montre que l'onglet « Logs » ; aucun shell n'est lu ni ouvert.
- * `surFermetureLogs()` : l'onglet « Logs » se ferme sans laisser de shell visible, le focus va sur le bouton « Logs » de la barre d'état.
+ * `surFermetureLogs()` : l'onglet « Logs » se ferme sans laisser d'onglet visible, le focus va sur le bouton « Logs » de la barre d'état ; `surFermetureProcessus()` : de même pour « Processus » (REQ-287).
  * `replieImpose` : `true` ou `false` remplace le repli gardé à la restauration.
  * `repli` : le bouton « Replier les shells », que la vue principale place dans la barre de titre.
  * `commandes` : les quatre boutons de C-010, que la vue principale place dans le rail.
  * Méthodes : `definirEtat("connecte" | "coupe")`, `detruire()`.
  */
-export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells = false, surFermetureLogs = () => {} }) {
+export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells = false, surFermetureLogs = () => {}, surFermetureProcessus = () => {} }) {
   const racine = document.createElement("div");
   racine.className = "shells";
   const entete = document.createElement("div");
@@ -99,12 +102,22 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
   let vueJournal = null;
   let arreterJournal = null;
   const EST_LOGS = "logs";
+  // Onglet « Processus » (REQ-287) : comme « Logs », unique, jamais gardé ; relu toutes les 2 s tant qu'il est ouvert.
+  let processusOuvert = false;
+  let vueProcessus = null;
+  let minuteurProcessus = null;
+  let numeroLecture = 0;
+  let lectureEnEchec = false;
+  const EST_PROCESSUS = "processus";
+  const estSpecial = (k) => k === EST_LOGS || k === EST_PROCESSUS;
+  const cle = (id) => (estSpecial(id) ? id : Number(id));
+  const ouvert = (k) => (k === EST_LOGS ? logsOuvert : processusOuvert);
   // Ordre de la barre (REQ-201) : l'id de chaque shell, réduits compris, et « logs » s'il est ouvert. Seuls les shells sont gardés.
   let ordre = [];
   let glisse = null; // { id, image } pendant un glissé d'onglet
   // Noms donnés (REQ-208) : id d'un shell ou « logs » vers le nom saisi. Ceux des shells sont gardés avec l'ordre ; un onglet fermé l'oublie.
   const nomsDonnes = new Map();
-  const nomOrigine = (k) => (k === EST_LOGS ? "Logs" : `shell ${k}`);
+  const nomOrigine = (k) => (k === EST_LOGS ? "Logs" : k === EST_PROCESSUS ? "Processus" : `shell ${k}`);
   const nomDe = (k) => nomsDonnes.get(k) ?? nomOrigine(k);
 
   const boutonNouveau = bouton({
@@ -134,13 +147,16 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
   racine.commandes = [boutonNouveau.enveloppe, boutonReduire.enveloppe, boutonReduits.enveloppe, boutonFermer.enveloppe];
 
   const parNumero = (liste) => liste.sort((a, b) => a.id - b.id);
-  // Les onglets de la barre, dans l'ordre choisi : shells visibles et « Logs » s'il est ouvert.
-  const barre = () => ordre.filter((k) => (k === EST_LOGS ? logsOuvert : shells.has(k) && !shells.get(k).reduit));
-  const visibles = () => barre().filter((k) => k !== EST_LOGS).map((k) => shells.get(k));
+  // Les onglets de la barre, dans l'ordre choisi : shells visibles, « Logs » et « Processus » s'ils sont ouverts.
+  const barre = () => ordre.filter((k) => (estSpecial(k) ? ouvert(k) : shells.has(k) && !shells.get(k).reduit));
+  const visibles = () => barre().filter((k) => !estSpecial(k)).map((k) => shells.get(k));
   const reduits = () => parNumero([...shells.values()].filter((s) => s.reduit));
-  // Un nouveau shell va à la fin, juste avant « Logs » si celui-ci est le dernier onglet.
+  // Un nouveau shell va à la fin, juste avant « Logs » et « Processus » s'ils terminent la barre.
   function placer(id) {
-    if (barre().at(-1) === EST_LOGS) ordre.splice(ordre.indexOf(EST_LOGS), 0, id);
+    const b = barre();
+    let i = b.length;
+    while (i > 0 && estSpecial(b[i - 1])) i--;
+    if (i < b.length) ordre.splice(ordre.indexOf(b[i]), 0, id);
     else ordre.push(id);
   }
   // Le voisin d'un shell visible : celui de droite, sinon celui de gauche.
@@ -150,7 +166,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     return (v[i + 1] ?? v[i - 1])?.id ?? null;
   }
 
-  const sauver = () => !sansShells && ecrire("serveur", { instance, nombre: shells.size, reduits: reduits().map((s) => s.id), ordre: ordre.filter((k) => k !== EST_LOGS), replie, noms: Object.fromEntries([...nomsDonnes].filter(([k]) => k !== EST_LOGS)) });
+  const sauver = () => !sansShells && ecrire("serveur", { instance, nombre: shells.size, reduits: reduits().map((s) => s.id), ordre: ordre.filter((k) => !estSpecial(k)), replie, noms: Object.fromEntries([...nomsDonnes].filter(([k]) => !estSpecial(k))) });
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function majConnecte(s) {
@@ -161,7 +177,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
 
   // Les commandes du rail visent un shell : ni zone repliée, ni « Logs » actif.
   const majReduireFermer = () => {
-    boutonReduire.disabled = boutonFermer.disabled = visibles().length === 0 || replie || actif === EST_LOGS;
+    boutonReduire.disabled = boutonFermer.disabled = visibles().length === 0 || replie || estSpecial(actif);
   };
 
   function activer(id, focaliser = false) {
@@ -171,18 +187,20 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     // Le bouton du thème des shells n'est dans la barre que pour un shell actif ; c'est le même élément qui revient (REQ-249).
     const droite = onglet?.querySelector(".onglets-droite");
     if (droite) {
-      if (id === EST_LOGS) boutonTheme.enveloppe.remove();
+      if (estSpecial(id)) boutonTheme.enveloppe.remove();
       else if (boutonTheme.enveloppe.parentNode !== droite) droite.append(boutonTheme.enveloppe);
     }
     for (const s of shells.values()) s.terminal.hidden = s.id !== id;
     const s = shells.get(id);
     if (vueJournal) vueJournal.hidden = id !== EST_LOGS;
+    if (vueProcessus) vueProcessus.hidden = id !== EST_PROCESSUS;
     s?.terminal.ajuster();
     if (focaliser) focaliserActif();
   }
 
   function focaliserActif() {
     if (actif === EST_LOGS) vueJournal.focusFiltre();
+    else if (actif === EST_PROCESSUS) ongletActif().focus();
     else shells.get(actif)?.terminal.focus();
   }
 
@@ -207,19 +225,80 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     sauver();
   };
 
-  function fermerLogs() {
-    if (!logsOuvert) return;
-    const etaitActif = actif === EST_LOGS;
-    const avaitLeFocus = vueJournal.contains(document.activeElement);
-    logsOuvert = false;
-    ordre = ordre.filter((k) => k !== EST_LOGS);
-    nomsDonnes.delete(EST_LOGS);
-    if (etaitActif) actif = visibles().at(-1)?.id ?? null;
+  // Ferme « Logs » ou « Processus » : l'onglet à gauche devient actif ; sans onglet visible, le focus va sur le bouton de la barre d'état.
+  function fermerSpecial(k, vue, surFermeture) {
+    if (!ouvert(k)) return;
+    const etaitActif = actif === k;
+    const avaitLeFocus = vue.contains(document.activeElement);
+    const b = barre();
+    const gauche = b[b.indexOf(k) - 1];
+    if (k === EST_LOGS) logsOuvert = false;
+    else arreterProcessusOuvert();
+    ordre = ordre.filter((x) => x !== k);
+    nomsDonnes.delete(k);
+    if (etaitActif) actif = gauche ?? barre()[0] ?? null;
     afficher();
     sauver();
-    if (visibles().length === 0) surFermetureLogs();
+    if (barre().length === 0) surFermeture();
     else if (etaitActif || avaitLeFocus) focaliserActif();
   }
+  const fermerLogs = () => fermerSpecial(EST_LOGS, vueJournal, surFermetureLogs);
+  const fermerProcessus = () => fermerSpecial(EST_PROCESSUS, vueProcessus, surFermetureProcessus);
+
+  // Relecture de « Processus » (REQ-287) : une réponse périmée, ou reçue après la fermeture, est ignorée.
+  async function relireProcessus() {
+    const numero = ++numeroLecture;
+    const r = await listeProcessus();
+    if (detruit || !processusOuvert || numero !== numeroLecture || r.coupure) return;
+    if (r.erreur !== undefined) {
+      if (!lectureEnEchec) dire({ texte: `La liste des processus n'a pas pu être lue : ${r.erreur.replace(/\.$/, "")}.`, variante: "erreur" });
+      lectureEnEchec = true;
+      return;
+    }
+    lectureEnEchec = false;
+    vueProcessus.definirListe(r.processus);
+  }
+
+  function arreterProcessusOuvert() {
+    processusOuvert = false;
+    clearInterval(minuteurProcessus);
+    minuteurProcessus = null;
+    numeroLecture++;
+    vueProcessus = null;
+  }
+
+  // « Arrêter le processus » : SIGTERM, puis relecture aussitôt ; une erreur est un toast, donc une ligne au journal.
+  async function arreterUnProcessus(pid) {
+    const r = await arreterProcessus(pid);
+    if (r.coupure) return dire({ texte: TEXTE_COUPURE, variante: "alerte" });
+    const texte = r.introuvable
+      ? `Le processus ${pid} est déjà terminé.`
+      : r.interdit
+        ? `Le processus ${pid} n'est plus rattaché à Yaide : il n'a pas été arrêté.`
+        : r.erreur !== undefined
+          ? `Le processus ${pid} n'a pas été arrêté : ${r.erreur.replace(/\.$/, "")}.`
+          : null;
+    if (texte) dire({ texte, variante: "erreur" });
+    await relireProcessus();
+  }
+
+  /** Bouton « Processus » : comme « Logs », puis le focus va sur l'onglet. */
+  racine.ouvrirProcessus = () => {
+    if (detruit) return;
+    if (!processusOuvert) {
+      processusOuvert = true;
+      lectureEnEchec = false;
+      vueProcessus = processus({ surArreter: arreterUnProcessus });
+      ordre.push(EST_PROCESSUS);
+      minuteurProcessus = setInterval(relireProcessus, 2000);
+      relireProcessus();
+    }
+    replie = false;
+    actif = EST_PROCESSUS;
+    afficher();
+    ongletActif().focus();
+    sauver();
+  };
 
   // « Thème clair des shells » (REQ-249) : un seul bouton, réutilisé à chaque rendu de la barre ; il garde donc le focus au clic.
   const themeClair = () => (themeShells() ?? themeCourant()) === "light";
@@ -235,10 +314,10 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
   function afficher() {
     const vis = visibles();
     const nombreReduits = reduits().length;
-    const avecZone = vis.length > 0 || logsOuvert;
+    const avecZone = vis.length > 0 || logsOuvert || processusOuvert;
     if (!avecZone) replie = false;
-    const valide = actif === EST_LOGS ? logsOuvert : vis.some((s) => s.id === actif);
-    if (avecZone && !valide) actif = vis[0]?.id ?? EST_LOGS;
+    const valide = estSpecial(actif) ? ouvert(actif) : vis.some((s) => s.id === actif);
+    if (avecZone && !valide) actif = vis[0]?.id ?? barre()[0];
     boutonRepli.disabled = !avecZone;
     const nomRepli = replie ? "Déplier les shells" : "Replier les shells";
     if (boutonRepli.getAttribute("aria-label") !== nomRepli) {
@@ -250,7 +329,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     if (shells.size > 0 || boutonNouveau.querySelector(".ya-badge")) boutonNouveau.definirCompteur(shells.size);
     // La zone revient avant toute mesure de terminal.
     surZone(avecZone, replie);
-    const gardes = [...[...shells.values()].map((s) => s.terminal), ...(vueJournal ? [vueJournal] : [])];
+    const gardes = [...[...shells.values()].map((s) => s.terminal), ...(vueJournal ? [vueJournal] : []), ...(vueProcessus ? [vueProcessus] : [])];
     for (const enfant of [...corps.children]) if (!gardes.includes(enfant)) enfant.remove();
     for (const t of gardes) if (t.parentNode !== corps) corps.append(t);
     if (!avecZone) {
@@ -258,18 +337,19 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
       onglet = null;
       entete.replaceChildren();
       if (vueJournal) vueJournal.hidden = true;
+      if (vueProcessus) vueProcessus.hidden = true;
       for (const s of shells.values()) s.terminal.hidden = true;
       return;
     }
     onglet = onglets({
       presentation: "shells",
       actionsDroite: [boutonTheme.enveloppe],
-      onglets: barre().map((k) => (k === EST_LOGS ? { id: EST_LOGS, libelle: nomDe(k), icone: "list", fermable: true } : { id: String(k), libelle: nomDe(k), icone: "terminal", fermable: true })),
+      onglets: barre().map((k) => ({ id: String(k), libelle: nomDe(k), icone: ICONES_ONGLETS[k] ?? "terminal", fermable: true })),
       actif: String(actif),
-      surChoix: (id) => activer(id === EST_LOGS ? id : Number(id), true),
-      surFermer: (id, origine) => (id === EST_LOGS ? fermerLogs() : demanderFermeture(Number(id), origine)),
-      surGlisser: (id, ev) => debuterGlisse(id === EST_LOGS ? id : Number(id), ev),
-      surMenu: (id, position) => ouvrirMenuOnglet(id === EST_LOGS ? id : Number(id), position),
+      surChoix: (id) => activer(cle(id), true),
+      surFermer: (id, origine) => (id === EST_LOGS ? fermerLogs() : id === EST_PROCESSUS ? fermerProcessus() : demanderFermeture(Number(id), origine)),
+      surGlisser: (id, ev) => debuterGlisse(cle(id), ev),
+      surMenu: (id, position) => ouvrirMenuOnglet(cle(id), position),
     });
     (onglet.tablist ?? onglet).setAttribute("aria-label", "Shells");
     entete.replaceChildren(onglet);
@@ -319,7 +399,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
   };
   function replacerFocus(note) {
     const grise = note.e instanceof HTMLButtonElement && note.e.disabled;
-    const sansZone = visibles().length === 0 && !logsOuvert && note.dedans;
+    const sansZone = barre().length === 0 && note.dedans;
     if (!grise && !sansZone && !(note.menu && boutonReduits.disabled)) return;
     focusSansZone();
   }
@@ -394,7 +474,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     if (!s) return;
     const note = noterFocus();
     const avaitLeFocus = s.terminal.contains(document.activeElement);
-    if (!s.reduit && actif === id) actif = voisin(id) ?? (logsOuvert ? EST_LOGS : null);
+    if (!s.reduit && actif === id) actif = voisin(id) ?? barre().find(estSpecial) ?? null;
     const surOnglet = entete.contains(note.e);
     const nom = nomDe(id);
     nomsDonnes.delete(id);
@@ -472,8 +552,8 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
       s.terminal.detruire();
     }
     shells.clear();
-    ordre = logsOuvert ? [EST_LOGS] : [];
-    for (const k of [...nomsDonnes.keys()]) if (k !== EST_LOGS) nomsDonnes.delete(k);
+    ordre = ordre.filter(estSpecial);
+    for (const k of [...nomsDonnes.keys()]) if (!estSpecial(k)) nomsDonnes.delete(k);
     afficher();
     replacerFocus(note);
     if (fermes > 0) dire({ texte: texteArret(fermes), variante: "info", fermable: true });
@@ -559,7 +639,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     const gardes = memeInstance ? (precedent.reduits ?? []) : [];
     // Ordre gardé : un id inconnu est ignoré, un shell absent de la liste va à la fin.
     const connus = (memeInstance && Array.isArray(precedent.ordre) ? precedent.ordre : []).filter((k, i, l) => liste.shells.includes(k) && l.indexOf(k) === i);
-    ordre = [...connus, ...(logsOuvert ? [EST_LOGS] : [])];
+    ordre = [...connus, ...ordre.filter(estSpecial)];
     if (memeInstance && precedent.noms && typeof precedent.noms === "object") {
       for (const [k, nom] of Object.entries(precedent.noms)) if (liste.shells.includes(Number(k)) && typeof nom === "string" && nom.trim() !== "") nomsDonnes.set(Number(k), nom);
     }
@@ -652,6 +732,7 @@ export function vueShells({ dire, surZone = () => {}, replieImpose, sansShells =
     focusPression.arreter();
     menuReduits?.fermer();
     arreterJournal?.();
+    clearInterval(minuteurProcessus);
     for (const s of shells.values()) {
       if (s.ws) s.ws.onclose = null;
       s.ws?.close();

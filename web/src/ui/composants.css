@@ -1349,6 +1349,7 @@ mark.ya-occurrence { background: linear-gradient(var(--occurrence), var(--occurr
 .ya-journal-message pre { margin: 2px 0 0; font: var(--texte-petit) var(--font-mono); color: var(--ink-muted); white-space: pre-wrap; }
 /* Onglet « Processus » (C-010, REQ-287). */
 .ya-processus { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg-000); }
+.ya-processus[hidden] { display: none; }
 .ya-processus-barre { flex: none; box-sizing: border-box; display: flex; align-items: center; height: 34px; padding: 0 var(--space-2); border-bottom: var(--trait) solid var(--line); }
 .ya-processus-zone { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 .ya-processus-zone .indication { margin: var(--space-6); }

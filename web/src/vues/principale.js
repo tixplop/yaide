@@ -326,6 +326,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
     replieImpose: imposes.shells,
     sansShells: !avec.shells,
     surFermetureLogs: () => racine.poserFocusLogs(),
+    surFermetureProcessus: () => racine.poserFocusProcessus(),
     surZone: (oui, replie) => {
       if (avec.shells) racine?.definirShellsVisibles(oui);
       else racine?.definirZoneLogs(oui);
@@ -335,6 +336,8 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   });
   // Clic sur le bouton « Logs » de la barre d'état (REQ-187, REQ-188).
   barre.surLogs = () => shells.ouvrirLogs();
+  // Clic sur le bouton « Processus » (REQ-287).
+  barre.surProcessus = () => shells.ouvrirProcessus();
   let montrerReferences = () => {};
   const editeur = vueEditeur({
     chemin,

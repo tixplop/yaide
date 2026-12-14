@@ -94,6 +94,34 @@ export async function fermerShell(id) {
   return { erreur: (await r.text()).trim() || `erreur ${r.status}` };
 }
 
+/** Processus lancés par Yaide (REQ-286) : `{ processus: [{ pid, commande, memoire_octets, cpu }] }`, `{ coupure: true }` ou `{ erreur }`. */
+export async function listeProcessus() {
+  const r = await appeler("/api/processus");
+  if (!r) return { coupure: true };
+  if (!r.ok) return { erreur: await causeDe(r) };
+  return r.json();
+}
+
+/** Arrête un processus (SIGTERM) : `{}`, `{ introuvable }` (404), `{ interdit }` (403), `{ coupure }` ou `{ erreur }`. */
+export async function arreterProcessus(pid) {
+  const r = await appeler(`/api/processus/${pid}/arreter`, { method: "POST" });
+  if (!r) return { coupure: true };
+  if (r.ok) return {};
+  if (r.status === 404) return { introuvable: true };
+  if (r.status === 403) return { interdit: true };
+  return { erreur: await causeDe(r) };
+}
+
+/** La cause d'un refus du serveur : `erreur` du JSON, sinon le texte, sinon le statut. */
+async function causeDe(r) {
+  const texte = (await r.text()).trim();
+  try {
+    return JSON.parse(texte).erreur || texte;
+  } catch {
+    return texte || `erreur ${r.status}`;
+  }
+}
+
 const q = encodeURIComponent;
 
 /** Ajoute `worktree=<choisi>` à une route git, sauf pour le projet. */

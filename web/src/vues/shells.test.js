@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { journaliser, lignes as lignesDuJournal } from "../journal.js";
 import { ecrire, lire } from "../stockage.js";
-import { monter, attendre, actifDe, FauxWebSocket, bout, onglets, boutonClaudeDe, ongletsClaude, clavier, simulerShells, terminer } from "./principale.aides.js";
+import { monter, attendre, avecHorloge, actifDe, FauxWebSocket, bout, onglets, boutonClaudeDe, ongletsClaude, clavier, simulerShells, terminer } from "./principale.aides.js";
 
 vi.mock("../stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: vi.fn(async () => undefined) }));
 
@@ -12,7 +12,7 @@ vi.mock("../stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: v
 function simuler({ envs = [], lecture, claude = true, ouverture = { status: 201 } } = {}) {
   FauxWebSocket.tous = [];
   vi.stubGlobal("WebSocket", FauxWebSocket);
-  const etat = { envs, lecture, ouverture, defaut: undefined };
+  const etat = { envs, lecture, ouverture, defaut: undefined, processus: [], lectureProcessus: { status: 200 }, arret: { status: 204 } };
   const appels = [];
   const rep = (corps, status = 200, texte = "") => ({ ok: status < 400, status, json: async () => corps, text: async () => texte });
   vi.stubGlobal("fetch", vi.fn(async (url, opts = {}) => {
@@ -26,6 +26,15 @@ function simuler({ envs = [], lecture, claude = true, ouverture = { status: 201 
     if (opts.method === "POST" && (chemin === "/api/shells" || chemin === "/api/claude")) {
       if (etat.ouverture.status === null) return null;
       return rep({ id: chemin === "/api/shells" ? 1 : 7 }, etat.ouverture.status, etat.ouverture.texte);
+    }
+    if (chemin === "/api/processus") {
+      if (etat.lectureProcessus.status === null) return null;
+      return rep({ processus: etat.processus }, etat.lectureProcessus.status, etat.lectureProcessus.texte);
+    }
+    if (chemin.startsWith("/api/processus/")) {
+      if (etat.arret.status === null) return null;
+      etat.processus = etat.processus.filter((p) => !etat.arret.retire?.includes(p.pid));
+      return rep({ erreur: etat.arret.erreur }, etat.arret.status, JSON.stringify({ erreur: etat.arret.erreur }));
     }
     if (chemin === "/api/claude") return rep({ disponible: claude });
     if (chemin === "/api/shells") return rep({ instance: "i1", shells: [] });
@@ -319,6 +328,169 @@ test("REQ188_AC8_apres_un_rechargement_l_onglet_Logs_est_ferme", async () => {
   await attendre();
   expect(onglets(deux.vue)).toEqual([]);
   expect(zoneVisible(deux.vue)).toBe(false);
+});
+
+// ---- T-713 : onglet « Processus » dans la zone des shells (REQ-287, REQ-286) ----
+
+const boutonProcessus = (vue) => vue.querySelector("footer button.ya-processus-btn");
+const fermerProcessus = (vue) => vue.querySelector("[aria-label='Fermer Processus']");
+const proc = (pid, commande = `cmd ${pid}`) => ({ pid, commande, memoire_octets: 1048576, cpu: 0 });
+const rangs = (vue) => [...vue.querySelectorAll(".ya-processus tbody tr[id]")].map((tr) => tr.cells[0].textContent);
+const bArreter = (vue) => [...vue.querySelectorAll(".ya-processus button")].find((b) => b.textContent === "Arrêter le processus");
+const toasts = () => [...document.querySelectorAll(".ya-toasts [role=alert], .ya-toasts [role=status]")].map((t) => t.textContent);
+
+test("REQ287_AC1_AC7_clic_ouvre_l_onglet_Processus_actif_focus_sur_l_onglet_sans_doublon_croix_ou_Suppr_le_ferment", async () => {
+  const { appels } = simuler();
+  const { vue } = monter();
+  await attendre();
+  await attendre();
+  const logs = boutonLogs(vue);
+  expect(logs.compareDocumentPosition(boutonProcessus(vue)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(zoneVisible(vue)).toBe(false);
+  boutonProcessus(vue).click();
+  expect(zoneVisible(vue)).toBe(true);
+  expect(onglets(vue)).toEqual(["Processus"]);
+  expect(actifDe(vue)).toBe("Processus");
+  expect(document.activeElement).toBe(vue.querySelector(".shells [role=tab][aria-selected=true]"));
+  expect(appels.filter((a) => a === "GET /api/processus").length).toBe(1);
+  expect(vue.querySelector("[aria-label='Thème clair des shells']")).toBeNull();
+  // Un second clic ne crée pas un second onglet.
+  boutonProcessus(vue).click();
+  expect(onglets(vue)).toEqual(["Processus"]);
+  fermerProcessus(vue).click();
+  expect(zoneVisible(vue)).toBe(false);
+  expect(document.activeElement).toBe(boutonProcessus(vue));
+  expect(boutonProcessus(vue).classList.contains("ya-focus-garde")).toBe(true);
+  // Suppr ferme de même.
+  boutonProcessus(vue).click();
+  clavier(vue.querySelector(".shells [role=tab][aria-selected=true]"), "Delete");
+  expect(zoneVisible(vue)).toBe(false);
+  expect(document.activeElement).toBe(boutonProcessus(vue));
+  // Avec un shell et « Logs » : ordre d'ouverture, « Nouveau shell » avant les deux, fermeture rend la main à « Logs ».
+  boutonLogs(vue).click();
+  boutonProcessus(vue).click();
+  await ouvrirShell(vue);
+  expect(onglets(vue)).toEqual(["shell 1", "Logs", "Processus"]);
+  boutonProcessus(vue).click();
+  fermerProcessus(vue).click();
+  expect(onglets(vue)).toEqual(["shell 1", "Logs"]);
+  expect(actifDe(vue)).toBe("Logs");
+  expect(zoneVisible(vue)).toBe(true);
+});
+
+test("REQ287_AC5_Processus_actif_grise_Reduire_et_Fermer_n_est_pas_garde_et_ouvre_la_zone_sans_la_fonction_shells", async () => {
+  simuler();
+  const un = monter();
+  await attendre();
+  await ouvrirShell(un.vue);
+  boutonProcessus(un.vue).click();
+  expect(bout(un.vue, "Réduire le shell").disabled).toBe(true);
+  expect(bout(un.vue, "Fermer le shell").disabled).toBe(true);
+  expect(bout(un.vue, "Nouveau shell").disabled).toBe(false);
+  un.vue.querySelector(".shells [role=tab]").click();
+  expect(bout(un.vue, "Réduire le shell").disabled).toBe(false);
+  boutonProcessus(un.vue).click();
+  un.vue.detruire();
+  un.vue.remove();
+  const deux = monter();
+  await attendre();
+  expect(onglets(deux.vue)).not.toContain("Processus");
+  deux.vue.detruire();
+  deux.vue.remove();
+  const trois = monter({ reglages: { fonctions: { shells: false } } });
+  await attendre();
+  expect(trois.vue.querySelector(".cadre-shells")).toBeNull();
+  boutonProcessus(trois.vue).click();
+  expect(zoneVisible(trois.vue)).toBe(true);
+  expect(onglets(trois.vue)).toEqual(["Processus"]);
+  fermerProcessus(trois.vue).click();
+  expect(trois.vue.querySelector(".cadre-shells")).toBeNull();
+  expect(document.activeElement).toBe(boutonProcessus(trois.vue));
+});
+
+test("REQ287_AC4_relecture_toutes_les_2_s_la_selection_suit_le_PID_et_disparait_avec_lui", async () => {
+  const { etat, appels } = simuler();
+  etat.processus = [proc(10), proc(20)];
+  await avecHorloge(async () => {
+    const { vue } = monter();
+    await vi.advanceTimersByTimeAsync(10);
+    boutonProcessus(vue).click();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(rangs(vue)).toEqual(["10", "20"]);
+    vue.querySelector(".ya-processus tbody tr[id]:last-child").click();
+    expect(bArreter(vue).disabled).toBe(false);
+    // Un processus nouveau apparaît sans action, la sélection reste sur son PID.
+    etat.processus = [proc(5), proc(10), proc(20)];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(rangs(vue)).toEqual(["5", "10", "20"]);
+    expect(vue.querySelector(".ya-processus [aria-selected=true]").cells[0].textContent).toBe("20");
+    // Le processus choisi se termine de lui-même : plus rien n'est choisi, le bouton est grisé, pas de toast.
+    etat.processus = [proc(5), proc(10)];
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(rangs(vue)).toEqual(["5", "10"]);
+    expect(vue.querySelector(".ya-processus [aria-selected=true]")).toBeNull();
+    expect(bArreter(vue).disabled).toBe(true);
+    expect(toasts()).toEqual([]);
+    // Fermé : la relecture cesse.
+    fermerProcessus(vue).click();
+    const avant = appels.filter((a) => a === "GET /api/processus").length;
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(appels.filter((a) => a === "GET /api/processus").length).toBe(avant);
+  });
+});
+
+test("REQ287_AC4_AC10_arret_relit_aussitot_et_404_403_autre_refus_sont_des_toasts_d_erreur_au_journal", async () => {
+  const { etat, appels } = simuler();
+  etat.processus = [proc(41620), proc(41700)];
+  const { vue } = monter();
+  await attendre();
+  boutonProcessus(vue).click();
+  await vi.waitFor(() => expect(rangs(vue)).toEqual(["41620", "41700"]));
+  const choisir = (pid) => vue.querySelector(`.ya-processus tbody tr[id][data-pid='${pid}']`).click();
+  // Arrêt réussi : POST puis relecture aussitôt, la rangée part.
+  choisir(41700);
+  etat.arret = { status: 204, retire: [41700] };
+  bArreter(vue).click();
+  await vi.waitFor(() => expect(rangs(vue)).toEqual(["41620"]));
+  expect(appels).toContain("POST /api/processus/41700/arreter");
+  expect(bArreter(vue).disabled).toBe(true);
+  expect(toasts()).toEqual([]);
+  const cas = [
+    [{ status: 404, erreur: "Ce processus n'existe plus." }, "Le processus 41620 est déjà terminé."],
+    [{ status: 403, erreur: "Ce processus n'a pas été lancé par Yaide." }, "Le processus 41620 n'est plus rattaché à Yaide : il n'a pas été arrêté."],
+    [{ status: 500, erreur: "Opération non permise." }, "Le processus 41620 n'a pas été arrêté : Opération non permise."],
+    [{ status: null }, "Connexion perdue. Réessayez au retour."],
+  ];
+  for (const [arret, texte] of cas) {
+    etat.arret = arret;
+    choisir(41620);
+    const avant = appels.filter((a) => a === "GET /api/processus").length;
+    bArreter(vue).click();
+    await vi.waitFor(() => expect(toasts().some((t) => t.includes(texte))).toBe(true));
+    if (arret.status !== null) await vi.waitFor(() => expect(appels.filter((a) => a === "GET /api/processus").length).toBe(avant + 1));
+  }
+  const erreurs = lignesDuJournal().filter((l) => l.severite === "erreur").map((l) => l.message);
+  expect(erreurs).toContain("Le processus 41620 est déjà terminé.");
+  expect(erreurs).toContain("Le processus 41620 n'est plus rattaché à Yaide : il n'a pas été arrêté.");
+});
+
+test("REQ287_AC4_echec_de_lecture_un_seul_toast_jusqu_a_la_lecture_reussie_suivante", async () => {
+  const { etat } = simuler();
+  etat.lectureProcessus = { status: 500, texte: "disque plein." };
+  await avecHorloge(async () => {
+    const { vue } = monter();
+    await vi.advanceTimersByTimeAsync(10);
+    boutonProcessus(vue).click();
+    await vi.advanceTimersByTimeAsync(4100);
+    const texte = "La liste des processus n'a pas pu être lue : disque plein.";
+    expect(toasts().filter((t) => t.includes(texte)).length).toBe(1);
+    expect(lignesDuJournal().filter((l) => l.message === texte).length).toBe(1);
+    etat.lectureProcessus = { status: 200 };
+    await vi.advanceTimersByTimeAsync(2000);
+    etat.lectureProcessus = { status: 500, texte: "disque plein." };
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(lignesDuJournal().filter((l) => l.message === texte).length).toBe(2);
+  });
 });
 
 // ---- REQ-202 : environnement par défaut ----
