@@ -2103,8 +2103,17 @@ fn reponse_mcp(fichier: &Path, r: Result<Vec<mcp::Serveur>, mcp::ErreurMcp>) -> 
 
 /// Les descendants de Yaide : PID, commande, mémoire, CPU (REQ-286).
 async fn processus_lister(State(etat): State<Partage>) -> Response {
-    match tokio::task::spawn_blocking(move || processus::lister(&etat.mesures_processus)).await {
-        Ok(liste) => json_rep(StatusCode::OK, serde_json::json!({ "processus": liste })),
+    let lecture = tokio::task::spawn_blocking(move || {
+        (
+            processus::lister(&etat.mesures_processus),
+            processus::consommation(&etat.mesures_processus),
+        )
+    });
+    match lecture.await {
+        Ok((liste, yaide)) => json_rep(
+            StatusCode::OK,
+            serde_json::json!({ "processus": liste, "yaide": yaide }),
+        ),
         Err(e) => erreur_tache(e),
     }
 }

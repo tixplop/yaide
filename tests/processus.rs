@@ -166,3 +166,41 @@ fn req286_ac4_arret_refuse_hors_descendants_inconnu_et_acces() {
         403
     );
 }
+
+#[test]
+fn req286_ac5_consommation_de_yaide() {
+    let s = lancer("conso", Some("/bin/bash"));
+    let (code, corps) = http(s.port, "GET", "/api/processus", &s.cookie, "");
+    assert_eq!(code, 200, "{corps}");
+    let v: serde_json::Value = serde_json::from_str(&corps).unwrap();
+    let pid = s.child.id();
+    assert!(trouver(v["processus"].as_array().unwrap(), pid).is_none());
+    let y = &v["yaide"];
+    assert!(y["cpu"].as_f64().unwrap() >= 0.0, "{y}");
+    let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).unwrap();
+    let pages: f64 = statm.split_whitespace().nth(1).unwrap().parse().unwrap();
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as f64;
+    let attendu = pages * page;
+    let memoire = y["memoire_octets"].as_f64().unwrap();
+    assert!(
+        (memoire - attendu).abs() <= attendu * 0.1,
+        "{memoire} / {attendu}"
+    );
+    let total: f64 = std::fs::read_to_string("/proc/meminfo")
+        .unwrap()
+        .lines()
+        .find_map(|l| l.strip_prefix("MemTotal:"))
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse::<f64>()
+        .unwrap()
+        * 1024.0;
+    let part = y["part_memoire"].as_f64().unwrap();
+    let attendue = memoire / total;
+    assert!(
+        (part - attendue).abs() <= attendue * 0.1,
+        "{part} / {attendue}"
+    );
+}
