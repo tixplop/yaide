@@ -48,6 +48,7 @@ function fermer() {
   b.dataset.ouverte = "false";
   if (b.hidePopover) b.hidePopover();
   b.remove();
+  b.surFermeture?.();
 }
 
 // Ferme la bulle ouverte si son ancre est dans la zone (zone repliée).
@@ -59,16 +60,27 @@ function surEchap(e) {
   if (e.key === "Escape") fermer();
 }
 
-function poser(bulle, texte, entete) {
+function poser(bulle, texte, entete, detail) {
   bulle.replaceChildren();
-  bulle.classList.toggle("ya-tooltip-lignes", Boolean(entete) || texte.includes("\n"));
+  bulle.classList.toggle("ya-tooltip-lignes", Boolean(entete) || Boolean(detail) || texte.includes("\n"));
   if (entete) {
     const e = document.createElement("span");
     e.className = "ya-tooltip-entete";
     e.textContent = `${entete}\n`;
     bulle.append(e);
   }
-  bulle.append(texte);
+  if (!detail) {
+    bulle.append(texte);
+    return;
+  }
+  // Seconde ligne (REQ-287) : deux éléments distincts, le second en `--ink-muted` et chiffres tabulaires.
+  const premiere = document.createElement("span");
+  premiere.className = "ya-tooltip-texte";
+  premiere.textContent = texte;
+  const seconde = document.createElement("span");
+  seconde.className = "ya-tooltip-detail";
+  seconde.textContent = detail;
+  bulle.append(premiere, "\n", seconde);
 }
 
 function focusVisible(el) {
@@ -76,7 +88,9 @@ function focusVisible(el) {
 }
 
 // `entete` : première ligne en `--ink-muted` (ligne de « Historique », REQ-275) ; les sauts de ligne de `texte` sont gardés.
-export function infoBulle({ texte, ancre, position = "dessous", enveloppe, calee, entete }) {
+// `surAffichage` et `surFermeture` : rappels à chaque affichage et à toute fermeture (REQ-287) ;
+// `definirTexte(texte, entete, detail)` : `detail` est une seconde ligne en `--ink-muted`, ajoutée, changée ou retirée (REQ-287).
+export function infoBulle({ texte, ancre, position = "dessous", enveloppe, calee, entete, surAffichage, surFermeture }) {
   if (!texte && !entete) throw new Error("infoBulle : texte requis");
   if (!ancre) throw new Error("infoBulle : ancre requise");
   if (!POSITIONS.includes(position)) throw new Error(`infoBulle : position inconnue « ${position} »`);
@@ -86,11 +100,23 @@ export function infoBulle({ texte, ancre, position = "dessous", enveloppe, calee
   bulle.setAttribute("role", "tooltip");
   bulle.setAttribute("popover", "manual");
   poser(bulle, texte, entete);
+  bulle.surFermeture = surFermeture;
   let minuterie = null;
+  let avecDetail = false;
+  function placerBulle() {
+    const r = bulle.getBoundingClientRect();
+    const p = placer(ecoute.getBoundingClientRect(), { largeur: r.width, hauteur: r.height }, position, { largeur: window.innerWidth, hauteur: window.innerHeight }, calee);
+    bulle.style.left = `${p.left}px`;
+    bulle.style.top = `${p.top}px`;
+  }
   // Le texte vit dans l'élément : une bulle ouverte le montre aussitôt, une bulle fermée à sa prochaine ouverture.
-  bulle.definirTexte = (t, e) => {
+  // Une bulle à seconde ligne ouverte est replacée : son bord gauche et son bas restent (position « dessus » calée à gauche).
+  bulle.definirTexte = (t, e, detail) => {
     if (!t) throw new Error("infoBulle : texte requis");
-    poser(bulle, t, e);
+    poser(bulle, t, e, detail);
+    const change = avecDetail || Boolean(detail);
+    avecDetail = Boolean(detail);
+    if (change && ouverte === bulle) placerBulle();
   };
   // Affichage et fermeture sans le pointeur ni le focus de l'ancre : la ligne courante d'une liste au clavier.
   bulle.montrer = () => afficher();
@@ -110,10 +136,8 @@ export function infoBulle({ texte, ancre, position = "dessous", enveloppe, calee
     ouverte = bulle;
     ancreOuverte = ancre;
     if (bulle.showPopover) bulle.showPopover();
-    const r = bulle.getBoundingClientRect();
-    const p = placer(ecoute.getBoundingClientRect(), { largeur: r.width, hauteur: r.height }, position, { largeur: window.innerWidth, hauteur: window.innerHeight }, calee);
-    bulle.style.left = `${p.left}px`;
-    bulle.style.top = `${p.top}px`;
+    placerBulle();
+    surAffichage?.();
   }
   function masquer() {
     clearTimeout(minuterie);

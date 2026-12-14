@@ -165,6 +165,7 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 /* Texte à plusieurs lignes (ligne de « Historique », REQ-275) : sauts de ligne gardés, première partie atténuée. */
 .info-bulle.ya-tooltip.ya-tooltip-lignes { white-space: pre-line; }
 .ya-tooltip-entete { color: var(--ink-muted); }
+.ya-tooltip-detail { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .bouton-enveloppe { display: inline-flex; }
 .bouton-enveloppe > :disabled { pointer-events: none; }
 .bouton-enveloppe:has([aria-busy="true"]) { cursor: progress; }

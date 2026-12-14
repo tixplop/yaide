@@ -1,4 +1,4 @@
-import { claudeDisponible, creerChemin, declenchements, creerSession, arret, deconnexion, lireFichier, opencodeDisponible, ouvrirClaude, reglagesAgent } from "../api.js";
+import { claudeDisponible, creerChemin, declenchements, creerSession, arret, deconnexion, lireFichier, opencodeDisponible, listeProcessus, ouvrirClaude, reglagesAgent } from "../api.js";
 import { lsp } from "../lsp.js";
 import { bouton } from "../ui/bouton.js";
 import { cadre } from "../ui/cadre.js";
@@ -338,6 +338,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   barre.surLogs = () => shells.ouvrirLogs();
   // Clic sur le bouton « Processus » (REQ-287).
   barre.surProcessus = () => shells.ouvrirProcessus();
+  barre.lireConsommation = listeProcessus;
   let montrerReferences = () => {};
   const editeur = vueEditeur({
     chemin,

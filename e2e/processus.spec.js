@@ -54,3 +54,45 @@ test("REQ287_AC2_AC3_parcours_P248_les_processus_du_shell_apparaissent_seuls_et_
   await expect(rangee("sleep 301")).toBeVisible();
   await expect(page.getByRole("tab", { name: /^shell \d+$/ })).toHaveCount(2);
 });
+
+// P-251 : au survol, la bulle du bouton « Processus » a deux lignes, au-dessus, calée à gauche, et ne bouge pas à la relecture ;
+// au clavier, Tab depuis « Logs » l'affiche, Échap la ferme et le focus reste sur le bouton.
+test("REQ287_AC11_AC13_AC14_parcours_P251_info_bulle_du_bouton_processus", async ({ page }) => {
+  yaide = await lancerYaide();
+  await ouvrirYaide(page, yaide.origine);
+  const bouton = page.getByRole("button", { name: "Processus", exact: true });
+  const bulle = page.getByRole("tooltip");
+  await bouton.hover();
+  await expect(bulle).toBeVisible();
+  const ligne = bulle.locator(".ya-tooltip-detail");
+  await expect(ligne).toHaveText(/^Yaide : CPU \d+,\d\s%\s·\smémoire \d+,\d\s%\s\(\d+,\d\d\sGo\)$/u);
+  await expect(bulle.locator("> *")).toHaveCount(2);
+  await expect(bulle.locator("> *").first()).toHaveText("Processus");
+  await expect(ligne).toHaveCSS("font-variant-numeric", "tabular-nums");
+  const boite = async (l) => l.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { gauche: r.left, haut: r.top, bas: r.bottom };
+  });
+  const b = await boite(bouton);
+  const avant = await boite(bulle);
+  expect(Math.abs(avant.gauche - b.gauche)).toBeLessThanOrEqual(1);
+  expect(avant.bas).toBeLessThanOrEqual(b.haut + 1);
+  // Une relecture a lieu pendant ce temps (toutes les 2 s) : la bulle ne bouge pas.
+  await page.waitForTimeout(2500);
+  const apres = await boite(bulle);
+  expect(apres).toEqual(avant);
+  await expect(bouton).not.toHaveAttribute("aria-describedby");
+  expect(await bulle.evaluate((e) => !!e.closest("[aria-live]") || e.hasAttribute("aria-live"))).toBe(false);
+  await expect(bouton).not.toHaveAttribute("aria-live");
+
+  // Clavier : Tab depuis « Logs ».
+  await page.mouse.move(0, 0);
+  await expect(bulle).toHaveCount(0);
+  await page.getByRole("button", { name: /^Logs/ }).focus();
+  await page.keyboard.press("Tab");
+  await expect(bouton).toBeFocused();
+  await expect(bulle.locator(".ya-tooltip-detail")).toHaveText(/^Yaide : CPU/);
+  await page.keyboard.press("Escape");
+  await expect(bulle).toHaveCount(0);
+  await expect(bouton).toBeFocused();
+});

@@ -44,6 +44,8 @@ export function bouton({
   infoBulle,
   positionInfoBulle,
   caleeInfoBulle,
+  surAffichage,
+  surFermeture,
   raccourci,
   touche = raccourci,
   presse,
@@ -236,12 +238,14 @@ export function bouton({
     enveloppe.append(b);
     // Menu ouvert, pas d'info-bulle : cet écouteur passe avant celui de l'info-bulle.
     if (menuContextuel) enveloppe.addEventListener("pointerenter", (ev) => b.getAttribute("aria-expanded") === "true" && ev.stopImmediatePropagation(), true);
-    bulle = creerInfoBulle({ texte: raccourci ? `${nom} (${raccourci})` : nom, ancre: b, enveloppe, position: positionInfoBulle ?? (taille === "disque" ? "dessus" : undefined), calee: caleeInfoBulle });
+    bulle = creerInfoBulle({ texte: raccourci ? `${nom} (${raccourci})` : nom, ancre: b, enveloppe, position: positionInfoBulle ?? (taille === "disque" ? "dessus" : undefined), calee: caleeInfoBulle, surAffichage, surFermeture });
     b.enveloppe = enveloppe;
   }
   // Change le texte de l'info-bulle d'un bouton à icône, sans toucher à son nom accessible.
   if (variante === "version") bulle = creerInfoBulle({ texte: infoBulle ?? "Évolutions de Yaide", ancre: b, position: "dessus", calee: "droite" });
   b.definirInfoBulle = (texte) => bulle?.definirTexte(texte);
+  // Seconde ligne de l'info-bulle (bouton « Processus », REQ-287) : ajoutée, changée ou retirée (texte vide ou absent).
+  b.definirDetailInfoBulle = (detail) => bulle?.definirTexte(raccourci ? `${infoBulle ?? nomAccessible ?? libelle} (${raccourci})` : (infoBulle ?? nomAccessible ?? libelle), undefined, detail || undefined);
   // Change la commande d'un bouton à icône : nom accessible, dessin et texte de la bulle. Jamais d'`aria-pressed`.
   b.definirCommande = ({ nomAccessible: nom, icone: dessin }) => {
     if (!bulle) throw new Error("bouton : definirCommande demande un bouton à icône");

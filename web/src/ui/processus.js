@@ -7,7 +7,12 @@ const COLONNES = ["PID", "Commande", "Mémoire", "CPU"];
 const CLES = ["pid", "commande", "memoire", "cpu"];
 
 // « 182,4 Mo » : une décimale, virgule, espace insécable.
-const nombre = (n, unite) => `${n.toFixed(1).replace(".", ",")}\u00a0${unite}`;
+const nombre = (n, unite, decimales = 1) => `${n.toFixed(decimales).replace(".", ",")}\u00a0${unite}`;
+
+// Consommation de Yaide (info-bulle du bouton « Processus ») : « Yaide : CPU 2,3 % · mémoire 0,4 % (0,05 Go) ».
+export function texteConsommation({ cpu, part_memoire: part, memoire_octets: octets }) {
+  return `Yaide : CPU ${nombre(cpu * 100, "%")} · mémoire ${nombre(part * 100, "%")} (${nombre(octets / MO / 1024, "Go", 2)})`;
+}
 
 // `surArreter(pid)` : appelée au clic sur « Arrêter le processus » ; si elle rend une promesse, un second clic attend sa fin.
 // `definirListe(processus)` : `{ pid, commande, memoire_octets, cpu (part d'un cœur) }`, triés par PID.

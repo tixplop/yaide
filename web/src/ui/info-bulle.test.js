@@ -347,3 +347,68 @@ test("REQ275_AC10_montrer_et_cacher_sans_pointeur", () => {
   b.cacher();
   expect(visible()).toEqual([]);
 });
+
+test("REQ287_AC13_seconde_ligne_dans_un_element_a_part_ajoutee_changee_retiree_et_bulle_replacee", () => {
+  const a = ancre();
+  const rect = (o) => ({ x: o.left, y: o.top, left: o.left, top: o.top, right: o.left + o.width, bottom: o.top + o.height, width: o.width, height: o.height });
+  let hauteur = 18;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function () {
+    if (this === a) return rect({ left: 100, top: 300, width: 20, height: 20 });
+    return rect({ left: 0, top: 0, width: 200, height: hauteur });
+  });
+  const b = infoBulle({ texte: "Processus", ancre: a, position: "dessus", calee: "gauche" });
+  a.dispatchEvent(new Event("pointerenter"));
+  vi.advanceTimersByTime(400);
+  expect(b.style.left).toBe("100px");
+  expect(b.style.top).toBe("282px");
+  hauteur = 36;
+  b.definirTexte("Processus", undefined, "Yaide : CPU 2,3 % · mémoire 0,4 % (0,05 Go)");
+  const [un, deux] = b.children;
+  expect([un.textContent, deux.textContent]).toEqual(["Processus", "Yaide : CPU 2,3 % · mémoire 0,4 % (0,05 Go)"]);
+  expect(un).not.toBe(deux);
+  expect(deux.className).toBe("ya-tooltip-detail");
+  expect(b.style.left).toBe("100px");
+  expect(b.style.top).toBe("264px");
+  b.definirTexte("Processus", undefined, "Yaide : CPU 9,9 %");
+  expect(b.querySelector(".ya-tooltip-detail").textContent).toBe("Yaide : CPU 9,9 %");
+  hauteur = 18;
+  b.definirTexte("Processus");
+  expect(b.children).toHaveLength(0);
+  expect(b.textContent).toBe("Processus");
+  expect(b.style.top).toBe("282px");
+  const css = readFileSync("web/src/ui/composants.css", "utf8");
+  const regleDetail = css.match(/\.ya-tooltip-detail \{([^}]*)\}/)[1];
+  expect(regleDetail).toContain("color: var(--ink-muted)");
+  expect(regleDetail).toContain("font-variant-numeric: tabular-nums");
+  vi.restoreAllMocks();
+});
+
+test("REQ287_AC14_rappels_d_affichage_et_de_fermeture_a_chaque_fermeture", () => {
+  const a = ancre();
+  const surAffichage = vi.fn();
+  const surFermeture = vi.fn();
+  infoBulle({ texte: "Processus", ancre: a, surAffichage, surFermeture });
+  const ouvrir = () => {
+    a.dispatchEvent(new Event("pointerenter"));
+    vi.advanceTimersByTime(400);
+  };
+  ouvrir();
+  expect(surAffichage).toHaveBeenCalledTimes(1);
+  expect(surFermeture).not.toHaveBeenCalled();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(surFermeture).toHaveBeenCalledTimes(1);
+  ouvrir();
+  a.dispatchEvent(new Event("pointerleave"));
+  expect(surFermeture).toHaveBeenCalledTimes(2);
+  ouvrir();
+  a.click();
+  expect(surFermeture).toHaveBeenCalledTimes(3);
+  ouvrir();
+  a.dispatchEvent(new Event("blur"));
+  expect(surFermeture).toHaveBeenCalledTimes(4);
+  ouvrir();
+  a.remove();
+  document.dispatchEvent(new Event("pointermove"));
+  expect(surFermeture).toHaveBeenCalledTimes(5);
+  expect(surAffichage).toHaveBeenCalledTimes(5);
+});

@@ -163,3 +163,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-708 : On règle la taille et la place d'une image avec ![[image.png:w=320px;align=center]], dans l'éditeur, l'aperçu et les exports.
 - T-710 : On règle aussi la taille et la place d'un whiteboard ou d'un kanban inclus dans un markdown, avec ![[plan.jdiag:w=50%;align=center]].
 - T-713 : On voit les processus lancés par Yaide dans l'onglet « Processus » de la barre d'état, et on peut en arrêter un.
+- T-716 : En survolant le bouton « Processus », on voit ce que Yaide consomme lui-même en CPU et en mémoire.

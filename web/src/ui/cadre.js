@@ -6,6 +6,7 @@ import { fermerInfoBulleDans, infoBulle } from "./info-bulle.js";
 import { appliquer as borneMouvement, bornesAria, limitesPoignee, partDe, partDepuis } from "../disposition.js";
 import { limites, poignee } from "./poignee.js";
 import { svgIcone } from "../icone-onglet.js";
+import { texteConsommation } from "./processus.js";
 
 let compteurTitre = 0;
 
@@ -269,7 +270,38 @@ export function cadre({ barreTitre = {}, rail = {}, panneau = {}, agent = {}, ra
   let surLogs = () => {};
   boutonLogs.addEventListener("click", () => surLogs());
   // « Processus » (REQ-287) : juste après « Logs », une icône qui ne change jamais ; ni `aria-pressed` ni `aria-expanded`.
-  const boutonProcessus = bouton({ icone: "cpu", nomAccessible: "Processus", taille: "ligne", teinte: "vert", positionInfoBulle: "dessus" });
+  // Info-bulle (REQ-287) : la consommation de Yaide est lue à l'affichage, puis toutes les 2 s tant que la bulle reste ; un échec la retire, sans toast.
+  let lireConsommation = null;
+  let generation = 0;
+  let minuterieLecture = null;
+  const relireConsommation = async (id) => {
+    let r = null;
+    try {
+      r = await lireConsommation();
+    } catch {
+      r = null;
+    }
+    if (id === generation) boutonProcessus.definirDetailInfoBulle(r?.yaide ? texteConsommation(r.yaide) : undefined);
+  };
+  const boutonProcessus = bouton({
+    icone: "cpu",
+    nomAccessible: "Processus",
+    taille: "ligne",
+    teinte: "vert",
+    positionInfoBulle: "dessus",
+    caleeInfoBulle: "gauche",
+    surAffichage: () => {
+      if (!lireConsommation) return;
+      const id = ++generation;
+      relireConsommation(id);
+      minuterieLecture = setInterval(() => relireConsommation(id), 2000);
+    },
+    surFermeture: () => {
+      generation++;
+      clearInterval(minuterieLecture);
+      boutonProcessus.definirDetailInfoBulle();
+    },
+  });
   boutonProcessus.classList.add("ya-processus-btn");
   boutonProcessus.enveloppe.classList.add("ya-processus-enveloppe");
   let surProcessus = () => {};
@@ -308,10 +340,11 @@ export function cadre({ barreTitre = {}, rail = {}, panneau = {}, agent = {}, ra
   let boutonMaj = null;
   let surMaj = () => {};
   // Texte sans action, sauf « Mettre à jour » : ni bouton, ni arrêt de tabulation ailleurs. Une partie sans texte est masquée.
-  racine.definirEtat = ({ branche: b, lien: li, position: p, langage: l, version: v, maj: m, surMaj: clic, surVersion: clicVersion, connexion: c, televersement: t, logs, surLogs: clicLogs, surProcessus: clicProcessus } = {}) => {
+  racine.definirEtat = ({ branche: b, lien: li, position: p, langage: l, version: v, maj: m, surMaj: clic, surVersion: clicVersion, connexion: c, televersement: t, logs, surLogs: clicLogs, surProcessus: clicProcessus, lireConsommation: lire } = {}) => {
     boutonLogs.definirEtat(logs === "avertissements" || logs === "erreurs" ? logs : "rien");
     if (clicLogs) surLogs = clicLogs;
     if (clicProcessus) surProcessus = clicProcessus;
+    if (lire) lireConsommation = lire;
     const etatConnexion = c === "deconnecte" ? "deconnecte" : "connecte";
     connexion.dataset.connexion = etatConnexion;
     mot.data = etatConnexion === "connecte" ? "Connecté" : "Déconnecté";

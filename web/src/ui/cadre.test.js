@@ -1530,3 +1530,108 @@ test("REQ251_AC8_premier_arret_de_tab_avant_ouverture_rapide", () => {
   expect(focalisables[1].getAttribute("aria-label")).toBe("Ouverture rapide");
   c.remove();
 });
+
+// Info-bulle du bouton « Processus » (REQ-287) : faux `lireConsommation` et fausses minuteries.
+const reponse = (cpu, part, octets) => ({ processus: [], yaide: { cpu, part_memoire: part, memoire_octets: octets } });
+function barreProcessus(lire) {
+  document.body.replaceChildren();
+  vi.useFakeTimers();
+  const surProcessus = vi.fn();
+  const c = cadre({ fonctions: { shells: false, agents: false, git: false, recherche: false }, barreEtat: { branche: "main", surProcessus, lireConsommation: lire } });
+  document.body.append(c);
+  const bouton = c.querySelector(".ya-processus-btn");
+  const bulle = () => [...document.querySelectorAll('[role="tooltip"]')].find((e) => e.dataset.ouverte === "true");
+  const survol = async () => {
+    bouton.closest(".bouton-enveloppe").dispatchEvent(new Event("pointerenter"));
+    await vi.advanceTimersByTimeAsync(400);
+  };
+  return { bouton, bulle, survol, surProcessus };
+}
+const LIGNE = "Yaide : CPU 2,3 % · mémoire 0,4 % (0,05 Go)";
+
+test("REQ287_AC11_bulle_a_deux_lignes_relue_toutes_les_2_s_et_plus_apres_fermeture", async () => {
+  const lire = vi.fn(async () => reponse(0.0234, 0.0041, 0.05 * 1024 ** 3));
+  const { bouton, bulle, survol, surProcessus } = barreProcessus(lire);
+  await survol();
+  expect(lire).toHaveBeenCalledTimes(1);
+  expect([...bulle().children].map((e) => e.textContent)).toEqual(["Processus", LIGNE]);
+  expect(bouton.getAttribute("aria-label")).toBe("Processus");
+  lire.mockImplementation(async () => reponse(0.5, 0.125, 1.5 * 1024 ** 3));
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(lire).toHaveBeenCalledTimes(2);
+  expect(bulle().querySelector(".ya-tooltip-detail").textContent).toBe("Yaide : CPU 50,0 % · mémoire 12,5 % (1,50 Go)");
+  // Sortie du pointeur : plus aucune lecture.
+  bouton.closest(".bouton-enveloppe").dispatchEvent(new Event("pointerleave"));
+  expect(bulle()).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(lire).toHaveBeenCalledTimes(2);
+  // Échap puis clic : la bulle se ferme et rien n'est relu ; le clic appelle surProcessus.
+  await survol();
+  expect(lire).toHaveBeenCalledTimes(3);
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(lire).toHaveBeenCalledTimes(3);
+  await survol();
+  expect(lire).toHaveBeenCalledTimes(4);
+  bouton.click();
+  expect(surProcessus).toHaveBeenCalledTimes(1);
+  expect(bulle()).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(lire).toHaveBeenCalledTimes(4);
+  // Avant la première réponse, « Processus » seul ; une réponse arrivée après la fermeture est ignorée.
+  let rendre;
+  lire.mockImplementation(() => new Promise((r) => (rendre = r)));
+  await survol();
+  expect(bulle().textContent).toBe("Processus");
+  bouton.click();
+  rendre(reponse(0.1, 0.1, 1024 ** 3));
+  await vi.advanceTimersByTimeAsync(0);
+  lire.mockImplementation(async () => reponse(0.0234, 0.0041, 0.05 * 1024 ** 3));
+  await survol();
+  expect(bulle().textContent).toBe(`Processus\n${LIGNE}`);
+  vi.useRealTimers();
+});
+
+test("REQ287_AC12_echec_ou_reponse_sans_yaide_bulle_processus_seul_sans_toast", async () => {
+  for (const lire of [async () => ({ coupure: true }), async () => ({ erreur: "boum" }), async () => { throw new Error("réseau"); }]) {
+    const { bouton, bulle, survol } = barreProcessus(vi.fn(lire));
+    await survol();
+    expect(bulle().textContent).toBe("Processus");
+    expect(bulle().children).toHaveLength(0);
+    expect(bouton.getAttribute("aria-label")).toBe("Processus");
+    expect([...document.querySelectorAll('[role="alert"], .ya-toast')].map((e) => e.textContent)).toEqual([...document.querySelectorAll('[role="alert"]')].map(() => ""));
+    vi.useRealTimers();
+  }
+});
+
+test("REQ287_AC14_focus_clavier_echap_clic_et_coupure_puis_retour", async () => {
+  const lire = vi.fn(async () => reponse(0.0234, 0.0041, 0.05 * 1024 ** 3));
+  const { bouton, bulle, surProcessus } = barreProcessus(lire);
+  bouton.focus();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lire).toHaveBeenCalledTimes(1);
+  expect([...bulle().children].map((e) => e.textContent)).toEqual(["Processus", LIGNE]);
+  // Coupure pendant que la bulle reste : « Processus » seul, puis la seconde ligne revient.
+  lire.mockImplementation(async () => ({ coupure: true }));
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(bulle().textContent).toBe("Processus");
+  lire.mockImplementation(async () => reponse(0.0234, 0.0041, 0.05 * 1024 ** 3));
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(bulle().textContent).toBe(`Processus\n${LIGNE}`);
+  // Échap : fermée, le focus reste, plus de lecture.
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(bulle()).toBeUndefined();
+  expect(document.activeElement).toBe(bouton);
+  const n = lire.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(lire).toHaveBeenCalledTimes(n);
+  // Perte du focus : rien non plus ; clic : la bulle se ferme.
+  bouton.blur();
+  bouton.focus();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(bulle()).toBeDefined();
+  bouton.click();
+  expect(bulle()).toBeUndefined();
+  expect(surProcessus).toHaveBeenCalledTimes(1);
+  vi.useRealTimers();
+});
