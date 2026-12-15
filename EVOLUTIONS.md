@@ -164,3 +164,5 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-710 : On règle aussi la taille et la place d'un whiteboard ou d'un kanban inclus dans un markdown, avec ![[plan.jdiag:w=50%;align=center]].
 - T-713 : On voit les processus lancés par Yaide dans l'onglet « Processus » de la barre d'état, et on peut en arrêter un.
 - T-716 : En survolant le bouton « Processus », on voit ce que Yaide consomme lui-même en CPU et en mémoire.
+- T-719 : Yaide corrige des failles de sécurité dans les composants qui lisent les classeurs et affichent les diagrammes Mermaid.
+- T-721 : Rien ne change pour vous : seuls des outils qui servent à développer Yaide sont mis à jour, pour la sécurité.
