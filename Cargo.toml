@@ -50,3 +50,7 @@ debug = "line-tables-only"
 [[test]]
 name = "integration"
 path = "tests/main.rs"
+
+# À retirer quand une version publiée de spreadsheet-ods demandera zip 9 (DEC-175).
+[patch.crates-io]
+spreadsheet-ods = { git = "https://github.com/thscharler/spreadsheet-ods", rev = "400dc68935d523c7474372368f0f93cbb86e784a" }

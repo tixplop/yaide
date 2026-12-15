@@ -53,15 +53,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "arbitrary"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
-dependencies = [
- "derive_arbitrary",
-]
-
-[[package]]
 name = "arc-swap"
 version = "1.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -636,17 +627,6 @@ name = "derive-where"
 version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2e2b94854e8576378ccda7c8de8a66ed8b4e8acbd2c50ec3418ea6c8aaf4b567"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.9",
-]
-
-[[package]]
-name = "derive_arbitrary"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1416,7 +1396,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "zip 9.9.0",
+ "zip",
 ]
 
 [[package]]
@@ -1745,7 +1725,7 @@ dependencies = [
  "tokio",
  "tungstenite",
  "url",
- "zip 9.9.0",
+ "zip",
 ]
 
 [[package]]
@@ -2756,8 +2736,7 @@ dependencies = [
 [[package]]
 name = "spreadsheet-ods"
 version = "1.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "60163f438f3d198d0f871cb0edd5577efeaa8d83ec41a96ede01fbb20d0dcb40"
+source = "git+https://github.com/thscharler/spreadsheet-ods?rev=400dc68935d523c7474372368f0f93cbb86e784a#400dc68935d523c7474372368f0f93cbb86e784a"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2772,7 +2751,7 @@ dependencies = [
  "rust_decimal",
  "rust_decimal_macros",
  "string_cache",
- "zip 6.0.0",
+ "zip",
 ]
 
 [[package]]
@@ -2942,6 +2921,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdb87b95ec50ddfa440816d227a17b2ccbdda963a316a727fda0fc4334f7d134"
 dependencies = [
  "deranged",
+ "js-sys",
  "num-conv",
  "powerfmt",
  "serde_core",
@@ -3660,7 +3640,7 @@ dependencies = [
  "tar",
  "tokio",
  "tungstenite",
- "zip 9.9.0",
+ "zip",
 ]
 
 [[package]]
@@ -3791,21 +3771,6 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "6.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb2a05c7c36fde6c09b08576c9f7fb4cda705990f73b58fe011abf7dfb24168b"
-dependencies = [
- "arbitrary",
- "crc32fast",
- "flate2",
- "indexmap",
- "memchr",
- "time",
- "zopfli",
-]
-
-[[package]]
-name = "zip"
 version = "9.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
@@ -3818,6 +3783,7 @@ dependencies = [
  "libc",
  "memchr",
  "nix 0.31.4",
+ "time",
  "typed-path",
  "windows-sys 0.61.2",
  "zeroize",
