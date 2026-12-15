@@ -21,6 +21,7 @@ afterEach(() => {
   vues = [];
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   document.body.replaceChildren();
 });
 
@@ -131,6 +132,11 @@ test("REQ017_AC5_le_sondage_du_disque_repart_apres_un_corps_illisible_ou_une_abs
     return Promise.resolve({ ok: true, json: async () => ({ "main.rs": null }) });
   });
   vi.stubGlobal("fetch", fetchMock);
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const c = new AbortController();
+    setTimeout(() => c.abort(), ms);
+    return c.signal;
+  });
   const { e } = monter();
   await e.restaurer();
   e.ouvrir({ chemin: "main.rs", contenu: "a", version: "v1" });

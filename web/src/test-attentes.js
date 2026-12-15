@@ -7,3 +7,11 @@ vi.waitFor = (rappel, options) => {
   const base = typeof options === "number" ? { timeout: options } : (options ?? {});
   return original(rappel, { interval: 5, ...base });
 };
+
+// Vitest 4 ne remet plus les vi.fn à zéro dans restoreAllMocks : on garde l'ancien comportement.
+const restaurer = vi.restoreAllMocks.bind(vi);
+vi.restoreAllMocks = () => {
+  const r = restaurer();
+  vi.resetAllMocks();
+  return r;
+};
