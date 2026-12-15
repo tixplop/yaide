@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { lancerYaide, ouvrirYaide } from "./aides.js";
+import { lancerYaide, ouvrirYaide, deuxImages } from "./aides.js";
 
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium seul (DEC-037)");
 
@@ -59,6 +59,7 @@ test("REQ287_AC2_AC3_parcours_P248_les_processus_du_shell_apparaissent_seuls_et_
 // au clavier, Tab depuis « Logs » l'affiche, Échap la ferme et le focus reste sur le bouton.
 test("REQ287_AC11_AC13_AC14_parcours_P251_info_bulle_du_bouton_processus", async ({ page }) => {
   yaide = await lancerYaide();
+  await page.clock.install();
   await ouvrirYaide(page, yaide.origine);
   const bouton = page.getByRole("button", { name: "Processus", exact: true });
   const bulle = page.getByRole("tooltip");
@@ -78,7 +79,10 @@ test("REQ287_AC11_AC13_AC14_parcours_P251_info_bulle_du_bouton_processus", async
   expect(Math.abs(avant.gauche - b.gauche)).toBeLessThanOrEqual(1);
   expect(avant.bas).toBeLessThanOrEqual(b.haut + 1);
   // Une relecture a lieu pendant ce temps (toutes les 2 s) : la bulle ne bouge pas.
-  await page.waitForTimeout(2500);
+  const relecture = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/processus");
+  await page.clock.fastForward(2000);
+  await (await relecture).finished();
+  await deuxImages(page);
   const apres = await boite(bulle);
   expect(apres).toEqual(avant);
   await expect(bouton).not.toHaveAttribute("aria-describedby");
