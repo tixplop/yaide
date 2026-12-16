@@ -3,7 +3,7 @@ use ironcalc::base::Model;
 use ironcalc::export::save_xlsx_to_writer;
 use ironcalc::import::load_from_xlsx;
 use spreadsheet_ods::{read_ods, Value, WorkBook};
-use std::io::{Cursor, Write};
+use std::io::Cursor;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -60,38 +60,21 @@ fn port_libre() -> u16 {
         .port()
 }
 
-/// Appel curl : les en-têtes dans un fichier, le corps lu tel quel (binaire).
+/// Requête HTTPS : en-têtes en texte, corps tel quel (binaire).
 fn requete(port: u16, methode: &str, chemin: &str, cookie: &str, corps: &[u8]) -> Rep {
-    let sortie = std::env::temp_dir().join(format!("classeur-rep-{port}"));
-    let mut cmd = Command::new("curl");
-    cmd.args(["-sk", "-D", "-", "--max-time", "20", "-X", methode])
-        .arg(format!("https://127.0.0.1:{port}{chemin}"))
-        .args(["-H", &format!("Origin: https://127.0.0.1:{port}")])
-        .args(["-o", sortie.to_str().unwrap()])
-        .args(["--data-binary", "@-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
-    if !cookie.is_empty() {
-        cmd.args(["-H", &format!("Cookie: {cookie}")]);
-    }
-    let mut enfant = cmd.spawn().unwrap();
-    let mut stdin = enfant.stdin.take().unwrap();
-    let donnees = corps.to_vec();
-    let fil = std::thread::spawn(move || {
-        let _ = stdin.write_all(&donnees);
-    });
-    let sortie_curl = enfant.wait_with_output().unwrap();
-    fil.join().unwrap();
-    let entetes = String::from_utf8_lossy(&sortie_curl.stdout).into_owned();
-    let code = entetes
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0);
+    let rep = crate::commun::http::requete_locale(
+        port,
+        methode,
+        chemin,
+        cookie,
+        &format!("https://127.0.0.1:{port}"),
+        corps,
+        Duration::from_secs(20),
+    );
     Rep {
-        code,
-        entetes,
-        corps: std::fs::read(&sortie).unwrap_or_default(),
+        code: rep.code,
+        entetes: rep.entetes,
+        corps: rep.corps,
     }
 }
 
@@ -136,17 +119,7 @@ pub(crate) fn lancer_avec(nom: &str, env: &[(&'static str, &'static str)]) -> Se
     std::fs::create_dir_all(&d).unwrap();
     let d = d.canonicalize().unwrap();
     let cfg = d.join("cfg");
-    let mut c = Command::new(EXE)
-        .arg("passwd")
-        .env("XDG_CONFIG_HOME", &cfg)
-        .env("HOME", &d)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    c.stdin.take().unwrap().write_all(b"mdp\n").unwrap();
-    assert!(c.wait().unwrap().success());
+    crate::commun::definir_mot_de_passe(&cfg);
     let projet = d.join("projet");
     std::fs::create_dir_all(&projet).unwrap();
     let port = port_libre();

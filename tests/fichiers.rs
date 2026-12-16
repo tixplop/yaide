@@ -55,39 +55,19 @@ fn requete(
     origine: &str,
     corps: &[u8],
 ) -> Rep {
-    let mut cmd = Command::new("curl");
-    cmd.args(["-sk", "-i", "--max-time", "20", "-X", methode])
-        .arg(format!("https://127.0.0.1:{port}{chemin}"))
-        .args(["-H", &format!("Origin: {origine}")])
-        .args(["--data-binary", "@-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
-    if !cookie.is_empty() {
-        cmd.args(["-H", &format!("Cookie: {cookie}")]);
-    }
-    let mut enfant = cmd.spawn().unwrap();
-    let mut stdin = enfant.stdin.take().unwrap();
-    let donnees = corps.to_vec();
-    let fil = std::thread::spawn(move || {
-        let _ = stdin.write_all(&donnees);
-    });
-    let sortie = enfant.wait_with_output().unwrap();
-    fil.join().unwrap();
-    let texte = String::from_utf8_lossy(&sortie.stdout).into_owned();
-    let code = texte
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0);
-    let (entetes, corps) = texte
-        .split_once("\r\n\r\n")
-        .map_or((String::new(), String::new()), |(e, c)| {
-            (e.to_string(), c.to_string())
-        });
-    Rep {
-        code,
-        entetes,
+    let rep = crate::commun::http::requete_locale(
+        port,
+        methode,
+        chemin,
+        cookie,
+        origine,
         corps,
+        Duration::from_secs(20),
+    );
+    Rep {
+        code: rep.code,
+        corps: rep.texte(),
+        entetes: rep.entetes,
     }
 }
 
@@ -194,17 +174,7 @@ fn lancer_avec(nom: &str, mode: &str) -> Serveur {
     std::fs::create_dir_all(&d).unwrap();
     let d = d.canonicalize().unwrap();
     let cfg = d.join("cfg");
-    let mut c = Command::new(EXE)
-        .arg("passwd")
-        .env("XDG_CONFIG_HOME", &cfg)
-        .env("HOME", &d)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    c.stdin.take().unwrap().write_all(b"mdp\n").unwrap();
-    assert!(c.wait().unwrap().success());
+    crate::commun::definir_mot_de_passe(&cfg);
     let projet = d.join("projet");
     std::fs::create_dir_all(&projet).unwrap();
     let port = port_libre();
@@ -695,6 +665,13 @@ fn req281_ac4_empreinte_du_contenu_une_date_seule_ne_compte_pas() {
     assert_eq!(s.empreintes(&["a.txt", "absent.txt"]).corps, r.corps);
     // Même taille, autre contenu : l'empreinte change.
     s.ecrire_disque("a.txt", b"abd");
+    // Une date différente de la précédente, sans attendre que l'horloge du disque avance.
+    std::fs::File::options()
+        .write(true)
+        .open(s.projet.join("a.txt"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5))
+        .unwrap();
     assert_ne!(s.empreintes(&["a.txt", "absent.txt"]).corps, r.corps);
     assert_eq!(s.empreintes(&[]).corps, "{}");
 }

@@ -229,6 +229,8 @@ fn req280_ac1_source_csv_changee_redessine_svg_et_png_avec_les_memes_parametres(
     let avant = s.octets("g/v.svg");
     let params = corps(&s.lire_graphique("g/v.svg"));
 
+    // Le suivi a vu l'état de départ avant que la source change.
+    s.attendre_passes(2);
     csv_avec_b2(&s, 30);
     let svg = temoin(&s, "t/v.svg", serie_csv());
     let png = temoin(&s, "t/v.png", serie_csv());

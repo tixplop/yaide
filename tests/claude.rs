@@ -1,10 +1,9 @@
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
+use crate::commun::http::cookie_de;
+use rustls::pki_types::ServerName;
+use rustls::{ClientConnection, StreamOwned};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::{Message, WebSocket};
@@ -45,43 +44,16 @@ fn port_libre() -> u16 {
 
 /// Réponse HTTP : code et corps.
 fn http(port: u16, methode: &str, chemin: &str, cookie: &str, corps: &str) -> (u16, String) {
-    let mut cmd = Command::new("curl");
-    cmd.args(["-sk", "-i", "--max-time", "10", "-X", methode])
-        .arg(format!("https://127.0.0.1:{port}{chemin}"))
-        .args(["-H", &format!("Origin: https://127.0.0.1:{port}")]);
-    if !cookie.is_empty() {
-        cmd.args(["-H", &format!("Cookie: {cookie}")]);
-    }
-    if !corps.is_empty() {
-        cmd.args(["--data-binary", corps]);
-    }
-    let sortie = cmd.output().unwrap();
-    let texte = String::from_utf8_lossy(&sortie.stdout).into_owned();
-    let code = texte
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0);
-    let corps = texte
-        .split_once("\r\n\r\n")
-        .map_or(String::new(), |(_, c)| c.to_string());
-    (code, corps)
-}
-
-fn cookie_de(port: u16) -> String {
-    let sortie = Command::new("curl")
-        .args(["-sk", "-i", "--max-time", "10", "-X", "POST"])
-        .arg(format!("https://127.0.0.1:{port}/api/connexion"))
-        .args(["-H", &format!("Origin: https://127.0.0.1:{port}")])
-        .args(["--data-binary", "mdp"])
-        .output()
-        .unwrap();
-    let texte = String::from_utf8_lossy(&sortie.stdout).into_owned();
-    let ligne = texte
-        .lines()
-        .find(|l| l.to_lowercase().starts_with("set-cookie:"))
-        .expect("pas de Set-Cookie");
-    ligne[11..].trim().split(';').next().unwrap().to_string()
+    let rep = crate::commun::http::requete_locale(
+        port,
+        methode,
+        chemin,
+        cookie,
+        &format!("https://127.0.0.1:{port}"),
+        corps.as_bytes(),
+        Duration::from_secs(10),
+    );
+    (rep.code, rep.texte())
 }
 
 fn dossier(nom: &str) -> PathBuf {
@@ -100,17 +72,7 @@ fn lancer(nom: &str, path: &str) -> Serveur {
 fn lancer_avec_env(nom: &str, path: &str, env: &[(&str, &str)]) -> Serveur {
     let d = dossier(nom);
     let cfg = d.join("cfg");
-    let mut c = Command::new(EXE)
-        .arg("passwd")
-        .env("XDG_CONFIG_HOME", &cfg)
-        .env("HOME", &d)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    std::io::Write::write_all(&mut c.stdin.take().unwrap(), b"mdp\n").unwrap();
-    assert!(c.wait().unwrap().success());
+    crate::commun::definir_mot_de_passe(&cfg);
     let projet = d.join("projet");
     std::fs::create_dir_all(&projet).unwrap();
     let port = port_libre();
@@ -157,57 +119,13 @@ fn liste(s: &Serveur) -> String {
     corps
 }
 
-#[derive(Debug)]
-struct Tout;
-
-impl ServerCertVerifier for Tout {
-    fn verify_server_cert(
-        &self,
-        _: &CertificateDer<'_>,
-        _: &[CertificateDer<'_>],
-        _: &ServerName<'_>,
-        _: &[u8],
-        _: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        Ok(ServerCertVerified::assertion())
-    }
-    fn verify_tls12_signature(
-        &self,
-        _: &[u8],
-        _: &CertificateDer<'_>,
-        _: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-    fn verify_tls13_signature(
-        &self,
-        _: &[u8],
-        _: &CertificateDer<'_>,
-        _: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::crypto::ring::default_provider()
-            .signature_verification_algorithms
-            .supported_schemes()
-    }
-}
-
 type Ws = WebSocket<StreamOwned<ClientConnection, TcpStream>>;
 
 /// Ouvre la WebSocket d'un shell ; `Err(code)` si le serveur refuse.
 fn essayer_ws(port: u16, cookie: &str, origine: &str, id: u32) -> Result<Ws, u16> {
-    let config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(Tout))
-            .with_no_client_auth();
+    let config = crate::commun::http::config_tls();
     let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    let tls = ClientConnection::new(Arc::new(config), ServerName::try_from("127.0.0.1").unwrap())
-        .unwrap();
+    let tls = ClientConnection::new(config, ServerName::try_from("127.0.0.1").unwrap()).unwrap();
     let flux = StreamOwned::new(tls, tcp);
     let mut req = format!("wss://127.0.0.1:{port}/api/shells/{id}/ws")
         .into_client_request()
@@ -644,14 +562,16 @@ fn req068_ac11_refus_401_403_404() {
         .0,
         404
     );
-    let sortie = Command::new("curl")
-        .args(["-sk", "-o", "/dev/null", "-w", "%{http_code}", "-X", "POST"])
-        .arg(format!("https://127.0.0.1:{}/api/claude", s.port))
-        .args(["-H", "Origin: https://autre.example"])
-        .args(["-H", &format!("Cookie: {}", s.cookie)])
-        .output()
-        .unwrap();
-    assert_eq!(String::from_utf8_lossy(&sortie.stdout), "403");
+    let rep = crate::commun::http::requete_locale(
+        s.port,
+        "POST",
+        "/api/claude",
+        &s.cookie,
+        "https://autre.example",
+        b"",
+        Duration::from_secs(10),
+    );
+    assert_eq!(rep.code, 403);
 }
 
 #[test]
@@ -968,15 +888,16 @@ fn req216_ac7_identifiant_invalide_400_sans_rien_lancer_et_acces_refuses() {
     }
     let corps = format!("{{\"reprise\":\"{UUID}\"}}");
     assert_eq!(http(s.port, "POST", "/api/claude", "", &corps).0, 401);
-    let sortie = Command::new("curl")
-        .args(["-sk", "-o", "/dev/null", "-w", "%{http_code}", "-X", "POST"])
-        .arg(format!("https://127.0.0.1:{}/api/claude", s.port))
-        .args(["-H", "Origin: https://autre.example"])
-        .args(["-H", &format!("Cookie: {}", s.cookie)])
-        .args(["--data-binary", &corps])
-        .output()
-        .unwrap();
-    assert_eq!(String::from_utf8_lossy(&sortie.stdout), "403");
+    let rep = crate::commun::http::requete_locale(
+        s.port,
+        "POST",
+        "/api/claude",
+        &s.cookie,
+        "https://autre.example",
+        corps.as_bytes(),
+        Duration::from_secs(10),
+    );
+    assert_eq!(rep.code, 403);
     assert!(!temoin.exists(), "claude a été lancé");
     let bonne = format!("https://127.0.0.1:{}", s.port);
     assert_eq!(essayer_ws(s.port, &s.cookie, &bonne, 1).err(), Some(404));

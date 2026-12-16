@@ -2,7 +2,7 @@
 use crate::commun;
 use commun::mcp::{curl, port_yaide, Client};
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
@@ -83,17 +83,7 @@ pub(crate) fn racine(nom: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let d = d.canonicalize().unwrap();
-    let mut c = Command::new(EXE)
-        .arg("passwd")
-        .env("XDG_CONFIG_HOME", d.join("cfg"))
-        .env("HOME", &d)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    c.stdin.take().unwrap().write_all(b"mdp\n").unwrap();
-    assert!(c.wait().unwrap().success());
+    crate::commun::definir_mot_de_passe(&d.join("cfg"));
     d
 }
 

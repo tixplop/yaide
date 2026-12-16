@@ -1,7 +1,6 @@
-//! Aides des tests du serveur MCP de Yaide : ports, appels `curl`, client HTTP.
+//! Aides des tests du serveur MCP de Yaide : ports, appels HTTP, client MCP.
 use serde_json::{json, Value};
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::time::Duration;
 
 /// Un port `p` de Yaide dont les ports `p+1000` à `p+1010` sont libres sur 127.0.0.1.
 pub fn port_yaide() -> u16 {
@@ -20,34 +19,21 @@ pub fn port_yaide() -> u16 {
     }
 }
 
+/// Requête dont `args` suit la syntaxe de `curl` : `-X méthode`, `-H en-tête`, l'adresse, et `-i`
+/// (sans effet). Rend le code, les en-têtes et le corps.
 pub fn curl(args: &[String], corps: &[u8]) -> (u16, String, String) {
-    let mut enfant = Command::new("curl")
-        .args(["-sk", "-i", "--max-time", "20"])
-        .args(args)
-        .args(["--data-binary", "@-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = enfant.stdin.take().unwrap();
-    let donnees = corps.to_vec();
-    let fil = std::thread::spawn(move || {
-        let _ = stdin.write_all(&donnees);
-    });
-    let sortie = enfant.wait_with_output().unwrap();
-    fil.join().unwrap();
-    let texte = String::from_utf8_lossy(&sortie.stdout).into_owned();
-    let code = texte
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0);
-    let (entetes, corps) = texte
-        .split_once("\r\n\r\n")
-        .map_or((String::new(), String::new()), |(e, c)| {
-            (e.to_string(), c.to_string())
-        });
-    (code, entetes, corps)
+    let (mut methode, mut url, mut entetes) = ("GET", "", Vec::new());
+    let mut a = args.iter().map(String::as_str);
+    while let Some(arg) = a.next() {
+        match arg {
+            "-X" => methode = a.next().unwrap(),
+            "-H" => entetes.push(a.next().unwrap()),
+            "-i" => {}
+            _ => url = arg,
+        }
+    }
+    let rep = super::http::requete(url, methode, &entetes, corps, Duration::from_secs(20));
+    (rep.code, rep.entetes.clone(), rep.texte())
 }
 
 /// Un client du serveur MCP, en HTTP simple.

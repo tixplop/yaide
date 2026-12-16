@@ -1,8 +1,8 @@
 #![allow(non_snake_case)]
 //! Installation automatique des serveurs de langage (REQ-224) : faux serveur de téléchargement local.
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
+use crate::commun::http::cookie_de;
+use rustls::pki_types::ServerName;
+use rustls::{ClientConnection, StreamOwned};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -25,33 +25,16 @@ fn port_libre() -> u16 {
         .port()
 }
 fn curl(port: u16, methode: &str, chemin: &str, cookie: &str) -> u16 {
-    let sortie = Command::new("curl")
-        .args(["-sk", "-i", "--max-time", "10", "-X", methode])
-        .arg(format!("https://127.0.0.1:{port}{chemin}"))
-        .args(["-H", &format!("Origin: https://127.0.0.1:{port}")])
-        .args(["-H", &format!("Cookie: {cookie}")])
-        .output()
-        .unwrap();
-    String::from_utf8_lossy(&sortie.stdout)
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0)
-}
-fn cookie_de(port: u16) -> String {
-    let sortie = Command::new("curl")
-        .args(["-sk", "-i", "--max-time", "10", "-X", "POST"])
-        .arg(format!("https://127.0.0.1:{port}/api/connexion"))
-        .args(["-H", &format!("Origin: https://127.0.0.1:{port}")])
-        .args(["--data-binary", "mdp"])
-        .output()
-        .unwrap();
-    let texte = String::from_utf8_lossy(&sortie.stdout).into_owned();
-    let ligne = texte
-        .lines()
-        .find(|l| l.to_lowercase().starts_with("set-cookie:"))
-        .expect("pas de Set-Cookie");
-    ligne[11..].trim().split(';').next().unwrap().to_string()
+    crate::commun::http::requete_locale(
+        port,
+        methode,
+        chemin,
+        cookie,
+        &format!("https://127.0.0.1:{port}"),
+        b"",
+        Duration::from_secs(10),
+    )
+    .code
 }
 fn node() -> PathBuf {
     std::env::split_paths(&std::env::var_os("PATH").unwrap())
@@ -72,55 +55,11 @@ fn git(dossier: &Path, home: &Path, args: &[&str]) {
         .unwrap();
     assert!(s.success(), "git {args:?}");
 }
-#[derive(Debug)]
-struct Tout;
-
-impl ServerCertVerifier for Tout {
-    fn verify_server_cert(
-        &self,
-        _: &CertificateDer<'_>,
-        _: &[CertificateDer<'_>],
-        _: &ServerName<'_>,
-        _: &[u8],
-        _: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        Ok(ServerCertVerified::assertion())
-    }
-    fn verify_tls12_signature(
-        &self,
-        _: &[u8],
-        _: &CertificateDer<'_>,
-        _: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-    fn verify_tls13_signature(
-        &self,
-        _: &[u8],
-        _: &CertificateDer<'_>,
-        _: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        Ok(HandshakeSignatureValid::assertion())
-    }
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::crypto::ring::default_provider()
-            .signature_verification_algorithms
-            .supported_schemes()
-    }
-}
-
 type Ws = WebSocket<StreamOwned<ClientConnection, TcpStream>>;
 fn essayer_ws(port: u16, cookie: &str, origine: &str, url: &str) -> Result<Ws, u16> {
-    let config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(Tout))
-            .with_no_client_auth();
+    let config = crate::commun::http::config_tls();
     let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    let tls = ClientConnection::new(Arc::new(config), ServerName::try_from("127.0.0.1").unwrap())
-        .unwrap();
+    let tls = ClientConnection::new(config, ServerName::try_from("127.0.0.1").unwrap()).unwrap();
     let flux = StreamOwned::new(tls, tcp);
     let mut req = format!("wss://127.0.0.1:{port}{url}")
         .into_client_request()
@@ -421,13 +360,14 @@ impl Serveur {
             .collect()
     }
     fn journal(&self) -> Vec<(String, String)> {
-        let sortie = Command::new("curl")
-            .args(["-sk", "--max-time", "10"])
-            .arg(format!("https://127.0.0.1:{}/api/journal", self.port))
-            .args(["-H", &format!("Cookie: {}", self.cookie)])
-            .output()
-            .unwrap();
-        let v: Value = serde_json::from_slice(&sortie.stdout).unwrap();
+        let rep = crate::commun::http::requete(
+            &format!("https://127.0.0.1:{}/api/journal", self.port),
+            "GET",
+            &[&format!("Cookie: {}", self.cookie)],
+            b"",
+            Duration::from_secs(10),
+        );
+        let v: Value = serde_json::from_slice(&rep.corps).unwrap();
         v["lignes"]
             .as_array()
             .unwrap()
@@ -560,17 +500,7 @@ fn lancer_avec(
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let d = d.canonicalize().unwrap();
-    let mut c = Command::new(EXE)
-        .arg("passwd")
-        .env("XDG_CONFIG_HOME", d.join("cfg"))
-        .env("HOME", &d)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    c.stdin.take().unwrap().write_all(b"mdp\n").unwrap();
-    assert!(c.wait().unwrap().success());
+    crate::commun::definir_mot_de_passe(&d.join("cfg"));
     std::fs::write(
         d.join(".gitconfig"),
         "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n",

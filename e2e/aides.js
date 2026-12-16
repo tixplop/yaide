@@ -112,13 +112,20 @@ function pathSansAides(claude, opencode, lsp) {
   return [...(lsp ? [dossierFauxLsp()] : []), ...(opencode ? [opencode] : []), ...(claude ? [claude] : []), ...dossiersSansAides].join(path.delimiter);
 }
 
+/** Hachage argon2id léger (m=8, t=1) de « mdp » : évite de lancer `yaide passwd` et d'un calcul lent à chaque connexion. */
+const HACHAGE_MDP = "$argon2id$v=19$m=8,t=1,p=1$eWFpZGUtdGVzdHMtc2VsIQ$osLsv5dwUuz5AVChEU3Op4dHpYW0DQYAMzs0iCeowyc";
 const modeles = new Map();
 /** Le mot de passe est haché une fois par processus de test et par mot de passe, dans un dossier modèle ; chaque lancement en copie le fichier. */
 function copierMotDePasse(motDePasse, exe, env, cible) {
   if (!modeles.has(motDePasse)) {
     const modele = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), "mdp-"));
-    const r = spawnSync(exe, ["passwd"], { input: `${motDePasse}\n`, env: { ...env, XDG_CONFIG_HOME: modele } });
-    if (r.status !== 0) throw new Error(`yaide passwd a échoué (${r.status})`);
+    if (motDePasse === "mdp") {
+      fs.mkdirSync(path.join(modele, "yaide"), { mode: 0o700 });
+      fs.writeFileSync(path.join(modele, "yaide", "mot-de-passe"), HACHAGE_MDP, { mode: 0o600 });
+    } else {
+      const r = spawnSync(exe, ["passwd"], { input: `${motDePasse}\n`, env: { ...env, XDG_CONFIG_HOME: modele } });
+      if (r.status !== 0) throw new Error(`yaide passwd a échoué (${r.status})`);
+    }
     modeles.set(motDePasse, path.join(modele, "yaide", "mot-de-passe"));
   }
   const source = modeles.get(motDePasse);

@@ -1,3 +1,4 @@
+use crate::commun::http::cookie_de;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -34,45 +35,16 @@ fn requete(
     origine: &str,
     corps: &str,
 ) -> (u16, String) {
-    let mut cmd = Command::new("curl");
-    cmd.args(["-sk", "-i", "--max-time", "10", "-X", methode])
-        .arg(format!("https://127.0.0.1:{port}{chemin}"));
-    if !origine.is_empty() {
-        cmd.args(["-H", &format!("Origin: {origine}")]);
-    }
-    if !cookie.is_empty() {
-        cmd.args(["-H", &format!("Cookie: {cookie}")]);
-    }
-    if !corps.is_empty() {
-        cmd.args(["--data-binary", corps]);
-    }
-    let sortie = cmd.output().unwrap();
-    let texte = String::from_utf8_lossy(&sortie.stdout).into_owned();
-    let code = texte
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0);
-    let corps = texte
-        .split_once("\r\n\r\n")
-        .map_or(String::new(), |(_, c)| c.to_string());
-    (code, corps)
-}
-
-fn cookie_de(port: u16) -> String {
-    let sortie = Command::new("curl")
-        .args(["-sk", "-i", "--max-time", "10", "-X", "POST"])
-        .arg(format!("https://127.0.0.1:{port}/api/connexion"))
-        .args(["-H", &format!("Origin: https://127.0.0.1:{port}")])
-        .args(["--data-binary", "mdp"])
-        .output()
-        .unwrap();
-    let texte = String::from_utf8_lossy(&sortie.stdout).into_owned();
-    let ligne = texte
-        .lines()
-        .find(|l| l.to_lowercase().starts_with("set-cookie:"))
-        .expect("pas de Set-Cookie");
-    ligne[11..].trim().split(';').next().unwrap().to_string()
+    let rep = crate::commun::http::requete_locale(
+        port,
+        methode,
+        chemin,
+        cookie,
+        origine,
+        corps.as_bytes(),
+        Duration::from_secs(10),
+    );
+    (rep.code, rep.texte())
 }
 
 fn dossier(nom: &str) -> PathBuf {
@@ -114,18 +86,8 @@ fn lancer_dans(cfg: &Path, projet: PathBuf) -> Serveur {
     panic!("le serveur ne répond pas");
 }
 
-fn definir_mot_de_passe(cfg: &Path, projet: &Path) {
-    let mut c = Command::new(EXE)
-        .arg("passwd")
-        .env("XDG_CONFIG_HOME", cfg)
-        .env("HOME", projet.parent().unwrap())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    std::io::Write::write_all(&mut c.stdin.take().unwrap(), b"mdp\n").unwrap();
-    assert!(c.wait().unwrap().success());
+fn definir_mot_de_passe(cfg: &Path, _projet: &Path) {
+    crate::commun::definir_mot_de_passe(cfg);
 }
 
 fn lancer(nom: &str) -> Serveur {

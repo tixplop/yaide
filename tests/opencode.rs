@@ -1,4 +1,5 @@
 #![allow(non_snake_case)]
+use crate::commun::http::cookie_de;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -75,24 +76,15 @@ fn curl(
     entetes: &[String],
     corps: &str,
 ) -> (u16, String, String) {
-    let mut cmd = Command::new("curl");
-    cmd.args(["-sk", "-i", "--max-time", "20", "-X", methode])
-        .arg(format!("https://127.0.0.1:{port}{chemin}"));
-    for e in entetes {
-        cmd.args(["-H", e]);
-    }
-    if !corps.is_empty() {
-        cmd.args(["--data-binary", corps]);
-    }
-    let sortie = cmd.output().unwrap();
-    let texte = String::from_utf8_lossy(&sortie.stdout).into_owned();
-    let code = texte
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0);
-    let (tete, corps) = texte.split_once("\r\n\r\n").unwrap_or((&texte, ""));
-    (code, tete.to_string(), corps.to_string())
+    let entetes: Vec<&str> = entetes.iter().map(String::as_str).collect();
+    let rep = crate::commun::http::requete(
+        &format!("https://127.0.0.1:{port}{chemin}"),
+        methode,
+        &entetes,
+        corps.as_bytes(),
+        Duration::from_secs(20),
+    );
+    (rep.code, rep.entetes.clone(), rep.texte())
 }
 
 fn entetes_session(s: &Serveur) -> Vec<String> {
@@ -104,21 +96,6 @@ fn entetes_session(s: &Serveur) -> Vec<String> {
 
 fn http(s: &Serveur, methode: &str, chemin: &str, corps: &str) -> (u16, String, String) {
     curl(s.port, methode, chemin, &entetes_session(s), corps)
-}
-
-fn cookie_de(port: u16) -> String {
-    let (_, tete, _) = curl(
-        port,
-        "POST",
-        "/api/connexion",
-        &[format!("Origin: https://127.0.0.1:{port}")],
-        "mdp",
-    );
-    let ligne = tete
-        .lines()
-        .find(|l| l.to_lowercase().starts_with("set-cookie:"))
-        .expect("pas de Set-Cookie");
-    ligne[11..].trim().split(';').next().unwrap().to_string()
 }
 
 fn node() -> PathBuf {
@@ -155,17 +132,7 @@ fn lancer_avec(nom: &str, env: &[(&str, &str)], nohup: bool) -> Serveur {
     let d = d.canonicalize().unwrap();
     ecrire_script(&d, &script_faux());
     let cfg = d.join("cfg");
-    let mut c = Command::new(EXE)
-        .arg("passwd")
-        .env("XDG_CONFIG_HOME", &cfg)
-        .env("HOME", &d)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    std::io::Write::write_all(&mut c.stdin.take().unwrap(), b"mdp\n").unwrap();
-    assert!(c.wait().unwrap().success());
+    crate::commun::definir_mot_de_passe(&cfg);
     let port = port_libre();
     let journal = std::fs::File::create(d.join("yaide.log")).unwrap();
     let mut cmd = if nohup {
@@ -212,6 +179,19 @@ fn vivant(pid: i64) -> bool {
             .is_some_and(|(_, r)| !r.trim_start().starts_with('Z')),
         Err(_) => false,
     }
+}
+
+/// Attend que le `n`-ième serveur lancé tué par SIGKILL soit mort pour Yaide : le chef du groupe
+/// n'est « mort » pour `wait` qu'une fois tous ses fils d'exécution finis, ce que le port fermé
+/// prouve.
+fn attendre_mort(s: &Serveur, n: usize) {
+    let l = &s.lancements()[n];
+    let pid = l["pid"].as_i64().unwrap();
+    let port: u16 = l["args"][4].as_str().unwrap().parse().unwrap();
+    assert!(attendre(
+        || !vivant(pid) && std::net::TcpStream::connect(("127.0.0.1", port)).is_err(),
+        5
+    ));
 }
 
 fn attendre(mut condition: impl FnMut() -> bool, secondes: u64) -> bool {
@@ -426,15 +406,14 @@ fn REQ072_relais_methode_chemin_requete_et_corps() {
     assert_eq!(http(&s, "GET", "/api/opencode/global/health", "").0, 404);
     // Chemin brut : `..` encodé refusé, `%2F` et `%3F` transmis tels quels.
     let brut = |chemin: &str| {
-        let sortie = Command::new("curl")
-            .args(["-sk", "--path-as-is", "-w", "\n%{http_code}"])
-            .arg(format!("https://127.0.0.1:{}{chemin}", s.port))
-            .args(["-H", &entetes_session(&s)[0]])
-            .output()
-            .unwrap();
-        let t = String::from_utf8(sortie.stdout).unwrap();
-        let (corps, code) = t.rsplit_once('\n').unwrap();
-        (code.to_string(), corps.to_string())
+        let rep = crate::commun::http::requete(
+            &format!("https://127.0.0.1:{}{chemin}", s.port),
+            "GET",
+            &[&entetes_session(&s)[0]],
+            b"",
+            Duration::from_secs(20),
+        );
+        (rep.code.to_string(), rep.texte())
     };
     assert_eq!(brut("/api/opencode/api/%2e%2e/global/health").0, "404");
     assert_eq!(brut("/api/opencode/api/%2E%2E/global/health").0, "404");
@@ -503,7 +482,7 @@ fn REQ072_AC13_serveur_mort_relance_a_la_requete_suivante() {
     assert_eq!(http(&s, "GET", "/api/opencode/api/info", "").0, 200);
     let pid = s.lancements()[0]["pid"].as_i64().unwrap();
     let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
-    assert!(attendre(|| !vivant(pid), 5));
+    attendre_mort(&s, 0);
     assert_eq!(http(&s, "GET", "/api/opencode/api/info", "").0, 200);
     let l = s.lancements();
     assert_eq!(l.len(), 2, "un nouveau serveur");
@@ -835,7 +814,7 @@ fn REQ184_AC4_environnement_supprime_ou_serveur_arrete() {
     // Serveur `prod` arrêté, variables modifiées : relancé avec les variables actuelles.
     let pid = l[0]["pid"].as_i64().unwrap();
     let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
-    assert!(attendre(|| !vivant(pid), 5));
+    attendre_mort(&s, 0);
     definir_environnements(&s, &[("prod", &[("YA_ENV", "v2")])]);
     assert_eq!(http(&s, "GET", INFO_PROD, "").0, 200);
     let l = s.lancements();

@@ -1,6 +1,5 @@
 #![allow(non_snake_case)]
 use serde_json::{json, Value};
-use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -56,39 +55,19 @@ fn requete(
     origine: &str,
     corps: &[u8],
 ) -> RepBrute {
-    let mut cmd = Command::new("curl");
-    cmd.args(["-sk", "-i", "--max-time", "20", "-X", methode])
-        .arg(format!("https://127.0.0.1:{port}{chemin}"))
-        .args(["-H", &format!("Origin: {origine}")])
-        .args(["--data-binary", "@-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
-    if !cookie.is_empty() {
-        cmd.args(["-H", &format!("Cookie: {cookie}")]);
-    }
-    let mut enfant = cmd.spawn().unwrap();
-    let mut stdin = enfant.stdin.take().unwrap();
-    let donnees = corps.to_vec();
-    let fil = std::thread::spawn(move || {
-        let _ = stdin.write_all(&donnees);
-    });
-    let sortie = enfant.wait_with_output().unwrap();
-    fil.join().unwrap();
-    let texte = String::from_utf8_lossy(&sortie.stdout).into_owned();
-    let code = texte
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0);
-    let (entetes, corps) = texte
-        .split_once("\r\n\r\n")
-        .map_or((String::new(), String::new()), |(e, c)| {
-            (e.to_string(), c.to_string())
-        });
-    RepBrute {
-        code,
-        entetes,
+    let rep = crate::commun::http::requete_locale(
+        port,
+        methode,
+        chemin,
+        cookie,
+        origine,
         corps,
+        Duration::from_secs(20),
+    );
+    RepBrute {
+        code: rep.code,
+        corps: rep.texte(),
+        entetes: rep.entetes,
     }
 }
 
@@ -132,17 +111,7 @@ fn preparer(nom: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let d = d.canonicalize().unwrap();
-    let mut c = Command::new(EXE)
-        .arg("passwd")
-        .env("XDG_CONFIG_HOME", d.join("cfg"))
-        .env("HOME", &d)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    c.stdin.take().unwrap().write_all(b"mdp\n").unwrap();
-    assert!(c.wait().unwrap().success());
+    crate::commun::definir_mot_de_passe(&d.join("cfg"));
     d
 }
 

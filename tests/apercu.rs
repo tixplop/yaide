@@ -1,4 +1,3 @@
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -46,52 +45,25 @@ fn port_libre() -> u16 {
 
 /// Requête HTTPS directe ; `cookie` vide = aucun cookie, aucune `Origin`.
 fn requete(port: u16, methode: &str, chemin: &str, cookie: &str, corps: &[u8]) -> Rep {
-    let mut cmd = Command::new("curl");
-    cmd.args([
-        "-sk",
-        "-i",
-        "--path-as-is",
-        "--max-time",
-        "20",
-        "-X",
-        methode,
-    ])
-    .arg(format!("https://127.0.0.1:{port}{chemin}"))
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped());
-    if !cookie.is_empty() {
-        cmd.args(["-H", &format!("Cookie: {cookie}")]);
-        cmd.args(["-H", &format!("Origin: https://127.0.0.1:{port}")]);
-    }
-    if methode != "GET" {
-        cmd.args(["--data-binary", "@-"]);
-    }
-    let mut enfant = cmd.spawn().unwrap();
-    let mut stdin = enfant.stdin.take().unwrap();
-    let donnees = corps.to_vec();
-    let fil = std::thread::spawn(move || {
-        let _ = stdin.write_all(&donnees);
-    });
-    let sortie = enfant.wait_with_output().unwrap().stdout;
-    fil.join().unwrap();
-    // Serveur pas encore prêt : réponse vide, code 0.
-    let Some(coupe) = sortie.windows(4).position(|w| w == b"\r\n\r\n") else {
-        return Rep {
-            code: 0,
-            entetes: String::new(),
-            corps: Vec::new(),
-        };
+    let origine = format!("Origin: https://127.0.0.1:{port}");
+    let cookie = format!("Cookie: {cookie}");
+    let entetes: &[&str] = if cookie.len() > "Cookie: ".len() {
+        &[&cookie, &origine]
+    } else {
+        &[]
     };
-    let entetes = String::from_utf8_lossy(&sortie[..coupe]).into_owned();
-    let code = entetes
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0);
-    Rep {
-        code,
+    // Serveur pas encore prêt : réponse vide, code 0.
+    let rep = crate::commun::http::requete(
+        &format!("https://127.0.0.1:{port}{chemin}"),
+        methode,
         entetes,
-        corps: sortie[coupe + 4..].to_vec(),
+        corps,
+        Duration::from_secs(20),
+    );
+    Rep {
+        code: rep.code,
+        entetes: rep.entetes,
+        corps: rep.corps,
     }
 }
 
@@ -116,17 +88,7 @@ fn lancer(nom: &str) -> Serveur {
     std::fs::create_dir_all(&d).unwrap();
     let d = d.canonicalize().unwrap();
     let cfg = d.join("cfg");
-    let mut c = Command::new(EXE)
-        .arg("passwd")
-        .env("XDG_CONFIG_HOME", &cfg)
-        .env("HOME", &d)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    c.stdin.take().unwrap().write_all(b"mdp\n").unwrap();
-    assert!(c.wait().unwrap().success());
+    crate::commun::definir_mot_de_passe(&cfg);
     std::fs::write(
         d.join(".gitconfig"),
         "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n",

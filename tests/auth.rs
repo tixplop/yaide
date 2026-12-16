@@ -70,28 +70,19 @@ fn passwd(cfg: &Path, entree: &str) {
     assert!(c.wait().unwrap().success());
 }
 
-/// Requête HTTPS avec curl. `extra` : en-têtes supplémentaires.
+/// Requête HTTPS. `extra` : en-têtes supplémentaires.
 fn requete(port: u16, methode: &str, chemin: &str, corps: &str, extra: &[&str]) -> Reponse {
-    let mut cmd = Command::new("curl");
-    cmd.args(["-sk", "-i", "--max-time", "10", "-X", methode])
-        .arg(format!("https://127.0.0.1:{port}{chemin}"));
-    if !corps.is_empty() {
-        cmd.args(["--data-binary", corps]);
+    let rep = crate::commun::http::requete(
+        &format!("https://127.0.0.1:{port}{chemin}"),
+        methode,
+        extra,
+        corps.as_bytes(),
+        Duration::from_secs(10),
+    );
+    Reponse {
+        code: rep.code,
+        texte: rep.complet(),
     }
-    for e in extra {
-        if e.starts_with("Upgrade") {
-            cmd.arg("--http1.1"); // l'en-tête Upgrade n'existe qu'en HTTP/1.1
-        }
-        cmd.args(["-H", e]);
-    }
-    let out = cmd.output().unwrap();
-    let texte = String::from_utf8_lossy(&out.stdout).into_owned();
-    let code = texte
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0);
-    Reponse { code, texte }
 }
 
 fn origine(port: u16) -> String {

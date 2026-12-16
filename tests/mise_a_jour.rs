@@ -264,27 +264,20 @@ fn faux_github() -> (String, Arc<AtomicUsize>) {
 }
 
 fn http(port: u16, methode: &str, chemin: &str, cookie: &str, origine: bool) -> (u16, String) {
-    let mut cmd = Command::new("curl");
-    cmd.args([
-        "-sk",
-        "--max-time",
-        "30",
-        "-w",
-        "\n%{http_code}",
-        "-X",
+    let rep = crate::commun::http::requete_locale(
+        port,
         methode,
-    ])
-    .arg(format!("https://127.0.0.1:{port}{chemin}"));
-    if !cookie.is_empty() {
-        cmd.args(["-H", &format!("Cookie: {cookie}")]);
-    }
-    if origine {
-        cmd.args(["-H", &format!("Origin: https://127.0.0.1:{port}")]);
-    }
-    let o = cmd.output().unwrap();
-    let t = String::from_utf8_lossy(&o.stdout).into_owned();
-    let (corps, code) = t.rsplit_once('\n').unwrap_or(("", "0"));
-    (code.trim().parse().unwrap_or(0), corps.to_string())
+        chemin,
+        cookie,
+        &if origine {
+            format!("https://127.0.0.1:{port}")
+        } else {
+            String::new()
+        },
+        b"",
+        Duration::from_secs(30),
+    );
+    (rep.code, rep.texte())
 }
 
 impl Env {
@@ -334,18 +327,7 @@ impl Env {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        let o = Command::new("curl")
-            .args(["-sk", "-i", "-X", "POST", "--data-binary", "mdp"])
-            .args(["-H", &format!("Origin: https://127.0.0.1:{port}")])
-            .arg(format!("https://127.0.0.1:{port}/api/connexion"))
-            .output()
-            .unwrap();
-        let t = String::from_utf8_lossy(&o.stdout).into_owned();
-        let ligne = t
-            .lines()
-            .find(|l| l.to_lowercase().starts_with("set-cookie:"))
-            .expect("pas de session");
-        s.cookie = ligne[11..].trim().split(';').next().unwrap().to_string();
+        s.cookie = crate::commun::http::cookie_de(port);
         s
     }
 }
