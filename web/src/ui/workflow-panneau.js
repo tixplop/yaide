@@ -292,6 +292,7 @@ export function panneauNoeuds({ document: doc, choix = null, lectureSeule = fals
     if ("choix" in p) etat.choix = p.choix;
     if ("lectureSeule" in p) etat.lectureSeule = p.lectureSeule;
     if ("agents" in p) etat.agents = p.agents;
+    if (p.relu) signature = null; // contenu relu du disque : réglages refaits même si la signature ne bouge pas (REQ-288)
     const s = signer();
     if (s === signature) return;
     signature = s;

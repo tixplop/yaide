@@ -11,6 +11,7 @@ const PAS_FLECHE = 20;
 export function workflow({ nom, document: doc, vue = { x: 0, y: 0, zoom: 1 }, choix = null, lectureSeule = false, aPublier = false, enCours = null, resultat = null, agents = [], surChangement, surVue, surChoix, surEntree }) {
   if (!nom) throw new Error("workflow : nom requis");
   if (typeof surChangement !== "function") throw new Error("workflow : surChangement requis");
+  let relu = false; // contenu relu du disque : le panneau est refait (REQ-288)
   const etat = { doc, vue, choix, lectureSeule, aPublier, enCours, agents };
   let statutDe = { choix: undefined, doc: undefined };
   let messageResultat = null;
@@ -184,7 +185,8 @@ export function workflow({ nom, document: doc, vue = { x: 0, y: 0, zoom: 1 }, ch
     if (ligneEtat.textContent !== etatTexte) ligneEtat.textContent = etatTexte;
     ligneEtat.title = etatTexte;
     ligneEtat.classList.toggle("ya-wf-etat-attente", !courant);
-    panneau.maj({ document: etat.doc, choix: etat.choix && noeud(etat.choix) ? etat.choix : null, lectureSeule: etat.lectureSeule, agents: etat.agents });
+    panneau.maj({ document: etat.doc, choix: etat.choix && noeud(etat.choix) ? etat.choix : null, lectureSeule: etat.lectureSeule, agents: etat.agents, relu });
+    relu = false;
     for (const n of etat.doc.noeuds) {
       const t = TYPES[n.type];
       const el = document.createElement("div");
@@ -395,6 +397,8 @@ export function workflow({ nom, document: doc, vue = { x: 0, y: 0, zoom: 1 }, ch
 
   racine.maj = (p) => {
     const ancien = etat.choix;
+    if (p.relu) relu = true;
+    if ("nom" in p) surface.setAttribute("aria-label", `Surface du workflow ${p.nom}`);
     if ("document" in p) etat.doc = p.document;
     if ("vue" in p) etat.vue = p.vue;
     if ("choix" in p) etat.choix = p.choix;

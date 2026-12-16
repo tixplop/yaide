@@ -25,7 +25,7 @@ const B = { nom: "b", fichier: "b", publie: true };
 const cours = () => ({ nom: "Revue des notes", fichier: "revue-des-notes", publie: true, enCours: "n2" });
 
 // Faux serveur : `liste` répond à la lecture, `reponses` aux écritures dans l'ordre (ou une fonction par appel).
-function monter({ liste = rep({ workflows: [], erreurs: [] }), reponses = [], modifie = () => false, empreinte = () => undefined } = {}) {
+function monter({ liste = rep({ workflows: [], erreurs: [] }), reponses = [], modifie = () => false, empreinte = () => undefined, relire = async () => {} } = {}) {
   const appels = [];
   const file = [...reponses];
   vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
@@ -42,7 +42,7 @@ function monter({ liste = rep({ workflows: [], erreurs: [] }), reponses = [], mo
   const etats = [];
   const ouverts = [];
   const publies = [];
-  const v = vueWorkflows({ surEtat: (o) => etats.push(o), ouvrirWorkflow: (f) => ouverts.push(f), workflowModifie: modifie, empreinteWorkflow: empreinte, etatWorkflow: (f, p) => publies.push([f, p]) });
+  const v = vueWorkflows({ surEtat: (o) => etats.push(o), ouvrirWorkflow: (f) => ouverts.push(f), workflowModifie: modifie, empreinteWorkflow: empreinte, relireWorkflow: relire, etatWorkflow: (f, p) => publies.push([f, p]) });
   return { v, appels, ouvreur, etats, ouverts, publies };
 }
 const dlg = () => [...document.querySelectorAll("dialog")].at(-1);
@@ -574,4 +574,28 @@ test("REQ288_AC18_AC19_fichier_change_412_message_habituel_liste_relue_focus_sur
   parNom("Publier Revue des notes").click();
   await vi.waitFor(() => expect(lignes()).toEqual([["Revue des notes", "Publié"]]));
   expect(ecritures(m.appels).map((a) => a.corps)).toEqual([{ empreinte: "ancienne" }, { empreinte: "nouvelle" }]);
+});
+
+test("REQ288_AC19_fichier_change_412_avec_onglet_ouvert_le_dialogue_fait_relire_l_onglet_puis_Publier_envoie_la_nouvelle_empreinte", async () => {
+  const relus = [];
+  let empreinteOnglet = "onglet-ancienne";
+  const m = monter({
+    liste: rep({ workflows: [{ ...R, empreinte: "liste" }], erreurs: [] }),
+    reponses: [rep({ messages: ["Son fichier a changé depuis son affichage. Relisez-le, puis publiez-le."] }, 412), rep({ ...R, publie: true, aPublier: false })],
+    empreinte: () => empreinteOnglet,
+    relire: async (f) => {
+      relus.push(f);
+      empreinteOnglet = "onglet-nouvelle";
+    },
+  });
+  await m.v.ouvrir();
+  const publier = parNom("Publier Revue des notes");
+  publier.focus();
+  publier.click();
+  await vi.waitFor(() => expect(dlg().querySelectorAll("[role=alert]")).toHaveLength(2));
+  expect(relus).toEqual([R.fichier]);
+  expect(document.activeElement).toBe(parNom("Publier Revue des notes"));
+  parNom("Publier Revue des notes").click();
+  await vi.waitFor(() => expect(lignes()).toEqual([["Revue des notes", "Publié"]]));
+  expect(ecritures(m.appels).map((a) => a.corps)).toEqual([{ empreinte: "onglet-ancienne" }, { empreinte: "onglet-nouvelle" }]);
 });

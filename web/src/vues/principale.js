@@ -165,6 +165,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
         ouvrirWorkflow: (fichier) => editeur.ouvrirWorkflow(fichier),
         workflowModifie: (fichier) => editeur.workflowModifie(fichier),
         empreinteWorkflow: (fichier) => editeur.empreinteWorkflow(fichier),
+        relireWorkflow: (fichier) => editeur.relireWorkflow(fichier),
         etatWorkflow: (fichier, publie) => editeur.etatWorkflow(fichier, publie),
         workflowSupprime: (fichier) => editeur.workflowSupprime(fichier),
       })

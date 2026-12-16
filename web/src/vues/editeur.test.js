@@ -90,6 +90,7 @@ HTMLDialogElement.prototype.close ??= function () {
 
 let editeurs = [];
 afterEach(() => {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); // ferme un menu resté ouvert : il avalerait le premier clic du test suivant
   for (const e of editeurs) e.detruire();
   editeurs = [];
   document.body.replaceChildren();
@@ -3328,6 +3329,7 @@ describe("onglet d'un workflow publié ou brouillon", () => {
     document.querySelector('button[aria-label="Zoom avant"]').click();
     const avant = { zoom: document.querySelector(".ya-tableau-zoom").textContent, noeud: document.querySelector(".ya-noeud").getAttribute("style") };
     expect(avant.zoom).not.toBe("100 %");
+    serveur.wf.publie = true; // le serveur a publié ; le suivi relit `publie` (REQ-288)
     e.etatWorkflow("revue", true);
     expect(document.querySelector(".ya-wf-lecture-message").hidden).toBe(false);
     expect(ligneEtat().textContent).toBe("En attente d'un évènement.");
@@ -4322,4 +4324,129 @@ test("REQ288_AC18_AC19_l_onglet_garde_l_empreinte_lue_la_remplace_apres_chaque_e
   expect([...refus.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["Son fichier a changé depuis son affichage. Relisez-le, puis publiez-le."]);
   expect(serveur.wf.publie).toBe(false);
   expect(document.activeElement).toBe(boutonWf("Publier"));
+});
+
+const TEXTE_BANDEAU_A_PUBLIER = "Workflow à publier de nouveau : il vient du projet ou a changé hors de Yaide. Rien ne le lance. Vérifiez-le, puis publiez-le.";
+const choisirShell = () => {
+  document.querySelector('.ya-noeud[data-type="shell"]').dispatchEvent(Object.assign(new MouseEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }), { pointerId: 1 }));
+};
+const avecCommande = (commande) => ({ noeuds: [NOEUD_DOSSIER, { ...NOEUD_SHELL, reglages: { commande } }] });
+
+test("REQ288_AC16_onglet_a_publier_de_nouveau_alerte_sans_croix_modifiable_Publier_puis_bandeau_de_suivi_et_Ctrl_S_le_retire", async () => {
+  const { serveur } = await monterWf(WF_VALIDE({ aPublier: true, empreinte: "e1" }));
+  const alerte = document.querySelector(".ya-wf-a-publier");
+  expect(alerte.getAttribute("role")).toBe("alert");
+  expect(alerte.textContent).toBe(TEXTE_BANDEAU_A_PUBLIER);
+  expect(alerte.querySelector("button")).toBeNull();
+  expect(document.querySelector(".ya-wf-lecture-message").hidden).toBe(true);
+  expect(typeWf("Commande shell").getAttribute("aria-disabled")).toBeNull();
+  // « Publier » réussi : le bandeau de suivi remplace l'alerte.
+  boutonWf("Publier").click();
+  await toutes();
+  expect(serveur.posts).toEqual(["publier"]);
+  expect(document.querySelector(".ya-wf-a-publier")).toBeNull();
+  expect(document.querySelector(".ya-wf-lecture-message").hidden).toBe(false);
+  expect(boutonWf("Dépublier")).not.toBeNull();
+});
+
+test("REQ288_AC16_Ctrl_S_sur_un_workflow_a_publier_de_nouveau_retire_le_bandeau_et_il_est_un_brouillon", async () => {
+  const { serveur } = await monterWf(WF_VALIDE({ aPublier: true, empreinte: "e1" }));
+  typeWf("Commande shell").click();
+  serveur.wf = { ...serveur.wf, aPublier: false };
+  ctrlS();
+  await vi.waitFor(() => expect(document.querySelector(".ya-wf-a-publier")).toBeNull());
+  expect(serveur.puts).toHaveLength(1);
+  expect(boutonWf("Publier")).not.toBeNull();
+  expect(document.querySelector(".ya-wf-lecture-message").hidden).toBe(true);
+});
+
+test("REQ288_AC17_onglet_en_suivi_dont_le_fichier_change_est_relu_sur_place_en_une_seconde_alerte_nouvelle_commande_Publier_sans_Arreter", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    const { serveur } = await monterWf(WF_VALIDE({ publie: true, empreinte: "e1" }));
+    serveur.enCours = "n2";
+    await unSeconde();
+    expect(boutonWf("Arrêter")).not.toBeNull();
+    choisirShell();
+    expect(document.querySelector('[data-champ="commande"]').value).toBe("sleep 3");
+    surfaceWf().focus();
+    const vueAvant = document.querySelector(".ya-wf-monde").style.transform;
+    // Le fichier change hors de Yaide (git pull) : plus d'accord.
+    serveur.wf = { ...serveur.wf, ...avecCommande("sleep 9"), publie: false, aPublier: true, empreinte: "e2" };
+    await unSeconde();
+    await toutes();
+    expect(document.querySelector(".ya-wf-a-publier").textContent).toBe(TEXTE_BANDEAU_A_PUBLIER);
+    expect(document.querySelector(".ya-wf-lecture-message").hidden).toBe(true);
+    expect(document.body.textContent).not.toContain("est publié. Son déclencheur écoute.");
+    expect(document.querySelector('[data-champ="commande"]').value).toBe("sleep 9");
+    expect(document.querySelector('[data-champ="commande"]').readOnly).toBe(false);
+    expect(document.querySelector(".ya-noeud-choisi")).not.toBeNull();
+    expect(document.querySelector(".ya-wf-monde").style.transform).toBe(vueAvant);
+    expect(document.activeElement).toBe(surfaceWf());
+    expect(boutonWf("Arrêter")).toBeNull();
+    expect(boutonWf("Dépublier")).toBeNull();
+    expect(boutonWf("Publier")).not.toBeNull();
+    expect(onglet("Revue des notes").dataset.modifie).toBeUndefined();
+    // Plus de suivi : plus de lecture d'état.
+    const lectures = serveur.lectures;
+    await unSeconde();
+    expect(serveur.lectures).toBe(lectures);
+    // « Publier » envoie l'empreinte relue.
+    boutonWf("Publier").click();
+    await toutes();
+    expect(serveur.corps).toEqual([{ empreinte: "e2" }]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("REQ288_AC19_Publier_depuis_l_onglet_fichier_change_412_l_onglet_montre_le_nouveau_contenu_sans_point_focus_sur_Publier_puis_Publie", async () => {
+  const { e, serveur } = await monterWf(WF_VALIDE({ aPublier: true, empreinte: "e1" }));
+  serveur.wf = { ...serveur.wf, ...avecCommande("sleep 9"), empreinte: "e2" };
+  serveur.reponses.publier = { status: 412, corps: { messages: ["Son fichier a changé depuis son affichage. Relisez-le, puis publiez-le."] } };
+  choisirShell();
+  expect(document.querySelector('[data-champ="commande"]').value).toBe("sleep 3");
+  boutonWf("Publier").focus();
+  boutonWf("Publier").click();
+  await toutes();
+  expect(serveur.corps).toEqual([{ empreinte: "e1" }]);
+  const refus = document.querySelector(".message[role=alert]:not(.ya-wf-a-publier)");
+  expect(refus.textContent).toContain("Revue des notes n'est pas publié :");
+  expect([...refus.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["Son fichier a changé depuis son affichage. Relisez-le, puis publiez-le."]);
+  expect(document.activeElement).toBe(boutonWf("Publier"));
+  expect(document.querySelector('[data-champ="commande"]').value).toBe("sleep 9");
+  expect(onglet("Revue des notes").dataset.modifie).toBeUndefined();
+  expect(e.empreinteWorkflow("revue")).toBe("e2");
+  serveur.reponses.publier = { status: 200, corps: {} };
+  boutonWf("Publier").click();
+  await toutes();
+  expect(serveur.corps.at(-1)).toEqual({ empreinte: "e2" });
+  expect(boutonWf("Dépublier")).not.toBeNull();
+});
+
+test("REQ288_AC19_onglet_modifie_dont_le_fichier_change_garde_sa_saisie_seul_son_etat_change", async () => {
+  const { e, serveur } = await monterWf(WF_VALIDE({ publie: false, empreinte: "e1" }));
+  choisirShell();
+  const champ = () => document.querySelector('[data-champ="commande"]');
+  champ().value = "ma saisie";
+  champ().dispatchEvent(new Event("input", { bubbles: true }));
+  expect(onglet("Revue des notes").dataset.modifie).toBe("true");
+  serveur.wf = { ...serveur.wf, ...avecCommande("sleep 9"), aPublier: true, empreinte: "e2" };
+  await e.relireWorkflow("revue");
+  expect(champ().value).toBe("ma saisie");
+  expect(onglet("Revue des notes").dataset.modifie).toBe("true");
+  expect(document.querySelector(".ya-wf-a-publier")).not.toBeNull();
+});
+
+test("REQ288_AC19_onglet_illisible_dont_le_fichier_change_n_est_pas_relu_sans_erreur", async () => {
+  const { e } = await monterWf(WF_VALIDE({ publie: false }));
+  e.detruire();
+  document.body.replaceChildren();
+  vi.stubGlobal("fetch", vi.fn(async (url) => ({ ok: String(url) !== "/api/workflows/revue", status: String(url) === "/api/workflows/revue" ? 500 : 200, json: async () => ({}), headers: new Headers() })));
+  const e2 = monter().e;
+  await e2.restaurer();
+  await e2.ouvrirWorkflow("revue");
+  expect(document.querySelector(".ya-wf-illisible")).not.toBeNull();
+  await expect(e2.relireWorkflow("revue")).resolves.toBeUndefined();
+  expect(document.querySelector(".ya-wf-illisible")).not.toBeNull();
 });

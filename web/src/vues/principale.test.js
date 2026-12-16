@@ -2423,6 +2423,42 @@ test("REQ190_AC1_AC7_bouton_Workflows_au_dessus_de_la_base_seulement_avec_agents
   expect(boutonWorkflowsDe(c)).toBeNull();
 });
 
+test("REQ288_AC19_Publier_du_dialogue_refuse_en_412_fait_relire_l_onglet_ouvert_et_le_suivant_envoie_son_empreinte", async () => {
+  const wf = (empreinte) => ({ nom: "Revue des notes", publie: false, aPublier: true, empreinte, noeuds: [], liens: [], fichier: "revue" });
+  let disque = wf("e1");
+  const posts = [];
+  fauxServeur();
+  const autres = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
+    const u = String(url);
+    if (u === "/api/workflows") return jsonOk({ workflows: [{ ...disque, empreinte: "liste" }], erreurs: [] });
+    if (u === "/api/workflows/revue" && !options.method) return jsonOk(disque);
+    if (u === "/api/workflows/revue/publier") {
+      posts.push(JSON.parse(options.body).empreinte);
+      if (posts.length === 1) {
+        disque = wf("e2");
+        return { ok: false, status: 412, json: async () => ({ messages: ["Son fichier a changé depuis son affichage. Relisez-le, puis publiez-le."] }), headers: new Headers() };
+      }
+      return jsonOk({ ...disque, publie: true, aPublier: false });
+    }
+    return autres(url, options);
+  }));
+  const a = monter().vue;
+  const bouton = (nom) => [...document.querySelectorAll("dialog button")].find((b) => b.getAttribute("aria-label") === nom || b.textContent === nom);
+  boutonWorkflowsDe(a).click();
+  await vi.waitFor(() => expect(bouton("Modifier Revue des notes")).toBeTruthy());
+  bouton("Modifier Revue des notes").click();
+  await vi.waitFor(() => expect(document.querySelector(".ya-wf-a-publier")).not.toBeNull());
+  boutonWorkflowsDe(a).click();
+  await vi.waitFor(() => expect(bouton("Publier Revue des notes")).toBeTruthy());
+  bouton("Publier Revue des notes").click();
+  await vi.waitFor(() => expect(document.querySelectorAll("dialog [role=alert]").length).toBe(2));
+  await vi.waitFor(() => expect(bouton("Publier Revue des notes").disabled).toBe(false));
+  bouton("Publier Revue des notes").click();
+  await vi.waitFor(() => expect(posts).toHaveLength(2));
+  expect(posts).toEqual(["e1", "e2"]);
+});
+
 // ---- REQ-202 : environnement par défaut pour opencode ----
 
 test("REQ202_AC4_AC8_clic_simple_sur_opencode_passe_par_le_serveur_de_l_environnement_par_defaut_aria_busy_et_nom_opencode_1", async () => {

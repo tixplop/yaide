@@ -338,3 +338,76 @@ test("REQ282_AC2_REQ282_AC6_parcours_244_supprimer_un_brouillon_ouvert_dans_un_o
   await page.setViewportSize({ width: 800, height: 480 });
   for (const nom of ["Modifier", "Publier", "Supprimer"]) await expect(liste.getByRole("button", { name: `${nom} Essai du lundi`, exact: true })).toBeInViewport({ ratio: 1 });
 });
+
+test("REQ288_AC13_AC17_parcours_253_255_fichier_change_pendant_une_execution_l_onglet_quitte_le_suivi_dialogue_a_800_x_480_arreter_puis_publier", async ({ page }) => {
+  const dossier = depotExemple();
+  fs.mkdirSync(path.join(dossier, "notes"));
+  fs.mkdirSync(path.join(dossier, ".yaide", "workflows"), { recursive: true });
+  const fichier = path.join(dossier, ".yaide", "workflows", "revue-des-notes.json");
+  const noeuds = (commande) => [
+    { id: "n1", type: "dossier", titre: "Fichiers d'un dossier 1", x: 40, y: 40, reglages: { dossier: "notes", evenements: ["cree", "modifie", "supprime"] } },
+    { id: "n2", type: "shell", titre: "Commande shell 1", x: 340, y: 40, reglages: { commande: "while [ ! -e feu-vert ]; do sleep 0.2; done" } },
+    { id: "n3", type: "shell", titre: "Commande shell 2", x: 640, y: 40, reglages: { commande } },
+  ];
+  const ecrire = (commande) => fs.writeFileSync(fichier, JSON.stringify({ nom: "Revue des notes", publie: true, noeuds: noeuds(commande), liens: [{ de: "n1", vers: "n2" }, { de: "n2", vers: "n3" }] }));
+  fs.writeFileSync(fichier, JSON.stringify({ nom: "Revue des notes", publie: false, noeuds: noeuds("echo un"), liens: [{ de: "n1", vers: "n2" }, { de: "n2", vers: "n3" }] }));
+  yaide = await lancerYaide({ dossier, claude: fauxClaude(), opencode: fauxOpencode(), intervalle: 100 });
+  await page.setViewportSize({ width: 800, height: 480 });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  await page.getByRole("button", { name: "Modifier Revue des notes" }).click();
+  const barre = page.locator(".onglets-droite");
+  await barre.getByRole("button", { name: "Publier", exact: true }).click();
+  await expect(barre.getByRole("button", { name: "Dépublier", exact: true })).toBeVisible();
+
+  // Une exécution est en cours ; le fichier change hors de Yaide (git pull).
+  let n = 0;
+  await expect
+    .poll(
+      async () => {
+        const texte = await page.locator(".ya-wf-etat").textContent();
+        if (texte !== "En cours : Commande shell 1.") fs.writeFileSync(path.join(dossier, "notes", `n${n++}.md`), "x\n");
+        return texte;
+      },
+      { timeout: 30000, intervals: [200] },
+    )
+    .toBe("En cours : Commande shell 1.");
+  ecrire("echo deux");
+
+  // L'onglet quitte le suivi sur place : l'alerte, plus d'« Arrêter », « Publier ».
+  await expect(page.getByRole("alert").filter({ hasText: "Workflow à publier de nouveau : il vient du projet ou a changé hors de Yaide." })).toBeVisible({ timeout: 3000 });
+  await expect(barre.getByRole("button", { name: "Publier", exact: true })).toBeVisible();
+  await expect(barre.getByRole("button", { name: "Arrêter", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Workflow publié : dépubliez-le pour le modifier.")).toBeHidden();
+
+  // Le dialogue à 800 × 480 : trois boutons entiers, sans « Supprimer », rien ne défile en largeur.
+  await page.getByRole("button", { name: "Workflows", exact: true }).click();
+  const liste = page.getByRole("dialog", { name: "Workflows" });
+  await expect(liste.getByText("À publier de nouveau, en cours", { exact: true })).toBeVisible();
+  for (const nom of ["Modifier", "Arrêter", "Publier"]) await expect(liste.getByRole("button", { name: `${nom} Revue des notes`, exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(liste.getByRole("button", { name: "Supprimer Revue des notes", exact: true })).toHaveCount(0);
+  // « …, en cours » passe sur deux lignes dans les 32 px de la ligne ; ni la ligne, ni la liste, ni le dialogue ne défilent en largeur.
+  const etat = liste.locator("li.ya-objet .ya-objet-etat");
+  await expect(etat).toHaveText("À publier de nouveau, en cours");
+  const mesure = () => etat.evaluate((e) => { const l = e.closest("li").getBoundingClientRect(), r = e.getBoundingClientRect(); return { hauteur: r.height, ligne: parseFloat(getComputedStyle(e).lineHeight), dedans: r.top >= l.top - 0.5 && r.bottom <= l.bottom + 0.5, entier: e.scrollWidth <= e.clientWidth }; });
+  const enCours = await mesure();
+  expect(enCours.dedans).toBe(true);
+  expect(enCours.entier).toBe(true);
+  for (const cible of [liste.locator("li.ya-objet"), liste.locator("ul.ya-objets"), liste]) {
+    expect(await cible.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  }
+  await liste.getByRole("button", { name: "Arrêter Revue des notes", exact: true }).click();
+  await expect(liste.getByRole("status").filter({ hasText: "Revue des notes est arrêté." })).toBeVisible();
+  // Arrêtée, la ligne lit « À publier de nouveau » sur une seule ligne.
+  await expect(etat).toHaveText("À publier de nouveau");
+  const arrete = await mesure();
+  expect(arrete.hauteur).toBeLessThanOrEqual(arrete.ligne + 0.5);
+  expect(arrete.entier).toBe(true);
+
+  // « Publier » : le contenu relu est accepté.
+  await liste.getByRole("button", { name: "Publier Revue des notes", exact: true }).click();
+  await expect(liste.getByText("Publié", { exact: true })).toBeVisible();
+  await liste.getByRole("button", { name: "Fermer" }).click();
+  await expect(barre.getByRole("button", { name: "Dépublier", exact: true })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Workflow à publier de nouveau" })).toHaveCount(0);
+});

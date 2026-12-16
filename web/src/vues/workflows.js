@@ -18,9 +18,10 @@ const parNom = (a, b) => a.nom.toLowerCase().localeCompare(b.nom.toLowerCase());
  * REQ-190, REQ-192, V-016. Dialogue « Workflows » : `ouvrir()` relit la liste à chaque ouverture. `surEtat(ouvert)` suit l'ouverture du dialogue ;
  * `ouvrirWorkflow(fichier)` ouvre l'onglet d'un workflow ; `workflowModifie(fichier)` dit si son onglet a des modifications non enregistrées ;
  * `empreinteWorkflow(fichier)` rend l'empreinte du contenu que montre l'onglet ouvert, sinon rien (REQ-288) ;
+ * `relireWorkflow(fichier)` relit l'onglet ouvert quand le fichier a changé (412) ;
  * `etatWorkflow(fichier, publie)` prévient l'onglet ouvert d'une publication ou d'une dépublication ; `workflowSupprime(fichier)` ferme son onglet après une suppression (REQ-282). Les refus de saisie et de vérification viennent du serveur.
  */
-export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModifie, empreinteWorkflow = () => undefined, etatWorkflow, workflowSupprime = () => {} }) {
+export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModifie, empreinteWorkflow = () => undefined, relireWorkflow = async () => {}, etatWorkflow, workflowSupprime = () => {} }) {
   let dlg = null;
   let generation = 0;
   let workflows = [];
@@ -112,7 +113,7 @@ export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModif
       const refus = message({ texte: `${w.nom} n'est pas publié :`, points: r.problemes, variante: "erreur" });
       dlg.definirResultat(refus);
       if (r.change) {
-        await relire(refus, mienne);
+        await relire(refus, mienne, fichier);
         if (!dlg || mienne !== generation) return;
         for (const b of bas) b.disabled = false;
       }
@@ -132,8 +133,8 @@ export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModif
   }
 
   // Le fichier a changé depuis l'affichage : la liste est relue (l'empreinte, l'état), le message du refus et le focus restent.
-  async function relire(refus, mienne) {
-    const lu = await listerWorkflows();
+  async function relire(refus, mienne, fichier) {
+    const [lu] = await Promise.all([listerWorkflows(), relireWorkflow(fichier)]);
     if (!dlg || mienne !== generation || !lu.workflows) return;
     garder(lu);
     afficherListe();

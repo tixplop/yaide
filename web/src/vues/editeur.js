@@ -91,7 +91,7 @@ const avecApercu = (chemin) => /\.(md|markdown|html|htm|svg|mmd)$/i.test(chemin)
  * Un onglet de workflow (REQ-191) l'est aussi : `{ workflow: true, fichier, nom, publie }`, sa clé `chemin` (`.yaide/workflows/<fichier>.json`) ne désigne aucun fichier lu par la route des fichiers.
  * Le champ `agent` d'un onglet désigne un sous-agent opencode : l'onglet Agent a son propre drapeau.
  * Chaque onglet a un `groupe` ; `barre`, `fil`, `code` et `question` sont ceux du premier groupe, `groupes()` rend l'arbre de tous.
- * Rend `{ definirStatuts(statuts), barre, fil, code, groupes(), questions(), deplacer(id, groupe, zone), lecture(oui), definirEtat(etat), ouvrir(…), ouvrirClaude({ id, session, environnement }), ouvrirAgent({ equipe, message }), relireReglagesAgents(), ouvrirOpencode({ sessionId, titre, environnement }), ouvrirWorkflow(fichier), workflowModifie(fichier), empreinteWorkflow(fichier), etatWorkflow(fichier, publie), workflowSupprime(fichier), renomme(…), supprime(…), restaurer(), detruire() }`.
+ * Rend `{ definirStatuts(statuts), barre, fil, code, groupes(), questions(), deplacer(id, groupe, zone), lecture(oui), definirEtat(etat), ouvrir(…), ouvrirClaude({ id, session, environnement }), ouvrirAgent({ equipe, message }), relireReglagesAgents(), ouvrirOpencode({ sessionId, titre, environnement }), ouvrirWorkflow(fichier), workflowModifie(fichier), empreinteWorkflow(fichier), relireWorkflow(fichier), etatWorkflow(fichier, publie), workflowSupprime(fichier), renomme(…), supprime(…), restaurer(), detruire() }`.
  */
 export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () => {}, surAttente = () => {}, surActif = () => {}, surCourant = () => {}, surSauvegarde = () => {}, surCtrlS = () => {}, surGroupes = () => {}, surLien = () => {}, claude = true, agents = true, lsp = null, surReferences = () => {} }) {
   const liste = []; // { chemin, groupe, zone, disque (texte de base), version (de base), apercu, hybride, modifie, question, supprime, avis }
@@ -1158,8 +1158,11 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     let resultat;
     let focus = action === "arreter" ? o.btns.arreter : o.btns.bascule;
     if (r.coupure) resultat = erreur("Connexion perdue. Réessayez au retour.");
-    else if (r.problemes) resultat = erreur(`${nom} n'est pas publié :`, r.problemes);
-    else if (r.cause === "aucune") {
+    else if (r.problemes) {
+      // Fichier changé depuis l'affichage (412) : l'onglet montre aussitôt le nouveau contenu (REQ-288).
+      if (r.change) await relireWorkflow(o.fichier);
+      resultat = erreur(`${nom} n'est pas publié :`, r.problemes);
+    } else if (r.cause === "aucune") {
       resultat = erreur(sansPoint(r.message) + ".");
       o.enCours = null;
       o.zone.definirEnCours(null);
@@ -1217,7 +1220,13 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       enLecture = true;
       const r = await executionWorkflow(o.fichier);
       enLecture = false;
-      if (ferme || !sondage || r.coupure || r.cause || r.enCours === (o.enCours ?? null)) return;
+      if (ferme || !sondage || r.coupure || r.cause) return;
+      // Plus publié (le fichier a changé hors de Yaide, REQ-288) : l'onglet est relu sur place et quitte le suivi.
+      if (!r.publie) {
+        relireWorkflow(o.fichier);
+        return;
+      }
+      if (r.enCours === (o.enCours ?? null)) return;
       o.enCours = r.enCours;
       w.maj({ enCours: r.enCours });
       majBoutonsWf(o);
@@ -1262,6 +1271,15 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     };
     w.definirEnCours = (id) => w.maj({ enCours: id });
     w.definirAPublier = (oui) => w.maj({ aPublier: oui });
+    // Relu du disque (REQ-288) : `d` le nouveau contenu, ou rien pour garder la saisie ; l'état, lui, change toujours.
+    w.relire = (d, publie, aPublier) => {
+      if (d) {
+        doc = d;
+        courantTexte = texteWorkflow(d);
+      }
+      w.maj({ document: { ...doc, publie }, nom: doc.nom, lectureSeule: publie, aPublier, enCours: null, resultat: null, relu: Boolean(d) });
+      suivre(publie);
+    };
     w.poserResultat = (m) => w.maj({ resultat: m });
     suivre(Boolean(o.publie));
     w.vue = { focus: () => (doc.noeuds.length ? w.surface : (w.querySelector(".ya-wf-type") ?? w.surface)).focus() };
@@ -1330,6 +1348,32 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     o.enCours = null;
     o.erreurWf = null;
     o.zone.definirPublie?.(publie);
+    majBoutonsWf(o);
+    afficher();
+  }
+
+  /**
+   * Relit sur place l'onglet du workflow `fichier` (REQ-288) : contenu, empreinte, `publie` et `aPublier` ; la vue, le focus et le nœud choisi, s'il existe encore, restent.
+   * Un onglet modifié garde sa saisie : seul son état change.
+   */
+  async function relireWorkflow(fichier) {
+    const o = trouver(cheminWorkflow(fichier));
+    if (!o || o.relit || o.zone.illisible()) return;
+    o.relit = true;
+    const r = await lireWorkflow(fichier);
+    o.relit = false;
+    if (detruit || !liste.includes(o) || !r.workflow) return;
+    const d = r.workflow;
+    if (!o.modifie) {
+      o.nom = d.nom;
+      o.disque = texteWorkflow(d);
+      o.empreinte = d.empreinte;
+    }
+    o.publie = Boolean(d.publie);
+    o.aPublier = Boolean(d.aPublier);
+    o.enCours = null;
+    o.erreurWf = null;
+    o.zone.relire(o.modifie ? null : d, o.publie, o.aPublier);
     majBoutonsWf(o);
     afficher();
   }
@@ -2667,6 +2711,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     ouvrirWorkflow,
     workflowModifie,
     empreinteWorkflow,
+    relireWorkflow,
     etatWorkflow,
     workflowSupprime,
     ouvrirDiff,
