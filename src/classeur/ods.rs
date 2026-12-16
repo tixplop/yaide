@@ -12,6 +12,7 @@ use ironcalc::base::Model;
 use ironcalc::base::COLUMN_WIDTH_FACTOR;
 use ironcalc::import::load_from_xlsx_bytes;
 use spreadsheet_ods::style::StyleUse;
+use spreadsheet_ods::xmltree::{XmlContent, XmlTag};
 use spreadsheet_ods::{
     read_ods_buf, write_ods_buf, CellStyleRef, Length, Sheet, Value, ValueFormatRef, WorkBook,
 };
@@ -25,17 +26,23 @@ const DERNIERE_LIGNE: i32 = 1_048_576;
 const DERNIERE_COLONNE: i32 = 16_384;
 /// Au plus ce nombre de lignes dont on lit la hauteur.
 const LIGNES_MAX: u32 = 10_000;
+/// Au plus ce nombre d'espaces pour un `text:s` : le nombre vient du fichier.
+const ESPACES_MAX: usize = 1024;
+/// Format d'une heure ou d'une durée dont la cellule n'en a pas.
+const FORMAT_DUREE: &str = "[hh]:mm:ss";
 /// Au plus cette taille de `content.xml` est lue pour chercher les éléments non affichés.
 const CONTENU_MAX: u64 = 64 * 1024 * 1024;
-/// Ce qui, dans `content.xml`, marque un élément que Yaide n'affiche pas : dessins, images et graphiques, tableaux croisés, mises en forme conditionnelles.
-const ELEMENTS: [&str; 4] = [
+/// Ce qui, dans `content.xml`, marque un élément que Yaide n'affiche pas : dessins, images et graphiques, tableaux croisés, mises en forme conditionnelles, liens et mises en forme d'une partie du texte.
+const ELEMENTS: [&str; 6] = [
+    "<text:span",
+    "<text:a ",
     "<draw:",
     "<table:data-pilot-tables",
     "<calcext:conditional-formats",
     "<table:conditional-formats",
 ];
 
-/// Le `.ods` contient des dessins, images, graphiques, macros (`Basic/`), tableaux croisés ou mises en forme conditionnelles, que Yaide ne garde pas.
+/// Le `.ods` contient des dessins, images, graphiques, macros (`Basic/`), tableaux croisés, mises en forme conditionnelles, liens ou texte en partie mis en forme, que Yaide ne garde pas.
 pub fn contient_des_elements(octets: &[u8]) -> bool {
     let Ok(mut zip) = zip::ZipArchive::new(Cursor::new(octets)) else {
         return false;
@@ -189,8 +196,101 @@ fn ecrire_cellule(
             m.set_cell_style(idx, ligne, colonne, &style)
         }
         Value::Text(t) => m.update_cell_with_text(idx, ligne, colonne, t),
-        Value::TextXml(_) | Value::TimeDuration(_) | Value::Empty => Ok(()),
+        Value::TextXml(tags) => {
+            let paragraphes: Vec<String> = tags.iter().map(texte_brut).collect();
+            m.update_cell_with_text(idx, ligne, colonne, &paragraphes.join("\n"))
+        }
+        Value::TimeDuration(d) => {
+            m.update_cell_with_number(
+                idx,
+                ligne,
+                colonne,
+                d.num_milliseconds() as f64 / 86_400_000.0,
+            )?;
+            let mut style = m.get_style_for_cell(idx, ligne, colonne)?;
+            if style.num_fmt == "general" {
+                style.num_fmt = FORMAT_DUREE.to_string();
+            }
+            m.set_cell_style(idx, ligne, colonne, &style)
+        }
+        Value::Empty => Ok(()),
     }
+}
+
+/// Le texte d'un paragraphe : espaces répétés (`text:s`), tabulations et retours à la ligne gardés ; liens et mises en forme perdus.
+fn texte_brut(tag: &XmlTag) -> String {
+    let mut texte = String::new();
+    for c in tag.content() {
+        match c {
+            XmlContent::Text(t) => texte.push_str(t),
+            XmlContent::Tag(t) => match t.name() {
+                "text:s" => {
+                    let n = t
+                        .get_attr("text:c")
+                        .and_then(|c| c.parse().ok())
+                        .unwrap_or(1);
+                    texte.extend(std::iter::repeat_n(' ', usize::min(n, ESPACES_MAX)));
+                }
+                "text:tab" => texte.push('\t'),
+                "text:line-break" => texte.push('\n'),
+                _ => texte.push_str(&texte_brut(t)),
+            },
+        }
+    }
+    texte
+}
+
+/// Le texte a une tabulation, des espaces répétés, un espace en début ou fin de ligne ou une ligne vide : ODF réduit les blancs écrits bruts, et la crate perd un `text:p` vide écrit comme texte simple.
+fn blancs_a_garder(t: &str) -> bool {
+    t.contains('\t')
+        || t.contains("  ")
+        || (t.contains('\n') && t.split('\n').any(str::is_empty))
+        || t.split('\n')
+            .any(|l| l.starts_with(' ') || l.ends_with(' '))
+}
+
+/// Un `text:p` par ligne, avec `text:s` pour les espaces à garder et `text:tab` pour les tabulations.
+fn paragraphes(t: &str) -> Vec<XmlTag> {
+    t.split('\n')
+        .map(|ligne| {
+            let mut p = XmlTag::new("text:p");
+            let mut brut = String::new();
+            let car: Vec<char> = ligne.chars().collect();
+            let mut i = 0;
+            while i < car.len() {
+                let debut = i;
+                match car[i] {
+                    '\t' => {
+                        i += 1;
+                    }
+                    ' ' => {
+                        while i < car.len() && car[i] == ' ' {
+                            i += 1;
+                        }
+                    }
+                    _ => {
+                        brut.push(car[i]);
+                        i += 1;
+                        continue;
+                    }
+                }
+                if !brut.is_empty() {
+                    p.add_text(std::mem::take(&mut brut));
+                }
+                if car[debut] == '\t' {
+                    p.add_tag(XmlTag::new("text:tab"));
+                } else if i - debut == 1 && debut > 0 && i < car.len() {
+                    p.add_text(" ");
+                } else {
+                    p.add_tag(XmlTag::new("text:s").attr("text:c", (i - debut).to_string()));
+                }
+            }
+            if !brut.is_empty() {
+                p.add_text(brut);
+            }
+            p
+        })
+        .collect()
 }
 
 /// Octets d'un classeur `.ods` neuf : une seule feuille `Feuil1`, sans cellule.
@@ -276,6 +376,9 @@ fn copier_vers_ods(
                 .map_err(|_| Erreur::Illisible)?;
             match valeur {
                 CellValue::None => {}
+                CellValue::String(t) if blancs_a_garder(&t) => {
+                    feuille.set_value(l, c, Value::TextXml(paragraphes(&t)))
+                }
                 CellValue::String(t) => feuille.set_value(l, c, t),
                 CellValue::Number(n) => feuille.set_value(l, c, n),
                 CellValue::Boolean(b) => feuille.set_value(l, c, b),
@@ -362,9 +465,65 @@ mod tests {
                 "{marque}"
             );
         }
+        // REQ-262, AC-262-14 : un lien ou une partie mise en forme comptent, pas les heures, durées ni textes sur plusieurs lignes.
+        for marque in [
+            "<table:table-cell><text:p>a <text:span text:style-name=\"T1\">b</text:span></text:p></table:table-cell>",
+            "<table:table-cell><text:p><text:a xlink:href=\"x\">b</text:a></text:p></table:table-cell>",
+        ] {
+            let contenu = format!("<office:spreadsheet>{marque}</office:spreadsheet>");
+            assert!(
+                contient_des_elements(&zip_de(&[("content.xml", &contenu)])),
+                "{marque}"
+            );
+        }
+        let simple = "<office:spreadsheet><table:table-cell office:value-type=\"time\" office:time-value=\"PT08H30M00S\"><text:p>a<text:s text:c=\"3\"/>b<text:tab/>c<text:line-break/>d</text:p><text:p>e</text:p></table:table-cell></office:spreadsheet>";
+        assert!(!contient_des_elements(&zip_de(&[("content.xml", simple)])));
         assert!(contient_des_elements(&zip_de(&[
             ("content.xml", vide),
             ("Basic/Standard/Module1.xml", "<script/>"),
         ])));
+    }
+
+    #[test]
+    fn req262_ac13_lignes_vides_et_blancs_survivent_a_l_ecriture_de_la_crate() {
+        for texte in [
+            "un\n\ndeux",
+            "\nfin",
+            "debut\n",
+            "a\n\n\nb",
+            " a",
+            "a\t b  c ",
+        ] {
+            assert!(blancs_a_garder(texte), "{texte:?}");
+            let mut ods = WorkBook::new_empty();
+            let mut f = Sheet::new("F");
+            f.set_value(0, 0, Value::TextXml(paragraphes(texte)));
+            ods.push_sheet(f);
+            let relu = read_ods_buf(&write_ods_buf(&mut ods, Vec::new()).unwrap()).unwrap();
+            let relu = match relu.sheet(0).value(0, 0) {
+                Value::TextXml(tags) => tags.iter().map(texte_brut).collect::<Vec<_>>().join("\n"),
+                v => panic!("{texte:?} : {v:?}"),
+            };
+            assert_eq!(relu, texte);
+        }
+        assert!(!blancs_a_garder("un\ndeux"));
+    }
+
+    #[test]
+    fn req262_ac13_texte_brut_garde_espaces_tabulation_et_retour_et_borne_les_espaces() {
+        let mut p = XmlTag::new("text:p");
+        p.add_text("a");
+        p.add_tag(XmlTag::new("text:s").attr("text:c", "3"));
+        p.add_text("b");
+        p.add_tag(XmlTag::new("text:s"));
+        p.add_tag(XmlTag::new("text:tab"));
+        p.add_tag(XmlTag::new("text:span").text("c"));
+        p.add_tag(XmlTag::new("text:line-break"));
+        p.add_text("d");
+        assert_eq!(texte_brut(&p), "a   b \tc\nd");
+        let enorme = XmlTag::new("text:p").tag(XmlTag::new("text:s").attr("text:c", "4000000000"));
+        assert_eq!(texte_brut(&enorme).len(), ESPACES_MAX);
+        let faux = XmlTag::new("text:p").tag(XmlTag::new("text:s").attr("text:c", "x"));
+        assert_eq!(texte_brut(&faux), " ");
     }
 }

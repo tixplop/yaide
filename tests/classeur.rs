@@ -624,6 +624,65 @@ fn req264_ac1_ac3_ods_enregistre_les_styles_et_la_fusion_de_la_page() {
     assert!(m2.get_style_for_cell(0, 1, 2).unwrap().font.b);
 }
 
+/// Valeur et affichage de A1 à A8 de `heures.ods`, de la feuille 0.
+fn heures_attendues(m: &Model, a1: &str) {
+    let texte = |l| match m.get_cell_value_by_index(0, l, 1).unwrap() {
+        ironcalc::base::cell::CellValue::String(t) => t,
+        v => panic!("A{l} : {v:?}"),
+    };
+    assert_eq!(texte(1), a1);
+    assert_eq!(texte(3), "un\ndeux");
+    assert_eq!(texte(4), "voir le site");
+    assert_eq!(texte(5), "riche gras fin");
+    assert_eq!(texte(8), "a   b\tc\nd");
+    for (l, jours) in [
+        (2, 8.5 / 24.0),
+        (6, 8.5 / 24.0),
+        (7, 25.0 / 24.0 + 605.0 / 86_400.0),
+    ] {
+        match m.get_cell_value_by_index(0, l, 1).unwrap() {
+            ironcalc::base::cell::CellValue::Number(n) => {
+                assert!((n - jours).abs() < 1e-9, "A{l} : {n}")
+            }
+            v => panic!("A{l} : {v:?}"),
+        }
+    }
+    let affiche = |l| m.get_formatted_cell_value(0, l, 1).unwrap();
+    assert_eq!(affiche(2), "08:30:00");
+    assert_eq!(affiche(6), "08:30");
+    assert_eq!(affiche(7), "25:10:05");
+}
+
+#[test]
+fn req262_ac13_ac14_ods_heures_durees_et_textes_survivent_a_deux_enregistrements() {
+    let s = lancer("ac13-ods");
+    s.poser("heures.ods", "heures.ods");
+    assert_eq!(s.lire("heures.ods").entete("x-elements"), "1");
+    let (m, xlsx) = lire_en_modele(&s, "heures.ods");
+    heures_attendues(&m, "simple");
+    // A1 change, le classeur est enregistré, relu, puis enregistré de nouveau.
+    let mut envoi = envoi_modifie(&xlsx, &s, &[(0, 1, 1, "changé")]);
+    for tour in 0..2 {
+        let r = s.ecrire("heures.ods", None, &envoi);
+        assert_eq!(r.code, 200, "{}", r.texte());
+        let relu = s.lire("heures.ods");
+        assert_eq!(relu.entete("x-elements"), "0", "tour {tour}");
+        // Espaces répétés, tabulation et retour à la ligne : écrits en balises, que LibreOffice ne réduit pas.
+        let mut zip = zip::ZipArchive::new(Cursor::new(
+            std::fs::read(s.projet.join("heures.ods")).unwrap(),
+        ))
+        .unwrap();
+        let mut contenu = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("content.xml").unwrap(), &mut contenu)
+            .unwrap();
+        assert!(contenu.contains("<text:s text:c=\"3\"/>"), "{contenu}");
+        assert!(contenu.contains("<text:tab/>"), "{contenu}");
+        let (m, xlsx) = lire_en_modele(&s, "heures.ods");
+        heures_attendues(&m, "changé");
+        envoi = xlsx;
+    }
+}
+
 #[test]
 fn req262_ac5_ods_en_tete_des_elements_non_gardes() {
     let s = lancer("ac5-ods");

@@ -167,3 +167,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-719 : Yaide corrige des failles de sécurité dans les composants qui lisent les classeurs et affichent les diagrammes Mermaid.
 - T-721 : Rien ne change pour vous : seuls des outils qui servent à développer Yaide sont mis à jour, pour la sécurité.
 - T-722 : On peut coller des fichiers à la racine du projet : un clic dans la partie vide de l'arborescence, puis Ctrl+V.
+- T-725 : Un classeur OpenOffice (.ods) garde ses heures, ses durées et ses textes sur plusieurs lignes à l'enregistrement.

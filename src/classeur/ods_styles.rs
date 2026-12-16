@@ -9,7 +9,7 @@ use spreadsheet_ods::format::{FormatPart, FormatPartType, ValueFormatTrait};
 use spreadsheet_ods::style::StyleUse;
 use spreadsheet_ods::{
     CellStyle, Length, ValueFormatDateTime, ValueFormatNumber, ValueFormatPercentage,
-    ValueFormatRef, WorkBook,
+    ValueFormatRef, ValueFormatTimeDuration, WorkBook,
 };
 use std::collections::HashMap;
 
@@ -341,6 +341,13 @@ pub fn retirer_formats_automatiques(ods: &mut WorkBook) {
         .collect();
     noms.iter()
         .for_each(|n| drop(ods.remove_datetime_format(n)));
+    let noms: Vec<String> = ods
+        .iter_timeduration_formats()
+        .filter(|f| auto(f.styleuse()))
+        .map(|f| f.name().clone())
+        .collect();
+    noms.iter()
+        .for_each(|n| drop(ods.remove_timeduration_format(n)));
 }
 
 /// Texte littéral d'un code de format : entre guillemets, sauf `%` et la ponctuation simple.
@@ -354,15 +361,20 @@ fn litteral(t: &str) -> String {
 
 /// Le code de format (`0.0%`, `dd/mm/yyyy`, `#,##0.00 "€"`) du format de valeur `nom` d'un `.ods` ; `None` si Yaide ne le sait pas traduire.
 fn code_de_format(ods: &WorkBook, nom: &str) -> Option<String> {
-    let (parties, pourcent): (&Vec<FormatPart>, bool) = if let Some(f) = ods.number_format(nom) {
-        (f.parts(), false)
-    } else if let Some(f) = ods.percentage_format(nom) {
-        (f.parts(), true)
-    } else if let Some(f) = ods.currency_format(nom) {
-        (f.parts(), false)
-    } else {
-        (ods.datetime_format(nom)?.parts(), false)
-    };
+    // `total` : les heures d'une durée ne se remettent pas à zéro après 24 (`[hh]`).
+    let (parties, pourcent, total): (&Vec<FormatPart>, bool, bool) =
+        if let Some(f) = ods.number_format(nom) {
+            (f.parts(), false, false)
+        } else if let Some(f) = ods.percentage_format(nom) {
+            (f.parts(), true, false)
+        } else if let Some(f) = ods.currency_format(nom) {
+            (f.parts(), false, false)
+        } else if let Some(f) = ods.timeduration_format(nom) {
+            let sans_reste = f.attrmap().attr("number:truncate-on-overflow") == Some("false");
+            (f.parts(), false, sans_reste)
+        } else {
+            (ods.datetime_format(nom)?.parts(), false, false)
+        };
     let mut code = String::new();
     for p in parties {
         let long = p.attr_def("number:style", "short") == "long";
@@ -391,7 +403,14 @@ fn code_de_format(ods: &WorkBook, nom: &str) -> Option<String> {
                 }
             }
             FormatPartType::Year => code += if long { "yyyy" } else { "yy" },
-            FormatPartType::Hours => code += if long { "hh" } else { "h" },
+            FormatPartType::Hours => {
+                code += match (total, long) {
+                    (true, true) => "[hh]",
+                    (true, false) => "[h]",
+                    (false, true) => "hh",
+                    (false, false) => "h",
+                }
+            }
             FormatPartType::Minutes => code += "mm",
             FormatPartType::Seconds => code += if long { "ss" } else { "s" },
             _ => return None,
@@ -405,13 +424,18 @@ fn code_de_format(ods: &WorkBook, nom: &str) -> Option<String> {
 
 enum Jeton {
     Texte(String),
-    Nombre { decimales: u8, milliers: bool },
+    Nombre {
+        decimales: u8,
+        milliers: bool,
+    },
     Pourcent,
     Jour(bool),
     Mois(bool),
     Minute,
     Annee(bool),
     Heure(bool),
+    /// `[h]` ou `[hh]` : les heures d'une durée, sans reste de 24.
+    HeureTotale(bool),
     Seconde(bool),
 }
 
@@ -451,7 +475,16 @@ fn jetons(code: &str) -> Option<Vec<Jeton>> {
             'y' if n == 2 || n == 4 => j.push(Jeton::Annee(n == 4)),
             'h' if n <= 2 => j.push(Jeton::Heure(n == 2)),
             's' if n <= 2 => j.push(Jeton::Seconde(n == 2)),
-            '[' | ']' | ';' | '@' | '_' | '*' | '?' | '\\' => return None,
+            '[' => {
+                let fin = c[debut..].iter().position(|&x| x == ']')? + debut;
+                let heures: String = c[debut + 1..fin].iter().collect::<String>().to_lowercase();
+                if heures != "h" && heures != "hh" {
+                    return None;
+                }
+                j.push(Jeton::HeureTotale(heures.len() == 2));
+                i = fin + 1;
+            }
+            ']' | ';' | '@' | '_' | '*' | '?' | '\\' => return None,
             l if l.is_alphabetic() => return None,
             _ => {
                 i = debut;
@@ -466,7 +499,8 @@ fn jetons(code: &str) -> Option<Vec<Jeton>> {
         .collect();
     for (r, &k) in sens.iter().enumerate() {
         if matches!(j[k], Jeton::Mois(_)) {
-            let apres_heure = r > 0 && matches!(j[sens[r - 1]], Jeton::Heure(_));
+            let apres_heure =
+                r > 0 && matches!(j[sens[r - 1]], Jeton::Heure(_) | Jeton::HeureTotale(_));
             let avant_secondes = sens
                 .get(r + 1)
                 .is_some_and(|&n| matches!(j[n], Jeton::Seconde(_)));
@@ -505,7 +539,20 @@ fn format_vers_ods(ods: &mut WorkBook, code: &str) -> Option<ValueFormatRef> {
         return None;
     }
     let jetons = jetons(code)?;
-    if jetons.iter().any(|j| {
+    if jetons.iter().any(|j| matches!(j, Jeton::HeureTotale(_))) {
+        let mut f = ValueFormatTimeDuration::new_empty();
+        f.set_truncate_on_overflow(false);
+        for j in &jetons {
+            match j {
+                Jeton::Texte(t) => f.part_text(t.clone()).build(),
+                Jeton::HeureTotale(l) => f.part_hours().if_then(*l, |p| p.long_style()).build(),
+                Jeton::Minute => f.part_minutes().long_style().build(),
+                Jeton::Seconde(l) => f.part_seconds().if_then(*l, |p| p.long_style()).build(),
+                _ => return None,
+            }
+        }
+        Some(ods.add_timeduration_format(f))
+    } else if jetons.iter().any(|j| {
         matches!(
             j,
             Jeton::Jour(_)
@@ -554,6 +601,8 @@ mod tests {
             "0.0%",
             "#,##0.00 \"€\"",
             "0",
+            "[hh]:mm:ss",
+            "[h]:mm",
         ] {
             let f = format_vers_ods(&mut ods, code).unwrap();
             assert_eq!(code_de_format(&ods, f.as_str()).as_deref(), Some(code));
@@ -561,5 +610,7 @@ mod tests {
         assert!(format_vers_ods(&mut ods, "general").is_none());
         assert!(format_vers_ods(&mut ods, "[Red]0;0").is_none());
         assert!(format_vers_ods(&mut ods, "dddd").is_none());
+        assert!(format_vers_ods(&mut ods, "[mm]:ss").is_none());
+        assert!(format_vers_ods(&mut ods, "[hh]:mm d").is_none());
     }
 }

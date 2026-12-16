@@ -448,6 +448,33 @@ mod tests {
         let relu = lire_json(&d, json!({"path": "docs/calc.xlsx"}));
         assert_eq!(relu["sheets"], json!(["Stats", "Notes"]));
         assert!(cases(&relu).contains(&("B4", "=SUM(B2:B3)", &json!(7))));
+        // REQ-262, AC-262-13 : un `.ods` d'heures, de durées et de textes sur plusieurs lignes garde ses cellules quand l'outil change A1.
+        fs::copy(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/classeurs/heures.ods"),
+            d.join("docs/heures.ods"),
+        )
+        .unwrap();
+        ecrire(
+            &d,
+            &json!({"path": "docs/heures.ods", "changes": [{"cell": "A1", "input": "changé"}]}),
+        )
+        .unwrap();
+        let relu = lire_json(&d, json!({"path": "docs/heures.ods"}));
+        let c = cases(&relu);
+        assert_eq!(c.len(), 8, "{c:?}");
+        assert_eq!(c[0].1, "changé");
+        assert_eq!(c[2].1, "un\ndeux");
+        assert_eq!(c[3].1, "voir le site");
+        assert_eq!(c[4].1, "riche gras fin");
+        assert_eq!(c[7].1, "a   b\tc\nd");
+        for (k, jours) in [
+            (1, 8.5 / 24.0),
+            (5, 8.5 / 24.0),
+            (6, 25.0 / 24.0 + 605.0 / 86_400.0),
+        ] {
+            let n = c[k].2.as_f64().unwrap_or_else(|| panic!("{:?}", c[k]));
+            assert!((n - jours).abs() < 1e-9, "{:?}", c[k]);
+        }
     }
 
     #[test]
