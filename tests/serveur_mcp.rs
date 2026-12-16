@@ -1636,3 +1636,30 @@ fn REQ189_AC16_readme_dit_le_risque_du_serveur_mcp() {
     }
     assert!(!section.contains("DEC-125") && !section.contains("jeton"));
 }
+
+#[test]
+fn REQ288_AC5_run_workflow_et_delete_workflow_sur_un_workflow_a_publier_de_nouveau() {
+    let s = nouvelle("accord5");
+    publier_workflow(&s, "Revue", "appel", ecrire_entree("r.txt"), false);
+    publier_workflow(&s, "Autre", "appel", ecrire_entree("a.txt"), true);
+    // « publie » remis à la main dans le fichier : pas d'accord pour ce contenu.
+    let fichier = s.projet.join(".yaide/workflows/revue.json");
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&fichier).unwrap()).unwrap();
+    doc["publie"] = json!(true);
+    std::fs::write(&fichier, doc.to_string()).unwrap();
+    let (mut m, _, _) = Client::ouvrir(s.mcp(), &[]);
+    assert_eq!(
+        m.appeler("run_workflow", json!({"name": "Revue"})),
+        (
+            true,
+            "Aucun workflow publié « Revue » ne se lance par un agent. Workflows disponibles : Autre."
+                .to_string()
+        )
+    );
+    assert!(!s.projet.join("r.txt").exists());
+    assert_eq!(
+        m.appeler("delete_workflow", json!({"name": "Revue"})),
+        (false, "Workflow « Revue » supprimé.".to_string())
+    );
+    assert!(!fichier.exists());
+}

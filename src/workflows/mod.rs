@@ -3,11 +3,12 @@
 pub mod execution;
 pub mod verification;
 
+use crate::accords;
 use crate::agent::agents::nom_de_dossier;
 use crate::config;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Types de déclencheur ; les autres types connus sont des actions.
@@ -59,6 +60,9 @@ pub enum Erreur {
 
 pub struct Workflows {
     dossier: PathBuf,
+    /// Projet canonique et dossier de configuration : où l'accord est gardé (REQ-288).
+    projet: PathBuf,
+    config: PathBuf,
     verrou: Mutex<()>,
 }
 
@@ -68,15 +72,46 @@ fn fichier_sain(f: &str) -> bool {
 }
 
 impl Workflows {
-    pub fn new(yaide: PathBuf) -> Self {
+    pub fn new(yaide: PathBuf, config: PathBuf) -> Self {
+        let projet = yaide.parent().unwrap_or(Path::new("/"));
         Workflows {
             dossier: yaide.join("workflows"),
+            projet: projet
+                .canonicalize()
+                .unwrap_or_else(|_| projet.to_path_buf()),
+            config,
             verrou: Mutex::new(()),
         }
     }
 
     fn verrouiller(&self) -> std::sync::MutexGuard<'_, ()> {
         self.verrou.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// L'empreinte d'un workflow : tout sauf `publie` (DEC-177).
+    fn empreinte(w: &Workflow) -> String {
+        let mut v = serde_json::to_value(w).unwrap_or_default();
+        if let Some(o) = v.as_object_mut() {
+            o.remove("publie");
+        }
+        accords::empreinte(&v)
+    }
+
+    /// Le workflow est-il actif ? Publié dans son fichier, et accepté sur cette machine.
+    fn actif(&self, fichier: &str, w: &Workflow) -> bool {
+        w.publie
+            && accords::valable(
+                &self.config,
+                &self.projet,
+                "workflows",
+                fichier,
+                &Self::empreinte(w),
+            )
+    }
+
+    /// Retire l'accord après l'écriture du fichier ; un échec n'arrête rien (DEC-177).
+    fn retirer(&self, fichier: &str) {
+        let _ = accords::retirer(&self.config, &self.projet, "workflows", fichier);
     }
 
     fn lire_fichier(&self, fichier: &str) -> Option<Workflow> {
@@ -117,7 +152,11 @@ impl Workflows {
         let (lus, illisibles) = self.parcourir();
         let workflows: Vec<Value> = lus
             .iter()
-            .map(|(f, w)| json!({ "nom": w.nom, "fichier": f, "publie": w.publie }))
+            .map(|(f, w)| {
+                let actif = self.actif(f, w);
+                json!({ "nom": w.nom, "fichier": f, "publie": actif,
+                        "aPublier": w.publie && !actif, "empreinte": Self::empreinte(w) })
+            })
             .collect();
         let erreurs: Vec<String> = illisibles
             .iter()
@@ -128,16 +167,33 @@ impl Workflows {
         json!({ "workflows": workflows, "erreurs": erreurs })
     }
 
-    /// (fichier, workflow) des workflows publiés, pour la surveillance de leurs déclencheurs.
+    /// (fichier, workflow) des workflows actifs, pour la surveillance de leurs déclencheurs.
     pub fn publies(&self) -> Vec<(String, Workflow)> {
         let _g = self.verrouiller();
         let (lus, _) = self.parcourir();
-        lus.into_iter().filter(|(_, w)| w.publie).collect()
+        lus.into_iter().filter(|(f, w)| self.actif(f, w)).collect()
     }
 
-    fn vue(fichier: &str, w: &Workflow) -> Value {
+    /// (fichier, nom, empreinte) des workflows publiés dans leur fichier sans accord valable.
+    pub fn sans_accord(&self) -> Vec<(String, String, String)> {
+        let _g = self.verrouiller();
+        let (lus, _) = self.parcourir();
+        lus.into_iter()
+            .filter(|(f, w)| w.publie && !self.actif(f, w))
+            .map(|(f, w)| {
+                let e = Self::empreinte(&w);
+                (f, w.nom, e)
+            })
+            .collect()
+    }
+
+    fn vue(&self, fichier: &str, w: &Workflow) -> Value {
+        let actif = self.actif(fichier, w);
         let mut v = serde_json::to_value(w).unwrap_or_default();
         v["fichier"] = json!(fichier);
+        v["publie"] = json!(actif);
+        v["aPublier"] = json!(w.publie && !actif);
+        v["empreinte"] = json!(Self::empreinte(w));
         v
     }
 
@@ -147,7 +203,7 @@ impl Workflows {
             return Err(Erreur::Inconnu);
         }
         let w = self.lire_fichier(fichier).ok_or(Erreur::Inconnu)?;
-        Ok(Self::vue(fichier, &w))
+        Ok(self.vue(fichier, &w))
     }
 
     /// Un brouillon sans nœud (AC-190-3).
@@ -180,7 +236,7 @@ impl Workflows {
             liens: Vec::new(),
         };
         self.ecrire(&fichier, &w)?;
-        Ok(Self::vue(&fichier, &w))
+        Ok(self.vue(&fichier, &w))
     }
 
     /// Remplace les nœuds et les liens ; le nom et l'état ne changent pas ici.
@@ -190,7 +246,7 @@ impl Workflows {
             return Err(Erreur::Inconnu);
         }
         let mut w = self.lire_fichier(fichier).ok_or(Erreur::Inconnu)?;
-        if w.publie {
+        if self.actif(fichier, &w) {
             return Err(Erreur::Publie);
         }
         let invalide = || Erreur::Refus("Workflow invalide.".into());
@@ -220,8 +276,10 @@ impl Workflows {
         }
         w.noeuds = noeuds;
         w.liens = liens;
+        w.publie = false;
         self.ecrire(fichier, &w)?;
-        Ok(Self::vue(fichier, &w))
+        self.retirer(fichier);
+        Ok(self.vue(fichier, &w))
     }
 
     /// Vérifie, puis passe à « publié » ; sans rien écrire si la vérification refuse.
@@ -236,8 +294,22 @@ impl Workflows {
             return Err(Erreur::Messages(messages));
         }
         w.publie = true;
+        accords::donner(
+            &self.config,
+            &self.projet,
+            "workflows",
+            fichier,
+            &Self::empreinte(&w),
+        )
+        .map_err(|m| {
+            if m.contains("Permission denied") || m.contains("Read-only file system") {
+                Erreur::Droits
+            } else {
+                Erreur::Systeme(m)
+            }
+        })?;
         self.ecrire(fichier, &w)?;
-        Ok(Self::vue(fichier, &w))
+        Ok(self.vue(fichier, &w))
     }
 
     pub fn depublier(&self, fichier: &str) -> Result<Value, Erreur> {
@@ -248,7 +320,8 @@ impl Workflows {
         let mut w = self.lire_fichier(fichier).ok_or(Erreur::Inconnu)?;
         w.publie = false;
         self.ecrire(fichier, &w)?;
-        Ok(Self::vue(fichier, &w))
+        self.retirer(fichier);
+        Ok(self.vue(fichier, &w))
     }
 
     /// L'outil `delete_workflow` (REQ-283) : supprime le brouillon que `nom` désigne, sans tenir
@@ -297,7 +370,7 @@ impl Workflows {
             return Err(Erreur::Inconnu);
         }
         let w = self.lire_fichier(fichier).ok_or(Erreur::Inconnu)?;
-        if w.publie {
+        if self.actif(fichier, &w) {
             return Err(Erreur::Publie);
         }
         std::fs::remove_file(self.dossier.join(format!("{fichier}.json"))).map_err(|e| match e
@@ -306,7 +379,8 @@ impl Workflows {
             std::io::ErrorKind::PermissionDenied => Erreur::Droits,
             _ => Erreur::Systeme(e.to_string()),
         })?;
-        Ok(Self::vue(fichier, &w))
+        self.retirer(fichier);
+        Ok(self.vue(fichier, &w))
     }
 }
 
@@ -331,7 +405,7 @@ mod tests {
     #[test]
     fn REQ283_AC2_echecs_inconnu_aucun_workflow_et_publie() {
         let d = projet("ac2");
-        let w = Workflows::new(d.clone());
+        let w = Workflows::new(d.clone(), d.join("cfg"));
         assert_eq!(
             w.supprimer_par_nom("x"),
             Err("Aucun workflow « x ». Workflows du projet : aucun.".to_string())
@@ -342,6 +416,15 @@ mod tests {
             Err("Aucun workflow « x ». Workflows du projet : Revue.".to_string())
         );
         ecrire(&d, "revue", "Revue", true);
+        let lu = w.lire_fichier("revue").unwrap();
+        accords::donner(
+            &w.config,
+            &w.projet,
+            "workflows",
+            "revue",
+            &Workflows::empreinte(&lu),
+        )
+        .unwrap();
         assert_eq!(
             w.supprimer_par_nom("REVUE"),
             Err(
@@ -356,6 +439,35 @@ mod tests {
             Ok("Workflow « Revue » supprimé.".to_string())
         );
         assert!(!d.join("workflows/revue.json").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn REQ288_AC10_publier_sans_droits_sur_la_config_refuse_en_droits_et_le_fichier_reste() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = projet("ac10");
+        let parent = d.join("ro");
+        std::fs::create_dir_all(&parent).unwrap();
+        let w = Workflows::new(d.clone(), parent.join("cfg"));
+        let noeuds = json!([
+            {"id": "t", "type": "appel", "titre": "Appel par un agent 1", "x": 0.0, "y": 0.0, "reglages": {}},
+            {"id": "a", "type": "trace", "titre": "Trace 1", "x": 0.0, "y": 10.0, "reglages": {"message": "ok"}}
+        ]);
+        let doc = json!({"nom": "Revue", "publie": false, "noeuds": noeuds,
+                         "liens": [{"de": "t", "vers": "a"}]});
+        std::fs::write(d.join("workflows/revue.json"), doc.to_string()).unwrap();
+        let avant = std::fs::read(d.join("workflows/revue.json")).unwrap();
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let r = w.publier("revue");
+        std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Root passe outre les droits : le test ne vaut que pour un utilisateur ordinaire.
+        if unsafe { libc::geteuid() } != 0 {
+            assert!(matches!(r, Err(Erreur::Droits)), "{r:?}");
+            assert_eq!(
+                std::fs::read(d.join("workflows/revue.json")).unwrap(),
+                avant
+            );
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 }

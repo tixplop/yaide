@@ -304,12 +304,15 @@ test("REQ282_AC2_REQ282_AC6_parcours_244_supprimer_un_brouillon_ouvert_dans_un_o
   const dossier = depotExemple();
   const wf = path.join(dossier, ".yaide", "workflows");
   fs.mkdirSync(wf, { recursive: true });
-  const ecrire = (f, nom, publie) => fs.writeFileSync(path.join(wf, `${f}.json`), JSON.stringify({ nom, publie, noeuds: [], liens: [] }));
+  const noeuds = [{ id: "t", type: "appel", titre: "Appel par un agent 1", x: 0, y: 0, reglages: {} }, { id: "a", type: "trace", titre: "Trace 1", x: 0, y: 10, reglages: { message: "ok" } }];
+  const ecrire = (f, nom, valide) => fs.writeFileSync(path.join(wf, `${f}.json`), JSON.stringify({ nom, publie: false, noeuds: valide ? noeuds : [], liens: valide ? [{ de: "t", vers: "a" }] : [] }));
   ecrire("a", "A", false);
   ecrire("b", "b", true);
   ecrire("essai-du-lundi", "Essai du lundi", false);
   yaide = await lancerYaide({ dossier, claude: fauxClaude(), opencode: fauxOpencode(), intervalle: 100 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  const rep = await page.request.post(`${yaide.origine}/api/workflows/b/publier`, { headers: { Origin: yaide.origine } });
+  expect(rep.status()).toBe(200);
   const ouvrir = () => page.getByRole("button", { name: "Workflows", exact: true }).click();
   const liste = page.getByRole("dialog", { name: "Workflows" });
 

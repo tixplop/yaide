@@ -250,10 +250,15 @@ fn REQ190_AC3_creation_brouillon_sans_noeud() {
         f,
         json!({ "nom": "Revue des notes", "publie": false, "noeuds": [], "liens": [] })
     );
-    let l = s.appel("GET", "/api/workflows", &Value::Null).json();
+    let mut l = s.appel("GET", "/api/workflows", &Value::Null).json();
+    assert_eq!(l["workflows"][0]["empreinte"].as_str().unwrap().len(), 64);
+    l["workflows"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("empreinte");
     assert_eq!(
         l["workflows"],
-        json!([{ "nom": "Revue des notes", "fichier": "revue-des-notes", "publie": false, "enCours": null }])
+        json!([{ "nom": "Revue des notes", "fichier": "revue-des-notes", "publie": false, "aPublier": false, "enCours": null }])
     );
     // Un nom qui donne le même fichier reçoit un suffixe.
     let r = s.appel(
@@ -480,12 +485,16 @@ fn REQ192_AC6_etat_publie_garde_apres_redemarrage() {
         assert_eq!(r.json()["publie"], true);
     }
     let s = demarrer(&racine, "p");
-    let l = s.appel("GET", "/api/workflows", &Value::Null).json();
+    let mut l = s.appel("GET", "/api/workflows", &Value::Null).json();
+    for w in l["workflows"].as_array_mut().unwrap() {
+        assert_eq!(w["empreinte"].as_str().unwrap().len(), 64);
+        w.as_object_mut().unwrap().remove("empreinte");
+    }
     assert_eq!(
         l["workflows"],
         json!([
-            { "nom": "Brouillon", "fichier": "brouillon", "publie": false, "enCours": null },
-            { "nom": "Publié", "fichier": "publie", "publie": true, "enCours": null },
+            { "nom": "Brouillon", "fichier": "brouillon", "publie": false, "aPublier": false, "enCours": null },
+            { "nom": "Publié", "fichier": "publie", "publie": true, "aPublier": false, "enCours": null },
         ])
     );
 }
@@ -2255,4 +2264,177 @@ fn REQ279_AC4_l_action_qui_ecrit_le_fichier_surveille_ne_relance_rien() {
     laisser_passer(&s);
     attendre_passes(&s, 3);
     assert_eq!(lignes_du_journal(&s, "Workflow « W » lancé."), 1);
+}
+
+// ---- Accord de l'utilisateur (REQ-288, REQ-192) ----
+
+/// Écrit à la main, avant le lancement, le workflow d'un projet « jamais ouvert » : un dossier
+/// `notes` surveillé et une commande qui ajoute une ligne à `marque.txt`.
+fn workflow_du_projet(racine: &Path, projet: &str, publie: bool, commande: &str) {
+    let dossier = racine.join(projet).join(".yaide/workflows");
+    std::fs::create_dir_all(&dossier).unwrap();
+    let w = json!({ "nom": "Revue", "publie": publie,
+        "noeuds": [dossier_noeud(), shell("a", "Commande shell 1", 0.0, commande)],
+        "liens": [{ "de": "t", "vers": "a" }] });
+    std::fs::write(dossier.join("revue.json"), w.to_string()).unwrap();
+}
+
+fn dossier_noeud() -> Value {
+    dossier("notes", json!(["cree"]))
+}
+
+fn etat_revue(s: &Serveur) -> Value {
+    let l = s.appel("GET", "/api/workflows", &Value::Null).json();
+    l["workflows"][0].clone()
+}
+
+const AVERTISSEMENT_REVUE: &str = "Workflow « Revue » non lancé : il vient du projet ou a changé. Vérifiez-le, puis publiez-le de nouveau dans Workflows.";
+
+#[test]
+fn REQ288_AC1_AC2_AC9_projet_jamais_ouvert_rien_ne_se_lance_puis_publier_donne_l_accord_gardee_hors_du_projet(
+) {
+    use std::os::unix::fs::PermissionsExt;
+    let racine = preparer("288ac1");
+    workflow_du_projet(&racine, "p", true, MARQUE);
+    let s = demarrer(&racine, "p");
+    let w = etat_revue(&s);
+    assert_eq!(
+        (&w["publie"], &w["aPublier"]),
+        (&json!(false), &json!(true))
+    );
+    attendre_passes(&s, 2);
+    ecrire_projet(&s, "notes/a.md", "1");
+    laisser_passer(&s);
+    assert_eq!(nb_lignes(&s, "marque.txt"), 0);
+    // Une seule ligne d'avertissement, malgré les passes.
+    assert_eq!(lignes_du_journal(&s, AVERTISSEMENT_REVUE), 1);
+    let ligne = journal(&s)
+        .into_iter()
+        .find(|l| l["message"] == AVERTISSEMENT_REVUE)
+        .unwrap();
+    assert_eq!(ligne["severite"], "Avertissement");
+
+    publier(&s, "revue");
+    let w = etat_revue(&s);
+    assert_eq!(
+        (&w["publie"], &w["aPublier"]),
+        (&json!(true), &json!(false))
+    );
+    let accords = racine.join("cfg/yaide/accords.json");
+    let mode = std::fs::metadata(&accords).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(std::fs::read_to_string(&accords)
+        .unwrap()
+        .contains(s.projet.to_str().unwrap()));
+    for e in std::fs::read_dir(s.yaide()).unwrap().flatten() {
+        assert!(!e.file_name().to_string_lossy().contains("accords"));
+    }
+    attendre_passes(&s, 2);
+    ecrire_projet(&s, "notes/b.md", "1");
+    assert!(attendre(|| nb_lignes(&s, "marque.txt") == 1));
+    attendre_termine(&s, "Revue", 1);
+    drop(s);
+
+    // Relancé : l'accord est toujours là, sans nouvelle action.
+    let s = demarrer(&racine, "p");
+    assert_eq!(etat_revue(&s)["publie"], true);
+    attendre_passes(&s, 2);
+    ecrire_projet(&s, "notes/c.md", "1");
+    assert!(attendre(|| nb_lignes(&s, "marque.txt") == 2));
+    assert_eq!(lignes_du_journal(&s, AVERTISSEMENT_REVUE), 0);
+}
+
+#[test]
+fn REQ288_AC3_AC4_fichier_change_hors_de_yaide_ou_copie_ou_remis_a_publie_ne_se_lance_pas() {
+    let racine = preparer("288ac3");
+    let s = demarrer(&racine, "p");
+    let f = creer(
+        &s,
+        "Revue",
+        json!([dossier_noeud(), shell("a", "Commande shell 1", 0.0, MARQUE)]),
+        json!([{ "de": "t", "vers": "a" }]),
+    );
+    publier(&s, &f);
+    let chemin = s.yaide().join(format!("workflows/{f}.json"));
+    let origine = std::fs::read(&chemin).unwrap();
+    let mut doc: Value = serde_json::from_slice(&origine).unwrap();
+    doc["noeuds"][1]["reglages"]["commande"] = json!("id > temoin.txt");
+    std::fs::write(&chemin, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+    // Sans redémarrage : il ne se lance plus et devient « à publier de nouveau ».
+    assert!(attendre(|| etat_revue(&s)["aPublier"] == true));
+    assert_eq!(etat_revue(&s)["publie"], false);
+    attendre_passes(&s, 2);
+    ecrire_projet(&s, "notes/a.md", "1");
+    laisser_passer(&s);
+    assert!(!s.projet.join("temoin.txt").exists());
+    // Remis à l'identique, mais écrit autrement : publié de nouveau.
+    let autre: Value = serde_json::from_slice(&origine).unwrap();
+    std::fs::write(&chemin, autre.to_string()).unwrap();
+    assert!(attendre(|| etat_revue(&s)["publie"] == true));
+    assert_eq!(etat_revue(&s)["aPublier"], false);
+    // La copie du projet dans un autre dossier demande son propre accord.
+    let copie = racine.join("copie");
+    std::fs::create_dir_all(copie.join(".yaide/workflows")).unwrap();
+    std::fs::copy(&chemin, copie.join(format!(".yaide/workflows/{f}.json"))).unwrap();
+    let c = demarrer(&racine, "copie");
+    assert_eq!(etat_revue(&c)["aPublier"], true);
+    drop(c);
+
+    // « Dépublier », puis `"publie": true` remis à la main : rien ne se lance (AC-288-4).
+    depublier(&s, &f);
+    assert_eq!(etat_revue(&s)["aPublier"], false);
+    std::fs::write(&chemin, &origine).unwrap();
+    assert!(attendre(|| etat_revue(&s)["aPublier"] == true));
+    attendre_passes(&s, 2);
+    let avant = nb_lignes(&s, "marque.txt");
+    ecrire_projet(&s, "notes/b.md", "1");
+    laisser_passer(&s);
+    assert_eq!(nb_lignes(&s, "marque.txt"), avant);
+}
+
+#[test]
+fn REQ288_AC5_a_publier_de_nouveau_s_enregistre_en_brouillon_et_se_supprime_par_la_route() {
+    let racine = preparer("288ac5");
+    workflow_du_projet(&racine, "p", true, MARQUE);
+    let s = demarrer(&racine, "p");
+    let r = s.appel(
+        "PUT",
+        "/api/workflows/revue",
+        &json!({ "noeuds": [dossier_noeud()], "liens": [] }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    assert_eq!(r.json()["publie"], false);
+    assert_eq!(r.json()["aPublier"], false);
+    let doc: Value = serde_json::from_slice(&lire_fichier(&s, "revue")).unwrap();
+    assert_eq!(doc["publie"], false);
+    // Un second, toujours à publier de nouveau, se supprime.
+    std::fs::write(
+        s.yaide().join("workflows/autre.json"),
+        json!({ "nom": "Autre", "publie": true, "noeuds": [], "liens": [] }).to_string(),
+    )
+    .unwrap();
+    let r = s.appel("DELETE", "/api/workflows/autre", &Value::Null);
+    assert_eq!(r.code, 200, "{}", r.corps);
+    assert!(!s.yaide().join("workflows/autre.json").exists());
+}
+
+#[test]
+fn REQ288_AC10_accords_impossible_a_ecrire_publier_echoue_et_le_fichier_ne_change_pas() {
+    let racine = preparer("288ac10");
+    let s = demarrer(&racine, "p");
+    let f = creer(
+        &s,
+        "Revue",
+        json!([dossier_noeud(), shell("a", "Commande shell 1", 0.0, MARQUE)]),
+        json!([{ "de": "t", "vers": "a" }]),
+    );
+    let avant = lire_fichier(&s, &f);
+    // Un dossier non vide à la place du fichier : l'écriture de l'accord échoue.
+    let accords = racine.join("cfg/yaide/accords.json");
+    std::fs::create_dir_all(accords.join("x")).unwrap();
+    let r = s.appel("POST", &format!("/api/workflows/{f}/publier"), &Value::Null);
+    assert_eq!(r.code, 500, "{}", r.corps);
+    assert!(r.corps.contains("accords.json"), "{}", r.corps);
+    assert_eq!(lire_fichier(&s, &f), avant);
+    assert_eq!(etat_revue(&s)["publie"], false);
 }

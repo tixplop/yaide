@@ -715,9 +715,12 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
             entier(a, "limit")?,
         )
         .map(ok),
-        "delete_workflow" => crate::workflows::Workflows::new(projet.join(".yaide"))
-            .supprimer_par_nom(requis(a, "name")?)
-            .map(ok),
+        "delete_workflow" => crate::workflows::Workflows::new(
+            projet.join(".yaide"),
+            ctx.reglages.dossier().to_path_buf(),
+        )
+        .supprimer_par_nom(requis(a, "name")?)
+        .map(ok),
         "write" => {
             let (chemin, contenu) = (requis(a, "path")?, requis(a, "content")?);
             if fichiers::resoudre(projet, chemin).map_err(phrase)?.is_dir() {

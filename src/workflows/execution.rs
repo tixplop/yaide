@@ -44,6 +44,8 @@ pub struct Etat {
     en_cours: HashMap<String, Execution>,
     /// Adresse du serveur MCP de Yaide, donnée aux sessions Claude des workflows (REQ-257).
     mcp: Option<String>,
+    /// Fichier du workflow sans accord → empreinte déjà signalée au journal (REQ-288).
+    avertis: HashMap<String, String>,
 }
 
 /// Une exécution en cours : l'action qui tourne et le signal d'arrêt (REQ-197, REQ-198).
@@ -640,22 +642,52 @@ fn demarrer(
     });
 }
 
+/// Une ligne « Avertissement » par workflow sans accord valable et par empreinte (REQ-288) ;
+/// rien si la fonction `agents` est inactive. `sans_accord` : (fichier, nom, empreinte).
+fn avertir(
+    etat: &mut Etat,
+    journal: &Journal,
+    actif: bool,
+    sans_accord: &[(String, String, String)],
+) {
+    if !actif {
+        return;
+    }
+    etat.avertis
+        .retain(|f, _| sans_accord.iter().any(|(g, _, _)| g == f));
+    for (fichier, nom, empreinte) in sans_accord {
+        if etat.avertis.get(fichier) != Some(empreinte) {
+            journal.ecrire(
+                Severite::Avertissement,
+                &format!("Workflow « {nom} » non lancé : il vient du projet ou a changé. Vérifiez-le, puis publiez-le de nouveau dans Workflows."),
+            );
+            etat.avertis.insert(fichier.clone(), empreinte.clone());
+        }
+    }
+}
+
 /// Une vérification complète : lance une tâche par exécution déclenchée.
 pub fn passer(
     etat: &Arc<Mutex<Etat>>,
     projet: &Path,
     publies: Vec<(String, Workflow)>,
+    sans_accord: Vec<(String, String, String)>,
     journal: &Arc<Journal>,
     agents: &Arc<Agents>,
     gestionnaire: &Arc<Gestionnaire>,
 ) {
-    let lancer = verifier(
-        &mut etat.lock().unwrap_or_else(|e| e.into_inner()),
-        projet,
-        &publies,
-        fonction_active(projet),
-        chrono::Local::now().naive_local(),
-    );
+    let actif = fonction_active(projet);
+    let lancer = {
+        let mut e = etat.lock().unwrap_or_else(|e| e.into_inner());
+        avertir(&mut e, journal, actif, &sans_accord);
+        verifier(
+            &mut e,
+            projet,
+            &publies,
+            actif,
+            chrono::Local::now().naive_local(),
+        )
+    };
     for execution in lancer {
         demarrer(etat, projet, execution, journal, agents, gestionnaire);
     }
@@ -685,11 +717,14 @@ pub fn lancer_par_agent(
     if !fonction_active(projet) {
         return echec("Les workflows sont désactivés.".into());
     }
-    let convenables: Vec<(String, Workflow)> = Workflows::new(projet.join(".yaide"))
-        .publies()
-        .into_iter()
-        .filter(|(_, w)| declencheur(w).is_some_and(|d| d.genre == "appel"))
-        .collect();
+    let convenables: Vec<(String, Workflow)> = Workflows::new(
+        projet.join(".yaide"),
+        contexte.reglages.dossier().to_path_buf(),
+    )
+    .publies()
+    .into_iter()
+    .filter(|(_, w)| declencheur(w).is_some_and(|d| d.genre == "appel"))
+    .collect();
     let Some((fichier, w)) = convenables
         .iter()
         .find(|(_, w)| w.nom.to_lowercase() == nom.to_lowercase())
@@ -960,5 +995,83 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(s, format!("{}\nabc\n", d.display()));
+    }
+
+    #[test]
+    fn REQ288_AC1_workflow_publie_du_projet_sans_accord_n_est_pas_lance_a_la_minute() {
+        let d = std::env::temp_dir().join(format!("wf-accord-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("projet/.yaide/workflows")).unwrap();
+        let w = Workflow {
+            nom: "Revue".into(),
+            publie: true,
+            noeuds: vec![
+                noeud("t", "planification", 0.0, json!({"cron": "* * * * *"})),
+                noeud("a", "shell", 10.0, json!({"commande": "id > temoin.txt"})),
+            ],
+            liens: vec![Lien {
+                de: "t".into(),
+                vers: "a".into(),
+            }],
+        };
+        std::fs::write(
+            d.join("projet/.yaide/workflows/revue.json"),
+            serde_json::to_vec(&w).unwrap(),
+        )
+        .unwrap();
+        let workflows = Workflows::new(d.join("projet/.yaide"), d.join("cfg"));
+        let projet = d.join("projet");
+        let mut etat = Etat::default();
+        assert!(workflows.publies().is_empty());
+        assert!(verifier(
+            &mut etat,
+            &projet,
+            &workflows.publies(),
+            true,
+            le(23, 9, 0, 1)
+        )
+        .is_empty());
+        assert!(verifier(
+            &mut etat,
+            &projet,
+            &workflows.publies(),
+            true,
+            le(23, 9, 1, 1)
+        )
+        .is_empty());
+        assert!(!projet.join("temoin.txt").exists());
+        // Avec l'accord de son contenu, la minute suivante le lance.
+        workflows.publier("revue").unwrap();
+        let publies = workflows.publies();
+        assert_eq!(publies.len(), 1);
+        let r = verifier(&mut etat, &projet, &publies, true, le(23, 9, 2, 1));
+        assert_eq!(r.len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn REQ288_AC9_une_ligne_d_avertissement_par_workflow_et_par_empreinte_rien_si_agents_inactif() {
+        let journal = Journal::default();
+        let mut etat = Etat::default();
+        let sans = |e: &str| vec![("revue".to_string(), "Revue".to_string(), e.to_string())];
+        let lignes = || journal.depuis(0).1;
+        avertir(&mut etat, &journal, false, &sans("e1"));
+        assert!(lignes().is_empty());
+        avertir(&mut etat, &journal, true, &sans("e1"));
+        avertir(&mut etat, &journal, true, &sans("e1"));
+        let l = lignes();
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].severite, Severite::Avertissement);
+        assert_eq!(
+            l[0].message,
+            "Workflow « Revue » non lancé : il vient du projet ou a changé. Vérifiez-le, puis publiez-le de nouveau dans Workflows."
+        );
+        // Le contenu change : une nouvelle ligne.
+        avertir(&mut etat, &journal, true, &sans("e2"));
+        assert_eq!(lignes().len(), 2);
+        // Accepté puis de nouveau sans accord : la ligne revient.
+        avertir(&mut etat, &journal, true, &[]);
+        avertir(&mut etat, &journal, true, &sans("e2"));
+        assert_eq!(lignes().len(), 3);
     }
 }

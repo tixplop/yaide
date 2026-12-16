@@ -2908,7 +2908,7 @@ async fn workflows_execution(
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .noeud_en_cours(&fichier);
-        serde_json::json!({ "publie": w["publie"], "enCours": noeud })
+        serde_json::json!({ "publie": w["publie"], "aPublier": w["aPublier"], "enCours": noeud })
     });
     workflow_rep(r)
 }
@@ -3198,7 +3198,7 @@ pub async fn servir(
         instance: identifiant_instance(),
         shells: Arc::new(shells::Registre::avec_mcp(adresse_mcp.clone())),
         agents,
-        workflows: crate::workflows::Workflows::new(projet.join(".yaide")),
+        workflows: crate::workflows::Workflows::new(projet.join(".yaide"), config.to_path_buf()),
         executions: Arc::new(std::sync::Mutex::new(
             crate::workflows::execution::Etat::avec_mcp(adresse_mcp.clone()),
         )),
@@ -3286,6 +3286,7 @@ pub async fn servir(
                 &surveillance.executions,
                 &surveillance.projet_dir,
                 surveillance.workflows.publies(),
+                surveillance.workflows.sans_accord(),
                 &surveillance.journal,
                 &surveillance.agents,
                 &surveillance.agent,
