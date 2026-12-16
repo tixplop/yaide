@@ -93,6 +93,12 @@ Yaide écoute sur toutes les adresses de la machine. Le mot de passe est la seul
 
 En plus du port de Yaide, un serveur MCP écoute sur `127.0.0.1`, à l'adresse de la ligne « Serveur MCP : … » affichée au lancement. Il ne demande pas de mot de passe. Tout programme ou utilisateur de cette machine peut y lancer des commandes en votre nom. Utilisez Yaide sur une machine que vous ne partagez pas.
 
+## Workflows et déclencheurs venus du projet
+
+Un workflow publié ou les déclencheurs d'un agent qui viennent du projet (un `git pull`, un dossier copié) ne se lancent qu'après « Publier » (workflow) ou « Enregistrer » (fiche de l'agent) sur cette machine. Tant que vous ne l'avez pas fait, un workflow est « À publier de nouveau » et les déclencheurs de l'agent sont « en attente » : rien ne se lance. Un changement de leur contenu hors de Yaide redemande l'accord. L'accord est gardé dans `accords.json`, dans le dossier de configuration (pas dans `.yaide/`), pour ce dossier de projet. Au premier lancement de cette version, les workflows publiés et les agents à déclencheurs des projets déjà ouverts sur cette machine sont acceptés une seule fois.
+
+Limite connue : un script du projet lancé par un workflow accepté, ou les consignes d'un agent (`AGENTS.md`, `PERSONA.md`), peuvent changer sans nouvelle demande.
+
 ## Agent
 
 Chaque conversation avec l'agent s'ouvre dans un onglet de l'éditeur, à côté de vos fichiers (« Agent 1 », « Agent 2 »…). Le bouton « Agent » du rail droit (ou la touche A quand le focus est sur l'un des rails) ouvre une nouvelle conversation dans un nouvel onglet, à chaque clic. Plusieurs conversations tournent en même temps, une par onglet. Fermer un onglet n'arrête pas son tour : la conversation reste dans « Conversations », en haut de l'onglet, d'où vous pouvez la rouvrir. La colonne à droite de l'éditeur ne montre que la vue « Agents » ; « Replier l'agent », en haut de la colonne, la referme.

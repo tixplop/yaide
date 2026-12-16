@@ -74,6 +74,10 @@ Les chemins partent de la racine du projet. Pour une planification, cliquez sur 
 
 Quand un évènement arrive, Yaide ouvre une nouvelle conversation avec cet agent seul et lui décrit l'évènement. Le serveur vérifie toutes les 3 secondes, même si aucune page n'est ouverte. Un agent ne se déclenche pas lui-même : tant qu'un de ses tours tourne, ses évènements sont ignorés. Ce qui change pendant que Yaide est arrêté ne déclenche rien.
 
+### Déclencheurs en attente
+
+Un agent venu du projet (après un `git pull`), ou dont les déclencheurs ont changé hors de Yaide, n'écoute pas tout de suite. Dans la liste, « Déclencheurs en attente » s'affiche sous son nom. Ouvrez sa fiche : un message dit que rien n'écoute. Vérifiez les déclencheurs. Puis cliquez sur « Enregistrer » : le message disparaît et l'agent écoute.
+
 ## Suivre les notifications
 
 Un message apparaît quand un tour déclenché commence, puis quand il finit.

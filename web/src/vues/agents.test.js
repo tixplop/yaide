@@ -1057,3 +1057,71 @@ test("REQ256_AC8_annuler_apres_suppression_partielle_et_relecture_en_coupure", a
   expect(document.querySelector("dialog")).toBeNull();
   expect(document.activeElement).toBe([...c.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Nouvel agent"));
 });
+
+// ---------- REQ-288 : déclencheurs en attente d'un accord ----------
+
+const EN_ATTENTE = { ...RELECTEUR, attente: true, declencheurs: [{ type: "fichier", chemin: "docs/a.md" }] };
+const TEXTE_ATTENTE = "Rien n'écoute : ces déclencheurs viennent du projet ou ont changé hors de Yaide. Vérifiez-les : « Enregistrer » les active.";
+
+test("REQ288_AC14_liste_texte_sous_le_nom_et_description_de_la_case_seulement_pour_l_agent_en_attente", async () => {
+  const { cases } = await ouvrir([EN_ATTENTE, TESTEUR]);
+  const [relecteur, testeur] = cases();
+  expect(relecteur.getAttribute("aria-labelledby")).toBeTruthy();
+  expect(document.getElementById(relecteur.getAttribute("aria-labelledby")).textContent).toBe("Relecteur");
+  const aide = document.getElementById(relecteur.getAttribute("aria-describedby"));
+  expect(aide.textContent).toBe("Déclencheurs en attente");
+  expect(aide.previousElementSibling.textContent).toBe("Relecteur");
+  expect(testeur.getAttribute("aria-describedby")).toBeNull();
+  expect(testeur.closest(".ya-check-row").textContent).not.toContain("Déclencheurs en attente");
+});
+
+test("REQ288_AC15_message_entre_l_aide_et_la_liste_il_reste_tant_que_l_enregistrement_n_a_pas_reussi", async () => {
+  const o = await ouvrir([EN_ATTENTE]);
+  const { c, bouton, api } = o;
+  bouton("Modifier Relecteur").click();
+  const section = [...c.querySelectorAll("fieldset")].find((f) => f.querySelector("legend")?.textContent === "Déclencheurs");
+  const alerte = section.querySelector('[role="alert"]');
+  expect(alerte.textContent).toBe(TEXTE_ATTENTE);
+  expect(alerte.previousElementSibling.textContent).toBe("À chaque évènement, l'agent le reçoit dans une nouvelle conversation.");
+  expect(alerte.nextElementSibling.querySelector("ol")).toBe(c.querySelector("ol"));
+  expect(document.activeElement).toBe(o.champ("Nom"));
+  // Ajouter ou retirer un déclencheur le laisse.
+  bouton("Retirer le déclencheur 1").click();
+  expect(section.querySelector('[role="alert"]').textContent).toBe(TEXTE_ATTENTE);
+  // Un enregistrement refusé le laisse aussi, avec la cause.
+  const defile = vi.fn();
+  Element.prototype.scrollIntoView = defile;
+  api.enregistrerAgent.mockResolvedValueOnce({ cause: "erreur", message: "droits insuffisants." });
+  bouton("Enregistrer").click();
+  await attendre();
+  expect(c.querySelector(".message-erreur").textContent).toBe("Enregistrement impossible : droits insuffisants.");
+  expect(section.querySelector('[role="alert"]').textContent).toBe(TEXTE_ATTENTE);
+  // La première saisie efface l'erreur périmée, pas le message d'attente.
+  taper(o.champ("Nom"), "Relecteur 2");
+  expect(c.querySelector(".message-erreur")).toBeNull();
+  expect(section.querySelector('[role="alert"]').textContent).toBe(TEXTE_ATTENTE);
+  // Réussi : le message part, le succès est visible dans la fiche, le focus reste sur « Enregistrer ».
+  bouton("Enregistrer").focus();
+  defile.mockClear();
+  bouton("Enregistrer").click();
+  await attendre();
+  expect(c.textContent).not.toContain("Rien n'écoute");
+  expect(c.querySelector(".message-succes").textContent).toBe("Agent « Relecteur 2 » enregistré.");
+  expect(defile).toHaveBeenCalledWith({ block: "nearest" });
+  expect(document.activeElement).toBe(bouton("Enregistrer"));
+  delete Element.prototype.scrollIntoView;
+  // « Retour aux agents » : plus de « Déclencheurs en attente ».
+  bouton("Retour aux agents").click();
+  await attendre();
+  expect(c.textContent).not.toContain("Déclencheurs en attente");
+});
+
+test("REQ288_AC15_pas_de_message_pour_un_nouvel_agent_ni_un_agent_accepte", async () => {
+  const o = await ouvrir([{ ...RELECTEUR, declencheurs: [{ type: "fichier", chemin: "a" }] }]);
+  o.bouton("Modifier Relecteur").click();
+  expect(o.c.querySelector('[role="alert"]')).toBeNull();
+  o.bouton("Retour aux agents").click();
+  await attendre();
+  o.bouton("Nouvel agent").click();
+  expect(o.c.querySelector('[role="alert"]')).toBeNull();
+});

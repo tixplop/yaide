@@ -168,3 +168,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-721 : Rien ne change pour vous : seuls des outils qui servent à développer Yaide sont mis à jour, pour la sécurité.
 - T-722 : On peut coller des fichiers à la racine du projet : un clic dans la partie vide de l'arborescence, puis Ctrl+V.
 - T-725 : Un classeur OpenOffice (.ods) garde ses heures, ses durées et ses textes sur plusieurs lignes à l'enregistrement.
+- T-730 : Un workflow ou un déclencheur d'agent venu du projet ou changé hors de Yaide ne se lance qu'après votre accord.

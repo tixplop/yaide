@@ -1935,3 +1935,48 @@ test("REQ258_AC1_AC2_AC3_AC9_parcours_219_slash_propose_les_skills_et_seul_relec
   expect(JSON.stringify(faux.recues[1].corps)).toContain("/revue-pr HEAD~1");
   expect(JSON.stringify(faux.recues[1].corps)).not.toContain("The user invokes your skill");
 });
+
+test("REQ288_AC14_AC15_parcours_254_declencheurs_en_attente_puis_enregistrer", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
+  // P-254 : un agent venu du projet, avec un déclencheur, attend un accord ; « Enregistrer » le donne.
+  const dossier = depotExemple();
+  const agent = path.join(dossier, ".yaide", "agents", "relecteur");
+  fs.mkdirSync(agent, { recursive: true });
+  fs.writeFileSync(path.join(agent, "agent.json"), JSON.stringify({ nom: "Relecteur", avatar: "🦉", couleur: "vert", declencheurs: [{ type: "fichier", chemin: "docs/a.md" }] }));
+  fs.writeFileSync(path.join(agent, "AGENTS.md"), "");
+  fs.writeFileSync(path.join(agent, "PERSONA.md"), "");
+  yaide = await lancerYaide({ dossier });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ouvrirYaide(page, yaide.origine);
+  const colonne = page.locator("aside.cadre-agent");
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  // Colonne à 240 px : le texte est entier, rien ne défile en largeur (AC-288-14).
+  const poignee = await page.getByRole("separator", { name: "Largeur de l'agent" }).boundingBox();
+  const [x, y] = [poignee.x + poignee.width / 2, poignee.y + poignee.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 600, y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(() => colonne.evaluate((e) => e.offsetWidth)).toBe(240);
+  const attente = colonne.getByText("Déclencheurs en attente", { exact: true });
+  await expect(attente).toBeVisible();
+  await expect(colonne.getByRole("checkbox", { name: "Relecteur" })).toHaveAccessibleDescription("Déclencheurs en attente");
+  expect(await attente.evaluate((e) => e.scrollWidth === e.clientWidth)).toBe(true);
+  expect(await colonne.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  // La fiche : le message, le focus dans « Nom » (AC-288-15).
+  await colonne.getByRole("button", { name: "Modifier Relecteur" }).click();
+  await expect(colonne.getByLabel("Nom", { exact: true })).toBeFocused();
+  const alerte = colonne.getByRole("alert").filter({ hasText: "Rien n'écoute" });
+  await expect(alerte).toHaveText("Rien n'écoute : ces déclencheurs viennent du projet ou ont changé hors de Yaide. Vérifiez-les : « Enregistrer » les active.");
+  // « Enregistrer » : le message part, la confirmation est visible dans la fiche, le focus reste sur le bouton.
+  const enregistrer = colonne.getByRole("button", { name: "Enregistrer", exact: true });
+  await enregistrer.click();
+  const succes = colonne.getByText("Agent « Relecteur » enregistré.");
+  await expect(succes).toBeVisible();
+  await expect(succes).toBeInViewport();
+  await expect(alerte).toHaveCount(0);
+  await expect(enregistrer).toBeFocused();
+  await colonne.getByRole("button", { name: "Retour aux agents" }).click();
+  await expect(colonne.getByRole("checkbox", { name: "Relecteur" })).toBeVisible();
+  await expect(colonne.getByText("Déclencheurs en attente")).toHaveCount(0);
+});

@@ -65,6 +65,7 @@ function cronValide(expression) {
     });
   });
 }
+const TEXTE_ATTENTE = "Rien n'écoute : ces déclencheurs viennent du projet ou ont changé hors de Yaide. Vérifiez-les : « Enregistrer » les active.";
 const AIDE_DECLENCHEURS = "À chaque évènement, l'agent le reçoit dans une nouvelle conversation.";
 
 /** Un chemin relatif, non vide, qui ne sort pas du projet (`.` : tout le projet). */
@@ -189,7 +190,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
     for (const a of agents) {
       const modifier = bouton({ icone: "sliders-horizontal", nomAccessible: `Modifier ${a.nom}`, infoBulle: "Modifier", positionInfoBulle: "gauche" });
       modifier.addEventListener("click", () => ouvrirFiche(a));
-      const ligne = champ({ libelle: a.nom, type: "case", presentation: "ligne", valeur: coches.has(a.dossier), avant: rond(a.avatar, a.nom, a.couleur), action: modifier.enveloppe });
+      const ligne = champ({ libelle: a.nom, type: "case", presentation: "ligne", valeur: coches.has(a.dossier), avant: rond(a.avatar, a.nom, a.couleur), action: modifier.enveloppe, aide: a.attente ? "Déclencheurs en attente" : undefined });
       const caseEl = ligne.querySelector("input");
       caseEl.addEventListener("change", () => {
         if (caseEl.checked) coches.add(a.dossier);
@@ -251,6 +252,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
       profil: a && profils.some((p) => p.id === a.profil) ? a.profil : "",
       erreurs: {},
       resultat: null,
+      attente: Boolean(a?.attente), // déclencheurs sans accord valable : le message tient jusqu'à un « Enregistrer » réussi (REQ-288)
       template: null, // le template retenu : { id, nom } (REQ-253)
       enCours: false,
       entrees: {},
@@ -297,7 +299,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
     const effacerResultat = () => {
       if (f.resultat) {
         f.resultat = null;
-        f.formulaire.querySelector(".message")?.remove();
+        f.formulaire.querySelector(":scope > .message")?.remove();
       }
     };
     const entrer = (e) => {
@@ -384,7 +386,11 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
     cFichiers.append(legende, boutons, aide);
 
     f.formulaire.replaceChildren(...(cTemplate ? [cTemplate] : []), cNom, cAvatar, cCouleur, cProfil, cFichiers, sectionDeclencheurs(f, entrer, effacerResultat));
-    if (f.resultat) f.formulaire.append(message({ texte: f.resultat.texte, variante: f.resultat.variante }));
+    if (f.resultat) {
+      const resultat = message({ texte: f.resultat.texte, variante: f.resultat.variante });
+      f.formulaire.append(resultat);
+      resultat.scrollIntoView?.({ block: "nearest" });
+    }
   }
 
   /** Haut de la fiche d'un nouvel agent (REQ-253) : « Créer à partir d'un template… » et, après un choix, l'aide qui nomme le template. `choisi()` : la fiche est remplie. */
@@ -485,7 +491,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
         surFermeture: () => {},
       });
     });
-    section.append(legende, aide, racine, ajouter.enveloppe ?? ajouter);
+    section.append(legende, aide, ...(f.attente ? [message({ texte: TEXTE_ATTENTE, variante: "alerte" })] : []), racine, ajouter.enveloppe ?? ajouter);
     return section;
   }
 
@@ -539,6 +545,7 @@ export function vueAgents({ api = apiReelle, surFichier = () => {}, surDemarrer 
       const cree = !f.dossier;
       agents = [...agents.filter((a) => a.dossier !== r.dossier), r].sort((a, b) => a.nom.toLowerCase().localeCompare(b.nom.toLowerCase()));
       f.dossier = r.dossier;
+      f.attente = false;
       f.template = null;
       f.nom = r.nom;
       f.avatar = r.avatar;

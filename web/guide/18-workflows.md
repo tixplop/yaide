@@ -33,6 +33,8 @@ Un brouillon ne se lance jamais. Cliquez sur « Publier », dans le dialogue ou 
 
 Un workflow publié ne se modifie pas. Cliquez sur « Dépublier » pour le modifier de nouveau.
 
+Un workflow venu du projet, ou changé hors de Yaide, est « À publier de nouveau ». Rien ne le lance. Vous pouvez le modifier, le publier ou le supprimer. Vérifiez-le, puis cliquez sur « Publier ». Si son fichier a encore changé depuis son affichage, la publication est refusée. Relisez-le, puis publiez-le.
+
 ## Supprimer un brouillon
 
 Dans le dialogue « Workflows », la ligne d'un brouillon a un bouton « Supprimer », après « Publier ». Cliquez dessus, puis confirmez : le fichier du workflow est effacé, sans corbeille, et son onglet se ferme. Un workflow publié n'a pas ce bouton : dépubliez-le d'abord. Les agents suppriment aussi un brouillon, avec l'outil `delete_workflow`.
