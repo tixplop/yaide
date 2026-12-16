@@ -38,7 +38,7 @@ Choisissez des lignes, puis cliquez sur « Copier » ou appuyez sur Ctrl+C. Choi
 
 Cela marche aussi avec l'explorateur de votre bureau :
 
-- Copiez des fichiers dans l'explorateur, puis appuyez sur Ctrl+V sur une ligne de l'arborescence. Les fichiers et les dossiers arrivent dans le projet.
+- Copiez des fichiers dans l'explorateur, puis appuyez sur Ctrl+V sur une ligne de l'arborescence. Les fichiers et les dossiers arrivent dans le projet. Pour coller à la racine du projet, cliquez dans la partie vide sous les fichiers, puis appuyez sur Ctrl+V.
 - Dans Yaide, copiez des lignes, puis collez-les dans l'explorateur de Windows.
 
 Une jauge de la barre d'état montre l'avancée d'un collage venu de l'explorateur ; elle disparaît à la fin.

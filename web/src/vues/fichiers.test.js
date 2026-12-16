@@ -2019,6 +2019,102 @@ test("REQ180_AC2_dossier_et_son_contenu_dans_le_dossier_neuf_focus_sur_photos", 
   expect(document.activeElement).toBe(ligne(vue, "photos copie"));
 });
 
+/** Un clic dans la partie vide donne le focus à `.fichiers` ; le `paste` part de lui (Chromium) ou de la liste (Firefox). */
+const collerDansLeVide = (vue, elements, depuis = vue.corps) => {
+  vue.corps.focus();
+  const e = new Event("paste", { bubbles: true, cancelable: true });
+  const files = elements.map((x) => x.getAsFile?.()).filter(Boolean);
+  Object.defineProperty(e, "clipboardData", { value: { files, items: elements } });
+  depuis.dispatchEvent(e);
+  return e;
+};
+
+test("REQ180_AC18_REQ125_AC14_clic_dans_la_partie_vide_les_fichiers_du_systeme_vont_a_la_racine_et_pas_dans_src", async () => {
+  for (const depuis of ["corps", "liste"]) {
+    document.body.replaceChildren();
+    const disque = { "": [d("src"), f("README.md")], src: [] };
+    const { vue } = await monter(disque);
+    ligne(vue, "src").click();
+    expect(choisies(vue)).toEqual(["src"]);
+    const e = collerDansLeVide(vue, [elFichier("n.txt", "abc"), elDossier("photos", [entreeFichier("a.jpg", "12")])], depuis === "corps" ? vue.corps : vue.corps.querySelector(".fichiers-arbre"));
+    expect(e.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(choisies(vue)).toEqual(["n.txt", "photos"]));
+    expect(disque.importes).toEqual(["fichier:n.txt:3", "dossier:photos:0", "fichier:photos/a.jpg:2"]);
+    expect(document.activeElement).toBe(ligne(vue, "n.txt"));
+  }
+});
+
+test("REQ180_AC18_avec_un_worktree_affiche_la_racine_est_celle_du_worktree", async () => {
+  const disque = { "": [f("a.txt")], "../essai": [d("lib")], "../essai/lib": [] };
+  const { vue } = await montrerWorktree(disque);
+  collerDansLeVide(vue, [elFichier("n.txt", "abc")]);
+  await vi.waitFor(() => expect(disque.importes).toEqual(["fichier:../essai/n.txt:3"]));
+});
+
+test("REQ180_AC19_projet_vide_clic_a_cote_du_bouton_colle_a_la_racine_et_la_ligne_a_le_focus", async () => {
+  const disque = { "": [] };
+  const { vue } = await monter(disque);
+  expect(vue.corps.textContent).toContain("Dossier vide.");
+  collerDansLeVide(vue, [elFichier("n.txt", "abc")]);
+  await vi.waitFor(() => expect(disque.importes).toEqual(["fichier:n.txt:3"]));
+  await vi.waitFor(() => expect(document.activeElement).toBe(ligne(vue, "n.txt")));
+});
+
+test("REQ125_AC19_clic_dans_la_partie_vide_Ctrl_V_colle_la_liste_de_Yaide_a_la_racine", async () => {
+  const disque = { "": [d("src"), f("a.txt")], src: [f("main.rs")] };
+  const { vue, appels } = await monter(disque);
+  ligne(vue, "src").click(); // déplie src
+  await vi.waitFor(() => expect(ligne(vue, "src/main.rs")).toBeDefined());
+  ligne(vue, "src/main.rs").click();
+  frappe(vue, "src/main.rs", "c");
+  ligne(vue, "src").click();
+  expect(choisies(vue)).toEqual(["src"]);
+  const e = collerDansLeVide(vue, []); // sans fichier
+  expect(e.defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(appelsCopier(appels)).toEqual(["src/main.rs>"]));
+  await vi.waitFor(() => expect(choisies(vue)).toEqual(["main.rs"]));
+  expect(document.activeElement).toBe(ligne(vue, "main.rs"));
+});
+
+test("REQ125_AC14_clic_dans_la_partie_vide_sans_liste_copiee_Ctrl_V_ne_fait_rien", async () => {
+  const disque = { "": [d("src")], src: [] };
+  const { vue, appels } = await monter(disque);
+  const e = collerDansLeVide(vue, []);
+  expect(e.defaultPrevented).toBe(false);
+  await attendre();
+  expect(appelsCopier(appels)).toEqual([]);
+  // un `paste` venu d'ailleurs que d'une ligne ou du vide de l'arbre ne fait rien : focus ailleurs
+  const saisie = document.createElement("input");
+  document.body.append(saisie);
+  saisie.focus();
+  ctrl(vue, "src");
+  frappe(vue, "src", "c");
+  const p = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(p, "clipboardData", { value: { files: [], items: [] } });
+  vue.corps.dispatchEvent(p);
+  await attendre();
+  expect(appelsCopier(appels)).toEqual([]);
+});
+
+test("REQ180_AC20_clic_dans_la_partie_vide_ni_selection_ni_deplacement_du_focus_ni_ordre_de_Tab", async () => {
+  const disque = { "": [d("src"), f("a.txt")], src: [] };
+  const { vue } = await monter(disque);
+  const tabulables = () => vue.corps.querySelectorAll("[tabindex='0']").length;
+  const avant = tabulables();
+  ligne(vue, "a.txt").click();
+  expect(choisies(vue)).toEqual(["a.txt"]);
+  vue.corps.focus();
+  expect(document.activeElement).toBe(vue.corps);
+  expect(vue.corps.getAttribute("tabindex")).toBe("-1");
+  expect(vue.corps.querySelector(".fichiers-arbre").hasAttribute("tabindex")).toBe(false);
+  expect(choisies(vue)).toEqual(["a.txt"]);
+  await vue.rafraichir();
+  await attendre();
+  expect(document.activeElement).toBe(vue.corps); // le rafraîchissement ne rend pas le focus à une ligne
+  expect(choisies(vue)).toEqual(["a.txt"]);
+  expect(tabulables()).toBe(avant);
+});
+
 test("REQ180_AC4_texte_seul_colle_la_liste_de_Yaide_et_bouton_et_menu_collent_la_liste", async () => {
   const disque = { "": [d("src"), f("b.txt")], src: [] };
   const { vue, appels } = await monter(disque);

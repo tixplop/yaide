@@ -842,6 +842,12 @@ test("REQ125_AC1_parcours_de_copie_menu_en_tete_ctrl_c_ctrl_v_refuse_et_coller_s
   expect(indexe(dossier)).toEqual([]);
 });
 
+/** Vrai clic dans la partie vide, en bas du panneau. */
+const clicDansLeVide = async (page) => {
+  const p = await vide(page);
+  await page.mouse.click(p.x, p.y);
+};
+
 /** Envoie un événement `paste` sur l'élément qui a le focus, avec ces fichiers (`octets` : liste d'entiers) dans le presse-papiers. */
 const collerFichiers = (page, fichiers) =>
   page.evaluate((liste) => {
@@ -888,6 +894,24 @@ test("REQ180_AC1_AC4_AC10_parcours_de_collage_depuis_l_explorateur_octets_liste_
   await expect(ligne(page, "dernier.txt")).toBeFocused();
   expect(fs.existsSync(path.join(dossier, "ailleurs.txt")) || fs.existsSync(path.join(dossier, "src", "ailleurs.txt"))).toBe(false);
   expect(fs.readFileSync(path.join(dossier, "a.txt"), "utf8")).toBe("a");
+  // étape 5 (REQ180_AC18, REQ125_AC19, REQ125_AC14, REQ180_AC20) : `src` sélectionné, vrai clic dans la partie vide, vraie touche Ctrl+V
+  await ligne(page, "a.txt").click();
+  await page.keyboard.press("Control+c"); // la liste de Yaide : a.txt seul
+  await ligne(page, "src").click();
+  await clicDansLeVide(page);
+  await expect(page.locator(".fichiers")).toBeFocused(); // REQ180_AC20 : le focus est sur le panneau, sans contour
+  await expect(page.locator(".fichiers")).toHaveCSS("outline-style", "none");
+  await expect(ligne(page, "src")).toHaveAttribute("aria-selected", "true"); // le clic ne change pas la sélection
+  await page.keyboard.press("Control+v"); // liste de Yaide (a.txt, recopié ci-dessus) vers la racine
+  await expect(ligne(page, "a copie.txt")).toBeFocused();
+  expect(fs.readFileSync(path.join(dossier, "a copie.txt"), "utf8")).toBe("a");
+  expect(fs.existsSync(path.join(dossier, "src", "a copie.txt"))).toBe(false);
+  await ligne(page, "src").click();
+  await clicDansLeVide(page);
+  await collerFichiers(page, [{ nom: "racine.txt", octets: [7] }]);
+  await expect(ligne(page, "racine.txt")).toBeFocused();
+  expect(fs.readFileSync(path.join(dossier, "racine.txt")).length).toBe(1);
+  expect(fs.existsSync(path.join(dossier, "src", "racine.txt"))).toBe(false);
 });
 
 test("REQ180_AC15_vraies_touches_Ctrl_V_et_Ctrl_C_apres_un_clic_sur_chaque_sorte_de_ligne", async ({ page }) => {

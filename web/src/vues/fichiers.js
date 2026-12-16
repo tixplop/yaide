@@ -53,6 +53,7 @@ const KANBAN = { titre: "Nouveau kanban", extension: ".jkbn", nouveau: true, con
 export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estDepot = () => false, surCommit = () => {}, surOuvrir = () => {}, surRenomme = () => {}, surSupprime = () => {}, surLecture = () => {}, agents = false, surConfigurer = () => {}, surSoumettre = async () => ({}), surTeleversement = () => {} }) {
   const corps = document.createElement("div");
   corps.className = "fichiers";
+  corps.tabIndex = -1; // un clic dans la partie vide lui donne le focus : Ctrl+V colle alors à la racine (REQ-180, REQ-125)
   const entete = document.createElement("div"); // ligne « Worktree » (REQ-086) puis ligne du projet
   entete.className = "fichiers-tete";
   const zoneWorktree = document.createElement("div");
@@ -442,10 +443,14 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
     }
   });
   // Ctrl+V : des fichiers dans le presse-papiers du système sont importés, sinon la liste de Yaide est collée (REQ-180, REQ-125).
-  zoneArbre.addEventListener("paste", (e) => {
-    const chemin = e.target.closest?.("[data-chemin]")?.dataset.chemin;
-    if (chemin === undefined) return;
-    const cible = types.get(chemin) ? chemin : dossierDe(chemin);
+  // Après un clic dans la partie vide, le focus est sur `corps` : la cible est la racine du worktree affiché.
+  corps.addEventListener("paste", (e) => {
+    let cible = vu;
+    if (document.activeElement !== corps) {
+      const chemin = e.target.closest?.("[data-chemin]")?.dataset.chemin;
+      if (chemin === undefined) return;
+      cible = types.get(chemin) ? chemin : dossierDe(chemin);
+    }
     const fichiers = [...(e.clipboardData?.files ?? [])];
     if (fichiers.length > 0) {
       e.preventDefault();
