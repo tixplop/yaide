@@ -333,6 +333,13 @@ async fn tuer(entrees: Vec<Entree>) {
     for a in &mut actifs {
         let _ = a.enfant.wait().await;
     }
+    // SIGKILL agit de façon asynchrone : on attend la fin effective des descendants.
+    let debut = Instant::now();
+    while debut.elapsed() < Duration::from_secs(2)
+        && (suivis.iter().any(|&p| vivant(p)) || actifs.iter().any(|a| groupe_vivant(a.pgid)))
+    {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 fn milliers(n: usize) -> String {
