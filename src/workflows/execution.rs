@@ -1041,7 +1041,11 @@ mod tests {
         .is_empty());
         assert!(!projet.join("temoin.txt").exists());
         // Avec l'accord de son contenu, la minute suivante le lance.
-        workflows.publier("revue").unwrap();
+        let e = workflows.lire("revue").unwrap()["empreinte"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        workflows.publier("revue", Some(&e)).unwrap();
         let publies = workflows.publies();
         assert_eq!(publies.len(), 1);
         let r = verifier(&mut etat, &projet, &publies, true, le(23, 9, 2, 1));

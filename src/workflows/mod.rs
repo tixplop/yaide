@@ -56,6 +56,8 @@ pub enum Erreur {
     Systeme(String),
     /// Le disque refuse l'effacement.
     Droits,
+    /// « Publier » demandé pour un contenu que le fichier n'a plus (AC-288-18).
+    Change,
 }
 
 pub struct Workflows {
@@ -293,13 +295,20 @@ impl Workflows {
         Ok(self.vue(fichier, &w))
     }
 
-    /// Vérifie, puis passe à « publié » ; sans rien écrire si la vérification refuse.
-    pub fn publier(&self, fichier: &str) -> Result<Value, Erreur> {
+    /// Vérifie, puis passe à « publié » ; sans rien écrire si la vérification refuse. `empreinte` :
+    /// celle du contenu que l'utilisateur a lu ; le fichier relu sous le verrou doit l'avoir encore
+    /// (REQ-288, DEC-177), avant même la vérification.
+    pub fn publier(&self, fichier: &str, empreinte: Option<&str>) -> Result<Value, Erreur> {
         let _g = self.verrouiller();
         if !fichier_sain(fichier) {
             return Err(Erreur::Inconnu);
         }
         let mut w = self.lire_fichier(fichier).ok_or(Erreur::Inconnu)?;
+        let lu =
+            empreinte.ok_or_else(|| Erreur::Refus("Le contenu lu n'est pas indiqué.".into()))?;
+        if lu != Self::empreinte(&w) {
+            return Err(Erreur::Change);
+        }
         let messages = verification::verifier(&w);
         if !messages.is_empty() {
             return Err(Erreur::Messages(messages));
@@ -469,7 +478,11 @@ mod tests {
         std::fs::write(d.join("workflows/revue.json"), doc.to_string()).unwrap();
         let avant = std::fs::read(d.join("workflows/revue.json")).unwrap();
         std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o500)).unwrap();
-        let r = w.publier("revue");
+        let e = w.lire("revue").unwrap()["empreinte"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let r = w.publier("revue", Some(&e));
         std::fs::set_permissions(&parent, std::fs::Permissions::from_mode(0o755)).unwrap();
         // Root passe outre les droits : le test ne vaut que pour un utilisateur ordinaire.
         if unsafe { libc::geteuid() } != 0 {

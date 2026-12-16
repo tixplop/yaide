@@ -311,7 +311,8 @@ test("REQ282_AC2_REQ282_AC6_parcours_244_supprimer_un_brouillon_ouvert_dans_un_o
   ecrire("essai-du-lundi", "Essai du lundi", false);
   yaide = await lancerYaide({ dossier, claude: fauxClaude(), opencode: fauxOpencode(), intervalle: 100 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
-  const rep = await page.request.post(`${yaide.origine}/api/workflows/b/publier`, { headers: { Origin: yaide.origine } });
+  const lu = await (await page.request.get(`${yaide.origine}/api/workflows/b`)).json();
+  const rep = await page.request.post(`${yaide.origine}/api/workflows/b/publier`, { headers: { Origin: yaide.origine }, data: { empreinte: lu.empreinte } });
   expect(rep.status()).toBe(200);
   const ouvrir = () => page.getByRole("button", { name: "Workflows", exact: true }).click();
   const liste = page.getByRole("dialog", { name: "Workflows" });

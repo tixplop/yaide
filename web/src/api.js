@@ -289,31 +289,31 @@ export async function ecrireFichier(chemin, contenu, version) {
   return erreurServeur(r);
 }
 
-/** Un workflow par ses routes (REQ-191) : `{ workflow: { nom, publie, noeuds, liens } }`, `{ illisible: true }` (absent ou abîmé) ou `{ coupure: true }`. */
+/** Un workflow par ses routes (REQ-191) : `{ workflow: { nom, publie, aPublier, empreinte, noeuds, liens } }` (`empreinte` : celle du contenu lu, à renvoyer à « Publier », REQ-288), `{ illisible: true }` (absent ou abîmé) ou `{ coupure: true }`. */
 export async function lireWorkflow(fichier) {
   const r = await appeler(`/api/workflows/${q(fichier)}`);
   if (!r) return { coupure: true };
   if (!r.ok) return { illisible: true };
   try {
-    const { nom, publie, noeuds, liens } = await r.json();
-    return { workflow: { nom, publie: Boolean(publie), noeuds, liens } };
+    const { nom, publie, aPublier, empreinte, noeuds, liens } = await r.json();
+    return { workflow: { nom, publie: Boolean(publie), aPublier: Boolean(aPublier), empreinte, noeuds, liens } };
   } catch {
     return { coupure: true };
   }
 }
 
-/** Enregistre les nœuds et les liens d'un workflow : `{}`, `{ cause: "publie" }` (409), `{ cause, message }` ou `{ coupure: true }`. */
+/** Enregistre les nœuds et les liens d'un workflow : `{ empreinte, aPublier }` (celles du fichier écrit), `{ cause: "publie" }` (409), `{ cause, message }` ou `{ coupure: true }`. */
 export async function ecrireWorkflow(fichier, { noeuds, liens }) {
   const r = await appeler(`/api/workflows/${q(fichier)}`, json("PUT", { noeuds, liens }));
   if (!r) return { coupure: true };
-  if (r.ok) return {};
-  if (r.status === 409) return { cause: "publie" };
   let corps = {};
   try {
     corps = await r.json();
   } catch {
     // Corps illisible : le statut seul le dit.
   }
+  if (r.ok) return { empreinte: corps.empreinte, aPublier: Boolean(corps.aPublier) };
+  if (r.status === 409) return { cause: "publie" };
   return { cause: "erreur", message: corps.message ?? corps.erreur ?? `erreur ${r.status}` };
 }
 
@@ -343,6 +343,7 @@ async function ecritureWorkflow(chemin, options) {
   if (r.ok) return corps;
   if (r.status === 400 && typeof corps.message === "string") return { refus: corps.message };
   if (r.status === 422 && Array.isArray(corps.messages)) return { problemes: corps.messages };
+  if (r.status === 412 && Array.isArray(corps.messages)) return { change: true, problemes: corps.messages };
   return { cause: "erreur", message: corps.message ?? corps.erreur ?? `erreur ${r.status}` };
 }
 /** Supprime un brouillon (REQ-282) : `{}`, `{ cause: "publie" }` (409), `{ cause: "inconnu" }` (404), `{ cause, message }` ou `{ coupure: true }`. */
@@ -355,16 +356,17 @@ export async function supprimerWorkflow(fichier) {
   return erreurServeur(r);
 }
 export const creerWorkflow = (nom) => ecritureWorkflow("/api/workflows", json("POST", { nom }));
-export const publierWorkflow = (fichier) => ecritureWorkflow(`/api/workflows/${q(fichier)}/publier`, { method: "POST" });
+/** `empreinte` : celle du contenu lu (REQ-288) ; fichier changé depuis (412) : `{ change: true, problemes }`. */
+export const publierWorkflow = (fichier, empreinte) => ecritureWorkflow(`/api/workflows/${q(fichier)}/publier`, json("POST", { empreinte }));
 export const depublierWorkflow = (fichier) => ecritureWorkflow(`/api/workflows/${q(fichier)}/depublier`, { method: "POST" });
 
-/** Le nœud en cours d'un workflow (REQ-197, DEC-128) : `{ publie, enCours }` (`enCours` : l'identifiant du nœud, ou rien), `{ cause, message }` ou `{ coupure: true }`. */
+/** Le nœud en cours d'un workflow (REQ-197, DEC-128) : `{ publie, aPublier, enCours }` (`enCours` : l'identifiant du nœud, ou rien), `{ cause, message }` ou `{ coupure: true }`. */
 export async function executionWorkflow(fichier) {
   const r = await appeler(`/api/workflows/${q(fichier)}/execution`);
   if (!r) return { coupure: true };
   try {
     const corps = await r.json();
-    if (r.ok) return { publie: Boolean(corps.publie), enCours: typeof corps.enCours === "string" ? corps.enCours : null };
+    if (r.ok) return { publie: Boolean(corps.publie), aPublier: Boolean(corps.aPublier), enCours: typeof corps.enCours === "string" ? corps.enCours : null };
   } catch {
     // Réponse illisible : le statut seul le dit.
   }

@@ -716,10 +716,10 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-objet-case .ya-objet-case-cochee { color: var(--ink); }
 .ya-objet-case-inactive { opacity: .45; }
 
-/* C-006 `objets` avec `etat` et `actions` en texte (workflows) : ligne de 32 px, état de 112 px, actions de 240 px au moins (trois places). */
+/* C-006 `objets` avec `etat` et `actions` en texte (workflows) : ligne de 32 px, état de 136 px, actions de 240 px au moins (trois places). */
 .ya-objets-texte .ya-objet { height: 32px; gap: var(--space-2); }
 .ya-objets-texte .ya-objet-nom { flex: 1 1 0; min-width: 0; max-width: none; }
-.ya-objet-etat { flex: none; width: 112px; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
+.ya-objet-etat { flex: none; width: 136px; font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
 .ya-objets-texte .ya-objet-actions { flex: none; margin-left: 0; min-width: 240px; justify-content: flex-end; gap: var(--space-1); }
 .ya-objets-texte .ya-btn { height: 26px; }
 
@@ -984,6 +984,11 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-check-row input:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 1px; }
 .ya-check-row input:disabled { opacity: .45; }
 .ya-check-row .nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* C-002 `case` en `ligne` avec `aide` (REQ-288) : ligne de 44 px au moins, l'aide sous le libellé et jamais coupée. */
+.ya-check-row-aide { height: auto; min-height: 44px; padding-top: 5px; padding-bottom: 5px; }
+.ya-check-row-aide .ya-check-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ya-check-row-aide .nom { flex: none; line-height: 18px; }
+.ya-check-row-aide .ya-check-aide { margin: 0; white-space: normal; overflow-wrap: anywhere; }
 
 /* C-002 : choix de la couleur d'un agent. */
 .champ-couleur { border: 0; margin: 0; padding: 0; min-width: 0; }
@@ -1421,6 +1426,7 @@ mark.ya-occurrence { background: linear-gradient(var(--occurrence), var(--occurr
 .ya-wf-lecture .ya-noeud-point::before { cursor: default; }
 .ya-wf-rangee { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .ya-wf-lecture-message { flex: none; flex-wrap: wrap; column-gap: var(--space-4); margin: var(--space-2) var(--space-3) 0; }
+.ya-wf-a-publier { flex: none; flex-wrap: wrap; margin: var(--space-2) var(--space-3) 0; }
 .ya-wf-resultat.message { flex: none; margin: var(--space-2) var(--space-3) 0; border-top: 0; }
 .ya-wf-lecture-message .message-texte { flex: 1 1 auto; }
 .ya-wf-etat { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ink); }

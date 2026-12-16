@@ -2883,6 +2883,12 @@ fn workflow_rep(r: Result<serde_json::Value, crate::workflows::Erreur>) -> Respo
             serde_json::json!({ "erreur": m }),
         ),
         Err(Erreur::Droits) => erreur_fichier(fichiers::Erreur::Droits),
+        Err(Erreur::Change) => json_rep(
+            StatusCode::PRECONDITION_FAILED,
+            serde_json::json!({ "messages": [
+                "Son fichier a changé depuis son affichage. Relisez-le, puis publiez-le."
+            ] }),
+        ),
     }
 }
 
@@ -2969,8 +2975,10 @@ async fn workflows_enregistrer(
 async fn workflows_publier(
     State(etat): State<Partage>,
     axum::extract::Path(fichier): axum::extract::Path<String>,
+    corps: Bytes,
 ) -> Response {
-    workflow_rep(etat.workflows.publier(&fichier))
+    let v = corps_json(&corps).unwrap_or_default();
+    workflow_rep(etat.workflows.publier(&fichier, v["empreinte"].as_str()))
 }
 
 async fn workflows_supprimer(

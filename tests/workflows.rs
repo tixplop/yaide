@@ -205,11 +205,7 @@ fn creer(s: &Serveur, nom: &str, noeuds: Value, liens: Value) -> String {
 }
 
 fn messages(s: &Serveur, fichier: &str) -> Vec<String> {
-    let r = s.appel(
-        "POST",
-        &format!("/api/workflows/{fichier}/publier"),
-        &Value::Null,
-    );
+    let r = publier_brut(s, fichier);
     assert_eq!(r.code, 422, "{}", r.corps);
     r.json()["messages"]
         .as_array()
@@ -217,6 +213,17 @@ fn messages(s: &Serveur, fichier: &str) -> Vec<String> {
         .iter()
         .map(|m| m.as_str().unwrap().to_string())
         .collect()
+}
+
+/// « Publier » pour le contenu que le fichier a maintenant : lit son empreinte, puis publie.
+fn publier_brut(s: &Serveur, fichier: &str) -> Rep {
+    let l = s.appel("GET", &format!("/api/workflows/{fichier}"), &Value::Null);
+    assert_eq!(l.code, 200, "{}", l.corps);
+    s.appel(
+        "POST",
+        &format!("/api/workflows/{fichier}/publier"),
+        &json!({ "empreinte": l.json()["empreinte"] }),
+    )
 }
 
 fn lire_fichier(s: &Serveur, fichier: &str) -> Vec<u8> {
@@ -422,7 +429,7 @@ fn REQ192_AC2_publication_refusee_messages_dans_l_ordre() {
         ]),
         json!([{ "de": "d", "vers": "a" }, { "de": "a", "vers": "b" }]),
     );
-    let r = s.appel("POST", &format!("/api/workflows/{f}/publier"), &Value::Null);
+    let r = publier_brut(&s, &f);
     assert_eq!(r.code, 200, "{}", r.corps);
 }
 
@@ -440,7 +447,7 @@ fn REQ192_AC3_workflow_publie_refuse_l_enregistrement() {
         ),
     ]);
     let f = creer(&s, "Pub", noeuds, json!([{ "de": "d", "vers": "a" }]));
-    s.appel("POST", &format!("/api/workflows/{f}/publier"), &Value::Null);
+    publier_brut(&s, &f);
     let avant = lire_fichier(&s, &f);
     let r = s.appel(
         "PUT",
@@ -481,7 +488,7 @@ fn REQ192_AC6_etat_publie_garde_apres_redemarrage() {
         let liens = json!([{ "de": "d", "vers": "a" }]);
         let f = creer(&s, "Publié", noeuds, liens);
         creer(&s, "Brouillon", json!([]), json!([]));
-        let r = s.appel("POST", &format!("/api/workflows/{f}/publier"), &Value::Null);
+        let r = publier_brut(&s, &f);
         assert_eq!(r.json()["publie"], true);
     }
     let s = demarrer(&racine, "p");
@@ -575,7 +582,7 @@ fn REQ193_AC2_declencheurs_champs_refuses() {
         ]),
         json!([{ "de": "d", "vers": "a" }]),
     );
-    let r = s.appel("POST", &format!("/api/workflows/{f}/publier"), &Value::Null);
+    let r = publier_brut(&s, &f);
     assert_eq!(r.code, 200, "{}", r.corps);
 }
 
@@ -681,11 +688,7 @@ fn REQ282_AC4_suppression_inconnu_malsain_publie_session_et_brouillon() {
     ]);
     let liens = json!([{ "de": "d", "vers": "a" }]);
     let pub_f = creer(&s, "Pub", noeuds, liens);
-    s.appel(
-        "POST",
-        &format!("/api/workflows/{pub_f}/publier"),
-        &Value::Null,
-    );
+    publier_brut(&s, &pub_f);
     let brouillon = creer(&s, "Brouillon", json!([]), json!([]));
     std::fs::write(s.yaide().join("x.json"), "{}").unwrap();
 
@@ -831,11 +834,7 @@ fn dossier(dossier: &str, evenements: Value) -> Value {
 }
 
 fn publier(s: &Serveur, fichier: &str) {
-    let r = s.appel(
-        "POST",
-        &format!("/api/workflows/{fichier}/publier"),
-        &Value::Null,
-    );
+    let r = publier_brut(s, fichier);
     assert_eq!(r.code, 200, "{}", r.corps);
 }
 
@@ -2433,9 +2432,77 @@ fn REQ288_AC10_accords_impossible_a_ecrire_publier_echoue_et_le_fichier_ne_chang
     let accords = racine.join("cfg/yaide/accords.json");
     std::fs::remove_file(&accords).unwrap();
     std::fs::create_dir_all(accords.join("x")).unwrap();
-    let r = s.appel("POST", &format!("/api/workflows/{f}/publier"), &Value::Null);
+    let r = publier_brut(&s, &f);
     assert_eq!(r.code, 500, "{}", r.corps);
     assert!(r.corps.contains("accords.json"), "{}", r.corps);
     assert_eq!(lire_fichier(&s, &f), avant);
+    assert_eq!(etat_revue(&s)["publie"], false);
+}
+
+#[test]
+fn REQ288_AC18_publier_un_contenu_change_depuis_sa_lecture_est_refuse_et_rien_n_est_ecrit() {
+    let racine = preparer("288ac18");
+    let s = demarrer(&racine, "p");
+    let f = creer(
+        &s,
+        "Revue",
+        json!([dossier_noeud(), shell("a", "Commande shell 1", 0.0, MARQUE)]),
+        json!([{ "de": "t", "vers": "a" }]),
+    );
+    let lu = s
+        .appel("GET", &format!("/api/workflows/{f}"), &Value::Null)
+        .json();
+    // La commande d'un nœud change hors de Yaide.
+    let chemin = s.yaide().join(format!("workflows/{f}.json"));
+    let mut doc: Value = serde_json::from_slice(&std::fs::read(&chemin).unwrap()).unwrap();
+    doc["noeuds"][1]["reglages"]["commande"] = json!("id > temoin.txt");
+    std::fs::write(&chemin, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+    let avant = lire_fichier(&s, &f);
+    let accords = racine.join("cfg/yaide/accords.json");
+    let accords_avant = std::fs::read(&accords).ok();
+    let r = s.appel(
+        "POST",
+        &format!("/api/workflows/{f}/publier"),
+        &json!({ "empreinte": lu["empreinte"] }),
+    );
+    assert_eq!(r.code, 412, "{}", r.corps);
+    assert_eq!(
+        r.json()["messages"],
+        json!(["Son fichier a changé depuis son affichage. Relisez-le, puis publiez-le."])
+    );
+    assert_eq!(lire_fichier(&s, &f), avant);
+    assert_eq!(std::fs::read(&accords).ok(), accords_avant);
+    assert_eq!(etat_revue(&s)["publie"], false);
+    // Relu, puis publié : « Publié ».
+    let r = publier_brut(&s, &f);
+    assert_eq!(r.code, 200, "{}", r.corps);
+    assert_eq!(r.json()["publie"], true);
+    // Fichier seulement mis en forme autrement : pas de refus.
+    let lu = s
+        .appel("GET", &format!("/api/workflows/{f}"), &Value::Null)
+        .json();
+    s.appel(
+        "POST",
+        &format!("/api/workflows/{f}/depublier"),
+        &Value::Null,
+    );
+    let doc: Value = serde_json::from_slice(&std::fs::read(&chemin).unwrap()).unwrap();
+    std::fs::write(&chemin, doc.to_string()).unwrap();
+    let r = s.appel(
+        "POST",
+        &format!("/api/workflows/{f}/publier"),
+        &json!({ "empreinte": lu["empreinte"] }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    // Sans empreinte : refusé, rien n'est écrit.
+    depublier(&s, &f);
+    let avant = lire_fichier(&s, &f);
+    let accords_avant = std::fs::read(&accords).ok();
+    for corps in [Value::Null, json!({}), json!({ "empreinte": 3 })] {
+        let r = s.appel("POST", &format!("/api/workflows/{f}/publier"), &corps);
+        assert_eq!(r.code, 400, "{}", r.corps);
+    }
+    assert_eq!(lire_fichier(&s, &f), avant);
+    assert_eq!(std::fs::read(&accords).ok(), accords_avant);
     assert_eq!(etat_revue(&s)["publie"], false);
 }

@@ -164,6 +164,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
         surEtat: (ouvert) => boutonWorkflows.toggleAttribute("data-ouvert", ouvert),
         ouvrirWorkflow: (fichier) => editeur.ouvrirWorkflow(fichier),
         workflowModifie: (fichier) => editeur.workflowModifie(fichier),
+        empreinteWorkflow: (fichier) => editeur.empreinteWorkflow(fichier),
         etatWorkflow: (fichier, publie) => editeur.etatWorkflow(fichier, publie),
         workflowSupprime: (fichier) => editeur.workflowSupprime(fichier),
       })

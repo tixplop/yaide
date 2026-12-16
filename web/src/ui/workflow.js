@@ -8,10 +8,10 @@ const NS = "http://www.w3.org/2000/svg";
 const PAS_FLECHE = 20;
 
 /** C-019 : surface de l'éditeur de workflow. `maj(props)` remplace document, vue, choix ou lectureSeule. */
-export function workflow({ nom, document: doc, vue = { x: 0, y: 0, zoom: 1 }, choix = null, lectureSeule = false, enCours = null, resultat = null, agents = [], surChangement, surVue, surChoix, surEntree }) {
+export function workflow({ nom, document: doc, vue = { x: 0, y: 0, zoom: 1 }, choix = null, lectureSeule = false, aPublier = false, enCours = null, resultat = null, agents = [], surChangement, surVue, surChoix, surEntree }) {
   if (!nom) throw new Error("workflow : nom requis");
   if (typeof surChangement !== "function") throw new Error("workflow : surChangement requis");
-  const etat = { doc, vue, choix, lectureSeule, enCours, agents };
+  const etat = { doc, vue, choix, lectureSeule, aPublier, enCours, agents };
   let statutDe = { choix: undefined, doc: undefined };
   let messageResultat = null;
   let glisse = null; // { id, dx, dy, x, y, bouge }
@@ -64,6 +64,9 @@ export function workflow({ nom, document: doc, vue = { x: 0, y: 0, zoom: 1 }, ch
   ligneEtat.className = "ya-wf-etat";
   ligneEtat.setAttribute("role", "status");
   lecture.append(ligneEtat);
+  // REQ-288 : publié dans le projet sans accord valable, il remplace le bandeau de suivi ; l'éditeur reste modifiable.
+  const aRepublier = message({ texte: "Workflow à publier de nouveau : il vient du projet ou a changé hors de Yaide. Rien ne le lance. Vérifiez-le, puis publiez-le.", variante: "alerte" });
+  aRepublier.classList.add("ya-wf-a-publier");
   racine.append(lecture, rangee, statut);
 
   const pos = (n) => (glisse && glisse.id === n.id ? { x: glisse.x, y: glisse.y } : { x: n.x, y: n.y });
@@ -173,6 +176,9 @@ export function workflow({ nom, document: doc, vue = { x: 0, y: 0, zoom: 1 }, ch
     vide.hidden = etat.doc.noeuds.length > 0;
     racine.classList.toggle("ya-wf-lecture", etat.lectureSeule);
     lecture.hidden = !etat.lectureSeule;
+    if (etat.aPublier && !etat.lectureSeule) {
+      if (!aRepublier.isConnected) racine.prepend(aRepublier);
+    } else aRepublier.remove();
     const courant = etat.enCours ? noeud(etat.enCours) : null;
     const etatTexte = courant ? `En cours : ${courant.titre}.` : "En attente d'un évènement.";
     if (ligneEtat.textContent !== etatTexte) ligneEtat.textContent = etatTexte;
@@ -393,6 +399,7 @@ export function workflow({ nom, document: doc, vue = { x: 0, y: 0, zoom: 1 }, ch
     if ("vue" in p) etat.vue = p.vue;
     if ("choix" in p) etat.choix = p.choix;
     if ("lectureSeule" in p) etat.lectureSeule = p.lectureSeule;
+    if ("aPublier" in p) etat.aPublier = p.aPublier;
     if ("enCours" in p) etat.enCours = p.enCours;
     if ("agents" in p) etat.agents = p.agents;
     if ("resultat" in p) poserResultat(p.resultat);

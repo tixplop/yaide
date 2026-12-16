@@ -3068,7 +3068,7 @@ test("REQ184_AC3_AC4_onglet_avec_environnement_garde_son_nom_et_le_donne_a_ses_s
 const WF = (extra = {}) => ({ nom: "Revue des notes", publie: false, noeuds: [], liens: [], fichier: "revue", ...extra });
 // Faux serveur des workflows : `etat.wf` est lu par GET, `etat.puts` garde les corps reçus, `etat.reponsePut` le statut du PUT.
 function serveurWf(wf = WF()) {
-  const etat = { wf, puts: [], gets: 0, reponsePut: 200, lectures: 0, enCours: null, posts: [], reponses: {} };
+  const etat = { wf, puts: [], corps: [], gets: 0, reponsePut: 200, lectures: 0, enCours: null, posts: [], reponses: {} };
   vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
     const u = String(url);
     if (u === "/api/workflows/revue" && !options.method) {
@@ -3079,6 +3079,7 @@ function serveurWf(wf = WF()) {
       if (etat.reponsePut === "coupure") throw new Error("hors ligne");
       if (etat.reponsePut === 400) return { ok: false, status: 400, json: async () => ({ message: "Workflow invalide." }), headers: new Headers() };
       etat.puts.push(JSON.parse(options.body));
+      if (etat.empreintePut) etat.wf = { ...etat.wf, empreinte: etat.empreintePut };
       return { ok: etat.reponsePut === 200, status: etat.reponsePut, json: async () => etat.wf, headers: new Headers() };
     }
     if (u === "/api/workflows/revue/execution") {
@@ -3089,6 +3090,7 @@ function serveurWf(wf = WF()) {
     const action = /^\/api\/workflows\/revue\/(publier|depublier|arreter)$/.exec(u)?.[1];
     if (action && options.method === "POST") {
       etat.posts.push(action);
+      etat.corps.push(options.body ? JSON.parse(options.body) : null);
       const r = etat.reponses[action] ?? { status: 200, corps: {} };
       if (r === "coupure") throw new Error("hors ligne");
       if (r.status === 200 && action !== "arreter") etat.wf.publie = action === "publier";
@@ -4297,4 +4299,27 @@ test("REQ281_AC1_AC4_dessin_cite_relu_si_son_contenu_change_pas_apres_un_touch_a
   await vi.waitFor(() => expect(img().getAttribute("src")).not.toBe(src));
   expect(decodeURIComponent(img().getAttribute("src"))).toContain("Nouvelle");
   expect(z.querySelector(".zone-code-apercu").textContent).not.toContain("![[plan.jdiag]]");
+});
+
+test("REQ288_AC18_AC19_l_onglet_garde_l_empreinte_lue_la_remplace_apres_chaque_enregistrement_et_l_envoie_a_Publier", async () => {
+  const { e, serveur } = await monterWf(WF_VALIDE({ empreinte: "e-lue" }));
+  expect(e.empreinteWorkflow("revue")).toBe("e-lue");
+  expect(e.empreinteWorkflow("inconnu")).toBeUndefined();
+  // Enregistrement : l'empreinte du fichier écrit remplace celle du contenu lu.
+  typeWf("Planification").click();
+  serveur.empreintePut = "e-ecrite";
+  ctrlS();
+  await vi.waitFor(() => expect(onglet("Revue des notes").dataset.modifie).toBeUndefined());
+  expect(e.empreinteWorkflow("revue")).toBe("e-ecrite");
+  // « Publier » envoie celle de l'onglet ; refus 412 : message habituel, rien de publié.
+  serveur.reponses.publier = { status: 412, corps: { messages: ["Son fichier a changé depuis son affichage. Relisez-le, puis publiez-le."] } };
+  boutonWf("Publier").focus();
+  boutonWf("Publier").click();
+  await toutes();
+  expect(serveur.corps).toEqual([{ empreinte: "e-ecrite" }]);
+  const refus = document.querySelector("[role=alert]");
+  expect(refus.textContent).toContain("Revue des notes n'est pas publié :");
+  expect([...refus.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["Son fichier a changé depuis son affichage. Relisez-le, puis publiez-le."]);
+  expect(serveur.wf.publie).toBe(false);
+  expect(document.activeElement).toBe(boutonWf("Publier"));
 });

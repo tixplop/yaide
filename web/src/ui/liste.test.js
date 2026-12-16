@@ -1825,7 +1825,7 @@ test("REQ192_AC2_objets_etat_et_actions_en_texte_noms_accessibles_focus_gardé_e
   expect(() => l.majLigne("x", { actions: [] })).toThrow(/inconnue/);
   const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
   expect(css).toMatch(/\.ya-objets-texte \.ya-objet \{[^}]*height: 32px/);
-  expect(css).toMatch(/\.ya-objet-etat \{[^}]*width: 112px/);
+  expect(css).toMatch(/\.ya-objet-etat \{[^}]*width: 136px/);
   expect(css).toMatch(/\.ya-objets-texte \.ya-objet-actions \{[^}]*min-width: 240px/);
   expect(css).toMatch(/\.ya-objets-texte \.ya-btn \{[^}]*height: 26px/);
 });

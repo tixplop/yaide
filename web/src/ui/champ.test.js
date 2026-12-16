@@ -152,6 +152,26 @@ test("REQ064_AC11_case_en_ligne_nom_accessible_avatar_masque_action_apres", asyn
   c.remove();
 });
 
+test("REQ288_AC14_case_en_ligne_avec_aide_sous_le_libelle_nom_accessible_inchange_aria_describedby_ligne_de_44_px", () => {
+  const c = champ({ libelle: "Relecteur", type: "case", presentation: "ligne", aide: "Déclencheurs en attente" });
+  document.body.append(c);
+  const input = c.querySelector("input");
+  const aide = c.querySelector(".ya-check-aide");
+  expect(aide.textContent).toBe("Déclencheurs en attente");
+  expect(c.querySelector("label").contains(aide)).toBe(true);
+  expect(aide.previousElementSibling).toBe(c.querySelector(".nom"));
+  expect(document.getElementById(input.getAttribute("aria-describedby"))).toBe(aide);
+  expect(document.getElementById(input.getAttribute("aria-labelledby")).textContent).toBe("Relecteur");
+  expect(regle(".ya-check-row-aide")).toContain("min-height: 44px");
+  expect(regle(".ya-check-row-aide")).toContain("padding-top: 5px");
+  expect(regle(".ya-check-row-aide .ya-check-aide")).toContain("white-space: normal");
+  // Sans aide : ni aria-describedby ni classe de la ligne haute.
+  const sans = champ({ libelle: "Autre", type: "case", presentation: "ligne" });
+  expect(sans.querySelector("input").hasAttribute("aria-describedby")).toBe(false);
+  expect(sans.classList.contains("ya-check-row-aide")).toBe(false);
+  c.remove();
+});
+
 test("REQ067_AC14_clic_sur_le_nom_coche", () => {
   const c = champ({ libelle: "Relecteur", type: "case", presentation: "ligne" });
   document.body.append(c);

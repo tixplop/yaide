@@ -47,7 +47,7 @@ export function champ({ libelle, type = "texte", valeur = "", options = [], indi
   if (type === "copie") return champCopie({ libelle, valeur, aide, nomCopier, surCopie, n });
   if (type === "codeCouleur") return champCodeCouleur({ libelle, valeur, erreur, desactive, n, presentation, parDefaut, courtAccepte, indication, aide });
   if (type === "couleur") return palette === "cartes" ? champCouleur(libelle, valeur || "none", n, desactive, CARTES, "ya-swatches-cartes") : champCouleur(libelle, valeur || "violet", n, desactive, CHOIX_AGENTS);
-  if (type === "case" && presentation === "ligne") return caseEnLigne({ libelle, valeur, avant, action, desactive, n });
+  if (type === "case" && presentation === "ligne") return caseEnLigne({ libelle, valeur, avant, action, desactive, aide, n });
   const racine = document.createElement("div");
   racine.className = type === "case" ? "champ ya-case" : presentation === "barre" ? (ligne ? "champ ya-barre ya-ligne" : "champ ya-barre") : "champ";
 
@@ -295,7 +295,7 @@ function ligneCron(saisie, n, lectureSeule, desactive) {
 }
 
 // C-002, `case` en `ligne` : le libellé prend toute la ligne, `avant` (avatar masqué) puis le texte ; `action` reste à droite.
-function caseEnLigne({ libelle, valeur, avant, action, desactive, n }) {
+function caseEnLigne({ libelle, valeur, avant, action, desactive, aide, n }) {
   const racine = document.createElement("div");
   racine.className = "ya-check-row";
   const label = document.createElement("label");
@@ -308,7 +308,20 @@ function caseEnLigne({ libelle, valeur, avant, action, desactive, n }) {
   nom.className = "nom";
   nom.textContent = libelle;
   nom.title = libelle;
-  label.append(saisie, ...(avant ? [avant] : []), nom);
+  if (aide) {
+    racine.classList.add("ya-check-row-aide");
+    nom.id = `champ-${n}-nom`;
+    const a = document.createElement("span");
+    a.className = "champ-aide ya-check-aide";
+    a.id = `champ-${n}-aide`;
+    a.textContent = aide;
+    saisie.setAttribute("aria-labelledby", nom.id);
+    saisie.setAttribute("aria-describedby", a.id);
+    const texte = document.createElement("span");
+    texte.className = "ya-check-texte";
+    texte.append(nom, a);
+    label.append(saisie, ...(avant ? [avant] : []), texte);
+  } else label.append(saisie, ...(avant ? [avant] : []), nom);
   racine.append(label, ...(action ? [action] : []));
   return racine;
 }

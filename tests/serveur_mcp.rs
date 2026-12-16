@@ -1340,7 +1340,13 @@ fn publier_workflow(s: &Inst, nom: &str, genre: &str, action: Value, publier: bo
     );
     assert_eq!(code, 200, "{v}");
     if publier {
-        let (code, v) = s.appel("POST", &format!("/api/workflows/{f}/publier"), &Value::Null);
+        let (code, lu) = s.appel("GET", &format!("/api/workflows/{f}"), &Value::Null);
+        assert_eq!(code, 200, "{lu}");
+        let (code, v) = s.appel(
+            "POST",
+            &format!("/api/workflows/{f}/publier"),
+            &json!({ "empreinte": lu["empreinte"] }),
+        );
         assert_eq!(code, 200, "{v}");
     }
 }

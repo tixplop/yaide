@@ -11,14 +11,16 @@ const TEXTE_AIDE = "Dans .yaide/workflows/ du projet. Un workflow publié est ac
 const AIDE_NOM = "Il donne le nom du fichier dans .yaide/workflows/, et ne change plus.";
 let compteurQuestions = 0;
 const sansPoint = (t) => String(t ?? "erreur").replace(/\.$/, "");
+const TEXTE_A_PUBLIER = "À publier de nouveau : un workflow venu du projet, ou changé hors de Yaide. Rien ne le lance. Vérifiez-le, puis publiez-le.";
 const parNom = (a, b) => a.nom.toLowerCase().localeCompare(b.nom.toLowerCase());
 
 /**
  * REQ-190, REQ-192, V-016. Dialogue « Workflows » : `ouvrir()` relit la liste à chaque ouverture. `surEtat(ouvert)` suit l'ouverture du dialogue ;
  * `ouvrirWorkflow(fichier)` ouvre l'onglet d'un workflow ; `workflowModifie(fichier)` dit si son onglet a des modifications non enregistrées ;
+ * `empreinteWorkflow(fichier)` rend l'empreinte du contenu que montre l'onglet ouvert, sinon rien (REQ-288) ;
  * `etatWorkflow(fichier, publie)` prévient l'onglet ouvert d'une publication ou d'une dépublication ; `workflowSupprime(fichier)` ferme son onglet après une suppression (REQ-282). Les refus de saisie et de vérification viennent du serveur.
  */
-export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModifie, etatWorkflow, workflowSupprime = () => {} }) {
+export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModifie, empreinteWorkflow = () => undefined, etatWorkflow, workflowSupprime = () => {} }) {
   let dlg = null;
   let generation = 0;
   let workflows = [];
@@ -26,6 +28,7 @@ export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModif
   let creation = false;
   let ul = null;
   let bas = [];
+  let alerte = null;
 
   function fermer({ rendreFocus = true } = {}) {
     if (!dlg) return;
@@ -35,6 +38,10 @@ export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModif
     surEtat(false);
   }
 
+  const garder = (lu) => {
+    workflows = [...lu.workflows].sort(parNom);
+    erreurs = lu.erreurs;
+  };
   const poserActions = (...b) => dlg.element.querySelector(".dialogue-actions").replaceChildren(...b);
   const messageCoupure = () => message({ texte: TEXTE_COUPURE, variante: "erreur" });
 
@@ -50,7 +57,7 @@ export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModif
       ...(!w.publie && !w.enCours ? [{ id: "supprimer", libelle: "Supprimer", surClic: () => demanderSuppression(w.fichier) }] : []),
     ];
   }
-  const etatDe = (w) => `${w.publie ? "Publié" : "Brouillon"}${w.enCours ? ", en cours" : ""}`;
+  const etatDe = (w) => `${w.publie ? "Publié" : w.aPublier ? "À publier de nouveau" : "Brouillon"}${w.enCours ? ", en cours" : ""}`;
   const boutonDe = (fichier, action) => [...ul.children].find((li) => li.dataset.id === fichier).querySelector(`[data-action=${action}]`);
 
   // Le focus va au premier bouton de la première ligne, sinon (ou avec `focusNouveau`) à « Nouveau workflow ».
@@ -60,6 +67,8 @@ export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModif
     f.addEventListener("click", () => fermer());
     nouveau.addEventListener("click", afficherFiche);
     const contenu = erreurs.map((texte) => message({ texte, variante: "erreur" }));
+    alerte = workflows.some((w) => w.aPublier) ? message({ texte: TEXTE_A_PUBLIER, variante: "alerte" }) : null;
+    if (alerte) contenu.push(alerte);
     if (workflows.length === 0) contenu.push(indication({ texte: "Aucun workflow." }));
     else {
       ul = liste({
@@ -93,21 +102,42 @@ export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModif
     }
     ul.enCours(fichier, "bascule");
     for (const b of bas) b.disabled = true;
-    const r = await (publier ? publierWorkflow(fichier) : depublierWorkflow(fichier));
+    const r = await (publier ? publierWorkflow(fichier, empreinteWorkflow(fichier) ?? w.empreinte) : depublierWorkflow(fichier));
     if (!dlg || mienne !== generation) return;
     ul.enCours(fichier);
-    for (const b of bas) b.disabled = false;
-    const b = boutonDe(fichier, "bascule");
+    // Fichier changé : les boutons restent désactivés jusqu'à la relecture de la liste.
+    if (!r.change) for (const b of bas) b.disabled = false;
     if (r.coupure) dlg.definirResultat(messageCoupure());
-    else if (r.problemes) dlg.definirResultat(message({ texte: `${w.nom} n'est pas publié :`, points: r.problemes, variante: "erreur" }));
-    else if (r.refus || r.cause) dlg.definirResultat(message({ texte: `${publier ? "Publication" : "Dépublication"} impossible : ${sansPoint(r.refus ?? r.message)}.`, variante: "erreur" }));
+    else if (r.problemes) {
+      const refus = message({ texte: `${w.nom} n'est pas publié :`, points: r.problemes, variante: "erreur" });
+      dlg.definirResultat(refus);
+      if (r.change) {
+        await relire(refus, mienne);
+        if (!dlg || mienne !== generation) return;
+        for (const b of bas) b.disabled = false;
+      }
+    } else if (r.refus || r.cause) dlg.definirResultat(message({ texte: `${publier ? "Publication" : "Dépublication"} impossible : ${sansPoint(r.refus ?? r.message)}.`, variante: "erreur" }));
     else {
       w.publie = publier;
+      w.aPublier = false;
+      if (!workflows.some((x) => x.aPublier)) {
+        alerte?.remove();
+        alerte = null;
+      }
       ul.majLigne(fichier, { etat: etatDe(w), actions: lignesActions(w) });
       etatWorkflow(fichier, publier);
       dlg.definirResultat(message({ texte: publier ? `${w.nom} est publié. Son déclencheur écoute.` : `${w.nom} est un brouillon. Rien ne le lance plus.`, variante: "succes" }));
     }
-    b.focus();
+    if (dlg && mienne === generation) boutonDe(fichier, "bascule")?.focus();
+  }
+
+  // Le fichier a changé depuis l'affichage : la liste est relue (l'empreinte, l'état), le message du refus et le focus restent.
+  async function relire(refus, mienne) {
+    const lu = await listerWorkflows();
+    if (!dlg || mienne !== generation || !lu.workflows) return;
+    garder(lu);
+    afficherListe();
+    dlg.definirResultat(refus);
   }
 
   // « Arrêter » : la ligne est relue dans tous les cas, « Arrêter » part et le focus va au premier bouton de la ligne.
@@ -176,8 +206,7 @@ export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModif
       const lu = await listerWorkflows();
       if (!dlg) return;
       if (lu.workflows) {
-        workflows = [...lu.workflows].sort(parNom);
-        erreurs = lu.erreurs;
+        garder(lu);
       } else if (r.cause === "publie") w.publie = true;
       else workflows = workflows.filter((x) => x.fichier !== fichier);
       afficherListe();
@@ -261,8 +290,7 @@ export function vueWorkflows({ surEtat = () => {}, ouvrirWorkflow, workflowModif
     const r = await listerWorkflows();
     if (!dlg || mienne !== generation) return;
     if (r.workflows) {
-      workflows = [...r.workflows].sort(parNom);
-      erreurs = r.erreurs;
+      garder(r);
       return afficherListe();
     }
     // Lecture impossible : seul « Fermer », avec le focus.

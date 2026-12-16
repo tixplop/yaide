@@ -298,3 +298,27 @@ test("REQ197_AC9_liseré_premier_enfant_aria_hidden_present_seulement_en_cours_e
   expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.ya-noeud-lisere \{[^}]*animation: none;[^}]*background: var\(--accent-fg\)/);
   expect(css).toMatch(/@media \(forced-colors: active\) \{ \.ya-noeud-lisere \{[^}]*Highlight[^}]*padding: 0;[^}]*animation: none/);
 });
+
+test("REQ288_AC16_a_publier_de_nouveau_alerte_a_la_place_du_bandeau_de_suivi_sans_croix_et_l_editeur_reste_modifiable", () => {
+  const { w, surChangement } = monter({ aPublier: true });
+  const alerte = w.querySelector(".ya-wf-a-publier");
+  expect(alerte.getAttribute("role")).toBe("alert");
+  expect(alerte.textContent).toBe("Workflow à publier de nouveau : il vient du projet ou a changé hors de Yaide. Rien ne le lance. Vérifiez-le, puis publiez-le.");
+  expect(w.contains(alerte)).toBe(true);
+  expect(alerte.querySelector("button")).toBeNull();
+  expect(w.querySelector(".ya-wf-lecture-message").hidden).toBe(true);
+  expect(w.classList.contains("ya-wf-lecture")).toBe(false);
+  // Modifiable : un type ajoute un nœud.
+  const type = w.querySelector(".ya-wf-type");
+  expect(type.getAttribute("aria-disabled")).toBeNull();
+  type.click();
+  expect(surChangement).toHaveBeenCalledTimes(1);
+  expect(surChangement.mock.calls[0][0].noeuds).toHaveLength(4);
+  // Plus à publier de nouveau : l'alerte part.
+  w.maj({ aPublier: false });
+  expect(w.querySelector(".ya-wf-a-publier")).toBeNull();
+  // Publié : jamais avec le bandeau de suivi.
+  w.maj({ aPublier: true, lectureSeule: true });
+  expect(w.querySelector(".ya-wf-a-publier")).toBeNull();
+  expect(w.querySelector(".ya-wf-lecture-message").hidden).toBe(false);
+});

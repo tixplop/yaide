@@ -91,7 +91,7 @@ const avecApercu = (chemin) => /\.(md|markdown|html|htm|svg|mmd)$/i.test(chemin)
  * Un onglet de workflow (REQ-191) l'est aussi : `{ workflow: true, fichier, nom, publie }`, sa clé `chemin` (`.yaide/workflows/<fichier>.json`) ne désigne aucun fichier lu par la route des fichiers.
  * Le champ `agent` d'un onglet désigne un sous-agent opencode : l'onglet Agent a son propre drapeau.
  * Chaque onglet a un `groupe` ; `barre`, `fil`, `code` et `question` sont ceux du premier groupe, `groupes()` rend l'arbre de tous.
- * Rend `{ definirStatuts(statuts), barre, fil, code, groupes(), questions(), deplacer(id, groupe, zone), lecture(oui), definirEtat(etat), ouvrir(…), ouvrirClaude({ id, session, environnement }), ouvrirAgent({ equipe, message }), relireReglagesAgents(), ouvrirOpencode({ sessionId, titre, environnement }), ouvrirWorkflow(fichier), workflowModifie(fichier), etatWorkflow(fichier, publie), workflowSupprime(fichier), renomme(…), supprime(…), restaurer(), detruire() }`.
+ * Rend `{ definirStatuts(statuts), barre, fil, code, groupes(), questions(), deplacer(id, groupe, zone), lecture(oui), definirEtat(etat), ouvrir(…), ouvrirClaude({ id, session, environnement }), ouvrirAgent({ equipe, message }), relireReglagesAgents(), ouvrirOpencode({ sessionId, titre, environnement }), ouvrirWorkflow(fichier), workflowModifie(fichier), empreinteWorkflow(fichier), etatWorkflow(fichier, publie), workflowSupprime(fichier), renomme(…), supprime(…), restaurer(), detruire() }`.
  */
 export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () => {}, surAttente = () => {}, surActif = () => {}, surCourant = () => {}, surSauvegarde = () => {}, surCtrlS = () => {}, surGroupes = () => {}, surLien = () => {}, claude = true, agents = true, lsp = null, surReferences = () => {} }) {
   const liste = []; // { chemin, groupe, zone, disque (texte de base), version (de base), apercu, hybride, modifie, question, supprime, avis }
@@ -1152,7 +1152,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     }
     o.occupe = action;
     majBoutonsWf(o);
-    const r = await (action === "publier" ? publierWorkflow : action === "depublier" ? depublierWorkflow : arreterWorkflow)(o.fichier);
+    const r = await (action === "publier" ? publierWorkflow(o.fichier, o.empreinte) : action === "depublier" ? depublierWorkflow(o.fichier) : arreterWorkflow(o.fichier));
     if (detruit || !liste.includes(o)) return;
     o.occupe = null;
     let resultat;
@@ -1230,6 +1230,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       nom: doc.nom,
       document: { ...doc, publie: o.publie },
       lectureSeule: o.publie,
+      aPublier: o.aPublier,
       surChangement(d) {
         doc = d;
         courantTexte = texteWorkflow(d);
@@ -1260,6 +1261,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       suivre(publie);
     };
     w.definirEnCours = (id) => w.maj({ enCours: id });
+    w.definirAPublier = (oui) => w.maj({ aPublier: oui });
     w.poserResultat = (m) => w.maj({ resultat: m });
     suivre(Boolean(o.publie));
     w.vue = { focus: () => (doc.noeuds.length ? w.surface : (w.querySelector(".ya-wf-type") ?? w.surface)).focus() };
@@ -1273,7 +1275,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   function creerWorkflow({ fichier, doc, brouillon }) {
     const chemin = cheminWorkflow(fichier);
     const affiche = (brouillon !== undefined && lireTexteWorkflow(brouillon)) || doc;
-    const o = { chemin, groupe: courant, workflow: true, fichier, nom: doc?.nom ?? fichier, publie: Boolean(doc?.publie), disque: doc ? texteWorkflow(doc) : "", modifie: false };
+    const o = { chemin, groupe: courant, workflow: true, fichier, nom: doc?.nom ?? fichier, publie: Boolean(doc?.publie), aPublier: Boolean(doc?.aPublier), empreinte: doc?.empreinte, disque: doc ? texteWorkflow(doc) : "", modifie: false };
     o.zone = zoneWorkflow(o, affiche, (t) => {
       const m = t !== o.disque;
       if (m !== o.modifie) {
@@ -1307,6 +1309,9 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     suiteOuverture({ chemin, geste });
   }
 
+  /** L'empreinte du contenu que montre l'onglet du workflow `fichier`, ou rien s'il n'est pas ouvert (REQ-288). */
+  const empreinteWorkflow = (fichier) => trouver(cheminWorkflow(fichier))?.empreinte;
+
   /** Vrai si l'onglet du workflow `fichier` a des modifications non enregistrées. */
   const workflowModifie = (fichier) => Boolean(trouver(cheminWorkflow(fichier))?.modifie);
 
@@ -1320,6 +1325,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const o = trouver(cheminWorkflow(fichier));
     if (!o || o.publie === publie) return;
     o.publie = publie;
+    o.aPublier = false;
+    o.zone.definirAPublier?.(false);
     o.enCours = null;
     o.erreurWf = null;
     o.zone.definirPublie?.(publie);
@@ -1341,6 +1348,9 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (r.cause === "publie") return TEXTE_WF_PUBLIE;
     if (r.cause) return `Enregistrement impossible : ${r.message.replace(/\.$/, "")}.`;
     o.disque = texte;
+    o.empreinte = r.empreinte;
+    o.aPublier = false;
+    o.zone.definirAPublier(false);
     o.modifie = o.zone.contenu() !== texte;
     o.erreurWf = null;
     afficher();
@@ -2656,6 +2666,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     ouvrirOpencode,
     ouvrirWorkflow,
     workflowModifie,
+    empreinteWorkflow,
     etatWorkflow,
     workflowSupprime,
     ouvrirDiff,

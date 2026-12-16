@@ -19,19 +19,19 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const rep = (corps, status = 200) => ({ ok: status < 400, status, json: async () => corps });
+const rep = (corps, status = 200) => ({ ok: status < 400, status, json: async () => structuredClone(corps) });
 const A = { nom: "A", fichier: "a", publie: false };
 const B = { nom: "b", fichier: "b", publie: true };
 const cours = () => ({ nom: "Revue des notes", fichier: "revue-des-notes", publie: true, enCours: "n2" });
 
 // Faux serveur : `liste` répond à la lecture, `reponses` aux écritures dans l'ordre (ou une fonction par appel).
-function monter({ liste = rep({ workflows: [], erreurs: [] }), reponses = [], modifie = () => false } = {}) {
+function monter({ liste = rep({ workflows: [], erreurs: [] }), reponses = [], modifie = () => false, empreinte = () => undefined } = {}) {
   const appels = [];
   const file = [...reponses];
   vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
     const appel = { url: String(url), methode: options.method ?? "GET", corps: options.body ? JSON.parse(options.body) : undefined };
     appels.push(appel);
-    if (appel.methode === "GET") return liste;
+    if (appel.methode === "GET") return typeof liste === "function" ? liste(appel) : liste;
     const r = file.shift();
     if (r === "coupure") throw new TypeError("réseau");
     return typeof r === "function" ? r(appel) : r;
@@ -42,7 +42,7 @@ function monter({ liste = rep({ workflows: [], erreurs: [] }), reponses = [], mo
   const etats = [];
   const ouverts = [];
   const publies = [];
-  const v = vueWorkflows({ surEtat: (o) => etats.push(o), ouvrirWorkflow: (f) => ouverts.push(f), workflowModifie: modifie, etatWorkflow: (f, p) => publies.push([f, p]) });
+  const v = vueWorkflows({ surEtat: (o) => etats.push(o), ouvrirWorkflow: (f) => ouverts.push(f), workflowModifie: modifie, empreinteWorkflow: empreinte, etatWorkflow: (f, p) => publies.push([f, p]) });
   return { v, appels, ouvreur, etats, ouverts, publies };
 }
 const dlg = () => [...document.querySelectorAll("dialog")].at(-1);
@@ -178,7 +178,7 @@ test("REQ192_AC1_AC5_AC7_publier_puis_depublier_etat_messages_boutons_focus_et_o
   expect(parNom("Modifier Revue des notes").disabled).toBe(true);
   expect(parNom("Nouveau workflow").disabled).toBe(true);
   await vi.waitFor(() => expect(dlg().querySelector("[role=status]")).not.toBeNull());
-  expect(ecritures(m.appels)).toEqual([{ url: "/api/workflows/revue-des-notes/publier", methode: "POST", corps: undefined }]);
+  expect(ecritures(m.appels)).toEqual([{ url: "/api/workflows/revue-des-notes/publier", methode: "POST", corps: {} }]);
   expect(dlg().querySelector("[role=status]").textContent).toBe("Revue des notes est publié. Son déclencheur écoute.");
   expect(lignes()).toEqual([["Revue des notes", "Publié"]]);
   expect(parNom("Modifier Revue des notes")).toBeUndefined();
@@ -472,4 +472,106 @@ test("REQ282_AC8_deja_efface_404_la_question_se_ferme_liste_relue_alerte_n_exist
   expect(resultat().querySelector("[role=alert]")).not.toBeNull();
   expect(lignes()).toEqual([["b", "Publié"]]);
   expect(document.activeElement).toBe(parNom("Suivre b"));
+});
+
+// REQ-288 : un workflow publié dans le projet sans accord valable.
+const R = { nom: "Revue des notes", fichier: "revue-des-notes", publie: false, aPublier: true, empreinte: "e-liste" };
+const TEXTE_A_PUBLIER = "À publier de nouveau : un workflow venu du projet, ou changé hors de Yaide. Rien ne le lance. Vérifiez-le, puis publiez-le.";
+
+test("REQ288_AC11_AC12_a_publier_de_nouveau_message_unique_ligne_boutons_d_un_brouillon_puis_publie_et_message_retire", async () => {
+  const m = monter({ liste: rep({ workflows: [R, { ...R, nom: "Autre", fichier: "autre", empreinte: "e-autre" }, B], erreurs: [] }), reponses: [rep({ ...R, publie: true, aPublier: false }), rep({}), rep({})] });
+  await m.v.ouvrir();
+  const d = dlg();
+  // Un seul message role="alert", au-dessus de la liste, quel que soit le nombre de workflows concernés.
+  const alertes = [...d.querySelectorAll("[role=alert]")];
+  expect(alertes.map((a) => a.textContent)).toEqual([TEXTE_A_PUBLIER]);
+  expect(alertes[0].compareDocumentPosition(d.querySelector("ul")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(lignes()).toEqual([["Autre", "À publier de nouveau"], ["b", "Publié"], ["Revue des notes", "À publier de nouveau"]]);
+  const ligne = [...d.querySelectorAll("li.ya-objet")][2];
+  expect(bouts(ligne).map(nomDe)).toEqual(["Modifier Revue des notes", "Publier Revue des notes", "Supprimer Revue des notes"]);
+  // « Publier » envoie l'empreinte de la liste (aucun onglet ouvert).
+  parNom("Publier Revue des notes").click();
+  await vi.waitFor(() => expect(lignes()[2]).toEqual(["Revue des notes", "Publié"]));
+  expect(ecritures(m.appels)[0]).toEqual({ url: "/api/workflows/revue-des-notes/publier", methode: "POST", corps: { empreinte: "e-liste" } });
+  expect(d.querySelector("[role=alert]").textContent).toBe(TEXTE_A_PUBLIER);
+  expect(document.activeElement).toBe(parNom("Dépublier Revue des notes"));
+  // Le dernier : le message part avec lui, le focus est sur « Dépublier ».
+  parNom("Publier Autre").click();
+  await vi.waitFor(() => expect(lignes()[0]).toEqual(["Autre", "Publié"]));
+  expect(d.querySelector("[role=alert]")).toBeNull();
+  expect(d.querySelector("[role=status]").textContent).toBe("Autre est publié. Son déclencheur écoute.");
+  expect(document.activeElement).toBe(parNom("Dépublier Autre"));
+});
+
+test("REQ288_AC12_sans_workflow_a_publier_de_nouveau_pas_de_message", async () => {
+  const m = monter({ liste: rep({ workflows: [A, B], erreurs: [] }) });
+  await m.v.ouvrir();
+  expect(dlg().querySelector("[role=alert]")).toBeNull();
+  expect(dlg().textContent).not.toContain("À publier de nouveau");
+});
+
+test("REQ288_AC12_accords_impossible_a_ecrire_Publication_impossible_la_ligne_reste_a_publier_de_nouveau_et_le_focus_sur_Publier", async () => {
+  const m = monter({ liste: rep({ workflows: [R], erreurs: [] }), reponses: [rep({ cause: "droits", message: "droits insuffisants" }, 403)] });
+  await m.v.ouvrir();
+  const publier = parNom("Publier Revue des notes");
+  publier.focus();
+  publier.click();
+  await vi.waitFor(() => expect(dlg().querySelectorAll("[role=alert]")).toHaveLength(2));
+  const [haut, bas] = dlg().querySelectorAll("[role=alert]");
+  expect(haut.textContent).toBe(TEXTE_A_PUBLIER);
+  expect(bas.textContent).toBe("Publication impossible : droits insuffisants.");
+  expect(lignes()).toEqual([["Revue des notes", "À publier de nouveau"]]);
+  expect(document.activeElement).toBe(publier);
+  expect(m.publies).toEqual([]);
+});
+
+test("REQ288_AC13_a_publier_de_nouveau_en_cours_Modifier_Arreter_Publier_sans_Supprimer_puis_est_arrete", async () => {
+  const m = monter({ liste: rep({ workflows: [{ ...R, enCours: "n2" }], erreurs: [] }), reponses: [arretOk()] });
+  await m.v.ouvrir();
+  expect(lignes()).toEqual([["Revue des notes", "À publier de nouveau, en cours"]]);
+  expect(bouts(dlg().querySelector("li.ya-objet")).map(nomDe)).toEqual(["Modifier Revue des notes", "Arrêter Revue des notes", "Publier Revue des notes"]);
+  parNom("Arrêter Revue des notes").click();
+  await vi.waitFor(() => expect(dlg().querySelector("[role=status]").textContent).toBe("Revue des notes est arrêté."));
+  expect(lignes()).toEqual([["Revue des notes", "À publier de nouveau"]]);
+  expect(bouts(dlg().querySelector("li.ya-objet")).map(nomDe)).toEqual(["Modifier Revue des notes", "Publier Revue des notes", "Supprimer Revue des notes"]);
+  expect(document.activeElement).toBe(parNom("Modifier Revue des notes"));
+});
+
+test("REQ288_AC18_AC19_publier_envoie_l_empreinte_de_l_onglet_ouvert_sinon_celle_de_la_liste", async () => {
+  const m = monter({
+    liste: rep({ workflows: [{ ...A, empreinte: "e-liste" }, { ...R, empreinte: "e-liste-2" }], erreurs: [] }),
+    reponses: [rep({ ...A, publie: true }), rep({ ...R, publie: true, aPublier: false })],
+    empreinte: (f) => (f === "a" ? "e-onglet" : undefined),
+  });
+  await m.v.ouvrir();
+  parNom("Publier A").click();
+  await vi.waitFor(() => expect(lignes()[0]).toEqual(["A", "Publié"]));
+  parNom("Publier Revue des notes").click();
+  await vi.waitFor(() => expect(lignes()[1]).toEqual(["Revue des notes", "Publié"]));
+  expect(ecritures(m.appels).map((a) => a.corps)).toEqual([{ empreinte: "e-onglet" }, { empreinte: "e-liste-2" }]);
+});
+
+test("REQ288_AC18_AC19_fichier_change_412_message_habituel_liste_relue_focus_sur_Publier_puis_publie_avec_la_nouvelle_empreinte", async () => {
+  const ancienne = { ...R, empreinte: "ancienne" };
+  let lectures = 0;
+  const m = monter({
+    liste: () => rep({ workflows: [lectures++ === 0 ? ancienne : { ...R, empreinte: "nouvelle" }], erreurs: [] }),
+    reponses: [rep({ messages: ["Son fichier a changé depuis son affichage. Relisez-le, puis publiez-le."] }, 412), rep({ ...R, publie: true, aPublier: false })],
+  });
+  await m.v.ouvrir();
+  const publier = parNom("Publier Revue des notes");
+  publier.focus();
+  publier.click();
+  await vi.waitFor(() => expect(dlg().querySelectorAll("[role=alert]")).toHaveLength(2));
+  const refus = dlg().querySelectorAll("[role=alert]")[1];
+  expect(refus.textContent).toContain("Revue des notes n'est pas publié :");
+  expect([...refus.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["Son fichier a changé depuis son affichage. Relisez-le, puis publiez-le."]);
+  expect(lectures).toBe(2);
+  expect(lignes()).toEqual([["Revue des notes", "À publier de nouveau"]]);
+  expect(document.activeElement).toBe(parNom("Publier Revue des notes"));
+  expect(m.publies).toEqual([]);
+  // « Publier » de nouveau : la liste relue donne la nouvelle empreinte.
+  parNom("Publier Revue des notes").click();
+  await vi.waitFor(() => expect(lignes()).toEqual([["Revue des notes", "Publié"]]));
+  expect(ecritures(m.appels).map((a) => a.corps)).toEqual([{ empreinte: "ancienne" }, { empreinte: "nouvelle" }]);
 });
