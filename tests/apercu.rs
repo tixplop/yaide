@@ -35,13 +35,7 @@ impl Rep {
     }
 }
 
-fn port_libre() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+use crate::commun::port_libre;
 
 /// Requête HTTPS directe ; `cookie` vide = aucun cookie, aucune `Origin`.
 fn requete(port: u16, methode: &str, chemin: &str, cookie: &str, corps: &[u8]) -> Rep {

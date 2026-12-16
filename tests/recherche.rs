@@ -25,13 +25,7 @@ struct Rep {
     corps: String,
 }
 
-fn port_libre() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+use crate::commun::port_libre;
 
 fn requete(
     port: u16,

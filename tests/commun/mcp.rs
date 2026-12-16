@@ -5,14 +5,7 @@ use std::time::Duration;
 /// Un port `p` de Yaide dont les ports `p+1000` à `p+1010` sont libres sur 127.0.0.1.
 pub fn port_yaide() -> u16 {
     loop {
-        let p = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        if !(20000..=60000).contains(&p) {
-            continue;
-        }
+        let p = super::port_libre();
         if (p + 1000..=p + 1010).all(|m| std::net::TcpListener::bind(("127.0.0.1", m)).is_ok()) {
             return p;
         }

@@ -17,13 +17,7 @@ use tungstenite::{Message, WebSocket};
 
 const EXE: &str = env!("CARGO_BIN_EXE_yaide");
 
-fn port_libre() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
+use crate::commun::port_libre;
 fn curl(port: u16, methode: &str, chemin: &str, cookie: &str) -> u16 {
     crate::commun::http::requete_locale(
         port,

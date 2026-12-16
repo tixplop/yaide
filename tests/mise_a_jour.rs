@@ -304,11 +304,7 @@ impl Env {
         let mut p = p.spawn().unwrap();
         std::io::Write::write_all(&mut p.stdin.take().unwrap(), b"mdp\n").unwrap();
         assert!(p.wait().unwrap().success());
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        let port = crate::commun::port_libre();
         let projet = self.racine.join("projet");
         fs::create_dir_all(&projet).unwrap();
         let mut c = Command::new(self.bin.join("yaide"));

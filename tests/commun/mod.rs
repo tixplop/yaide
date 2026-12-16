@@ -37,3 +37,31 @@ pub fn definir_mot_de_passe(cfg: &std::path::Path) {
         .unwrap();
     std::io::Write::write_all(&mut f, HACHAGE_MDP.as_bytes()).unwrap();
 }
+
+/// Port libre hors de la plage éphémère (32768-60999, que les connexions sortantes se partagent),
+/// réservé par un fichier `create_new` dans le dossier temporaire : nextest lance chaque test dans
+/// son processus, et deux tests ne peuvent obtenir le même port.
+pub fn port_libre() -> u16 {
+    let dossier = std::env::temp_dir().join("ports-reserves");
+    std::fs::create_dir_all(&dossier).unwrap();
+    let mut graine = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos() as u64
+        ^ ((std::process::id() as u64) << 20);
+    for _ in 0..1000 {
+        graine = graine
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let port = 10000 + ((graine >> 33) % 20000) as u16;
+        let reserve = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dossier.join(port.to_string()))
+            .is_ok();
+        if reserve && std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    panic!("aucun port libre");
+}
