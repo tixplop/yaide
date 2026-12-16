@@ -130,6 +130,8 @@ pub struct Etat {
     minutes: HashMap<(String, String), NaiveDateTime>,
     /// (dossier de l'agent, chemin) → kanban surveillé (REQ-215).
     kanbans: HashMap<(String, String), SuiviKanban>,
+    /// Dossier de l'agent → empreinte de ses déclencheurs déjà signalés au journal (REQ-288).
+    avertis: HashMap<String, String>,
 }
 
 /// Un fichier `.jkbn` surveillé : le fichier à la dernière vérification et son dernier état lisible.
@@ -701,6 +703,30 @@ pub fn soumettre(gestionnaire: &Arc<Gestionnaire>, agent: &Agent, texte: &str) {
     }
 }
 
+/// Une ligne « Avertissement » par agent sans accord valable et par empreinte ; rien si la
+/// fonction `agents` est inactive. `sans_accord` : (dossier, nom, empreinte) (REQ-288).
+fn avertir(
+    etat: &mut Etat,
+    journal: &crate::journal::Journal,
+    actif: bool,
+    sans_accord: &[(String, String, String)],
+) {
+    if !actif {
+        return;
+    }
+    etat.avertis
+        .retain(|d, _| sans_accord.iter().any(|(e, _, _)| e == d));
+    for (dossier, nom, empreinte) in sans_accord {
+        if etat.avertis.get(dossier) != Some(empreinte) {
+            journal.ecrire(
+                Severite::Avertissement,
+                &format!("Agent « {nom} » : déclencheurs en attente. Ils viennent du projet ou ont changé. Vérifiez sa fiche, puis enregistrez-la."),
+            );
+            etat.avertis.insert(dossier.clone(), empreinte.clone());
+        }
+    }
+}
+
 /// Une vérification complète du projet.
 pub fn passer(
     projet: &Path,
@@ -716,7 +742,11 @@ pub fn passer(
         .etat_declencheurs()
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let liste = agents.lister().agents;
+    let mut liste = agents.lister().agents;
+    // Sans accord, rien n'écoute : l'agent repart de l'état du moment après l'accord (REQ-288).
+    let sans_accord = agents.sans_accord(&liste);
+    avertir(&mut etat, gestionnaire.logs(), actif, &sans_accord);
+    liste.retain(|a| !sans_accord.iter().any(|(d, _, _)| *d == a.dossier));
     let commandes = shells.prendre_commandes();
     let config = lire_config(gestionnaire.reglages(), projet);
     let messages = verifier(
@@ -927,5 +957,42 @@ mod tests_planification {
         ] {
             assert!(lire_cron(ko).is_none(), "{ko}");
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests_accord {
+    use super::*;
+    use crate::journal::Journal;
+
+    #[test]
+    fn REQ288_AC9_une_ligne_d_avertissement_par_agent_et_par_empreinte_rien_si_agents_inactif() {
+        let journal = Journal::default();
+        let mut etat = Etat::default();
+        let sans = |e: &str| {
+            vec![(
+                "relecteur".to_string(),
+                "Relecteur".to_string(),
+                e.to_string(),
+            )]
+        };
+        let lignes = || journal.depuis(0).1;
+        avertir(&mut etat, &journal, false, &sans("e1"));
+        assert!(lignes().is_empty());
+        avertir(&mut etat, &journal, true, &sans("e1"));
+        avertir(&mut etat, &journal, true, &sans("e1"));
+        let l = lignes();
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].severite, Severite::Avertissement);
+        assert_eq!(
+            l[0].message,
+            "Agent « Relecteur » : déclencheurs en attente. Ils viennent du projet ou ont changé. Vérifiez sa fiche, puis enregistrez-la."
+        );
+        avertir(&mut etat, &journal, true, &sans("e2"));
+        assert_eq!(lignes().len(), 2);
+        avertir(&mut etat, &journal, true, &[]);
+        avertir(&mut etat, &journal, true, &sans("e2"));
+        assert_eq!(lignes().len(), 3);
     }
 }

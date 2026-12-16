@@ -2002,6 +2002,7 @@ fn reponse_reglages(etat: &Etat, res: Result<(), Erreur>) -> Response {
     match res {
         Ok(()) => json_rep(StatusCode::OK, etat.reglages.vue()),
         Err(Erreur::Inconnu | Erreur::Declencheurs(..)) => StatusCode::NOT_FOUND.into_response(),
+        Err(Erreur::Droits) => erreur_fichier(fichiers::Erreur::Droits),
         Err(Erreur::Champs(c)) if c == ["adresse"] => json_rep(
             StatusCode::BAD_REQUEST,
             serde_json::json!({ "champ": "adresse" }),
@@ -2987,10 +2988,20 @@ async fn workflows_depublier(
 }
 
 async fn agents_liste(State(etat): State<Partage>) -> Response {
-    json_rep(
-        StatusCode::OK,
-        serde_json::to_value(etat.agents.lister()).unwrap_or_default(),
-    )
+    let lue = etat.agents.lister();
+    let mut liste = serde_json::to_value(&lue).unwrap_or_default();
+    // `attente` : déclencheurs sans accord valable (REQ-288) ; ni `agent.json` ni `list_agents`.
+    for (v, a) in liste["agents"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .zip(&lue.agents)
+    {
+        if etat.agents.en_attente(a) {
+            v["attente"] = serde_json::json!(true);
+        }
+    }
+    json_rep(StatusCode::OK, liste)
 }
 
 /// Skills des agents demandés (`?agents=a,b`), dans l'ordre demandé (REQ-258).
@@ -3043,7 +3054,7 @@ async fn agents_enregistrer(State(etat): State<Partage>, corps: Bytes) -> Respon
     let Some(v) = corps_json(&corps) else {
         return corps_invalide();
     };
-    match etat.agents.enregistrer(&v) {
+    match etat.agents.enregistrer(&v, true) {
         Ok(a) => json_rep(StatusCode::OK, serde_json::to_value(a).unwrap_or_default()),
         Err(Erreur::Inconnu) => StatusCode::NOT_FOUND.into_response(),
         Err(Erreur::Champs(c)) => {
@@ -3075,6 +3086,7 @@ async fn agents_enregistrer(State(etat): State<Partage>, corps: Bytes) -> Respon
             StatusCode::INTERNAL_SERVER_ERROR,
             serde_json::json!({ "erreur": m }),
         ),
+        Err(Erreur::Droits) => erreur_fichier(fichiers::Erreur::Droits),
     }
 }
 

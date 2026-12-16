@@ -1848,3 +1848,160 @@ fn REQ215_AC4_son_propre_ecrit_pendant_le_tour_ne_declenche_pas_d_autre_conversa
     assert_eq!(passer_sonde(&s, 1).len(), 1);
     assert_eq!(hors_sonde(&s).len(), 1);
 }
+
+// ---- REQ-288 : accord de l'utilisateur pour les déclencheurs d'un agent ----
+
+/// Pose un agent « Relecteur » à l'écoute de `docs/a.md` sur le disque, comme un `git pull`.
+fn agent_du_projet(racine: &Path, projet: &str, declencheurs: Value) {
+    let d = racine.join(projet).join(".yaide/agents/relecteur");
+    std::fs::create_dir_all(&d).unwrap();
+    let fiche = json!({ "nom": "Relecteur", "avatar": "", "couleur": "vert",
+                        "declencheurs": declencheurs });
+    std::fs::write(d.join("agent.json"), fiche.to_string()).unwrap();
+}
+
+fn fiche_relecteur(s: &Serveur, declencheurs: Value) -> Rep {
+    s.appel(
+        "PUT",
+        "/api/agent/agents",
+        &json!({ "dossier": "relecteur", "nom": "Relecteur", "couleur": "vert",
+                 "declencheurs": declencheurs }),
+    )
+}
+
+/// `attente` de l'agent de ce dossier dans `GET /api/agent/agents` (absent : faux).
+fn attente(s: &Serveur, dossier: &str) -> bool {
+    let l = s.appel("GET", "/api/agent/agents", &Value::Null).json();
+    l["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["dossier"] == dossier)
+        .unwrap()["attente"]
+        .as_bool()
+        .unwrap_or(false)
+}
+
+#[test]
+fn REQ288_AC6_projet_jamais_ouvert_rien_n_ecoute_puis_la_fiche_enregistree_active_aussi_apres_redemarrage(
+) {
+    let (adresse, _) = faux_provider(vec![]);
+    let racine = preparer("a6");
+    agent_du_projet(&racine, "projet", json!([fichier("docs/a.md")]));
+    let s = demarrer(&racine, "projet");
+    configurer(&s, &adresse, true);
+    assert_eq!(agent(&s, "Sonde", json!([fichier("sonde.txt")])).code, 200);
+    attendre_passes(&s, 2);
+    ecrire(&s, "docs/a.md", "1");
+    assert!(passer_sonde(&s, 1).is_empty());
+    assert!(attente(&s, "relecteur"));
+    assert!(!attente(&s, "sonde"));
+    // « Enregistrer » sans rien changer : l'agent écoute.
+    assert_eq!(fiche_relecteur(&s, json!([fichier("docs/a.md")])).code, 200);
+    assert!(!attente(&s, "relecteur"));
+    attendre_passes(&s, 2);
+    ecrire(&s, "docs/a.md", "2");
+    attendre_hors_sonde(&s, 1);
+    // Après un redémarrage, l'accord est toujours là.
+    let racine = s.racine.clone();
+    drop(s);
+    let s = demarrer(&racine, "projet");
+    attendre_passes(&s, 2);
+    let avant = hors_sonde(&s).len();
+    ecrire(&s, "docs/a.md", "3");
+    attendre_hors_sonde(&s, avant + 1);
+}
+
+#[test]
+fn REQ288_AC7_declencheur_ajoute_hors_de_yaide_coupe_tout_nom_et_couleur_non() {
+    let (adresse, _) = faux_provider(vec![]);
+    let s = lancer("a7");
+    configurer(&s, &adresse, true);
+    assert_eq!(agent(&s, "Sonde", json!([fichier("sonde.txt")])).code, 200);
+    let r = agent(&s, "Relecteur", json!([fichier("docs/a.md")]));
+    assert_eq!(r.code, 200, "{}", r.corps);
+    let nu = agent(&s, "Nu", json!([]));
+    assert_eq!(nu.code, 200, "{}", nu.corps);
+    assert!(!attente(&s, "nu"));
+    let fiche = s.yaide().join("agents/relecteur/agent.json");
+    // Seule la couleur change, hors de Yaide : il écoute toujours.
+    let mut j = json_fiche(&s, "relecteur");
+    j["couleur"] = json!("rose");
+    std::fs::write(&fiche, j.to_string()).unwrap();
+    assert!(!attente(&s, "relecteur"));
+    attendre_passes(&s, 2);
+    ecrire(&s, "docs/a.md", "1");
+    attendre_hors_sonde(&s, 1);
+    // Un déclencheur de plus : aucun n'écoute, et l'accord est de nouveau demandé.
+    j["declencheurs"] = json!([fichier("docs/a.md"), { "type": "commit" }]);
+    std::fs::write(&fiche, j.to_string()).unwrap();
+    assert!(attente(&s, "relecteur"));
+    attendre_passes(&s, 2);
+    ecrire(&s, "docs/a.md", "2");
+    assert_eq!(passer_sonde(&s, 1).len(), 1);
+}
+
+#[test]
+fn REQ288_AC8_reprise_des_projets_de_ports_json_une_seule_fois_sur_le_premier_lancement() {
+    let racine = preparer("a8");
+    let canon = |p: &str| racine.join(p).to_str().unwrap().to_string();
+    for p in ["a", "b"] {
+        let wf = racine.join(p).join(".yaide/workflows");
+        std::fs::create_dir_all(&wf).unwrap();
+        std::fs::write(
+            wf.join("revue.json"),
+            r#"{"nom":"Revue","publie":true,"noeuds":[],"liens":[]}"#,
+        )
+        .unwrap();
+    }
+    agent_du_projet(&racine, "a", json!([fichier("docs/a.md")]));
+    let config = racine.join("cfg/yaide");
+    std::fs::write(
+        config.join("ports.json"),
+        json!({ canon("a"): 1234 }).to_string(),
+    )
+    .unwrap();
+    // Lancé sur B, jamais ouvert : son workflow est à publier de nouveau.
+    let s = demarrer(&racine, "b");
+    let l = s.appel("GET", "/api/workflows", &Value::Null).json();
+    assert_eq!(l["workflows"][0]["aPublier"], json!(true));
+    let accords = std::fs::read_to_string(config.join("accords.json")).unwrap();
+    assert!(accords.contains(&canon("a")) && !accords.contains(&canon("b")));
+    drop(s);
+    // Lancé ensuite sur A : workflow et agent écoutent, sans action.
+    let s = demarrer(&racine, "a");
+    let l = s.appel("GET", "/api/workflows", &Value::Null).json();
+    assert_eq!(l["workflows"][0]["publie"], json!(true));
+    assert!(!attente(&s, "relecteur"));
+    drop(s);
+    // `accords.json` présent : un projet ajouté à `ports.json` n'est pas repris.
+    agent_du_projet(&racine, "c", json!([fichier("docs/a.md")]));
+    std::fs::write(
+        config.join("ports.json"),
+        json!({ canon("c"): 1234 }).to_string(),
+    )
+    .unwrap();
+    let s = demarrer(&racine, "c");
+    assert!(attente(&s, "relecteur"));
+}
+
+#[test]
+fn REQ288_AC10_accords_impossible_a_ecrire_la_fiche_echoue_et_agent_json_ne_change_pas() {
+    let racine = preparer("a10");
+    let s = demarrer(&racine, "projet");
+    assert_eq!(agent(&s, "Relecteur", json!([])).code, 200);
+    let avant = std::fs::read(s.yaide().join("agents/relecteur/agent.json")).unwrap();
+    // Un dossier à la place du fichier : l'écriture de l'accord échoue.
+    let accords = racine.join("cfg/yaide/accords.json");
+    std::fs::remove_file(&accords).unwrap();
+    std::fs::create_dir_all(accords.join("x")).unwrap();
+    let r = fiche_relecteur(&s, json!([fichier("docs/a.md")]));
+    assert_eq!(r.code, 500, "{}", r.corps);
+    assert!(r.corps.contains("accords.json"), "{}", r.corps);
+    let apres = std::fs::read(s.yaide().join("agents/relecteur/agent.json")).unwrap();
+    assert_eq!(apres, avant);
+    // Un nouvel agent n'est pas écrit non plus.
+    let r = agent(&s, "Autre", json!([fichier("docs/a.md")]));
+    assert_eq!(r.code, 500, "{}", r.corps);
+    assert!(!s.yaide().join("agents/autre").exists());
+}

@@ -174,6 +174,17 @@ impl Workflows {
         lus.into_iter().filter(|(f, w)| self.actif(f, w)).collect()
     }
 
+    /// (fichier, empreinte) des workflows publiés dans leur fichier : la reprise de l'existant
+    /// les accepte (REQ-288).
+    pub fn publies_a_accepter(&self) -> Vec<(String, String)> {
+        let _g = self.verrouiller();
+        let (lus, _) = self.parcourir();
+        lus.into_iter()
+            .filter(|(_, w)| w.publie)
+            .map(|(f, w)| (f, Self::empreinte(&w)))
+            .collect()
+    }
+
     /// (fichier, nom, empreinte) des workflows publiés dans leur fichier sans accord valable.
     pub fn sans_accord(&self) -> Vec<(String, String, String)> {
         let _g = self.verrouiller();

@@ -1358,15 +1358,19 @@ fn sauver_agent(a: &Value, ctx: &Contexte) -> Result<String, String> {
         saisie["dossier"] = e.dossier.clone().into();
         saisie["declencheurs"] = serde_json::to_value(&e.declencheurs).unwrap_or_default();
     }
-    let agent = ctx.agents.enregistrer(&saisie).map_err(|e| match e {
-        Erreur::Champs(c) if c.contains(&"nom") => {
-            "The name is empty or already used by another agent.".to_string()
-        }
-        Erreur::Champs(c) => format!("Invalid value for: {}.", c.join(", ")),
-        Erreur::Declencheurs(..) => "Invalid triggers.".into(),
-        Erreur::Inconnu => "Unknown agent folder.".into(),
-        Erreur::Systeme(m) => m,
-    })?;
+    let agent = ctx
+        .agents
+        .enregistrer(&saisie, false)
+        .map_err(|e| match e {
+            Erreur::Champs(c) if c.contains(&"nom") => {
+                "The name is empty or already used by another agent.".to_string()
+            }
+            Erreur::Champs(c) => format!("Invalid value for: {}.", c.join(", ")),
+            Erreur::Declencheurs(..) => "Invalid triggers.".into(),
+            Erreur::Inconnu => "Unknown agent folder.".into(),
+            Erreur::Systeme(m) => m,
+            Erreur::Droits => "Permission denied.".into(),
+        })?;
     for (md, texte) in [("PERSONA.md", persona), ("AGENTS.md", instructions)] {
         if let Some(t) = texte {
             let f = ctx.projet.join(chemin_md(&agent.dossier, md));
@@ -3385,7 +3389,10 @@ mod tests {
         let c = ctx(&d);
         let decl = json!([{"type": "fichier", "chemin": "docs/a.md"}, {"type": "commit"}]);
         c.agents
-            .enregistrer(&json!({"nom": "Relecteur", "couleur": "violet", "declencheurs": decl}))
+            .enregistrer(
+                &json!({"nom": "Relecteur", "couleur": "violet", "declencheurs": decl}),
+                true,
+            )
             .unwrap();
         let r = lancer_outil(
             &c,
@@ -3402,12 +3409,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn REQ288_AC7_save_agent_ne_donne_jamais_l_accord() {
+        let d = dossier("save-accord");
+        let c = ctx(&d);
+        let decl = json!([{"type": "commit"}]);
+        c.agents
+            .enregistrer(
+                &json!({"nom": "Relecteur", "couleur": "violet", "declencheurs": decl}),
+                false,
+            )
+            .unwrap();
+        assert!(c.agents.en_attente(&c.agents.lire("relecteur").unwrap()));
+        let r = lancer_outil(
+            &c,
+            "save_agent",
+            json!({"folder": "relecteur", "color": "vert"}),
+        )
+        .await;
+        assert!(!r.echec, "{r:?}");
+        let a = c.agents.lire("relecteur").unwrap();
+        assert_eq!(a.couleur, "vert");
+        assert!(c.agents.en_attente(&a));
+    }
+
+    #[tokio::test]
     async fn REQ174_AC5_save_agent_garde_le_declencheur_planification() {
         let d = dossier("save-planification");
         let c = ctx(&d);
         let decl = json!([{"type": "planification", "cron": "0 9 * * 1-5"}]);
         c.agents
-            .enregistrer(&json!({"nom": "Relecteur", "couleur": "violet", "declencheurs": decl}))
+            .enregistrer(
+                &json!({"nom": "Relecteur", "couleur": "violet", "declencheurs": decl}),
+                true,
+            )
             .unwrap();
         let r = lancer_outil(
             &c,

@@ -2431,6 +2431,7 @@ fn REQ288_AC10_accords_impossible_a_ecrire_publier_echoue_et_le_fichier_ne_chang
     let avant = lire_fichier(&s, &f);
     // Un dossier non vide à la place du fichier : l'écriture de l'accord échoue.
     let accords = racine.join("cfg/yaide/accords.json");
+    std::fs::remove_file(&accords).unwrap();
     std::fs::create_dir_all(accords.join("x")).unwrap();
     let r = s.appel("POST", &format!("/api/workflows/{f}/publier"), &Value::Null);
     assert_eq!(r.code, 500, "{}", r.corps);

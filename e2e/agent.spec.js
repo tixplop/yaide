@@ -1743,9 +1743,16 @@ test("REQ173_AC1_parcours_133_toasts_du_debut_et_de_la_fin_d_un_tour_declenche",
   fs.mkdirSync(dossierAgent, { recursive: true });
   fs.writeFileSync(path.join(dossierAgent, "agent.json"), JSON.stringify({ nom: "Relecteur", avatar: "", couleur: "vert", declencheurs: [{ type: "fichier", chemin: "docs/a.md" }] }));
   await page.clock.install();
-  yaide = await lancerYaide({ dossier });
+  yaide = await lancerYaide({ dossier, intervalle: 200, env: { YAIDE_TRACE_PASSES: "1" } });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await reglerAnthropic(page);
+  // L'agent vient du projet : la route de la fiche donne l'accord pour ses déclencheurs (REQ-288).
+  const passes = () => (yaide.sortie().match(/Passe de surveillance finie/g) || []).length;
+  const statutAccord = await page.evaluate(() => fetch("/api/agent/agents", { method: "PUT", body: JSON.stringify({ dossier: "relecteur", nom: "Relecteur", avatar: "", couleur: "vert", declencheurs: [{ type: "fichier", chemin: "docs/a.md" }] }) }).then((r) => r.status));
+  expect(statutAccord).toBe(200);
+  // Les déclencheurs repartent de l'état du moment : une passe entière du serveur doit suivre l'accord avant la modification.
+  const avant = passes();
+  await expect.poll(passes).toBeGreaterThanOrEqual(avant + 2);
   // Le focus est dans l'éditeur d'un fichier ouvert.
   await page.getByRole("treeitem", { name: nomLigne("README.md") }).dblclick();
   await page.locator(".cm-content:visible").click();

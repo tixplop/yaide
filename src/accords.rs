@@ -117,6 +117,41 @@ pub fn retirer(config: &Path, projet: &Path, sorte: &str, nom: &str) -> Result<(
     Ok(())
 }
 
+/// Reprise de l'existant (AC-288-8, DEC-177) : quand `accords.json` n'existe pas, accepte en un
+/// seul fichier, écrit même vide, les workflows publiés et les agents à déclencheurs, dans leur
+/// état du moment, des projets de `ports.json` présents sur le disque. Fichier présent, même
+/// illisible : rien.
+pub fn reprendre(config: &Path) -> Result<(), String> {
+    let _g = verrouiller();
+    if fichier(config).exists() {
+        return Ok(());
+    }
+    let mut accords = Map::new();
+    for projet in config::projets_ouverts(config)
+        .iter()
+        .filter(|p| p.is_dir())
+    {
+        let yaide = projet.join(".yaide");
+        let workflows = crate::workflows::Workflows::new(yaide.clone(), config.to_path_buf())
+            .publies_a_accepter();
+        let agents = crate::agent::agents::a_accepter(&yaide);
+        if workflows.is_empty() && agents.is_empty() {
+            continue;
+        }
+        let groupe = |l: Vec<(String, String)>| -> Value {
+            l.into_iter()
+                .map(|(n, e)| (n, json!(e)))
+                .collect::<Map<_, _>>()
+                .into()
+        };
+        accords.insert(
+            cle(projet)?.to_string(),
+            json!({ "workflows": groupe(workflows), "agents": groupe(agents) }),
+        );
+    }
+    ecrire(config, &accords)
+}
+
 #[cfg(test)]
 #[allow(non_snake_case)]
 mod tests {
@@ -166,5 +201,39 @@ mod tests {
         assert!(!valable(&c, p, "workflows", "revue", "e1"));
         retirer(&c, p, "workflows", "revue").unwrap();
         assert_eq!(std::fs::read(fichier(&c)).unwrap(), b"pas du json");
+    }
+
+    #[test]
+    fn REQ288_AC8_reprise_une_seule_fois_ecrite_meme_vide_sans_reprise_si_le_fichier_existe() {
+        let c = dossier("reprise");
+        std::fs::create_dir_all(&c).unwrap();
+        // Aucun projet connu : le fichier est écrit quand même, vide.
+        reprendre(&c).unwrap();
+        assert_eq!(std::fs::read_to_string(fichier(&c)).unwrap().trim(), "{}");
+        // Présent : rien n'est repris, même avec un projet publié.
+        let projet = c.join("projet");
+        let wf = projet.join(".yaide/workflows");
+        std::fs::create_dir_all(&wf).unwrap();
+        std::fs::write(
+            wf.join("revue.json"),
+            r#"{"nom":"Revue","publie":true,"noeuds":[],"liens":[]}"#,
+        )
+        .unwrap();
+        let canon = projet.canonicalize().unwrap();
+        std::fs::write(
+            c.join("ports.json"),
+            json!({ canon.to_str().unwrap(): 1234 }).to_string(),
+        )
+        .unwrap();
+        reprendre(&c).unwrap();
+        assert_eq!(std::fs::read_to_string(fichier(&c)).unwrap().trim(), "{}");
+        // Illisible : intact. Absent : le workflow publié du projet est accepté.
+        std::fs::write(fichier(&c), "pas du json").unwrap();
+        reprendre(&c).unwrap();
+        assert_eq!(std::fs::read(fichier(&c)).unwrap(), b"pas du json");
+        std::fs::remove_file(fichier(&c)).unwrap();
+        reprendre(&c).unwrap();
+        let repris = lire(&c);
+        assert!(repris[canon.to_str().unwrap()]["workflows"]["revue"].is_string());
     }
 }

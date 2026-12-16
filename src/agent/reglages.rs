@@ -60,6 +60,8 @@ pub enum Erreur {
     /// Provider ou profil inconnu.
     Inconnu,
     Systeme(String),
+    /// Écriture refusée faute de droits (l'accord de REQ-288 ne s'écrit pas).
+    Droits,
 }
 
 pub struct Reglages {

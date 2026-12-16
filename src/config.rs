@@ -98,6 +98,11 @@ fn lire_ports(dossier: &Path) -> serde_json::Map<String, serde_json::Value> {
         .unwrap_or_default()
 }
 
+/// Les projets (chemins canoniques) que `ports.json` a notés.
+pub fn projets_ouverts(config: &Path) -> Vec<PathBuf> {
+    lire_ports(config).keys().map(PathBuf::from).collect()
+}
+
 /// Port sur lequel Yaide a écouté au dernier lancement sur ce projet (chemin canonique).
 pub fn port_prefere(config: &Path, projet: &Path) -> Option<u16> {
     lire_ports(config)

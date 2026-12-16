@@ -93,6 +93,9 @@ pub fn main(version: &'static str) {
                 );
             }
             let projet = dossier.canonicalize().unwrap_or(dossier.clone());
+            // Avant que `garder_port` note ce projet : un projet jamais ouvert n'est pas repris, un projet
+            // déjà dans `ports.json` l'est, celui-ci compris.
+            let _ = accords::reprendre(&config);
             let (cert, cle) = tls::assurer_certificat(&config).unwrap_or_else(|e| echec(1, &e));
             let port = port
                 .or_else(|| config::port_prefere(&config, &projet))
