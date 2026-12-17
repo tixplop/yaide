@@ -23,6 +23,15 @@ pub fn est_temporaire(nom: &str) -> bool {
         })
 }
 
+/// Chemin d'un fichier temporaire d'écriture atomique de `nom`, dans `parent`.
+fn temporaire(parent: &Path, nom: &str) -> PathBuf {
+    parent.join(format!(
+        ".{nom}.yaide-{}-{}.tmp",
+        std::process::id(),
+        COMPTEUR.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
 /// 5 × 1024 × 1024 octets.
 pub const TAILLE_MAX: u64 = 5 * 1024 * 1024;
 
@@ -236,11 +245,7 @@ pub fn ecrire(
         .ok_or(Erreur::Invalide("Chemin invalide."))?;
     fs::create_dir_all(parent)?;
     let nom = chemin.file_name().unwrap().to_string_lossy();
-    let temp = parent.join(format!(
-        ".{nom}.yaide-{}-{}.tmp",
-        std::process::id(),
-        COMPTEUR.fetch_add(1, Ordering::Relaxed)
-    ));
+    let temp = temporaire(parent, &nom);
     let r = (|| -> Result<(), Erreur> {
         let mut f = fs::OpenOptions::new()
             .write(true)
@@ -415,8 +420,8 @@ pub fn copier(racine: &Path, de: &str, dans: &str) -> Result<String, Erreur> {
     })
 }
 
-/// Copie (`deplacer` faux) ou déplace `de` vers le chemin `vers`, qui est remplacé s'il existe ;
-/// les dossiers manquants sont créés (workflows, REQ-195).
+/// Copie (`deplacer` faux) ou déplace `de` vers le chemin `vers`, un fichier qui est remplacé s'il
+/// existe (un dossier est refusé) ; les dossiers manquants sont créés (workflows, REQ-195).
 pub fn remplacer(racine: &Path, de: &str, vers: &str, deplacer: bool) -> Result<(), Erreur> {
     let source = resoudre_lien(racine, de)?;
     resoudre(racine, de)?;
@@ -428,6 +433,11 @@ pub fn remplacer(racine: &Path, de: &str, vers: &str, deplacer: bool) -> Result<
     if !existe(&source) {
         return Err(Erreur::Introuvable);
     }
+    if existe(&cible) && fs::symlink_metadata(&cible)?.is_dir() {
+        return Err(Erreur::Invalide(
+            "la destination est un dossier ; donnez le chemin complet, nom compris.",
+        ));
+    }
     if source == cible {
         return Ok(());
     }
@@ -436,20 +446,42 @@ pub fn remplacer(racine: &Path, de: &str, vers: &str, deplacer: bool) -> Result<
             "Un dossier ne peut pas être copié ou déplacé dans lui-même.",
         ));
     }
-    if existe(&cible) {
-        if fs::symlink_metadata(&cible)?.is_dir() {
-            fs::remove_dir_all(&cible)?;
+    let parent = cible.parent().ok_or(Erreur::Invalide("Chemin invalide."))?;
+    fs::create_dir_all(parent)?;
+    if !existe(&cible) {
+        if deplacer {
+            fs::rename(&source, &cible)?;
         } else {
+            copier_recursif(&source, &cible, true)?;
+        }
+        return Ok(());
+    }
+    // La cible est un fichier : copie vers un temporaire du même dossier, puis renommage dessus.
+    // Un échec supprime le temporaire et laisse la source et la cible intactes.
+    let nom = cible.file_name().unwrap().to_string_lossy();
+    let temp = temporaire(parent, &nom);
+    let r = (|| -> Result<(), Erreur> {
+        copier_recursif(&source, &temp, true)?;
+        if fs::symlink_metadata(&temp)?.is_dir() {
             fs::remove_file(&cible)?;
         }
-    }
-    if let Some(parent) = cible.parent() {
-        fs::create_dir_all(parent)?;
+        fs::rename(&temp, &cible)?;
+        Ok(())
+    })();
+    if r.is_err() {
+        match fs::symlink_metadata(&temp) {
+            Ok(m) if m.is_dir() => drop(fs::remove_dir_all(&temp)),
+            Ok(_) => drop(fs::remove_file(&temp)),
+            Err(_) => {}
+        }
+        return r;
     }
     if deplacer {
-        fs::rename(&source, &cible)?;
-    } else {
-        copier_recursif(&source, &cible, true)?;
+        if fs::symlink_metadata(&source)?.is_dir() {
+            fs::remove_dir_all(&source)?;
+        } else {
+            fs::remove_file(&source)?;
+        }
     }
     Ok(())
 }
@@ -478,11 +510,7 @@ pub fn importer(
     if dossier {
         fs::create_dir(&chemin)?;
     } else {
-        let temp = cible.join(format!(
-            ".{libre}.yaide-{}-{}.tmp",
-            std::process::id(),
-            COMPTEUR.fetch_add(1, Ordering::Relaxed)
-        ));
+        let temp = temporaire(&cible, &libre);
         let r = (|| -> Result<(), Erreur> {
             let mut f = fs::OpenOptions::new()
                 .write(true)

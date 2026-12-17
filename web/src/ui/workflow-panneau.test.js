@@ -221,7 +221,7 @@ test("REQ195_AC7_AC8_fichier_montre_contenu_ou_destination_selon_loperation", ()
   op("copier");
   expect(m.libelles()).toEqual(["Titre", "Opération", "Chemin", "Destination", "Après"]);
   expect(m.docs.at(-1).noeuds[0].reglages).toEqual({ operation: "copier", chemin: "out/a.txt" }); // contenu masqué : non enregistré
-  expect(m.p.querySelectorAll(".champ-aide")[1].textContent).toBe("Depuis la racine du projet. Remplacée si elle existe. {{entree}} y est remplacé par l'entrée.");
+  expect(m.p.querySelectorAll(".champ-aide")[1].textContent).toBe("Depuis la racine du projet, nom compris. Un fichier qui existe déjà est remplacé. {{entree}} y est remplacé par l'entrée.");
   m.saisir("destination", "b.txt");
   op("deplacer");
   expect(m.champ("destination").value).toBe("b.txt");

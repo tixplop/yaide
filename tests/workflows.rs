@@ -1467,6 +1467,146 @@ fn REQ195_AC5_operations_sur_les_fichiers_et_chemins_refuses() {
     assert!(!racine.join("x").exists());
 }
 
+/// Un workflow « Fichier » (opération, chemin, destination) déclenché par `notes/`.
+fn workflow_copie(
+    nom: &str,
+    operation: &str,
+    chemin: &str,
+    destination: &str,
+) -> (String, Vec<Value>) {
+    (
+        nom.to_string(),
+        vec![fichier_op(
+            "a",
+            "Fichier 1",
+            1.0,
+            json!({ "operation": operation, "chemin": chemin, "destination": destination }),
+        )],
+    )
+}
+
+fn publier_copies(s: &Serveur, workflows: Vec<(String, Vec<Value>)>) {
+    for (nom, noeuds) in workflows {
+        let mut tous = vec![dossier("notes", json!(["cree"]))];
+        tous.extend(noeuds);
+        let f = creer(s, &nom, json!(tous), json!([{ "de": "t", "vers": "a" }]));
+        publier(s, &f);
+    }
+    attendre_passes(s, 2);
+    ecrire_projet(s, "notes/a.md", "1");
+}
+
+fn attendre_echec(s: &Serveur, nom: &str, cause: &str) {
+    let m = format!("Workflow « {nom} » : échec de « Fichier 1 » : {cause}.");
+    assert!(
+        attendre(|| lignes_du_journal(s, &m) == 1),
+        "{m} ; journal : {:?}",
+        journal(s)
+    );
+}
+
+#[test]
+fn REQ195_AC12_copier_ou_deplacer_vers_un_dossier_est_refuse_sans_rien_changer() {
+    let racine = preparer("dest1");
+    let s = demarrer(&racine, "p");
+    ecrire_projet(&s, "archives/x.md", "X");
+    ecrire_projet(&s, "archives/y.md", "Y");
+    ecrire_projet(&s, "a.md", "A");
+    ecrire_projet(&s, "docs/d.md", "D");
+    let cas = [
+        ("Copie fichier", "copier", "a.md"),
+        ("Déplacement fichier", "deplacer", "a.md"),
+        ("Copie dossier", "copier", "docs"),
+        ("Déplacement dossier", "deplacer", "docs"),
+        ("Copie interne", "copier", "archives/x.md"),
+        ("Déplacement interne", "deplacer", "archives/x.md"),
+    ];
+    publier_copies(
+        &s,
+        cas.iter()
+            .map(|(n, op, c)| workflow_copie(n, op, c, "archives"))
+            .collect(),
+    );
+    let cause = "la destination est un dossier ; donnez le chemin complet, nom compris";
+    for (nom, _, _) in cas {
+        attendre_echec(&s, nom, cause);
+    }
+    assert_eq!(lire_projet(&s, "archives/x.md"), "X");
+    assert_eq!(lire_projet(&s, "archives/y.md"), "Y");
+    assert_eq!(
+        std::fs::read_dir(s.projet.join("archives"))
+            .unwrap()
+            .count(),
+        2
+    );
+    assert_eq!(lire_projet(&s, "a.md"), "A");
+    assert_eq!(lire_projet(&s, "docs/d.md"), "D");
+}
+
+#[test]
+fn REQ195_AC13_cible_fichier_remplacee_sans_perte_ni_temporaire_en_cas_d_echec() {
+    use std::os::unix::fs::PermissionsExt;
+    let racine = preparer("dest2");
+    let s = demarrer(&racine, "p");
+    for f in ["b1", "b2", "b3", "b4", "b5"] {
+        ecrire_projet(&s, &format!("{f}.txt"), "ANCIEN");
+    }
+    ecrire_projet(&s, "s1.txt", "S1");
+    ecrire_projet(&s, "s2.txt", "S2");
+    ecrire_projet(&s, "dos/d.txt", "D");
+    ecrire_projet(&s, "secret.txt", "SECRET");
+    ecrire_projet(&s, "dossier-secret/z.txt", "Z");
+    let verrou = |c: &str, mode| {
+        std::fs::set_permissions(s.projet.join(c), std::fs::Permissions::from_mode(mode)).unwrap()
+    };
+    verrou("secret.txt", 0o000);
+    verrou("dossier-secret/z.txt", 0o000);
+    publier_copies(
+        &s,
+        vec![
+            workflow_copie("Copie ok", "copier", "s1.txt", "b1.txt"),
+            workflow_copie("Déplacement ok", "deplacer", "s2.txt", "b2.txt"),
+            workflow_copie("Dossier ok", "copier", "dos", "b3.txt"),
+            workflow_copie("Copie illisible", "copier", "secret.txt", "b4.txt"),
+            workflow_copie("Déplacement illisible", "deplacer", "secret.txt", "b5.txt"),
+            workflow_copie("Dossier illisible", "copier", "dossier-secret", "b5.txt"),
+        ],
+    );
+    for nom in ["Copie ok", "Déplacement ok", "Dossier ok"] {
+        attendre_termine(&s, nom, 1);
+    }
+    let echec = |nom: &str| {
+        let debut = format!("Workflow « {nom} » : échec de « Fichier 1 » : ");
+        assert!(
+            attendre(|| journal(&s)
+                .iter()
+                .any(|l| l["message"].as_str().is_some_and(|m| m.starts_with(&debut)))),
+            "{nom} ; journal : {:?}",
+            journal(&s)
+        );
+    };
+    echec("Copie illisible");
+    echec("Déplacement illisible");
+    echec("Dossier illisible");
+    verrou("secret.txt", 0o644);
+    verrou("dossier-secret/z.txt", 0o644);
+    assert_eq!(lire_projet(&s, "b1.txt"), "S1");
+    assert_eq!(lire_projet(&s, "s1.txt"), "S1");
+    assert_eq!(lire_projet(&s, "b2.txt"), "S2");
+    assert!(!s.projet.join("s2.txt").exists());
+    assert_eq!(lire_projet(&s, "b3.txt/d.txt"), "D");
+    assert_eq!(lire_projet(&s, "b4.txt"), "ANCIEN");
+    assert_eq!(lire_projet(&s, "b5.txt"), "ANCIEN");
+    assert_eq!(lire_projet(&s, "secret.txt"), "SECRET");
+    assert_eq!(lire_projet(&s, "dossier-secret/z.txt"), "Z");
+    let restes: Vec<_> = std::fs::read_dir(&s.projet)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+        .filter(|n| n.ends_with(".tmp"))
+        .collect();
+    assert!(restes.is_empty(), "{restes:?}");
+}
+
 /// Dossier de `PATH` avec un faux `claude` qui écrit ses arguments et son dossier de travail.
 fn faux_claude(racine: &Path) -> (String, PathBuf) {
     use std::os::unix::fs::PermissionsExt;

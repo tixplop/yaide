@@ -46,7 +46,7 @@ function champsDe(n) {
       const op = n.reglages.operation;
       const champs = [["chemin", "Chemin", `${CHEMIN} ${ENTREE}`]];
       if (op === "ecrire") champs.push(["contenu", "Contenu", `${ENTREE} Le fichier est créé ou remplacé.`, true]);
-      if (op === "copier" || op === "deplacer") champs.push(["destination", "Destination", `${CHEMIN} Remplacée si elle existe. ${ENTREE}`]);
+      if (op === "copier" || op === "deplacer") champs.push(["destination", "Destination", "Depuis la racine du projet, nom compris. Un fichier qui existe déjà est remplacé. {{entree}} y est remplacé par l'entrée."]);
       return champs;
     }
     default:
