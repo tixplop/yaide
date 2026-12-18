@@ -1012,6 +1012,125 @@ fn REQ224_AC15_jdtls_installe_java_21_du_path_installe_java_seul_puis_lance_avec
     }
 }
 
+const ANCIENNE_SOURCE: &str = "https://exemple.invalid/node-ancien.tar.gz";
+
+/// Départ commun de la mise à jour de Node.js : Node.js et typescript-language-server installés par
+/// une première ouverture de `a.ts`, puis `.source` de Node.js d'une ancienne version et un fichier
+/// témoin dans `lsp/Node.js/`. Yaide n'est pas relancé.
+fn depart_node_ancien(nom: &str, archive: &Archive) -> (Serveur, Telechargement) {
+    let port = port_libre();
+    let faux = servir(port, &[archive], Duration::ZERO);
+    let s = lancer_avec(nom, port, &[archive], &serveurs_construits(), false);
+    let mut ws = s.ouvrir("a.ts");
+    assert_eq!(dernier(&jusqu_au_bout(&mut ws))["yaide"], "pret");
+    assert_eq!(faux.requetes(), 1);
+    assert_eq!(lire(&s, "npm").len(), 1);
+    assert!(attendre(|| s.lancements().len() == 1, 10));
+    std::fs::write(s.lsp().join("Node.js/.source"), ANCIENNE_SOURCE).unwrap();
+    std::fs::write(s.lsp().join("Node.js/temoin-ancien"), "x").unwrap();
+    (s, faux)
+}
+
+/// `PATH` du processus de pid `pid`, lu dans `/proc`.
+fn path_du_processus(pid: &Value) -> String {
+    let env = std::fs::read(format!("/proc/{pid}/environ")).unwrap();
+    env.split(|&o| o == 0)
+        .filter_map(|v| {
+            std::str::from_utf8(v)
+                .ok()?
+                .strip_prefix("PATH=")
+                .map(String::from)
+        })
+        .next()
+        .unwrap()
+}
+
+#[test]
+fn REQ224_AC17_node_perime_remplace_seul_apres_redemarrage_puis_serveur_lance_par_le_nouveau() {
+    let nj = archive_node();
+    let (mut s, faux) = depart_node_ancien("ac17", &nj);
+    s.relancer();
+    let avant = s.lancements().len();
+    let mut ws = s.ouvrir("a.ts");
+    let recus = jusqu_au_bout(&mut ws);
+    assert_eq!(dernier(&recus)["yaide"], "pret", "{recus:?}");
+    assert_eq!(
+        etapes(&recus),
+        ["installation Node.js", "installe Node.js"],
+        "{recus:?}"
+    );
+    assert_eq!(faux.requetes(), 2, "Node.js seul, une fois de plus");
+    assert_eq!(
+        lire(&s, "npm").len(),
+        1,
+        "typescript-language-server pas réinstallé"
+    );
+    assert!(!s.lsp().join("Node.js/temoin-ancien").exists());
+    assert_eq!(
+        std::fs::read_to_string(s.lsp().join("Node.js/.source")).unwrap(),
+        "https://exemple.invalid/node-v22-linux-x64.tar.gz"
+    );
+    assert!(attendre(|| s.lancements().len() > avant, 10));
+    let pid = s.lancements().pop().unwrap()["pid"].clone();
+    let bin_node = s.lsp().join("Node.js/node-v22/bin");
+    assert!(
+        path_du_processus(&pid).starts_with(&format!("{}:", bin_node.display())),
+        "{}",
+        path_du_processus(&pid)
+    );
+}
+
+#[test]
+fn REQ224_AC18_node_perime_telechargement_ferme_echec_nomme_node_et_serveur_non_lance() {
+    let nj = archive_node();
+    let (mut s, _faux) = depart_node_ancien("ac18", &nj);
+    let lancements = s.lancements().len();
+    std::fs::write(
+        s.dir.join("base"),
+        format!("http://127.0.0.1:{}", port_libre()),
+    )
+    .unwrap();
+    s.relancer();
+    let mut ws = s.ouvrir("a.ts");
+    let recus = jusqu_au_bout(&mut ws);
+    assert_eq!(
+        dernier(&recus),
+        &json!({"yaide": "echec", "programme": "Node.js", "raison": "serveur de téléchargement injoignable"}),
+        "{recus:?}"
+    );
+    assert_eq!(
+        s.lignes(
+            "Erreur",
+            "Installation de Node.js impossible : serveur de téléchargement injoignable."
+        ),
+        1
+    );
+    assert_eq!(s.lancements().len(), lancements, "aucun nouveau lancement");
+}
+
+#[test]
+fn REQ224_AC19_node_et_npm_du_path_aucun_telechargement_et_ancien_bin_hors_du_path() {
+    let nj = archive_node();
+    let (mut s, faux) = depart_node_ancien("ac19", &nj);
+    ecrire_exe(&s.dir.join("bin/node"), b"#!/bin/sh\n");
+    ecrire_exe(&s.dir.join("bin/npm"), &faux_npm());
+    s.relancer();
+    let avant = s.lancements().len();
+    let mut ws = s.ouvrir("a.ts");
+    let recus = jusqu_au_bout(&mut ws);
+    assert_eq!(dernier(&recus)["yaide"], "pret", "{recus:?}");
+    assert!(etapes(&recus).is_empty(), "{recus:?}");
+    assert_eq!(faux.requetes(), 1, "aucune nouvelle requête");
+    assert!(attendre(|| s.lancements().len() > avant, 10));
+    let pid = s.lancements().pop().unwrap()["pid"].clone();
+    let bin_node = s.lsp().join("Node.js/node-v22/bin");
+    assert!(
+        !path_du_processus(&pid).contains(&bin_node.display().to_string()),
+        "{}",
+        path_du_processus(&pid)
+    );
+}
+
 /// Un faux `rust-analyzer` en script shell dans le `PATH` de Yaide : chaque appel avec `--version`
 /// est noté dans `appels` ; `corps` suit (réponse à `--version`, ou lancement comme serveur).
 fn faux_du_path(s: &Serveur, corps: &str) -> PathBuf {

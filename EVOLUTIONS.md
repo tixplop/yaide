@@ -170,3 +170,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-725 : Un classeur OpenOffice (.ods) garde ses heures, ses durées et ses textes sur plusieurs lignes à l'enregistrement.
 - T-730 : Un workflow ou un déclencheur d'agent venu du projet ou changé hors de Yaide ne se lance qu'après votre accord.
 - T-732 : Dans un shell, glisser à la souris sélectionne le texte même dans vi ou htop, et Ctrl+C le copie.
+- T-733 : Le Node.js que Yaide installe pour l'intelligence de code passe en 26.15.1, qui corrige une faille critique ; l'ancien est remplacé tout seul.

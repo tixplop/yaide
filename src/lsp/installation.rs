@@ -112,9 +112,9 @@ fn table_fixee() -> Vec<Entree> {
         },
         archive(
             "Node.js",
-            "https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz",
-            "a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c",
-            "node-v26.14.0-linux-x64/bin/node",
+            "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.gz",
+            "1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd",
+            "node-v26.15.1-linux-x64/bin/node",
         ),
         archive(
             "Java",
@@ -644,6 +644,21 @@ mod tests {
             "2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf"
         );
         assert_eq!(java.executable, "jdk-25.0.5.1+2-jre/bin/java");
+    }
+
+    #[test]
+    fn REQ224_AC16_entree_node_fixee_26_15_1() {
+        let t = table_depuis(None);
+        let node = t.iter().find(|e| e.nom == "Node.js").unwrap();
+        assert_eq!(
+            node.url,
+            "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.gz"
+        );
+        assert_eq!(
+            node.somme,
+            "1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd"
+        );
+        assert_eq!(node.executable, "node-v26.15.1-linux-x64/bin/node");
     }
 
     #[test]

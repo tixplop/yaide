@@ -386,12 +386,12 @@ impl Gestionnaire {
             None => (None, Vec::new()),
         };
         let path = chemin_de_recherche(&variables);
-        // jdtls déjà installé par Yaide : `installer` n'installe alors que Java, s'il manque.
+        // Serveur déjà installé par Yaide : `installer` n'installe alors que le programme requis
+        // qui manque ou est périmé.
         let trouve = self.trouver(serveur, path.clone()).await;
-        let jdtls_installe = serveur.nom == "jdtls"
-            && trouve.is_some()
-            && self.installateur.installe("jdtls") == trouve;
-        if trouve.is_none() || jdtls_installe {
+        let installe_par_yaide =
+            trouve.is_some() && self.installateur.installe(serveur.nom) == trouve;
+        if trouve.is_none() || installe_par_yaide {
             if let Some(Err(e)) = self.installateur.installer(serveur.nom, suivi, path).await {
                 return Err(Echec {
                     raison: e.raison,
