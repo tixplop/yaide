@@ -169,3 +169,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-722 : On peut coller des fichiers à la racine du projet : un clic dans la partie vide de l'arborescence, puis Ctrl+V.
 - T-725 : Un classeur OpenOffice (.ods) garde ses heures, ses durées et ses textes sur plusieurs lignes à l'enregistrement.
 - T-730 : Un workflow ou un déclencheur d'agent venu du projet ou changé hors de Yaide ne se lance qu'après votre accord.
+- T-732 : Dans un shell, glisser à la souris sélectionne le texte même dans vi ou htop, et Ctrl+C le copie.

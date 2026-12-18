@@ -271,7 +271,7 @@ Deux boutons de la barre de titre, à gauche de « Thème clair », replient le 
 
 Quand le focus est dans un shell, toutes les touches que le navigateur laisse passer vont au shell, dont Ctrl+S et Ctrl+P. Seul Ctrl+Maj+F reste à Yaide.
 
-Copier-coller : dans un shell, Ctrl+C copie la sélection (sans sélection, il interrompt le programme) et Ctrl+V colle ; sur macOS, Cmd+C et Cmd+V. Partout dans Yaide, la copie donne du texte simple, sans mise en forme ni marques markdown ; l'éditeur copie le texte du fichier tel qu'il est écrit.
+Copier-coller : dans un shell, Ctrl+C copie la sélection (sans sélection, il interrompt le programme) et Ctrl+V colle ; sur macOS, Cmd+C et Cmd+V. Glisser à la souris sélectionne aussi dans `vi` ou `htop`, et un clic simple va au programme. Partout dans Yaide, la copie donne du texte simple, sans mise en forme ni marques markdown ; l'éditeur copie le texte du fichier tel qu'il est écrit.
 
 ## Aperçu markdown
 

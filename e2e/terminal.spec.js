@@ -3,6 +3,8 @@ import { build } from "esbuild";
 import { mkdirSync, mkdtempSync, writeFileSync, copyFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
+import { depotExemple, lancerYaide, ouvrirYaide, tailleStable } from "./aides.js";
 
 let dossier;
 
@@ -32,14 +34,14 @@ document.addEventListener("keydown", (e) => window.toucheDocument.push([e.key, e
   );
 });
 
-async function ouvrir(page) {
+async function ouvrir(page, options = {}) {
   await page.goto(pathToFileURL(resolve(dossier, "index.html")).href);
-  await page.evaluate(() => {
+  await page.evaluate((options) => {
     window.envoyes = [];
     const flux = Object.assign(new EventTarget(), { send: (d) => window.envoyes.push(d) });
     window.flux = flux;
-    document.getElementById("h").append(window.terminal({ flux, nom: "Shell 1" }));
-  });
+    document.getElementById("h").append(window.terminal({ flux, nom: "Shell 1", ...options }));
+  }, options);
 }
 
 test("REQ019_AC7_ctrl_maj_f_n_envoie_rien_au_shell_mais_ctrl_s_et_ctrl_p_oui", async ({ page }) => {
@@ -144,4 +146,174 @@ test("REQ102_AC1_AC3_AC4_ctrl_c_copie_la_selection_en_texte_simple_et_ctrl_v_col
   const recu = await page.evaluate(() => window.envoyes.join(""));
   expect(recu.replace(/\r\n?|\n/g, "\n")).toBe("echo collé\nls");
   expect(recu).not.toContain("\x16");
+});
+
+// REQ-289 : la souris d'un terminal où un programme la capture.
+const recevoir = (page, texte) => page.evaluate((d) => window.flux.dispatchEvent(new MessageEvent("message", { data: d })), texte);
+const mode = (page) => page.evaluate(() => document.querySelector(".terminal").term.modes.mouseTrackingMode);
+const selection = (page) => page.evaluate(() => document.querySelector(".terminal").term.getSelection());
+async function grille(page) {
+  const z = await page.locator(".terminal-zone .xterm-screen").boundingBox();
+  const { cols, rows } = await page.evaluate(() => ({ cols: document.querySelector(".terminal").term.cols, rows: document.querySelector(".terminal").term.rows }));
+  const l = z.width / cols;
+  const h = z.height / rows;
+  // Centre de la cellule (colonne, ligne) de rang 0 ; `code` : sa position 1 pour 1 dans les codes envoyés.
+  return { x: (c) => z.x + (c + 0.5) * l, y: (r) => z.y + (r + 0.5) * h, bord: (c) => z.x + c * l + 1, code: (c, r) => `${c + 1};${r + 1}` };
+}
+async function preparer(page, sequences, options) {
+  await ouvrir(page, options);
+  await page.locator(".xterm-helper-textarea").focus();
+  await recevoir(page, `${sequences}bonjour monde`);
+  await expect(page.locator(".terminal-zone .xterm-rows > div").nth(0)).toContainText("bonjour monde");
+  await expect.poll(() => mode(page)).not.toBe("none");
+  await page.evaluate(() => (window.envoyes.length = 0));
+}
+const vider = (page) => page.evaluate(() => (window.envoyes.length = 0));
+const envoyes = (page) => page.evaluate(() => window.envoyes);
+
+test("REQ289_AC1_AC2_AC3_AC5_glisser_selectionne_le_clic_part_au_relachement_les_autres_gestes_inchanges", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "presse-papiers réel : Chromium seul");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await preparer(page, "\x1b[?1002h\x1b[?1006h");
+  const g = await grille(page);
+  // AC-289-1 : glisser sur « bonjour », Ctrl+C.
+  await page.mouse.move(g.bord(0), g.y(0));
+  await page.mouse.down();
+  await page.mouse.move(g.bord(7), g.y(0), { steps: 5 });
+  await page.mouse.up();
+  expect(await selection(page)).toBe("bonjour");
+  expect(await envoyes(page)).toEqual([]);
+  await page.keyboard.press("Control+c");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("bonjour");
+  expect(await envoyes(page)).toEqual([]);
+  // AC-289-2 : clic simple loin de là, rien à l'appui, appui puis relâchement au relâchement.
+  await page.mouse.move(g.x(20), g.y(5));
+  await page.mouse.down();
+  expect(await envoyes(page)).toEqual([]);
+  await page.mouse.up();
+  const p = g.code(20, 5);
+  expect(await envoyes(page)).toEqual([`\x1b[<0;${p}M`, `\x1b[<0;${p}m`]);
+  // AC-289-3 : double clic sur « bonjour », triple clic sur « monde » ; seul le premier clic part.
+  await vider(page);
+  await page.mouse.click(g.x(2), g.y(0), { clickCount: 2 });
+  expect(await selection(page)).toBe("bonjour");
+  expect(await envoyes(page)).toEqual([`\x1b[<0;${g.code(2, 0)}M`, `\x1b[<0;${g.code(2, 0)}m`]);
+  await vider(page);
+  await page.mouse.click(g.x(10), g.y(0), { clickCount: 3 });
+  expect(await selection(page)).toBe("bonjour monde");
+  expect(await envoyes(page)).toEqual([`\x1b[<0;${g.code(10, 0)}M`, `\x1b[<0;${g.code(10, 0)}m`]);
+  // Double clic dans une zone vide : le programme ne reçoit que le premier clic.
+  await vider(page);
+  await page.mouse.click(g.x(30), g.y(8), { clickCount: 2 });
+  expect(await envoyes(page)).toEqual([`\x1b[<0;${g.code(30, 8)}M`, `\x1b[<0;${g.code(30, 8)}m`]);
+  // AC-289-5 : Maj+glisser sélectionne sans rien envoyer ; molette, clics droit, du milieu et Ctrl+clic comme avant.
+  await vider(page);
+  await page.keyboard.down("Shift");
+  await page.mouse.move(g.bord(8), g.y(0));
+  await page.mouse.down();
+  await page.mouse.move(g.bord(13), g.y(0), { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  expect(await selection(page)).toBe("monde");
+  expect(await envoyes(page)).toEqual([]);
+  await page.mouse.move(g.x(20), g.y(3));
+  await page.mouse.wheel(0, 100);
+  await expect.poll(async () => (await envoyes(page)).length).toBeGreaterThan(0);
+  expect((await envoyes(page)).every((c) => c.startsWith(`\x1b[<65;`) && c.endsWith("M"))).toBe(true);
+  for (const [bouton, code] of [["right", 2], ["middle", 1]]) {
+    await vider(page);
+    await page.mouse.move(g.x(22), g.y(6));
+    await page.mouse.down({ button: bouton });
+    expect(await envoyes(page)).toEqual([`\x1b[<${code};${g.code(22, 6)}M`]);
+    await page.mouse.up({ button: bouton });
+    // Le clic du milieu colle aussi la sélection primaire de Linux, comme avant : on ne regarde que les codes de la souris.
+    expect((await envoyes(page)).slice(0, 2)).toEqual([`\x1b[<${code};${g.code(22, 6)}M`, `\x1b[<${code};${g.code(22, 6)}m`]);
+  }
+  await vider(page);
+  await page.keyboard.down("Control");
+  await page.mouse.move(g.x(24), g.y(7));
+  await page.mouse.down();
+  expect(await envoyes(page)).toEqual([`\x1b[<16;${g.code(24, 7)}M`]);
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+});
+
+test("REQ289_AC4_la_selection_reste_quand_la_souris_bouge_sans_bouton_jusqu_au_clic", async ({ page }) => {
+  await preparer(page, "\x1b[?1003h\x1b[?1006h");
+  const g = await grille(page);
+  await page.mouse.move(g.bord(0), g.y(0));
+  await page.mouse.down();
+  await page.mouse.move(g.bord(7), g.y(0), { steps: 5 });
+  await page.mouse.up();
+  expect(await selection(page)).toBe("bonjour");
+  await vider(page);
+  await page.mouse.move(g.x(30), g.y(6), { steps: 5 });
+  await page.mouse.move(g.x(5), g.y(2), { steps: 5 });
+  expect(await selection(page)).toBe("bonjour");
+  expect(await envoyes(page)).toEqual([]);
+  // Un clic simple retire la sélection : les mouvements repartent.
+  await page.mouse.click(g.x(40), g.y(9));
+  expect(await selection(page)).toBe("");
+  await vider(page);
+  await page.mouse.move(g.x(10), g.y(4), { steps: 3 });
+  await expect.poll(async () => (await envoyes(page)).some((c) => c.startsWith("\x1b[<35;"))).toBe(true);
+});
+
+test("REQ289_AC6_session_claude_glisser_va_au_programme_et_ne_selectionne_rien", async ({ page }) => {
+  await preparer(page, "\x1b[?1002h\x1b[?1006h", { codesClaude: true });
+  const g = await grille(page);
+  await page.mouse.move(g.bord(0), g.y(0));
+  await page.mouse.down();
+  await page.mouse.move(g.bord(7), g.y(0), { steps: 5 });
+  await page.mouse.up();
+  const recus = await envoyes(page);
+  expect(recus[0]).toBe(`\x1b[<0;${g.code(0, 0)}M`);
+  expect(recus.some((c) => c.startsWith("\x1b[<32;"))).toBe(true);
+  expect(recus.at(-1)).toMatch(new RegExp(`^\\x1b\\[<0;\\d+;1m$`));
+  expect(await selection(page)).toBe("");
+});
+
+test("REQ289_AC7_vrai_vi_glisser_puis_ctrl_c_copie_un_clic_deplace_le_curseur", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "presse-papiers réel : Chromium seul");
+  const version = spawnSync("vi", ["--version"], { encoding: "utf8" });
+  test.skip(version.error || !/VIM - Vi IMproved/.test(version.stdout), "vi absent ou différent de vim");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const dossier = depotExemple();
+  const yaide = await lancerYaide({ dossier, shell: "/bin/sh" });
+  try {
+    writeFileSync(`${dossier}/vi.txt`, "premiere ligne\ndeuxieme ligne\ntroisieme ligne\n");
+    await ouvrirYaide(page, yaide.origine);
+    await tailleStable(page);
+    const t = page.locator(".terminal:not(.xterm):visible");
+    await t.locator(".xterm-helper-textarea").focus();
+    await page.keyboard.type("vi vi.txt");
+    await page.keyboard.press("Enter");
+    const mode = () => t.evaluate((e) => e.term.modes.mouseTrackingMode);
+    await expect.poll(mode).not.toBe("none");
+    await expect(t.locator(".xterm-rows")).toContainText("troisieme ligne");
+    const ecran = await t.locator(".xterm-screen").boundingBox();
+    const dim = await t.evaluate((e) => ({ cols: e.term.cols, rows: e.term.rows }));
+    const l = ecran.width / dim.cols;
+    const h = ecran.height / dim.rows;
+    const ligne = (texte) => t.evaluate((e, tx) => {
+      const b = e.term.buffer.active;
+      for (let i = 0; i < e.term.rows; i++) if (b.getLine(i).translateToString(true).startsWith(tx)) return i;
+      return -1;
+    }, texte);
+    const r2 = await ligne("deuxieme");
+    const r3 = await ligne("troisieme");
+    expect(r2).toBeGreaterThanOrEqual(0);
+    // Glisser sur « deuxieme » (colonnes 0 à 8), puis Ctrl+C.
+    await page.mouse.move(ecran.x + 1, ecran.y + (r2 + 0.5) * h);
+    await page.mouse.down();
+    await page.mouse.move(ecran.x + 8 * l + l / 2, ecran.y + (r2 + 0.5) * h, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.press("Control+c");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("deuxieme");
+    // Clic simple sur la troisième ligne, colonne 4 : le curseur de vi y va.
+    await page.mouse.click(ecran.x + 4.5 * l, ecran.y + (r3 + 0.5) * h);
+    await expect.poll(() => t.evaluate((e) => [e.term.buffer.active.cursorY, e.term.buffer.active.cursorX])).toEqual([r3, 4]);
+  } finally {
+    await yaide.arreter();
+  }
 });

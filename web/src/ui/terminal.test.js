@@ -471,3 +471,19 @@ test("REQ285_AC5_macos_image_seule_n_envoie_pas_ctrl_v", () => {
     vi.unstubAllGlobals();
   }
 });
+
+test("REQ289_detruire_retire_l_ecoute_du_relachement_sur_window", () => {
+  const ajoutes = [];
+  const ajout = vi.spyOn(window, "addEventListener").mockImplementation((type, f) => ajoutes.push([type, f]));
+  const retrait = vi.spyOn(window, "removeEventListener");
+  try {
+    const { t } = monter();
+    const haut = ajoutes.find(([type]) => type === "mouseup");
+    expect(haut).toBeDefined();
+    t.detruire();
+    expect(retrait).toHaveBeenCalledWith("mouseup", haut[1]);
+  } finally {
+    ajout.mockRestore();
+    retrait.mockRestore();
+  }
+});

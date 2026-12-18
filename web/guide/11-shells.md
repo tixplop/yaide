@@ -24,6 +24,8 @@ Le bouton « Thème clair des shells » passe tous les shells en clair ou en som
 
 Un programme du terminal peut copier dans le presse-papiers, sans pouvoir le lire : votre presse-papiers reste privé.
 
+Glisser à la souris sélectionne le texte, même dans `vi` ou `htop` ; Ctrl+C le copie, et un clic simple va au programme.
+
 Glissez un onglet dans la barre pour changer l'ordre des shells.
 
 ## Réduire un shell

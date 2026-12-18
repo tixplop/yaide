@@ -132,6 +132,44 @@ export function terminal({ flux, connecte = true, nom, arrete, surTaille, theme,
       true,
     );
   }
+  // Shells (REQ-289, DEC-178) : glisser sélectionne même quand un programme capture la souris ; un clic simple sans sélection lui est renvoyé au relâchement.
+  let ecouteHaut = null;
+  if (!codesClaude) {
+    const service = term._core._selectionService;
+    const original = service.shouldForceSelection.bind(service);
+    const capturee = () => term.modes.mouseTrackingMode !== "none";
+    const sansTouche = (e) => !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
+    let renvoi = false;
+    let appui = null;
+    service.shouldForceSelection = (e) => (e.button === 0 && sansTouche(e) && !renvoi) || original(e);
+    zone.addEventListener(
+      "mousedown",
+      (e) => {
+        if (renvoi) return;
+        appui = e.button === 0 && sansTouche(e) && e.detail === 1 && capturee() ? e : null;
+      },
+      true,
+    );
+    ecouteHaut = (e) => {
+      if (e.button !== 0 || !appui) return;
+      const { target, clientX, clientY } = appui;
+      appui = null;
+      if (term.hasSelection() || !capturee()) return;
+      renvoi = true;
+      try {
+        const init = { bubbles: true, cancelable: true, view: window, button: 0, detail: 1, clientX, clientY };
+        target.dispatchEvent(new MouseEvent("mousedown", { ...init, buttons: 1 }));
+        target.dispatchEvent(new MouseEvent("mouseup", { ...init, buttons: 0 }));
+      } finally {
+        renvoi = false;
+      }
+    };
+    window.addEventListener("mouseup", ecouteHaut);
+    // Un mouvement sans bouton effacerait la sélection : le programme ne le reçoit pas tant qu'elle existe.
+    zone.addEventListener("mousemove", (e) => {
+      if (e.buttons === 0 && capturee() && term.hasSelection()) e.stopPropagation();
+    }, true);
+  }
   flux.binaryType = "arraybuffer";
   term.onData((d) => flux.send(d));
   flux.addEventListener("message", (e) => {
@@ -216,6 +254,7 @@ export function terminal({ flux, connecte = true, nom, arrete, surTaille, theme,
   };
   racine.detruire = () => {
     clearTimeout(attend);
+    if (ecouteHaut) window.removeEventListener("mouseup", ecouteHaut);
     document.removeEventListener("yaide-theme", suivreTheme);
     document.fonts?.removeEventListener?.("loadingdone", policeArrivee);
     term.dispose();
