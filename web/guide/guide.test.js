@@ -124,6 +124,17 @@ test("REQ257_AC5_la_section_dit_que_les_sessions_ouvertes_dans_yaide_n_ont_ses_o
   );
 });
 
+test("REQ189_AC20_le_guide_dit_le_jeton_et_comment_rebrancher_un_harnais_deja_regle", () => {
+  const section = lire("17-mcp.md").split("## Utiliser Yaide depuis Claude Code ou opencode\n")[1];
+  expect(section).toContain("Le serveur demande un jeton");
+  expect(section).toContain("un fichier que vous seul pouvez lire");
+  expect(section).toContain("réglé avant cette version doit l'être de nouveau");
+  expect(section).toContain("claude mcp remove yaide");
+  expect(section).toContain("remplacez l'ancien bloc `yaide`");
+  expect(section).toContain(`claude mcp add --transport http yaide <adresse> --header "Authorization: Bearer $(cat '<fichier du jeton>')"`);
+  expect(section).not.toMatch(/n'a pas de mot de passe|tout programme de la machine/);
+});
+
 const tousLesChapitres = () => fichiers.map((f) => ({ f, texte: lire(f) }));
 
 test("REQ217_AC14_le_chapitre_8_s_appelle_Tableurs_et_graphiques_et_decrit_classeurs_et_graphiques", () => {

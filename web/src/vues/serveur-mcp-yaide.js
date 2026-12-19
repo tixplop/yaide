@@ -7,7 +7,7 @@ import { message, sansPoint } from "../ui/message.js";
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const TEXTE_AIDE =
-  "Claude Code, opencode et les autres harnais agissent sur ce projet par ce serveur, avec les outils des agents. Sans mot de passe : tout programme de cet ordinateur peut s'en servir.";
+  "Claude Code, opencode et les autres harnais agissent sur ce projet par ce serveur, avec les outils des agents. L'accès demande un jeton, gardé dans un fichier que vous seul pouvez lire : les deux textes ci-dessous vont l'y chercher.";
 const TEXTE_REFUS = "Copie impossible : le navigateur a refusé l'accès au presse-papiers. Sélectionnez le texte, puis Ctrl+C.";
 
 /**
@@ -55,14 +55,16 @@ export function vueServeurMcpYaide({ surFermeture = () => {} } = {}) {
     fermerBouton.focus();
   }
 
-  function afficherAdresse(adresse) {
-    const commande = `claude mcp add --transport http yaide ${adresse}`;
-    const opencode = JSON.stringify({ mcp: { servers: { yaide: { type: "remote", url: adresse, oauth: false } } } }, null, 2);
+  // Le jeton n'est jamais dans les textes : ils lisent le fichier `fichierJeton`. Une apostrophe du chemin s'écrit `'\''` dans la commande.
+  function afficherAdresse(adresse, fichierJeton) {
+    const commande = `claude mcp add --transport http yaide ${adresse} --header "Authorization: Bearer $(cat '${fichierJeton.replaceAll("'", "'\\''")}')"`;
+    const authorization = `Bearer {file:${fichierJeton}}`;
+    const opencode = JSON.stringify({ mcp: { servers: { yaide: { type: "remote", url: adresse, oauth: false, headers: { Authorization: authorization } } } } }, null, 2);
     const cCommande = champ({
       libelle: "Commande pour Claude Code",
       type: "copie",
       valeur: commande,
-      aide: "À lancer dans un terminal, dans le dossier du projet.",
+      aide: "À lancer dans un terminal, dans le dossier du projet. Si yaide y est déjà réglé, lancez d'abord : claude mcp remove yaide",
       nomCopier: "Copier la commande pour Claude Code",
       surCopie: (v) => copier(v, "Commande pour Claude Code copiée."),
     });
@@ -101,7 +103,7 @@ export function vueServeurMcpYaide({ surFermeture = () => {} } = {}) {
     dlg.element.focus();
     const r = await lireServeurMcp();
     if (!dlg || mienne !== generation) return;
-    if (typeof r.adresse === "string") return afficherAdresse(r.adresse);
+    if (typeof r.adresse === "string" && typeof r.fichier_jeton === "string") return afficherAdresse(r.adresse, r.fichier_jeton);
     if (r.indisponible) {
       return afficherEchec(`Serveur MCP indisponible : les ports ${r.indisponible.de} à ${r.indisponible.a} sont occupés. Libérez l'un d'eux, puis relancez Yaide.`, f);
     }

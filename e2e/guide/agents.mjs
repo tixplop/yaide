@@ -158,14 +158,14 @@ export const agentsPerso = {
   },
 };
 
-/** Le chemin du `mcp.json` de test devient celui d'une vraie machine : la capture ne montre pas le dossier de test. */
-const masquerChemin = (page, chemin) =>
+/** Le chemin d'un fichier de test devient celui d'une vraie machine (`reel`) : la capture ne montre pas le dossier de test. */
+const masquerChemin = (page, chemin, reel = "~/.config/yaide/mcp.json") =>
   page.evaluate(
     ([c, r]) => {
       const marcheur = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let n = marcheur.nextNode(); n; n = marcheur.nextNode()) n.textContent = n.textContent.replaceAll(c, r);
     },
-    [chemin, "~/.config/yaide/mcp.json"],
+    [chemin, reel],
   );
 
 const FAUX_MCP = path.resolve("tests/faux-mcp.mjs");
@@ -204,6 +204,7 @@ export const mcp = {
       await ouvrirPalette(page, ">mcp");
       const serveur = page.getByRole("dialog", { name: "Serveur MCP de Yaide" });
       await serveur.getByRole("group", { name: "Commande pour Claude Code" }).waitFor();
+      await masquerChemin(page, path.join(path.dirname(fichierMcp), "mcp-jeton"), "/home/marie/.config/yaide/mcp-jeton");
       await ecrire("mcp-yaide", serveur);
       await page.keyboard.press("Escape");
     } finally {

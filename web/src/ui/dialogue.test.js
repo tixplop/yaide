@@ -537,9 +537,9 @@ test("REQ162_AC9_milieu_refuse_focus_fermeture_hors_milieu", () => {
 
 function panneauMcp() {
   const surCopie = vi.fn();
-  const aide = Object.assign(document.createElement("p"), { textContent: "Claude Code, opencode et les autres harnais agissent sur ce projet par ce serveur, avec les outils des agents. Sans mot de passe : tout programme de cet ordinateur peut s'en servir." });
-  const cmd = "claude mcp add --transport http yaide http://127.0.0.1:9443/mcp";
-  const c1 = champ({ libelle: "Commande pour Claude Code", type: "copie", valeur: cmd, aide: "À lancer dans un terminal, dans le dossier du projet.", nomCopier: "Copier la commande pour Claude Code", surCopie: () => surCopie(1) });
+  const aide = Object.assign(document.createElement("p"), { textContent: "Claude Code, opencode et les autres harnais agissent sur ce projet par ce serveur, avec les outils des agents. L'accès demande un jeton, gardé dans un fichier que vous seul pouvez lire : les deux textes ci-dessous vont l'y chercher." });
+  const cmd = `claude mcp add --transport http yaide http://127.0.0.1:9443/mcp --header "Authorization: Bearer $(cat '/home/marie/.config/yaide/mcp-jeton')"`;
+  const c1 = champ({ libelle: "Commande pour Claude Code", type: "copie", valeur: cmd, aide: "À lancer dans un terminal, dans le dossier du projet. Si yaide y est déjà réglé, lancez d'abord : claude mcp remove yaide", nomCopier: "Copier la commande pour Claude Code", surCopie: () => surCopie(1) });
   const c2 = champ({ libelle: "Configuration pour opencode", type: "copie", valeur: "{}", aide: "À ajouter au fichier opencode.json du projet.", nomCopier: "Copier la configuration pour opencode", surCopie: () => surCopie(2) });
   const fermer = bouton({ libelle: "Fermer" });
   const d = dialogue({ titre: "Serveur MCP de Yaide", position: "reglages", aide, contenu: [ligneAdresse({ libelle: "Adresse", valeur: "http://127.0.0.1:9443/mcp" }), c1, c2], actions: [fermer], focusInitial: c1.querySelector("button"), surAnnuler: vi.fn() });
@@ -560,9 +560,9 @@ test("REQ189_AC11_composition_textes_a_copier_ordre_aide_adresse_groupes_et_une_
   expect(g1.getAttribute("role")).toBe("group");
   expect(g2.getAttribute("role")).toBe("group");
   expect([...el.querySelectorAll('[role="group"]')].map((g) => document.getElementById(g.getAttribute("aria-labelledby")).textContent)).toEqual(["Commande pour Claude Code", "Configuration pour opencode"]);
-  expect(g1.querySelector("pre").textContent).toBe("claude mcp add --transport http yaide http://127.0.0.1:9443/mcp");
+  expect(g1.querySelector("pre").textContent).toBe(`claude mcp add --transport http yaide http://127.0.0.1:9443/mcp --header "Authorization: Bearer $(cat '/home/marie/.config/yaide/mcp-jeton')"`);
   expect([...el.querySelectorAll(".dialogue-actions button")]).toEqual([fermer]);
-  expect(el.textContent).not.toMatch(/Authorization|Bearer|jeton/);
+  expect(el.textContent).not.toMatch(/[0-9a-f]{64}/);
   expect(regle(".ya-adresse")).toContain("gap: var(--space-2)");
   expect(regle(".ya-adresse-valeur")).toContain("font: 12px/18px var(--font-mono)");
   expect(regle(".ya-reglages .dialogue-contenu")).toContain("gap: 12px");

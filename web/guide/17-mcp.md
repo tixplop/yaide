@@ -48,11 +48,15 @@ Chaque instance de Yaide sert aussi un serveur MCP pour son projet, toujours act
 Cliquez sur « Copier » à côté de la commande pour Claude Code, puis collez-la dans un terminal, dans le dossier du projet :
 
 ```
-claude mcp add --transport http yaide <adresse>
+claude mcp add --transport http yaide <adresse> --header "Authorization: Bearer $(cat '<fichier du jeton>')"
 ```
 
-Remplacez `<adresse>` par l'adresse affichée dans le dialogue : elle change d'une instance à l'autre. Le bouton « Copier » met la commande complète dans le presse-papiers.
+`<adresse>` est l'adresse affichée dans le dialogue : elle change d'une instance à l'autre. `<fichier du jeton>` est le chemin du fichier où Yaide garde son jeton. Le bouton « Copier » met la commande complète, avec ces deux valeurs, dans le presse-papiers.
 
 Pour opencode, copiez la configuration et ajoutez-la au fichier `opencode.json` du projet.
 
-Le serveur n'écoute que sur cet ordinateur et n'a pas de mot de passe : tout programme de la machine peut s'en servir. Une page web ouverte dans le navigateur ne le peut pas.
+Le serveur demande un jeton à chaque requête. Le jeton est gardé dans un fichier que vous seul pouvez lire : les textes du dialogue le lisent dans ce fichier, sans jamais l'afficher ni le copier.
+
+Un Claude Code ou un opencode réglé avant cette version doit l'être de nouveau, sinon le serveur le refuse. Pour Claude Code, lancez d'abord `claude mcp remove yaide` dans le dossier du projet, car il refuse d'ajouter un nom déjà pris, puis la commande copiée du dialogue. Pour opencode, remplacez l'ancien bloc `yaide` de `opencode.json` par la configuration du dialogue.
+
+Le serveur n'écoute que sur cet ordinateur. Une page web ouverte dans le navigateur ne peut pas s'en servir.

@@ -20,14 +20,18 @@ afterEach(() => {
 });
 
 const ADRESSE = "http://127.0.0.1:9443/mcp";
-const COMMANDE = `claude mcp add --transport http yaide ${ADRESSE}`;
+const JETON = "/home/marie/.config/yaide/mcp-jeton";
+const COMMANDE = `claude mcp add --transport http yaide ${ADRESSE} --header "Authorization: Bearer $(cat '${JETON}')"`;
 const OPENCODE = `{
   "mcp": {
     "servers": {
       "yaide": {
         "type": "remote",
         "url": "${ADRESSE}",
-        "oauth": false
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {file:${JETON}}"
+        }
       }
     }
   }
@@ -59,7 +63,7 @@ const texteDe = (id) => document.getElementById(id).textContent;
 const IMAGE = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
 
 test("REQ189_AC10_dialog_modal_nomme_echap_ferme_et_rend_le_focus", async () => {
-  const m = monter(rep({ adresse: ADRESSE }));
+  const m = monter(rep({ adresse: ADRESSE, fichier_jeton: JETON }));
   await m.v.ouvrir();
   const d = dlg();
   expect(d.tagName).toBe("DIALOG");
@@ -78,11 +82,11 @@ test("REQ189_AC10_dialog_modal_nomme_echap_ferme_et_rend_le_focus", async () => 
 });
 
 test("REQ189_AC11_contenu_dans_l_ordre_sans_jeton", async () => {
-  const m = monter(rep({ adresse: ADRESSE }));
+  const m = monter(rep({ adresse: ADRESSE, fichier_jeton: JETON }));
   await m.v.ouvrir();
   const d = dlg();
   expect(texteDe(d.getAttribute("aria-describedby"))).toBe(
-    "Claude Code, opencode et les autres harnais agissent sur ce projet par ce serveur, avec les outils des agents. Sans mot de passe : tout programme de cet ordinateur peut s'en servir.",
+    "Claude Code, opencode et les autres harnais agissent sur ce projet par ce serveur, avec les outils des agents. L'accès demande un jeton, gardé dans un fichier que vous seul pouvez lire : les deux textes ci-dessous vont l'y chercher.",
   );
   const corps = d.querySelector(".dialogue-contenu");
   const adresse = corps.querySelector(".ya-adresse");
@@ -91,20 +95,30 @@ test("REQ189_AC11_contenu_dans_l_ordre_sans_jeton", async () => {
   const groupes = [...d.querySelectorAll("[role=group]")];
   expect(groupes.map((g) => texteDe(g.getAttribute("aria-labelledby")))).toEqual(["Commande pour Claude Code", "Configuration pour opencode"]);
   expect(groupes[0].querySelector("pre").textContent).toBe(COMMANDE);
-  expect(groupes[0].querySelector(".champ-aide").textContent).toBe("À lancer dans un terminal, dans le dossier du projet.");
+  expect(groupes[0].querySelector(".champ-aide").textContent).toBe("À lancer dans un terminal, dans le dossier du projet. Si yaide y est déjà réglé, lancez d'abord : claude mcp remove yaide");
   expect(groupes[1].querySelector("pre").textContent).toBe(OPENCODE);
-  expect(groupes[1].querySelector("pre").textContent.split("\n")).toHaveLength(11);
+  expect(groupes[1].querySelector("pre").textContent.split("\n")).toHaveLength(14);
   expect(groupes[1].querySelector(".champ-aide").textContent).toBe("À ajouter au fichier opencode.json du projet.");
   // Ordre : aide, adresse, commande, opencode.
   expect(adresse.compareDocumentPosition(groupes[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(groupes[0].compareDocumentPosition(groupes[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   // Une seule action en bas.
   expect([...d.querySelectorAll(".dialogue-actions button")].map((b) => b.textContent)).toEqual(["Fermer"]);
-  expect(d.textContent).not.toMatch(/Authorization|Bearer|jeton/i);
+  expect(d.textContent).not.toMatch(/[0-9a-f]{64}/);
+});
+
+test("REQ189_AC11_une_apostrophe_du_chemin_s_ecrit_quote_antislash_quote_quote_dans_la_commande", async () => {
+  const m = monter(rep({ adresse: ADRESSE, fichier_jeton: "/home/o'neil/mcp-jeton" }));
+  await m.v.ouvrir();
+  const groupes = [...dlg().querySelectorAll("[role=group]")];
+  expect(groupes[0].querySelector("pre").textContent).toBe(
+    `claude mcp add --transport http yaide ${ADRESSE} --header "Authorization: Bearer $(cat '/home/o'\\''neil/mcp-jeton')"`,
+  );
+  expect(groupes[1].querySelector("pre").textContent).toContain('"Authorization": "Bearer {file:/home/o\'neil/mcp-jeton}"');
 });
 
 test("REQ189_AC12_focus_sur_copier_la_commande_et_ordre_de_tabulation", async () => {
-  const m = monter(rep({ adresse: ADRESSE }));
+  const m = monter(rep({ adresse: ADRESSE, fichier_jeton: JETON }));
   await m.v.ouvrir();
   expect(document.activeElement).toBe(parNom("Copier la commande pour Claude Code"));
   expect(parNom("Copier la commande pour Claude Code").textContent).toBe("Copier");
@@ -115,7 +129,7 @@ test("REQ189_AC12_focus_sur_copier_la_commande_et_ordre_de_tabulation", async ()
 });
 
 test("REQ189_AC13_copie_reussie_message_status_focus_et_libelle_gardes", async () => {
-  const m = monter(rep({ adresse: ADRESSE }));
+  const m = monter(rep({ adresse: ADRESSE, fichier_jeton: JETON }));
   await m.v.ouvrir();
   const b1 = parNom("Copier la commande pour Claude Code");
   b1.focus();
@@ -141,7 +155,7 @@ test("REQ189_AC13_copie_reussie_message_status_focus_et_libelle_gardes", async (
 });
 
 test("REQ189_AC13_presse_papiers_refuse_alerte_et_rien_de_copie", async () => {
-  const m = monter(rep({ adresse: ADRESSE }), { clipboard: { writeText: async () => { throw new DOMException("refus", "NotAllowedError"); } } });
+  const m = monter(rep({ adresse: ADRESSE, fichier_jeton: JETON }), { clipboard: { writeText: async () => { throw new DOMException("refus", "NotAllowedError"); } } });
   await m.v.ouvrir();
   const b = parNom("Copier la commande pour Claude Code");
   b.click();
@@ -185,7 +199,7 @@ test("REQ189_AC10_chargement_focus_sur_le_dialogue_puis_sur_copier", async () =>
   expect(document.activeElement).toBe(dlg());
   expect(dlg().getAttribute("tabindex")).toBe("-1");
   expect(dlg().textContent).toContain("Chargement…");
-  fin(rep({ adresse: ADRESSE }));
+  fin(rep({ adresse: ADRESSE, fichier_jeton: JETON }));
   await p;
   expect(document.activeElement).toBe(parNom("Copier la commande pour Claude Code"));
 });

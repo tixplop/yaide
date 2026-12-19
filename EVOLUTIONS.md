@@ -173,3 +173,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-733 : Le Node.js que Yaide installe pour l'intelligence de code passe en 26.15.1 et corrige une faille critique ; l'ancien est remplacé.
 - T-734 : Un fichier ou un message JSON piégé ne peut plus arrêter Yaide et ses shells.
 - T-735 : Yaide ne copie plus les réglages ni les serveurs MCP d'un projet : un dépôt piégé ne peut plus lancer ses commandes ainsi.
+- T-737 : Le serveur MCP de Yaide demande un jeton : rebranchez un Claude Code ou un opencode déjà réglé avec les textes du panneau.

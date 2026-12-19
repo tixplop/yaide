@@ -410,7 +410,7 @@ test("REQ189_AC10_mcp_ouvre_le_panneau_et_echap_rend_le_focus_d_avant_ctrl_p", a
     if (u === "/api/git/etat") return jsonOk({ branche: "main", detachee: false, branches: ["main"], changements: [] });
     if (u.startsWith("/api/fichiers?")) return jsonOk({ entrees: [] });
     if (u === "/api/session") return { status: 204 };
-    if (u === "/api/serveur-mcp") return jsonOk({ adresse: "http://127.0.0.1:9443/mcp" });
+    if (u === "/api/serveur-mcp") return jsonOk({ adresse: "http://127.0.0.1:9443/mcp", fichier_jeton: "/home/marie/.config/yaide/mcp-jeton" });
     return { ok: false, status: 404, json: async () => ({ cause: "introuvable", message: "absent" }) };
   }));
   const { vue } = monter();
@@ -435,7 +435,7 @@ test("REQ234_AC1_AC8_racc_ouvre_le_dialogue_le_focus_dans_Filtrer_et_Echap_le_re
     if (u === "/api/git/etat") return jsonOk({ branche: "main", detachee: false, branches: ["main"], changements: [] });
     if (u.startsWith("/api/fichiers?")) return jsonOk({ entrees: [] });
     if (u === "/api/session") return { status: 204 };
-    if (u === "/api/serveur-mcp") return jsonOk({ adresse: "http://127.0.0.1:9443/mcp" });
+    if (u === "/api/serveur-mcp") return jsonOk({ adresse: "http://127.0.0.1:9443/mcp", fichier_jeton: "/home/marie/.config/yaide/mcp-jeton" });
     return { ok: false, status: 404, json: async () => ({ cause: "introuvable", message: "absent" }) };
   }));
   const { vue } = monter();

@@ -891,7 +891,7 @@ export async function chercherConnaissance(question, collection) {
 }
 
 /**
- * `GET /api/serveur-mcp` (REQ-189). Rend `{ adresse }`, `{ indisponible: { de, a } }` (ports tous occupés),
+ * `GET /api/serveur-mcp` (REQ-189). Rend `{ adresse, fichier_jeton }` (chemin du fichier du jeton, jamais le jeton), `{ indisponible: { de, a } }` (ports tous occupés),
  * `{ message }` (lecture refusée) ou `{ coupure: true }`.
  */
 export async function lireServeurMcp() {
