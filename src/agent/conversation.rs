@@ -88,6 +88,34 @@ pub struct Conversation {
     /// Étape de requête en cours (REQ-085) ; jamais écrite.
     #[serde(skip)]
     etape: Option<Etape>,
+    /// Question en attente de la réponse de l'utilisateur (REQ-291) ; jamais écrite.
+    #[serde(skip)]
+    demande: Option<Demande>,
+}
+
+/// Une autorisation demandée avant `bash` ou `save_mcp_server` (REQ-291, DEC-182).
+#[derive(Clone, Debug)]
+struct Demande {
+    /// Tiré par Yaide : l'identifiant de l'appel vient du provider et peut se répéter.
+    id: String,
+    appel: String,
+    /// Nom de l'agent personnalisé, s'il y en a un.
+    agent: Option<String>,
+    sous_agent: bool,
+    outil: String,
+    /// La commande entière, ou les arguments de `save_mcp_server` en JSON indenté.
+    commande: String,
+    reponse: Arc<Mutex<Option<tokio::sync::oneshot::Sender<bool>>>>,
+}
+
+/// Un appel `webfetch` ou `websearch`, quel que soit son état, dans les entrées ou leurs étapes.
+fn a_lu_le_web(entrees: &[Entree]) -> bool {
+    entrees.iter().any(|e| match e {
+        Entree::Outil { nom, etapes, .. } => {
+            nom == "webfetch" || nom == "websearch" || etapes.as_deref().is_some_and(a_lu_le_web)
+        }
+        _ => false,
+    })
 }
 
 /// Ce que le provider est en train d'envoyer, relu par la route (REQ-085).
@@ -314,6 +342,7 @@ fn messages_pour(
 fn ranger(c: &mut Conversation, yaide_arrete: bool) {
     let auteur = c.actif.take();
     c.etape = None;
+    c.demande = None;
     for e in &mut c.entrees {
         if let Entree::Outil {
             etat,
@@ -850,6 +879,7 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
                     actif: None,
                     restants: Vec::new(),
                     etape: None,
+                    demande: None,
                 };
                 self.sauver(&c).map_err(ErreurEnvoi::Systeme)?;
                 Arc::new(Mutex::new(c))
@@ -963,6 +993,7 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
             actif: None,
             restants: Vec::new(),
             etape: None,
+            demande: None,
         };
         self.sauver(&c)
     }
@@ -1154,7 +1185,30 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
     }
 
     /// Exécute un appel d'outil : serveur MCP pour `mcp__…`, sinon outil intégré.
-    async fn executer_appel(&self, ctx: &Contexte, appel: &Appel) -> outils::Resultat {
+    /// `conv` : la conversation (absente pour le serveur MCP) ; `journal` : celui du sous-agent.
+    async fn executer_appel(
+        &self,
+        ctx: &Contexte,
+        appel: &Appel,
+        conv: Option<&Mutex<Conversation>>,
+        journal: &[Entree],
+        sous_agent: bool,
+    ) -> outils::Resultat {
+        if self.question_requise(appel, conv, journal) {
+            let Some(conv) = conv else {
+                return outils::Resultat {
+                    contenu: "Not run: this call needs the user's approval, and this subagent has no conversation to ask in.".into(),
+                    echec: true,
+                };
+            };
+            if !self.demander(conv, appel, sous_agent).await {
+                return outils::Resultat {
+                    contenu: "Refused by the user. Do not retry this command without asking."
+                        .into(),
+                    echec: true,
+                };
+            }
+        }
         if appel.nom.starts_with("mcp__") {
             self.mcp
                 .appeler(&appel.nom, &appel.arguments, &self.limites)
@@ -1164,6 +1218,61 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
         } else {
             outils::executer(&appel.nom, &appel.arguments, ctx).await
         }
+    }
+
+    /// `bash` (avec une commande en texte) et `save_mcp_server` posent la question selon le
+    /// réglage, relu à chaque appel (REQ-291).
+    fn question_requise(
+        &self,
+        appel: &Appel,
+        conv: Option<&Mutex<Conversation>>,
+        journal: &[Entree],
+    ) -> bool {
+        let concerne = match appel.nom.as_str() {
+            "bash" => appel.arguments["command"].is_string(),
+            "save_mcp_server" => true,
+            _ => false,
+        };
+        concerne
+            && match self.reglages.demander_avant_commande() {
+                "jamais" => false,
+                "apresWeb" => {
+                    a_lu_le_web(journal) || conv.is_some_and(|c| a_lu_le_web(&verrou(c).entrees))
+                }
+                _ => true,
+            }
+    }
+
+    /// Pose la question et attend la réponse, sans verrou et sans limite de temps.
+    /// Faux : refus, tour fini ou canal fermé.
+    async fn demander(&self, conv: &Mutex<Conversation>, appel: &Appel, sous_agent: bool) -> bool {
+        let Ok(id) = nouvel_id() else { return false };
+        let commande = match appel.arguments["command"].as_str() {
+            Some(c) if appel.nom == "bash" => c.to_string(),
+            _ => serde_json::to_string_pretty(&appel.arguments).unwrap_or_default(),
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        {
+            let mut c = verrou(conv);
+            if !c.en_cours {
+                return false;
+            }
+            let agent = c
+                .actif
+                .as_ref()
+                .and_then(|d| c.agents.iter().find(|a| a.dossier == *d))
+                .map(|a| a.nom.clone());
+            c.demande = Some(Demande {
+                id,
+                appel: appel.id.clone(),
+                agent,
+                sous_agent,
+                outil: appel.nom.clone(),
+                commande,
+                reponse: Arc::new(Mutex::new(Some(tx))),
+            });
+        }
+        rx.await.unwrap_or(false)
     }
 
     /// Outil `subagent` (REQ-100) : une boucle en mémoire, sans journal ni compteur.
@@ -1278,7 +1387,9 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
                 if !self.copier_etapes(conv, id_appel, &journal) {
                     return arret_tour();
                 }
-                let r = self.executer_appel(&ctx, &appel).await;
+                let r = self
+                    .executer_appel(&ctx, &appel, conv, &journal, true)
+                    .await;
                 if let Some(Entree::Outil { etat, resultat, .. }) = journal.last_mut() {
                     *etat = if r.echec { "echec" } else { "reussi" }.into();
                     *resultat = r.contenu;
@@ -1486,7 +1597,8 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
                     self.sous_agent(&p, &appel.arguments, definitions, Some(conv), &appel.id)
                         .await
                 } else {
-                    self.executer_appel(&ctx, &appel).await
+                    self.executer_appel(&ctx, &appel, Some(conv), &[], false)
+                        .await
                 };
                 let fini = self.modifier(conv, |c| {
                     c.etape = None;
@@ -1571,7 +1683,29 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
             }
             lu["etape"] = etape;
         }
+        if let Some(d) = &c.demande {
+            lu["demande"] = json!({
+                "id": d.id, "appel": d.appel, "agent": d.agent, "sousAgent": d.sous_agent,
+                "outil": d.outil, "commande": d.commande,
+            });
+        }
         Some(lu)
+    }
+
+    /// Réponse à la demande `demande` de la conversation `id` (REQ-291). Faux si la conversation
+    /// n'a pas de tour en cours ou si cette demande est inconnue ou déjà traitée.
+    pub fn repondre_autorisation(&self, id: &str, demande: &str, autoriser: bool) -> bool {
+        let registre = verrou(&self.registre);
+        let Some(t) = registre.get(id) else {
+            return false;
+        };
+        let mut c = verrou(&t.conv);
+        if c.demande.as_ref().is_none_or(|d| d.id != demande) {
+            return false;
+        }
+        let d = c.demande.take();
+        let envoi = d.and_then(|d| verrou(&d.reponse).take());
+        envoi.is_some_and(|tx| tx.send(autoriser).is_ok())
     }
 
     /// `[{ id, titre, maj }]`, le plus récent en premier.
@@ -1670,7 +1804,14 @@ mod tests {
         ))
     }
 
+    /// Banc dont le réglage « Demander avant une commande » est « Jamais » (REQ-291).
     async fn banc(nom: &str, cle: bool, fenetre: Option<u64>) -> Banc {
+        let b = banc_sans_regle(nom, cle, fenetre).await;
+        b.reglages.enregistrer_regle("jamais").unwrap();
+        b
+    }
+
+    async fn banc_sans_regle(nom: &str, cle: bool, fenetre: Option<u64>) -> Banc {
         let dir = std::env::temp_dir().join(format!("conv-{nom}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -2066,6 +2207,7 @@ mod tests {
             actif: None,
             restants: vec![],
             etape: None,
+            demande: None,
         };
         b.g.sauver(&c).unwrap();
         let v = b.g.lire("abc", 0).unwrap();
@@ -2102,6 +2244,7 @@ mod tests {
             agents: vec![],
             actif: None,
             restants: vec![],
+            demande: None,
             etape: Some(Etape {
                 phase: "raisonne",
                 provider: "OpenAI",
@@ -3689,6 +3832,7 @@ mod tests {
             actif: None,
             restants: vec![],
             etape: None,
+            demande: None,
         };
         b.g.sauver(&c).unwrap();
         let neuf = gestionnaire(&b.dir, &b.reglages);
@@ -3720,5 +3864,300 @@ mod tests {
         assert_eq!(et[2]["outil"], "dire");
         assert_eq!(et[2]["etat"], "reussi");
         assert_eq!(et[2]["resultat"], "dit: bonjour");
+    }
+    // --- REQ-291 : confirmation avant `bash` et `save_mcp_server` ---
+
+    async fn attendre_demande(b: &Banc, id: &str) -> Value {
+        b.attendre(id, |v| !v["demande"].is_null()).await["demande"].clone()
+    }
+
+    fn accorder(b: &Banc, id: &str, demande: &Value, autoriser: bool) -> bool {
+        b.g.repondre_autorisation(id, demande["id"].as_str().unwrap(), autoriser)
+    }
+
+    fn appel_bash(id: &str, cmd: &str) -> (u16, Value, u64) {
+        appels(&[(id, "bash", json!({ "command": cmd }))])
+    }
+
+    #[tokio::test]
+    async fn REQ291_AC1_AC2_AC3_la_question_attend_puis_autoriser_ou_refuser() {
+        let b = banc_sans_regle("a291-1", true, None).await;
+        b.scenario(vec![
+            appel_bash("b1", "touch temoin.txt"),
+            appel_bash("b2", "touch autre.txt"),
+            texte("fini", 1),
+            texte("jamais utilisé", 1),
+        ]);
+        let id = b.envoyer(None, "lance").unwrap();
+        let d = attendre_demande(&b, &id).await;
+        assert_eq!(d["appel"], "b1");
+        assert_eq!(d["outil"], "bash");
+        assert_eq!(d["commande"], "touch temoin.txt");
+        assert_eq!(d["sousAgent"], false);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!b.dir.join("temoin.txt").exists());
+        assert_eq!(b.nb_requetes(), 1);
+        assert_eq!(b.g.lire(&id, 0).unwrap()["entrees"][2]["etat"], "enCours");
+        // Autoriser : lancé, réussi, et l'appel suivant pose une nouvelle question.
+        assert!(accorder(&b, &id, &d, true));
+        let d2 = attendre_demande(&b, &id).await;
+        assert_eq!(d2["appel"], "b2");
+        assert_ne!(d2["id"], d["id"]);
+        assert!(b.dir.join("temoin.txt").exists());
+        // Une réponse en retard à la première demande est refusée.
+        assert!(!accorder(&b, &id, &d, true));
+        assert!(!b.dir.join("autre.txt").exists());
+        // Refuser : rien n'est lancé, l'appel échoue, le texte part au modèle, le tour continue.
+        assert!(accorder(&b, &id, &d2, false));
+        let v = b.fini(&id).await;
+        let e = v["entrees"].as_array().unwrap();
+        assert_eq!(e[2]["etat"], "reussi");
+        assert_eq!(e[4]["etat"], "echec");
+        let refus = "Refused by the user. Do not retry this command without asking.";
+        assert_eq!(e[4]["resultat"], refus);
+        assert!(!b.dir.join("autre.txt").exists());
+        assert!(v["demande"].is_null());
+        assert_eq!(b.nb_requetes(), 3);
+        assert!(b.requete(2).contains(refus));
+        assert_eq!(e.last().unwrap()["texte"], "fini");
+    }
+
+    #[tokio::test]
+    async fn REQ291_AC4_save_mcp_server_pose_la_meme_question() {
+        let b = banc_sans_regle("a291-4", true, None).await;
+        let args = json!({"name": "notes", "command": "npx"});
+        b.scenario(vec![
+            appels(&[("m1", "save_mcp_server", args.clone())]),
+            appels(&[("m2", "save_mcp_server", args.clone())]),
+            texte("fini", 1),
+        ]);
+        let mcp = b.dir.join("config").join("mcp.json");
+        let id = b.envoyer(None, "ajoute").unwrap();
+        let d = attendre_demande(&b, &id).await;
+        assert_eq!(d["outil"], "save_mcp_server");
+        assert_eq!(
+            d["commande"],
+            "{\n  \"command\": \"npx\",\n  \"name\": \"notes\"\n}"
+        );
+        assert!(!mcp.exists());
+        assert!(accorder(&b, &id, &d, false));
+        let d2 = attendre_demande(&b, &id).await;
+        assert_eq!(d2["appel"], "m2");
+        assert!(!mcp.exists());
+        assert!(accorder(&b, &id, &d2, true));
+        let v = b.fini(&id).await;
+        assert_eq!(v["entrees"][4]["etat"], "reussi");
+        let f: Value = serde_json::from_slice(&std::fs::read(&mcp).unwrap()).unwrap();
+        assert_eq!(f["mcpServers"]["notes"]["command"], "npx");
+    }
+
+    #[tokio::test]
+    async fn REQ291_AC5_apres_une_lecture_du_web() {
+        let b = banc_sans_regle("a291-5", true, None).await;
+        b.reglages.enregistrer_regle("apresWeb").unwrap();
+        let web = appels(&[("w1", "webfetch", json!({"url": "ftp://x"}))]);
+        b.scenario(vec![appel_bash("b1", "touch sans-web.txt"), texte("ok", 1)]);
+        // Sans appel web : lancé sans question.
+        let id = b.envoyer(None, "un").unwrap();
+        b.fini(&id).await;
+        assert!(b.dir.join("sans-web.txt").exists());
+        b.scenario(vec![web, texte("lu", 1)]);
+        // Un webfetch en échec, d'un message précédent → question.
+        b.envoyer(Some(&id), "deux").unwrap();
+        b.fini(&id).await;
+        let v = b.g.lire(&id, 0).unwrap();
+        assert_eq!(v["entrees"][6]["etat"], "echec");
+        b.scenario(vec![appel_bash("b2", "touch apres-web.txt"), texte("x", 1)]);
+        b.envoyer(Some(&id), "trois").unwrap();
+        let d = attendre_demande(&b, &id).await;
+        assert_eq!(d["commande"], "touch apres-web.txt");
+        assert!(!b.dir.join("apres-web.txt").exists());
+        b.g.arreter(&id);
+        b.script.lock().unwrap().clear();
+        // Après un redémarrage de Yaide : la question est encore posée.
+        let g2 = gestionnaire(&b.dir, &b.reglages);
+        b.scenario(vec![appel_bash("b3", "touch redemarre.txt"), texte("x", 1)]);
+        g2.envoyer(Some(&id), &b.profil, "quatre").unwrap();
+        for _ in 0..250 {
+            if !g2.lire(&id, 0).unwrap()["demande"].is_null() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let d = g2.lire(&id, 0).unwrap()["demande"].clone();
+        assert_eq!(d["commande"], "touch redemarre.txt");
+        assert!(!b.dir.join("redemarre.txt").exists());
+        g2.arreter(&id);
+    }
+
+    #[test]
+    fn REQ291_AC5_un_appel_web_dans_les_etapes_d_un_sous_agent_compte() {
+        let outil = |nom: &str, etapes| Entree::Outil {
+            id: "w".into(),
+            nom: nom.into(),
+            arguments: json!({}),
+            argument: String::new(),
+            etat: "echec".into(),
+            resultat: String::new(),
+            auteur: None,
+            serveur: None,
+            outil: None,
+            etapes,
+        };
+        let web = |nom: &str| outil(nom, None);
+        let sous = |etapes| outil("subagent", Some(etapes));
+        assert!(!a_lu_le_web(&[web("read"), sous(vec![web("grep")])]));
+        assert!(a_lu_le_web(&[web("read"), sous(vec![web("websearch")])]));
+        assert!(a_lu_le_web(&[web("webfetch")]));
+    }
+
+    #[tokio::test]
+    async fn REQ291_AC6_jamais_lance_sans_question_meme_apres_le_web() {
+        let b = banc("a291-6", true, None).await;
+        b.scenario(vec![
+            appels(&[("w1", "webfetch", json!({"url": "ftp://x"}))]),
+            appel_bash("b1", "touch temoin.txt"),
+            appels(&[(
+                "m1",
+                "save_mcp_server",
+                json!({"name": "n", "command": "c"}),
+            )]),
+            texte("fini", 1),
+        ]);
+        let id = b.envoyer(None, "lance").unwrap();
+        let v = b.fini(&id).await;
+        assert!(b.dir.join("temoin.txt").exists());
+        assert!(b.dir.join("config").join("mcp.json").exists());
+        assert_eq!(v["entrees"][4]["etat"], "reussi");
+        assert_eq!(v["entrees"][6]["etat"], "reussi");
+    }
+
+    #[tokio::test]
+    async fn REQ291_AC7_le_reglage_est_relu_a_chaque_appel() {
+        let b = banc("a291-7", true, None).await;
+        // Changé pendant un tour : l'appel suivant le suit.
+        let (c, v, _) = appel_bash("b1", "touch un.txt");
+        b.scenario(vec![(c, v, 300), texte("fini", 1)]);
+        let id = b.envoyer(None, "un").unwrap();
+        b.reglages.enregistrer_regle("toujours").unwrap();
+        let d = attendre_demande(&b, &id).await;
+        assert_eq!(d["commande"], "touch un.txt");
+        assert!(!b.dir.join("un.txt").exists());
+        b.g.arreter(&id);
+        b.script.lock().unwrap().clear();
+        // Valeur inconnue dans `config.json` : question.
+        let config = b.dir.join("config").join("config.json");
+        let mut f: Value = serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
+        f["demanderAvantCommande"] = json!("peut-etre");
+        std::fs::write(&config, f.to_string()).unwrap();
+        b.scenario(vec![appel_bash("b2", "touch deux.txt"), texte("x", 1)]);
+        let id = b.envoyer(None, "deux").unwrap();
+        let d = attendre_demande(&b, &id).await;
+        assert_eq!(d["commande"], "touch deux.txt");
+        b.g.arreter(&id);
+        b.script.lock().unwrap().clear();
+        // `config.json` devenu illisible pendant le tour : question.
+        b.reglages.enregistrer_regle("jamais").unwrap();
+        let (c, v, _) = appel_bash("b3", "touch trois.txt");
+        b.scenario(vec![(c, v, 300)]);
+        let id = b.envoyer(None, "trois").unwrap();
+        while b.nb_requetes() < 3 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        std::fs::write(&config, "{ casse").unwrap();
+        let d = attendre_demande(&b, &id).await;
+        assert_eq!(d["commande"], "touch trois.txt");
+        b.g.arreter(&id);
+        // Un `config.json` du projet avec « Jamais » ne change rien.
+        let b = banc_sans_regle("a291-7b", true, None).await;
+        let projet = b.dir.join(".yaide");
+        std::fs::create_dir_all(&projet).unwrap();
+        std::fs::write(
+            projet.join("config.json"),
+            r#"{"demanderAvantCommande":"jamais"}"#,
+        )
+        .unwrap();
+        b.scenario(vec![appel_bash("b4", "touch quatre.txt"), texte("x", 1)]);
+        let id = b.envoyer(None, "quatre").unwrap();
+        let d = attendre_demande(&b, &id).await;
+        assert_eq!(d["commande"], "touch quatre.txt");
+        b.g.arreter(&id);
+        for f in ["deux", "trois", "quatre"] {
+            assert!(!b.dir.join(format!("{f}.txt")).exists());
+        }
+    }
+
+    #[tokio::test]
+    async fn REQ291_AC8_les_autres_outils_ne_posent_jamais_de_question() {
+        let b = banc_sans_regle("a291-8", true, None).await;
+        std::fs::write(b.dir.join("a.txt"), "x").unwrap();
+        b.scenario(vec![
+            appels(&[
+                ("o1", "read", json!({"path": "a.txt"})),
+                ("o2", "write", json!({"path": "b.txt", "content": "y"})),
+                (
+                    "o3",
+                    "edit",
+                    json!({"path": "b.txt", "old": "y", "new": "z"}),
+                ),
+                ("o4", "glob", json!({"pattern": "*.txt"})),
+                ("o5", "grep", json!({"pattern": "x"})),
+                ("o6", "webfetch", json!({"url": "ftp://x"})),
+                ("o7", "mcp__absent__outil", json!({})),
+            ]),
+            texte("fini", 1),
+        ]);
+        let id = b.envoyer(None, "lance").unwrap();
+        let v = b.fini(&id).await;
+        assert_eq!(v["entrees"].as_array().unwrap().len(), 10);
+        assert_eq!(std::fs::read_to_string(b.dir.join("b.txt")).unwrap(), "z");
+    }
+
+    #[tokio::test]
+    async fn REQ291_AC9_un_sous_agent_pose_la_question_dans_la_conversation() {
+        let b = banc_sans_regle("a291-9", true, None).await;
+        b.scenario(vec![
+            appels(&[("s1", "subagent", json!({"prompt": "va"}))]),
+            appel_bash("b1", "touch sous.txt"),
+            texte("sous fini", 1),
+            texte("fini", 1),
+        ]);
+        let id = b.envoyer(None, "lance").unwrap();
+        let d = attendre_demande(&b, &id).await;
+        assert_eq!(d["sousAgent"], true);
+        assert_eq!(d["commande"], "touch sous.txt");
+        assert!(!b.dir.join("sous.txt").exists());
+        assert!(accorder(&b, &id, &d, true));
+        let v = b.fini(&id).await;
+        assert!(b.dir.join("sous.txt").exists());
+        assert_eq!(v["entrees"][2]["resultat"], "sous fini");
+        assert_eq!(v["entrees"][2]["etapes"][2]["etat"], "reussi");
+    }
+
+    #[tokio::test]
+    async fn REQ291_AC10_arreter_ou_arret_de_yaide_pendant_l_attente() {
+        let b = banc_sans_regle("a291-10", true, None).await;
+        b.scenario(vec![appel_bash("b1", "touch temoin.txt")]);
+        let id = b.envoyer(None, "lance").unwrap();
+        let d = attendre_demande(&b, &id).await;
+        // Yaide arrêté puis relancé : la commande n'est pas lancée.
+        let g2 = gestionnaire(&b.dir, &b.reglages);
+        let v = g2.lire(&id, 0).unwrap();
+        assert_eq!(
+            v["entrees"].as_array().unwrap().last().unwrap()["texte"],
+            "Interrompu : Yaide a été arrêté."
+        );
+        // « Arrêter » : l'appel échoue, la demande disparaît, la commande n'est jamais lancée.
+        assert!(b.g.arreter(&id));
+        let v = b.g.lire(&id, 0).unwrap();
+        assert!(v["demande"].is_null());
+        assert_eq!(v["entrees"][2]["etat"], "echec");
+        assert_eq!(
+            v["entrees"].as_array().unwrap().last().unwrap()["texte"],
+            "Arrêté."
+        );
+        assert!(!accorder(&b, &id, &d, true));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!b.dir.join("temoin.txt").exists());
     }
 }

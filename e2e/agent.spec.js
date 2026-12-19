@@ -53,6 +53,7 @@ const api = (page, methode, chemin, corps) =>
 async function reglerAnthropic(page) {
   await api(page, "PUT", "/api/agent/providers/anthropic", { adresse: faux.adresse, cle: "sk-test" });
   await api(page, "PUT", "/api/agent/profils", { nom: "sonnet", provider: "anthropic", modele: "claude-sonnet-4-5", fenetre: 200000, defaut: true });
+  await api(page, "PUT", "/api/agent/confirmation", { valeur: "jamais" });
 }
 
 async function ouvrirCommande(page, saisie, option) {
@@ -75,6 +76,7 @@ test("REQ056_parcours_19_regler_l_agent_et_corriger_un_fichier", async ({ page }
   const dossier = depotAgent();
   yaide = await lancerYaide({ dossier });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await api(page, "PUT", "/api/agent/confirmation", { valeur: "jamais" });
 
   // args.rs est ouvert, sans modification.
   await page.getByRole("treeitem", { name: nomLigne("src") }).click();
@@ -465,6 +467,7 @@ test("REQ067_REQ205_AC6_parcours_28_29_deux_agents_relisent_puis_arret", async (
   await api(page, "PUT", "/api/agent/providers/anthropic", { adresse: faux.adresse, cle: "sk-test" });
   await api(page, "PUT", "/api/agent/profils", { nom: "sonnet", provider: "anthropic", modele: "claude-sonnet-4-5", fenetre: 200000, defaut: true });
   await api(page, "PUT", "/api/agent/profils", { nom: "rapide", provider: "anthropic", modele: "claude-haiku-4-5", fenetre: 1048576 });
+  await api(page, "PUT", "/api/agent/confirmation", { valeur: "jamais" });
   await page.reload();
   await page.getByRole("tab", { name: /^shell \d+$/ }).first().waitFor();
 

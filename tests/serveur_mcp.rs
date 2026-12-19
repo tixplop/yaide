@@ -1493,6 +1493,67 @@ fn REQ189_AC7_subagent_sans_conversation_sans_profil_et_annulation() {
     let _ = fil.join();
 }
 
+#[test]
+fn REQ291_AC14_subagent_sans_conversation_refuse_bash_avec_toujours() {
+    let refus = "Not run: this call needs the user's approval, and this subagent has no conversation to ask in.";
+    let bash = |commande: &str| {
+        json!({"choices": [{"message": {"content": null, "tool_calls": [{"id": "b1", "type": "function",
+            "function": {"name": "bash", "arguments": json!({"command": commande}).to_string()}}]}}],
+            "usage": {"prompt_tokens": 7, "completion_tokens": 1}})
+    };
+    // « Toujours » : l'appel est refusé aussitôt, le modèle du sous-agent reçoit la raison.
+    let s = nouvelle("ac291-14a");
+    let (adresse, etat) = provider_scenarise(vec![bash("touch refuse.txt"), dit("fini")], 0);
+    configurer(&s, &adresse, "sk-x");
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
+    let (erreur, texte) = c.appeler("subagent", json!({"prompt": "lance"}));
+    assert!(!erreur, "{texte}");
+    assert_eq!(texte, "fini");
+    assert!(!s.projet.join("refuse.txt").exists());
+    assert!(etat.lock().unwrap().1[1].to_string().contains(refus));
+    // `tools/call` de `bash` : lancé sans question, comme avant.
+    let (erreur, texte) = c.appeler("bash", json!({"command": "touch direct.txt"}));
+    assert!(!erreur, "{texte}");
+    assert!(s.projet.join("direct.txt").exists());
+    drop(s);
+
+    // « Jamais » : lancé.
+    let s = nouvelle("ac291-14b");
+    let (adresse, _) = provider_scenarise(vec![bash("touch lance.txt"), dit("fini")], 0);
+    configurer(&s, &adresse, "sk-x");
+    let (code, _) = s.appel(
+        "PUT",
+        "/api/agent/confirmation",
+        &json!({"valeur": "jamais"}),
+    );
+    assert_eq!(code, 200);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
+    let (erreur, texte) = c.appeler("subagent", json!({"prompt": "lance"}));
+    assert!(!erreur, "{texte}");
+    assert!(s.projet.join("lance.txt").exists());
+    drop(s);
+
+    // « Après une lecture du web » : le `webfetch` du sous-agent suffit, sans conversation.
+    let s = nouvelle("ac291-14c");
+    let web = json!({"choices": [{"message": {"content": null, "tool_calls": [{"id": "w1", "type": "function",
+        "function": {"name": "webfetch", "arguments": "{\"url\":\"ftp://x\"}"}}]}}],
+        "usage": {"prompt_tokens": 7, "completion_tokens": 1}});
+    let (adresse, etat) =
+        provider_scenarise(vec![web, bash("touch apres-web.txt"), dit("fini")], 0);
+    configurer(&s, &adresse, "sk-x");
+    let (code, _) = s.appel(
+        "PUT",
+        "/api/agent/confirmation",
+        &json!({"valeur": "apresWeb"}),
+    );
+    assert_eq!(code, 200);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
+    let (erreur, texte) = c.appeler("subagent", json!({"prompt": "lance"}));
+    assert!(!erreur, "{texte}");
+    assert!(!s.projet.join("apres-web.txt").exists());
+    assert!(etat.lock().unwrap().1[2].to_string().contains(refus));
+}
+
 /// Crée, enregistre et publie un workflow dont le déclencheur est `genre` et dont l'action est
 /// `action` (un nœud « Fichier » ou « Commande shell »).
 fn publier_workflow(s: &Inst, nom: &str, genre: &str, action: Value, publier: bool) {

@@ -499,6 +499,16 @@ fn configurer(s: &Serveur, provider: &str, adresse: &str) -> String {
         .to_string()
 }
 
+/// Règle « Demander avant une commande » par la route de REQ-291.
+fn regler_confirmation(s: &Serveur, valeur: &str) {
+    let r = s.appel(
+        "PUT",
+        "/api/agent/confirmation",
+        &json!({ "valeur": valeur }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+}
+
 fn message(s: &Serveur, profil: &str, texte: &str) -> String {
     let r = s.appel(
         "POST",
@@ -2208,6 +2218,7 @@ fn REQ085_AC10_etape_attend_raisonne_repond_puis_rien() {
     let s = lancer("etape-flux");
     std::fs::write(s.projet.join("README.md"), "bonjour").unwrap();
     let profil = configurer(&s, "openai", &adresse);
+    regler_confirmation(&s, "jamais");
     let id = message(&s, &profil, "lis le README");
 
     let v = attendre_conv(&s, &id, |v| !v["etape"].is_null());
@@ -3024,4 +3035,87 @@ fn req291_ac15_route_confirmation_autre_instance_et_ecriture_impossible() {
     let v = a.reglages();
     assert_eq!(v["configIllisible"], true);
     assert_eq!(v["demanderAvantCommande"], "toujours");
+}
+
+#[test]
+fn REQ291_AC11_reponse_traitee_ou_inconnue_refusee_et_garde_commune() {
+    let (adresse, _) = faux_provider(vec![
+        rep_outil("c1", "bash", json!({"command": "echo un >> temoin.txt"})),
+        // Même identifiant d'appel : celui du provider peut se répéter.
+        rep_outil("c1", "bash", json!({"command": "echo deux >> temoin.txt"})),
+        rep_texte("fini"),
+    ]);
+    let s = lancer("ac291-11");
+    let profil = configurer(&s, "openai", &adresse);
+    let id = message(&s, &profil, "lance");
+    let route = format!("/api/agent/conversations/{id}/autorisation");
+    let demande = |s: &Serveur, precedente: &str| -> String {
+        let v = attendre_conv(s, &id, |v| {
+            !v["demande"].is_null() && v["demande"]["id"] != precedente
+        });
+        v["demande"]["id"].as_str().unwrap().to_string()
+    };
+    let d1 = demande(&s, "");
+    // Corps invalides : 400, jamais un accord.
+    for corps in [
+        json!({ "demande": d1 }),
+        json!({ "demande": d1, "autoriser": "true" }),
+        json!({ "demande": d1, "autoriser": 1 }),
+        json!({ "autoriser": true }),
+    ] {
+        assert_eq!(s.appel("POST", &route, &corps).code, 400, "{corps}");
+    }
+    // Identifiant inconnu, conversation inconnue : 404.
+    let r = s.appel(
+        "POST",
+        &route,
+        &json!({ "demande": "inconnu", "autoriser": true }),
+    );
+    assert_eq!(r.code, 404);
+    let r = s.appel(
+        "POST",
+        "/api/agent/conversations/inconnue/autorisation",
+        &json!({ "demande": d1, "autoriser": true }),
+    );
+    assert_eq!(r.code, 404);
+    // Sans session : 401 ; `Origin` étranger : 403 ; la demande reste en attente.
+    let corps = json!({ "demande": d1, "autoriser": true }).to_string();
+    let origine = format!("https://127.0.0.1:{}", s.port);
+    let r = requete(s.port, "POST", &route, "", &origine, corps.as_bytes());
+    assert_eq!(r.code, 401);
+    let r = requete(
+        s.port,
+        "POST",
+        &route,
+        &s.cookie,
+        "https://autre.example",
+        corps.as_bytes(),
+    );
+    assert_eq!(r.code, 403);
+    assert_eq!(lire_conv(&s, &id)["demande"]["id"], d1.as_str());
+    assert!(!s.projet.join("temoin.txt").exists());
+    // Autoriser : 204, puis la même réponse est refusée et ne lance rien de plus.
+    let r = s.appel("POST", &route, &json!({ "demande": d1, "autoriser": true }));
+    assert_eq!(r.code, 204, "{}", r.corps);
+    let d2 = demande(&s, &d1);
+    assert_ne!(d1, d2);
+    let r = s.appel("POST", &route, &json!({ "demande": d1, "autoriser": true }));
+    assert_eq!(r.code, 404);
+    assert_eq!(
+        std::fs::read_to_string(s.projet.join("temoin.txt")).unwrap(),
+        "un\n"
+    );
+    let r = s.appel(
+        "POST",
+        &route,
+        &json!({ "demande": d2, "autoriser": false }),
+    );
+    assert_eq!(r.code, 204);
+    attendre_conv(&s, &id, |v| v["enCours"] == false);
+    let r = s.appel("POST", &route, &json!({ "demande": d2, "autoriser": true }));
+    assert_eq!(r.code, 404);
+    assert_eq!(
+        std::fs::read_to_string(s.projet.join("temoin.txt")).unwrap(),
+        "un\n"
+    );
 }

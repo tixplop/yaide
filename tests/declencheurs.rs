@@ -1088,6 +1088,12 @@ fn REQ167_AC4_la_commande_bash_d_un_agent_ne_declenche_rien() {
     ]);
     let s = demarrer_avec_env(&racine, "projet", &[("PATH", &chemin)]);
     configurer(&s, &adresse, true);
+    let r = s.appel(
+        "PUT",
+        "/api/agent/confirmation",
+        &json!({ "valeur": "jamais" }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
     assert_eq!(agent(&s, "Sonde", json!([fichier("sonde.txt")])).code, 200);
     assert_eq!(agent(&s, "Relecteur", json!([])).code, 200);
     assert_eq!(

@@ -3200,6 +3200,25 @@ async fn agent_arreter(State(etat): State<Partage>, CheminUrl(id): CheminUrl<Str
     }
 }
 
+/// REQ-291 : réponse à une demande d'autorisation, `{ "demande": …, "autoriser": true | false }`.
+async fn agent_autorisation(
+    State(etat): State<Partage>,
+    CheminUrl(id): CheminUrl<String>,
+    corps: Bytes,
+) -> Response {
+    let Some(v) = corps_json(&corps) else {
+        return corps_invalide();
+    };
+    let (Some(demande), Some(autoriser)) = (v["demande"].as_str(), v["autoriser"].as_bool()) else {
+        return corps_invalide();
+    };
+    if etat.agent.repondre_autorisation(&id, demande, autoriser) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    }
+}
+
 pub async fn servir(
     listener: TcpListener,
     mcp: Option<TcpListener>,
@@ -3543,6 +3562,10 @@ pub async fn servir(
         .route("/api/agent/declenchements", get(agent_declenchements))
         .route("/api/agent/conversations/{id}", get(agent_conversation))
         .route("/api/agent/conversations/{id}/arreter", post(agent_arreter))
+        .route(
+            "/api/agent/conversations/{id}/autorisation",
+            post(agent_autorisation),
+        )
         .route("/api/git/etat", get(git_etat))
         .route("/api/git/diff", get(git_diff))
         .route("/api/git/historique", get(git_historique))
