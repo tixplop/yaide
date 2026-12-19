@@ -1866,7 +1866,7 @@ test("REQ069_AC11_replis_panneau_vrai_garde_deplie_le_panneau_n_est_jamais_affic
 
 /** Serveur simulé du journal : `s.numero` part du dernier numéro des entrées initiales ; il est le numéro du moment, `s.entrees` les entrées, `s.coupe` coupe la route. */
 function simulerJournal(entrees = []) {
-  const s = { numero: entrees.at(-1)?.numero ?? 0, entrees, coupe: false, appels: [] };
+  const s = { numero: entrees.at(-1)?.numero ?? 0, entrees, coupe: false, appels: [], attentes: [] };
   vi.stubGlobal("fetch", vi.fn(async (url) => {
     const u = String(url);
     if (u === "/api/session") return { status: 204 };
@@ -1875,8 +1875,9 @@ function simulerJournal(entrees = []) {
       s.appels.push(u);
       if (s.coupe) throw new TypeError("coupure");
       const depuis = u.includes("depuis=") ? Number(u.split("depuis=")[1]) : null;
-      return jsonOk({ numero: s.numero, entrees: depuis === null ? [] : s.entrees.filter((e) => e.numero > depuis) });
+      return jsonOk({ numero: s.numero, entrees: depuis === null ? [] : s.entrees.filter((e) => e.numero > depuis), attentes: s.attentes });
     }
+    if (u.startsWith("/api/agent/conversations/")) return jsonOk({ entrees: [], enCours: true, total: 0, tokens: 0 });
     return { ok: false, status: 500, text: async () => "", json: async () => ({ message: "" }) };
   }));
   const ajouter = (agent, sorte, evenement, phrase) => {
@@ -1980,6 +1981,103 @@ test("REQ173_la_fonction_agents_desactivee_ne_relit_pas_le_journal", () =>
     monter({ reglages: { fonctions: { agents: false } } });
     await vi.advanceTimersByTimeAsync(6100);
     expect(s.appels).toEqual([]);
+  }));
+
+// ---- T-743 : toast d'un agent déclenché qui attend un accord (REQ-291) ----
+
+const attenteDe = (demande, conversation = "c9") => ({ conversation, demande, agent: "Relecteur", evenement: EVT, outil: "bash" });
+const TEXTE_ACCORD = "Relecteur attend votre accord pour bash : fichier `docs/a.md` modifié. Ouvrez sa conversation par « Conversations ».";
+
+test("REQ291_AC22_toast_alerte_des_la_premiere_lecture_sans_focus_reste_plus_de_6_s_et_part_avec_la_demande", () =>
+  avecHorloge(async () => {
+    const { s } = simulerJournal();
+    s.attentes = [attenteDe("d1")];
+    const { vue } = monter();
+    await vi.advanceTimersByTimeAsync(50);
+    const focus = document.activeElement;
+    expect(toastsAgents(vue)).toEqual([{ role: "alert", texte: TEXTE_ACCORD, boutons: ["Fermer"] }]);
+    expect(document.activeElement).toBe(focus);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(toastsAgents(vue)).toHaveLength(1);
+    s.attentes = [];
+    await vi.advanceTimersByTimeAsync(3050);
+    expect(toastsAgents(vue)).toEqual([]);
+  }));
+
+test("REQ291_AC22_fermee_par_sa_croix_elle_ne_revient_pas_pour_la_meme_demande_mais_une_autre_demande_la_remontre", () =>
+  avecHorloge(async () => {
+    const { s } = simulerJournal();
+    s.attentes = [attenteDe("d1")];
+    const { vue } = monter();
+    await vi.advanceTimersByTimeAsync(50);
+    vue.querySelector(".ya-toasts button[aria-label='Fermer']").click();
+    expect(toastsAgents(vue)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(6100);
+    expect(toastsAgents(vue)).toEqual([]);
+    s.attentes = [attenteDe("d2")];
+    await vi.advanceTimersByTimeAsync(3050);
+    expect(toastsAgents(vue).map((t) => t.texte)).toEqual([TEXTE_ACCORD]);
+  }));
+
+test("REQ291_AC22_conversation_deja_dans_un_onglet_pas_de_toast_et_coupure_ne_retire_rien", () =>
+  avecHorloge(async () => {
+    vi.mocked(lire).mockImplementation(async (cle) => (cle === "onglets" ? { liste: [{ conversationAgent: true, numero: 1, conversation: "c1" }], actif: "\0agent:1" } : undefined));
+    const { s } = simulerJournal();
+    s.attentes = [attenteDe("d1", "c1"), attenteDe("d2", "c9")];
+    const { vue } = monter();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(toastsAgents(vue).map((t) => t.texte)).toEqual([TEXTE_ACCORD]);
+    // Réponse perdue : le toast reste ; la reprise le retire quand la demande a pris fin.
+    s.coupe = true;
+    s.attentes = [];
+    await vi.advanceTimersByTimeAsync(3050);
+    expect(toastsAgents(vue)).toHaveLength(1);
+    s.coupe = false;
+    await vi.advanceTimersByTimeAsync(3050);
+    expect(toastsAgents(vue)).toEqual([]);
+  }));
+
+test("REQ291_AC22_un_toast_chasse_par_le_5e_toast_revient_quand_la_place_se_libere", () =>
+  avecHorloge(async () => {
+    const { s, ajouter } = simulerJournal();
+    s.attentes = [attenteDe("d1")];
+    const { vue } = monter();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(toastsAgents(vue)).toHaveLength(1);
+    for (const agent of ["A", "B", "C", "D"]) ajouter(agent, "debut", EVT);
+    await vi.advanceTimersByTimeAsync(3050);
+    expect(toastsAgents(vue).map((t) => t.role)).toEqual(["status", "status", "status", "status"]);
+    // Les toasts « démarre » partent au bout de 6 s : la place revient, l'alerte aussi (pas de croix cliquée).
+    await vi.advanceTimersByTimeAsync(9100);
+    expect(toastsAgents(vue).map((t) => t.texte)).toEqual([TEXTE_ACCORD]);
+  }));
+
+test("REQ291_AC22_le_premier_affichage_passe_toujours_meme_avec_4_toasts_qui_ne_partent_pas_seuls", () =>
+  avecHorloge(async () => {
+    const { s, ajouter } = simulerJournal();
+    const { vue } = monter();
+    await vi.advanceTimersByTimeAsync(50);
+    for (const agent of ["A", "B", "C", "D"]) ajouter(agent, "erreur", EVT);
+    s.attentes = [attenteDe("d1")];
+    await vi.advanceTimersByTimeAsync(3050);
+    const textes = toastsAgents(vue).map((t) => t.texte);
+    expect(textes).toHaveLength(4);
+    expect(textes.at(-1)).toBe(TEXTE_ACCORD);
+  }));
+
+test("REQ291_AC22_deux_conversations_au_meme_texte_le_toast_reste_tant_qu_une_attend", () =>
+  avecHorloge(async () => {
+    const { s } = simulerJournal();
+    s.attentes = [attenteDe("d1", "c8"), attenteDe("d2", "c9")];
+    const { vue } = monter();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(toastsAgents(vue).map((t) => t.texte)).toEqual([TEXTE_ACCORD]);
+    s.attentes = [attenteDe("d2", "c9")];
+    await vi.advanceTimersByTimeAsync(3050);
+    expect(toastsAgents(vue).map((t) => t.texte)).toEqual([TEXTE_ACCORD]);
+    s.attentes = [];
+    await vi.advanceTimersByTimeAsync(3050);
+    expect(toastsAgents(vue)).toEqual([]);
   }));
 
 // ---- REQ-177 : « Exporter en PDF » de Ctrl+P ----

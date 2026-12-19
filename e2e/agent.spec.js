@@ -1771,6 +1771,57 @@ test("REQ173_AC1_parcours_133_toasts_du_debut_et_de_la_fin_d_un_tour_declenche",
   await expect(page.locator(".cm-content:visible")).toBeFocused();
 });
 
+test("REQ291_AC13_AC22_parcours_261_un_agent_declenche_attend_un_accord_toast_puis_conversation_ouverte", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
+  // P-261 : Relecteur, déclenché par `docs/a.md`, veut lancer une commande ; un toast le dit, la conversation de « Conversations » montre la question.
+  faux = await lancerFauxProvider([
+    reponse({ outils: [{ id: "b1", nom: "bash", entree: { command: "git diff docs/a.md" } }], tokens: 1000 }),
+    reponse({ texte: "Relu.", tokens: 1500 }),
+  ]);
+  const dossier = depotAgent();
+  fs.mkdirSync(path.join(dossier, "docs"));
+  fs.writeFileSync(path.join(dossier, "docs", "a.md"), "avant\n");
+  const dossierAgent = path.join(dossier, ".yaide", "agents", "relecteur");
+  fs.mkdirSync(dossierAgent, { recursive: true });
+  fs.writeFileSync(path.join(dossierAgent, "agent.json"), JSON.stringify({ nom: "Relecteur", avatar: "", couleur: "vert", declencheurs: [{ type: "fichier", chemin: "docs/a.md" }] }));
+  await page.clock.install();
+  yaide = await lancerYaide({ dossier, intervalle: 200, env: { YAIDE_TRACE_PASSES: "1" } });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await reglerAnthropic(page);
+  await api(page, "PUT", "/api/agent/confirmation", { valeur: "toujours" });
+  const passes = () => (yaide.sortie().match(/Passe de surveillance finie/g) || []).length;
+  const statutAccord = await page.evaluate(() => fetch("/api/agent/agents", { method: "PUT", body: JSON.stringify({ dossier: "relecteur", nom: "Relecteur", avatar: "", couleur: "vert", declencheurs: [{ type: "fichier", chemin: "docs/a.md" }] }) }).then((r) => r.status));
+  expect(statutAccord).toBe(200);
+  const avant = passes();
+  await expect.poll(passes).toBeGreaterThanOrEqual(avant + 2);
+  await page.getByRole("treeitem", { name: nomLigne("README.md") }).dblclick();
+  await page.locator(".cm-content:visible").click();
+  await expect(page.locator(".cm-content:visible")).toBeFocused();
+  await avancer(page, async () => {}, { pas: 3000 });
+  await page.evaluate(() => fetch("/api/fichier?chemin=docs%2Fa.md", { method: "PUT", body: "apres\n" }));
+  // Étape 1 : le toast d'alerte, le focus ne bouge pas.
+  const toasts = page.locator(".ya-toasts");
+  const accord = toasts.getByRole("alert").filter({ hasText: "Relecteur attend votre accord pour bash" });
+  await avancer(page, () => expect(accord).toHaveCount(1, { timeout: 100 }), { pas: 3000, timeout: 20000 });
+  await expect(accord).toHaveText("Relecteur attend votre accord pour bash : fichier `docs/a.md` modifié. Ouvrez sa conversation par « Conversations ».");
+  await expect(page.locator(".cm-content:visible")).toBeFocused();
+  // Il reste : plus de 6 s plus tard, il est toujours là.
+  await page.clock.fastForward(7000);
+  await expect(accord).toHaveCount(1);
+  // Étape 2 : la première conversation de « Conversations » montre la question, le toast part.
+  await rail(page, "Agent").click();
+  await page.getByRole("button", { name: "Conversations" }).click();
+  await page.getByRole("menuitem").first().click();
+  const region = page.getByRole("region", { name: "Demandes de l'agent" });
+  await patienter(page, () => expect(region.getByText("Relecteur demande une autorisation : bash.")).toBeVisible({ timeout: 300 }));
+  await expect(region.getByRole("alert")).toContainText("git diff docs/a.md");
+  await expect(accord).toHaveCount(0);
+  // Étape 3 : « Autoriser », Relecteur continue.
+  await region.getByRole("button", { name: "Autoriser", exact: true }).click();
+  await patienter(page, () => expect(fil(page)).toContainText("Relu.", { timeout: 300 }));
+  await expect(region).toBeHidden();
+});
+
 test("REQ221_AC1_AC8_AC10_parcours_181_un_agent_a_droite_puis_agent_2_dans_son_groupe", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
   await agentPret(page, [reponse({ texte: "Bonjour.", tokens: 100 })]);

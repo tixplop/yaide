@@ -4,7 +4,7 @@ import { message, pourcentage } from "./message.js";
 const SEVERITE = { info: "information", succes: "information", alerte: "avertissement", erreur: "erreur" };
 
 // Zone des toasts (C-010) et son API. Une seule zone à la fois : celle que le cadre a créée en dernier.
-const MAX = 4;
+export const MAX_TOASTS = 4;
 const DELAI = 6000;
 
 let zone = null;
@@ -57,7 +57,7 @@ export function afficher({ texte, variante = "info", detail, fort = false, cause
   }
   const el = message({ texte, variante: fort ? "alerte" : variante, detail, fort, presentation: "toast", cause, progression });
   const t = { el, texte, variante: fort ? "alerte" : variante, fort, permanent: permanent || (variante === "info" && cause?.startsWith("installation:") === true), cause, timer: undefined, survol: false, focus: false };
-  if (liste.length >= MAX) {
+  if (liste.length >= MAX_TOASTS) {
     const ancien = liste.find((x) => !x.fort);
     if (ancien) enlever(ancien, false);
   }
@@ -98,6 +98,8 @@ function majProgression(el, valeur) {
   if (p) p.replaceWith(pourcentage(valeur));
   else el.querySelector(".message-texte").append(pourcentage(valeur));
 }
+
+export const nombreToasts = () => liste.length;
 
 export function retirer(cause) {
   for (const t of liste.filter((x) => x.cause !== undefined && x.cause === cause)) enlever(t, false);

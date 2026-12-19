@@ -4,7 +4,7 @@ import { bouton } from "../ui/bouton.js";
 import { cadre } from "../ui/cadre.js";
 import { borner, limites } from "../ui/poignee.js";
 import { ecrire, lire } from "../stockage.js";
-import { afficher, changerTexte, retirer } from "../ui/toasts.js";
+import { afficher, changerTexte, nombreToasts, MAX_TOASTS, retirer } from "../ui/toasts.js";
 import { envoyerEnAttente, gravite, relire as relireJournalPage, suivre as suivreJournal } from "../journal.js";
 import { onglets } from "../ui/onglets.js";
 import { reprendreDernierChoix } from "../opencode.js";
@@ -342,6 +342,12 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   barre.surProcessus = () => shells.ouvrirProcessus();
   barre.lireConsommation = listeProcessus;
   let montrerReferences = () => {};
+  // Accords attendus par des tours déclenchés (REQ-291) : les demandes de la dernière lecture, le toast de chacune
+  // et celles dont le toast a été fermé par sa croix (elles ne reviennent pas).
+  let attentes = [];
+  const toastsAccord = new Map();
+  const fermeesAccord = new Set();
+  const montreesAccord = new Set(); // demandes dont le toast a déjà été affiché
   const editeur = vueEditeur({
     chemin,
     dire,
@@ -351,6 +357,7 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
       if (!racine) return;
       racine.definirGroupes(arbre, courant);
       observerQuestions();
+      majAccords();
     },
     surCourant: (chemin) => fichiers?.definirCourant(chemin),
     surSauvegarde: () => git?.rafraichir(),
@@ -696,11 +703,42 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   let minuteurRelecture = setTimeout(relire, INTERVALLE_RELECTURE);
   // Journal des tours déclenchés (REQ-173) : le numéro du moment est pris au chargement, rien n'est montré avant.
   let numeroJournal;
+  // Un toast par texte (le même texte est un seul toast) : il reste tant qu'une demande de ce texte attend.
+  // Seule sa croix le ferme pour de bon ; chassé par un 5e toast après son premier affichage, il revient s'il y a de la place.
+  const texteAccord = ({ agent, evenement, outil }) => `${agent} attend votre accord pour ${outil} : ${evenement}. Ouvrez sa conversation par « Conversations ».`;
+  function majAccords() {
+    const demandes = new Set(attentes.map((a) => a.demande));
+    for (const d of fermeesAccord) if (!demandes.has(d)) fermeesAccord.delete(d);
+    for (const d of montreesAccord) if (!demandes.has(d)) montreesAccord.delete(d);
+    const voulus = new Map();
+    for (const a of attentes) {
+      if (fermeesAccord.has(a.demande) || editeur.conversationDansUnOnglet(a.conversation)) continue;
+      const texte = texteAccord(a);
+      if (!voulus.has(texte)) voulus.set(texte, { cause: `accord:${a.conversation}`, demandes: [] });
+      voulus.get(texte).demandes.push(a.demande);
+    }
+    for (const [texte, { el, cause }] of toastsAccord) {
+      if (!voulus.has(texte)) retirer(cause);
+      if (!voulus.has(texte) || !el.isConnected) toastsAccord.delete(texte);
+    }
+    for (const [texte, { cause, demandes: liste }] of voulus) {
+      const nouvelle = liste.some((d) => !montreesAccord.has(d));
+      for (const d of liste) montreesAccord.add(d);
+      if (toastsAccord.has(texte) || (!nouvelle && nombreToasts() >= MAX_TOASTS)) continue;
+      const el = afficher({ texte, variante: "alerte", cause, journal: false });
+      el.addEventListener("click", (ev) => {
+        if (ev.target.closest("button[aria-label='Fermer']")) for (const a of attentes) if (texteAccord(a) === texte) fermeesAccord.add(a.demande);
+      }, true);
+      toastsAccord.set(texte, { el, cause });
+    }
+  }
   const lireJournal = async () => {
     const r = await declenchements(numeroJournal);
     if (detruite || !r) return;
     if (numeroJournal !== undefined) for (const e of r.entrees ?? []) annoncer(e);
     numeroJournal = r.numero;
+    attentes = r.attentes ?? [];
+    majAccords();
   };
   if (avec.agents) lireJournal();
   relireJournalPage().catch(() => {});

@@ -738,8 +738,26 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
     }
 
     /// Le journal des tours déclenchés après l'entrée `depuis` (REQ-173).
+    /// Avec `attentes` (REQ-291) : les demandes d'autorisation en attente des seuls tours
+    /// déclenchés (conversation, demande, agent, évènement court, outil). Verrous dans l'ordre
+    /// registre, conversation, `declenches`.
     pub fn lire_journal(&self, depuis: Option<u64>) -> Value {
-        verrou(&self.journal).lire(depuis)
+        let mut lu = verrou(&self.journal).lire(depuis);
+        let registre = verrou(&self.registre);
+        let attentes: Vec<Value> = registre
+            .iter()
+            .filter_map(|(id, t)| {
+                let c = verrou(&t.conv);
+                let d = c.demande.as_ref()?;
+                let (agent, evenement) = verrou(&self.declenches).get(id)?.clone();
+                Some(json!({
+                    "conversation": id, "demande": d.id, "agent": agent,
+                    "evenement": evenement, "outil": d.outil,
+                }))
+            })
+            .collect();
+        lu["attentes"] = Value::Array(attentes);
+        lu
     }
 
     /// Fin d'un tour déclenché : seul celui qui retire la marque écrit la fin.
@@ -1252,11 +1270,13 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
             _ => serde_json::to_string_pretty(&appel.arguments).unwrap_or_default(),
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
+        let id_conv;
         {
             let mut c = verrou(conv);
             if !c.en_cours {
                 return false;
             }
+            id_conv = c.id.clone();
             let agent = c
                 .actif
                 .as_ref()
@@ -1271,6 +1291,17 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
                 commande,
                 reponse: Arc::new(Mutex::new(Some(tx))),
             });
+        }
+        // Tour déclenché : la ligne « Avertissement » du toast, une seule fois par demande.
+        let declenche = verrou(&self.declenches).get(&id_conv).cloned();
+        if let Some((agent, evenement)) = declenche {
+            self.logs.ecrire(
+                Severite::Avertissement,
+                &format!(
+                    "{agent} attend votre accord pour {} : {evenement}. Ouvrez sa conversation par « Conversations ».",
+                    appel.nom
+                ),
+            );
         }
         rx.await.unwrap_or(false)
     }

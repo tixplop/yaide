@@ -2734,6 +2734,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     ouvrir,
     ouvrirClaude,
     ouvrirAgent,
+    /** Vrai si la conversation `id` est dans un onglet Agent (toast d'accord attendu, REQ-291). */
+    conversationDansUnOnglet: (id) => liste.some((x) => x.conversationAgent && x.conversation === id),
     relireReglagesAgents,
     ouvrirOpencode,
     ouvrirWorkflow,

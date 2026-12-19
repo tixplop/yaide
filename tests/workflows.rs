@@ -2691,3 +2691,132 @@ fn REQ288_AC18_publier_un_contenu_change_depuis_sa_lecture_est_refuse_et_rien_n_
     assert_eq!(std::fs::read(&accords).ok(), accords_avant);
     assert_eq!(etat_revue(&s)["publie"], false);
 }
+
+// ---- REQ-291 : l'action « Agent » attend l'accord de l'utilisateur ----
+
+/// Faux provider : la première requête demande `bash` `commande`, les suivantes répondent « fini ».
+fn faux_provider_bash(commande: &'static str) -> String {
+    use axum::extract::State;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    async fn rep(State(e): State<(Arc<AtomicUsize>, &'static str)>) -> String {
+        if e.0.fetch_add(1, Ordering::SeqCst) == 0 {
+            json!({"choices": [{"message": {"content": null, "tool_calls": [{
+                "id": "c1", "type": "function",
+                "function": {"name": "bash", "arguments": json!({"command": e.1}).to_string()}}]}}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 1}})
+            .to_string()
+        } else {
+            json!({"choices": [{"message": {"content": "fini"}}],
+                   "usage": {"prompt_tokens": 7, "completion_tokens": 1}})
+            .to_string()
+        }
+    }
+    let ecoute = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    ecoute.set_nonblocking(true).unwrap();
+    let adresse = format!("http://{}", ecoute.local_addr().unwrap());
+    std::thread::spawn(move || {
+        tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(async move {
+                let app = axum::Router::new()
+                    .fallback(rep)
+                    .with_state((Arc::new(AtomicUsize::new(0)), commande));
+                let ecoute = tokio::net::TcpListener::from_std(ecoute).unwrap();
+                axum::serve(ecoute, app).await.unwrap();
+            });
+    });
+    adresse
+}
+
+fn attentes_du_journal(s: &Serveur) -> Vec<Value> {
+    s.appel("GET", "/api/agent/declenchements", &Value::Null)
+        .json()["attentes"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// Publie « Revue des notes » (une action « Agent » puis l'écriture de `avis.txt`), lance-la et
+/// attend la demande de `bash` ; rend le fichier du workflow, la conversation et la demande.
+fn workflow_agent_en_attente(s: &Serveur, commande_attendue: &str) -> (String, String, Value) {
+    publier_sur_notes(
+        s,
+        "Revue des notes",
+        vec![
+            agent_noeud(),
+            fichier_op(
+                "b",
+                "Fichier 1",
+                2.0,
+                json!({ "operation": "ecrire", "chemin": "avis.txt", "contenu": "{{entree}}" }),
+            ),
+        ],
+        json!([{ "de": "t", "vers": "a" }, { "de": "a", "vers": "b" }]),
+    );
+    let l = s.appel("GET", "/api/workflows", &Value::Null).json();
+    let f = l["workflows"][0]["fichier"].as_str().unwrap().to_string();
+    ecrire_projet(s, "notes/a.md", "1");
+    assert!(
+        attendre(|| attentes_du_journal(s).len() == 1),
+        "pas d'attente"
+    );
+    let a = attentes_du_journal(s)[0].clone();
+    let conv = a["conversation"].as_str().unwrap().to_string();
+    assert_eq!(a["agent"], "Relecteur");
+    assert_eq!(a["outil"], "bash");
+    let v = s
+        .appel(
+            "GET",
+            &format!("/api/agent/conversations/{conv}"),
+            &Value::Null,
+        )
+        .json();
+    assert_eq!(v["demande"]["commande"], commande_attendue);
+    assert_eq!(a["demande"], v["demande"]["id"]);
+    // Le workflow attend : son nœud est en cours, rien n'est écrit.
+    assert_eq!(en_cours_liste(s, &f), json!("a"));
+    (f, conv, v["demande"].clone())
+}
+
+#[test]
+fn REQ291_AC13_l_action_agent_attend_l_accord_puis_se_termine() {
+    let adresse = faux_provider_bash("touch temoin.txt");
+    let racine = preparer("acc291");
+    let s = demarrer(&racine, "p");
+    configurer(&s, &adresse, true);
+    creer_relecteur(&s);
+    let (_, conv, demande) = workflow_agent_en_attente(&s, "touch temoin.txt");
+    attendre_passes(&s, 2);
+    assert!(!s.projet.join("temoin.txt").exists());
+    assert_eq!(
+        lignes_du_journal(&s, "Workflow « Revue des notes » terminé."),
+        0
+    );
+    let r = s.appel(
+        "POST",
+        &format!("/api/agent/conversations/{conv}/autorisation"),
+        &json!({ "demande": demande["id"], "autoriser": true }),
+    );
+    assert_eq!(r.code, 204, "{}", r.corps);
+    attendre_termine(&s, "Revue des notes", 1);
+    assert!(s.projet.join("temoin.txt").exists());
+    assert_eq!(lire_projet(&s, "avis.txt"), "fini");
+    assert!(attentes_du_journal(&s).is_empty());
+}
+
+#[test]
+fn REQ291_AC13_arreter_le_workflow_met_fin_a_l_attente_sans_lancer_la_commande() {
+    let adresse = faux_provider_bash("touch temoin.txt");
+    let racine = preparer("arr291");
+    let s = demarrer(&racine, "p");
+    configurer(&s, &adresse, true);
+    creer_relecteur(&s);
+    let (f, _, _) = workflow_agent_en_attente(&s, "touch temoin.txt");
+    assert_eq!(arreter(&s, &f).code, 200);
+    assert!(attendre(|| en_cours_liste(&s, &f) == Value::Null));
+    assert!(attendre(|| attentes_du_journal(&s).is_empty()));
+    attendre_passes(&s, 2);
+    assert!(!s.projet.join("temoin.txt").exists());
+    assert!(lire_projet(&s, "avis.txt").is_empty());
+}

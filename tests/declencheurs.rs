@@ -2011,3 +2011,101 @@ fn REQ288_AC10_accords_impossible_a_ecrire_la_fiche_echoue_et_agent_json_ne_chan
     assert_eq!(r.code, 500, "{}", r.corps);
     assert!(!s.yaide().join("agents/autre").exists());
 }
+
+// ---- REQ-291 : un tour déclenché qui attend un accord ----
+
+/// Réponse du faux provider : un appel `bash` de `commande`.
+fn rep_bash(commande: &str) -> (u16, Value, u64) {
+    (
+        200,
+        json!({"choices": [{"message": {"content": null, "tool_calls": [{
+            "id": "c1", "type": "function",
+            "function": {"name": "bash", "arguments": json!({"command": commande}).to_string()}}]}}],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 1}}),
+        0,
+    )
+}
+
+fn attentes(s: &Serveur, depuis: Option<u64>) -> Vec<Value> {
+    journal(s, depuis)["attentes"].as_array().unwrap().clone()
+}
+
+#[test]
+fn REQ291_AC13_un_tour_declenche_qui_demande_bash_est_dans_les_attentes_avec_une_seule_ligne_d_avertissement(
+) {
+    let (adresse, _) = faux_provider(vec![rep_bash("touch temoin.txt"), rep_texte("fini", 0)]);
+    let s = lancer("a291");
+    configurer(&s, &adresse, true);
+    assert_eq!(
+        agent(&s, "Relecteur", json!([fichier("docs/a.md")])).code,
+        200
+    );
+    attendre_passes(&s, 2);
+    assert!(attentes(&s, None).is_empty());
+    ecrire(&s, "docs/a.md", "1");
+    let mut l = Vec::new();
+    for _ in 0..200 {
+        l = attentes(&s, None);
+        if !l.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(l.len(), 1, "{l:?}");
+    let conv = conversations(&s)[0]["id"].as_str().unwrap().to_string();
+    let demande = lire_conv(&s, &conv)["demande"]["id"].clone();
+    assert_eq!(
+        l[0],
+        json!({"conversation": conv, "demande": demande, "agent": "Relecteur",
+               "evenement": "fichier `docs/a.md` créé", "outil": "bash"})
+    );
+    // Avec `depuis`, les attentes y sont aussi.
+    assert_eq!(attentes(&s, Some(0)), l);
+    // Une ligne « Avertissement » au texte du toast, une seule fois.
+    let t = "Relecteur attend votre accord pour bash : fichier `docs/a.md` créé. Ouvrez sa conversation par « Conversations ».";
+    attendre_passes(&s, 2);
+    let lignes = attendre_ligne(&s, t);
+    assert_eq!(
+        lignes
+            .iter()
+            .filter(|x| x.0 == "Avertissement" && x.1 == t)
+            .count(),
+        1,
+        "{lignes:?}"
+    );
+    assert!(!s.projet.join("temoin.txt").exists());
+    // L'accord retire l'attente et la commande part.
+    let r = s.appel(
+        "POST",
+        &format!("/api/agent/conversations/{conv}/autorisation"),
+        &json!({ "demande": demande, "autoriser": true }),
+    );
+    assert_eq!(r.code, 204, "{}", r.corps);
+    attendre_fin(&s, &conv);
+    assert!(attentes(&s, None).is_empty());
+    assert!(s.projet.join("temoin.txt").exists());
+}
+
+#[test]
+fn REQ291_AC13_un_tour_lance_par_l_utilisateur_n_est_pas_dans_les_attentes() {
+    let (adresse, _) = faux_provider(vec![rep_bash("touch temoin.txt")]);
+    let s = lancer("a291u");
+    configurer(&s, &adresse, true);
+    assert_eq!(agent(&s, "Relecteur", json!([])).code, 200);
+    let r = s.appel(
+        "POST",
+        "/api/agent/messages",
+        &json!({ "agents": ["relecteur"], "texte": "lance" }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    let id = r.json()["conversation"].as_str().unwrap().to_string();
+    for _ in 0..200 {
+        if !lire_conv(&s, &id)["demande"].is_null() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!lire_conv(&s, &id)["demande"].is_null());
+    assert!(attentes(&s, None).is_empty());
+    assert!(attentes(&s, Some(0)).is_empty());
+}

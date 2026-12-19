@@ -175,3 +175,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-735 : Yaide ne copie plus les réglages ni les serveurs MCP d'un projet : un dépôt piégé ne peut plus lancer ses commandes ainsi.
 - T-737 : Le serveur MCP de Yaide demande un jeton : rebranchez un Claude Code ou un opencode déjà réglé avec les textes du panneau.
 - T-739 : Yaide demande une fois par projet si vous lui faites confiance avant de lancer un serveur de langage : un dépôt piégé n'agit plus seul.
+- T-743 : L'agent de Yaide attend votre accord avant de lancer une commande ; « Configuration » règle quand il le demande.

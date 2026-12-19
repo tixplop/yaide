@@ -36,7 +36,7 @@ Les boutons du haut de l'onglet sont « Nouvelle conversation » et « Conversat
 
 ## Ce que l'agent sait faire
 
-L'agent agit avec des outils. Il les lance sans vous demander de confirmation. Chaque appel apparaît dans la conversation, avec son résultat.
+L'agent agit avec des outils. Il les lance sans vous demander, sauf `bash` et `save_mcp_server` : voir « Autoriser une commande ». Chaque appel apparaît dans la conversation, avec son résultat.
 
 - Fichiers et commandes : `read`, `write`, `edit`, `glob`, `grep` et `bash`.
 - Le web : `websearch` et `webfetch`.
@@ -57,6 +57,16 @@ Les chemins de l'agent partent du dossier du projet. `read`, `write`, `edit` et 
 L'agent lit le fichier de racine `AGENTS.md` au premier message : mettez-y les consignes de votre projet. Il voit les fichiers du disque, pas le texte non sauvegardé de l'éditeur. Pensez à sauvegarder avec Ctrl+S avant de lui demander de les relire.
 
 Pour un travail en plusieurs parties, l'agent peut lancer un sous-agent avec l'outil `subagent`. Cliquez sur l'appel pour suivre ce que fait le sous-agent.
+
+## Autoriser une commande
+
+Une page web ou un fichier peut contenir des consignes cachées, que l'agent risque de suivre. Avant de lancer une commande (`bash`) ou de changer un serveur MCP (`save_mcp_server`), il attend donc votre accord. La demande s'affiche au-dessus du champ, avec la commande entière, et l'onglet porte un « ! ».
+
+Lisez la commande, puis cliquez sur « Autoriser » ou sur « Refuser ». Votre réponse vaut pour cette commande seulement. Après un refus, l'agent continue sans elle.
+
+Un agent lancé par un déclencheur ou par un workflow attend aussi votre réponse, sans limite de temps. Un message en bas à droite vous prévient : ouvrez sa conversation par « Conversations ».
+
+Pour changer cette règle, voir le chapitre « Configuration et environnements ». Les autres outils, dont `write` et `edit`, ne demandent rien.
 
 ## Lire le raisonnement
 
