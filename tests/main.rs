@@ -21,6 +21,7 @@ mod opencode;
 mod processus;
 mod raccourcis;
 mod recherche;
+mod release;
 mod serveur_mcp;
 mod shells;
 mod socle;
