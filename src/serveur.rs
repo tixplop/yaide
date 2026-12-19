@@ -1976,7 +1976,11 @@ async fn serveur_mcp_adresse(State(etat): State<Partage>) -> Response {
     match etat.mcp {
         Some(m) => json_rep(
             StatusCode::OK,
-            serde_json::json!({ "adresse": crate::agent::serveur_mcp::adresse(m) }),
+            serde_json::json!({
+                "adresse": crate::agent::serveur_mcp::adresse(m),
+                "fichier_jeton": std::path::absolute(crate::config::fichier_jeton_mcp(&etat.config))
+                    .unwrap_or_else(|_| crate::config::fichier_jeton_mcp(&etat.config)),
+            }),
         ),
         None => {
             let (de, a) = ports_mcp(etat.port);
@@ -3170,6 +3174,7 @@ async fn agent_arreter(State(etat): State<Partage>, CheminUrl(id): CheminUrl<Str
 pub async fn servir(
     listener: TcpListener,
     mcp: Option<TcpListener>,
+    jeton_mcp: &str,
     cert: &Path,
     cle: &Path,
     config: &Path,
@@ -3203,10 +3208,28 @@ pub async fn servir(
         .local_addr()
         .map_err(|e| format!("port d'écoute illisible : {e}"))?
         .port();
-    let adresse_mcp = mcp
+    let port_mcp = mcp
         .as_ref()
         .and_then(|l| l.local_addr().ok())
-        .map(|a| crate::agent::serveur_mcp::adresse(a.port()));
+        .map(|a| a.port());
+    let adresse_mcp = port_mcp.map(crate::agent::serveur_mcp::adresse);
+    // Claude lit son branchement dans un fichier (droits 600), écrit une fois ici ; opencode
+    // reçoit le sien en variable d'environnement. Chemins absolus : `claude` se lance dans le projet.
+    let fichier_claude = match (&adresse_mcp, port_mcp) {
+        (Some(adresse), Some(m)) => {
+            let chemin = std::path::absolute(config.join(format!("mcp-claude-{m}.json")))
+                .map_err(|e| format!("chemin du fichier de Claude illisible : {e}"))?;
+            crate::config::ecrire_atomique(
+                &chemin,
+                crate::agent::serveur_mcp::configuration_claude(adresse, jeton_mcp).as_bytes(),
+            )?;
+            Some(chemin.display().to_string())
+        }
+        _ => None,
+    };
+    let config_opencode = adresse_mcp
+        .as_deref()
+        .map(|a| crate::agent::serveur_mcp::configuration_opencode(a, jeton_mcp));
     let etat: Partage = Arc::new(Etat {
         config: config.to_path_buf(),
         projet: projet.display().to_string(),
@@ -3214,13 +3237,13 @@ pub async fn servir(
         limiteur: Default::default(),
         projet_dir: projet.to_path_buf(),
         instance: identifiant_instance(),
-        shells: Arc::new(shells::Registre::avec_mcp(adresse_mcp.clone())),
+        shells: Arc::new(shells::Registre::avec_mcp(fichier_claude.clone())),
         agents,
         workflows: crate::workflows::Workflows::new(projet.join(".yaide"), config.to_path_buf()),
         executions: Arc::new(std::sync::Mutex::new(
-            crate::workflows::execution::Etat::avec_mcp(adresse_mcp.clone()),
+            crate::workflows::execution::Etat::avec_mcp(fichier_claude),
         )),
-        opencode: opencode::Opencode::new(journal.clone()).avec_mcp(adresse_mcp),
+        opencode: opencode::Opencode::new(journal.clone()).avec_mcp(config_opencode),
         lsp,
         client_opencode: reqwest::Client::builder()
             .no_proxy()
@@ -3256,6 +3279,7 @@ pub async fn servir(
             let routeur = crate::agent::serveur_mcp::routeur(
                 etat.agent.clone(),
                 etat.mcp.unwrap_or_default(),
+                jeton_mcp,
             );
             let l = tokio::net::TcpListener::from_std(l)
                 .map_err(|e| format!("serveur MCP illisible : {e}"))?;

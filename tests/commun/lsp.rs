@@ -366,6 +366,8 @@ impl Serveur {
             .and_then(|a| a.trim_end_matches("/mcp").rsplit(':').next())
             .and_then(|p| p.parse().ok())
             .expect("port MCP");
-        Client::ouvrir(port, &[]).0
+        let fichier = v["fichier_jeton"].as_str().expect("fichier du jeton");
+        let jeton = std::fs::read_to_string(fichier).expect("jeton lisible");
+        Client::ouvrir(port, jeton.trim(), &[]).0
     }
 }

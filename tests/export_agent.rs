@@ -92,7 +92,7 @@ const PDF: &[u8] = b"%PDF-1.4 octets fixes \x00\xff";
 #[test]
 fn REQ277_AC7_export_et_refus_par_le_serveur_mcp() {
     let s = lancer_export("ac7", "20");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     // Deux pages : la dernière connectée reçoit la demande.
     let ancienne = page(&s, |_| Some(("application/pdf", b"ancienne".to_vec())));
     let ouverte = page(&s, |d| {
@@ -181,7 +181,7 @@ fn REQ277_AC7_export_et_refus_par_le_serveur_mcp() {
 #[test]
 fn REQ277_AC6_sans_page_ou_sans_reponse_l_appel_echoue_et_rien_n_est_ecrit() {
     let s = lancer_export("ac6", "1");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let appel = json!({"path": "docs/notes.md", "format": "pdf"});
     let (erreur, texte) = c.appeler("markdown_export", appel.clone());
     assert!(erreur);

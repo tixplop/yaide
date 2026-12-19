@@ -522,8 +522,9 @@ test("REQ189_AC11_style_copie_par_tokens_et_contrastes_dans_les_deux_themes", ()
   expect(pre).toContain("border-radius: var(--radius-sm)");
   expect(pre).toContain("margin: 0");
   expect(pre).toContain("padding: 6px var(--space-2)");
-  expect(pre).toContain("white-space: pre");
-  expect(pre).toContain("overflow-x: auto");
+  expect(pre).toContain("white-space: pre-wrap");
+  expect(pre).toContain("overflow-wrap: anywhere");
+  expect(pre).not.toContain("overflow-x");
   expect(regle(".ya-copie-tete")).toContain("min-height: var(--size-control)");
   expect(regle(".ya-copie-libelle")).toContain("font: 600 13px/20px var(--font-sans)");
   expect(regle(".ya-copie-libelle")).toContain("color: var(--ink)");

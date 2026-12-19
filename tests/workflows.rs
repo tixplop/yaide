@@ -1625,6 +1625,7 @@ fn faux_claude(racine: &Path) -> (String, PathBuf) {
 
 #[test]
 fn REQ195_AC4_REQ257_AC2_session_claude_avec_le_path_et_mcp_config_puis_sans_claude() {
+    use std::os::unix::fs::PermissionsExt;
     let racine = preparer("act4");
     let (path, temoin) = faux_claude(&racine);
     let s = demarrer_avec_env(&racine, "p", &[("PATH", &path)]);
@@ -1648,17 +1649,32 @@ fn REQ195_AC4_REQ257_AC2_session_claude_avec_le_path_et_mcp_config_puis_sans_cla
     ecrire_projet(&s, "notes/a.md", "1");
     attendre_termine(&s, "Revue des notes", 1);
     let t = std::fs::read_to_string(&temoin).unwrap();
-    let adresse = s.appel("GET", "/api/serveur-mcp", &Value::Null).json()["adresse"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let mcp = json!({ "mcpServers": { "yaide": { "type": "http", "url": adresse } } });
+    let route = s.appel("GET", "/api/serveur-mcp", &Value::Null).json();
+    let adresse = route["adresse"].as_str().unwrap().to_string();
+    let jeton = std::fs::read_to_string(route["fichier_jeton"].as_str().unwrap()).unwrap();
+    let jeton = jeton.trim();
+    // AC-257-8 : le fichier est dans le dossier de configuration, en droits 600 ; le jeton n'est
+    // pas dans les arguments.
+    let m = adresse.trim_end_matches("/mcp").rsplit(':').next().unwrap();
+    let fichier = racine.join(format!("cfg/yaide/mcp-claude-{m}.json"));
     assert_eq!(
         t,
         format!(
-            "arg=-p\narg=Résume x.md\narg=--mcp-config\narg={mcp}\npwd={}\n",
+            "arg=-p\narg=Résume x.md\narg=--mcp-config\narg={}\npwd={}\n",
+            fichier.display(),
             s.projet.display()
         )
+    );
+    assert!(!t.contains(jeton), "{t}");
+    assert_eq!(
+        std::fs::metadata(&fichier).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let config: Value = serde_json::from_slice(&std::fs::read(&fichier).unwrap()).unwrap();
+    assert_eq!(
+        config,
+        json!({ "mcpServers": { "yaide": { "type": "http", "url": adresse,
+            "headers": { "Authorization": format!("Bearer {jeton}") } } } })
     );
     assert_eq!(lire_projet(&s, "sortie.txt"), "fait\n");
     drop(s);

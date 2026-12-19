@@ -968,10 +968,10 @@ fn REQ257_AC3_opencode_serve_recoit_la_configuration_mcp_avec_et_sans_environnem
     .unwrap();
     definir_environnements(&s, &[("prod", &[("YA_ENV", "prod")])]);
     let (_, _, corps) = http(&s, "GET", "/api/serveur-mcp", "");
-    let adresse = serde_json::from_str::<serde_json::Value>(&corps).unwrap()["adresse"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let v: serde_json::Value = serde_json::from_str(&corps).unwrap();
+    let adresse = v["adresse"].as_str().unwrap().to_string();
+    let jeton = std::fs::read_to_string(v["fichier_jeton"].as_str().unwrap()).unwrap();
+    let jeton = jeton.trim();
     assert_eq!(http(&s, "GET", INFO, "").0, 200);
     assert_eq!(http(&s, "GET", INFO_PROD, "").0, 200);
     let l = s.lancements();
@@ -984,7 +984,13 @@ fn REQ257_AC3_opencode_serve_recoit_la_configuration_mcp_avec_et_sans_environnem
         assert_eq!(
             config,
             serde_json::json!({ "mcp": { "servers": { "yaide": {
-                "type": "remote", "url": adresse, "oauth": false } } } })
+                "type": "remote", "url": adresse, "oauth": false,
+                "headers": { "Authorization": format!("Bearer {jeton}") } } } } })
+        );
+        // AC-257-8 : le jeton n'est dans aucun argument d'`opencode serve`.
+        assert!(
+            !lancement["args"].to_string().contains(jeton),
+            "{lancement}"
         );
     }
 }

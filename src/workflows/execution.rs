@@ -42,7 +42,7 @@ pub struct Etat {
     fichiers: HashMap<(String, String), Option<Empreinte>>,
     /// Workflows en cours d'exécution, par fichier : nœud qui tourne et signal d'arrêt (DEC-128).
     en_cours: HashMap<String, Execution>,
-    /// Adresse du serveur MCP de Yaide, donnée aux sessions Claude des workflows (REQ-257).
+    /// Fichier `mcp-claude-<m>.json` des sessions Claude des workflows (REQ-257).
     mcp: Option<String>,
     /// Fichier du workflow sans accord → empreinte déjà signalée au journal (REQ-288).
     avertis: HashMap<String, String>,
@@ -334,8 +334,8 @@ async fn session_claude(
     let programme = crate::shells::trouver_claude().unwrap_or_else(|| "claude".into());
     let mut c = tokio::process::Command::new(programme);
     c.arg("-p").arg(demande).current_dir(projet);
-    if let Some(adresse) = mcp.filter(|_| crate::agent::outils_config::mcp_yaide_actif(projet)) {
-        c.args(crate::agent::serveur_mcp::arguments_claude(adresse));
+    if let Some(fichier) = mcp.filter(|_| crate::agent::outils_config::mcp_yaide_actif(projet)) {
+        c.args(crate::agent::serveur_mcp::arguments_claude(fichier));
     }
     lancer(c, limite, arret, "la commande claude est introuvable").await
 }

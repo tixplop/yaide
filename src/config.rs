@@ -48,6 +48,56 @@ pub fn ecrire_atomique(chemin: &Path, contenu: &[u8]) -> Result<(), String> {
     res.map_err(erreur)
 }
 
+pub fn fichier_jeton_mcp(dossier: &Path) -> PathBuf {
+    dossier.join("mcp-jeton")
+}
+
+/// Jeton du serveur MCP de Yaide (REQ-189) : lu dans `mcp-jeton`, créé au premier lancement.
+/// Le fichier est verrouillé le temps de la lecture : deux instances lancées ensemble sans
+/// fichier s'accordent sur un seul jeton. Un contenu qui n'est pas de 64 caractères
+/// hexadécimaux est refusé, jamais remplacé.
+pub fn jeton_mcp(dossier: &Path) -> Result<String, String> {
+    use std::io::{Read, Seek};
+    let chemin = fichier_jeton_mcp(dossier);
+    let erreur = |e: std::io::Error| {
+        format!(
+            "jeton du serveur MCP {} inutilisable : {e}",
+            chemin.display()
+        )
+    };
+    std::fs::create_dir_all(dossier).map_err(erreur)?;
+    let _ = std::fs::set_permissions(dossier, std::fs::Permissions::from_mode(0o700));
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&chemin)
+        .map_err(erreur)?;
+    f.lock().map_err(erreur)?;
+    f.set_permissions(std::fs::Permissions::from_mode(0o600))
+        .map_err(erreur)?;
+    let mut texte = String::new();
+    f.read_to_string(&mut texte).map_err(erreur)?;
+    let texte = texte.trim();
+    if texte.is_empty() {
+        let jeton = crate::apercu::nouveau_jeton();
+        f.rewind().map_err(erreur)?;
+        f.write_all(jeton.as_bytes()).map_err(erreur)?;
+        f.sync_all().map_err(erreur)?;
+        return Ok(jeton);
+    }
+    if texte.len() == 64 && texte.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(texte.to_string())
+    } else {
+        Err(format!(
+            "le jeton du serveur MCP, dans {}, n'est pas de 64 caractères hexadécimaux : supprimez ce fichier, puis relancez Yaide",
+            chemin.display()
+        ))
+    }
+}
+
 fn sel_aleatoire() -> Result<SaltString, String> {
     use std::io::Read;
     let mut octets = [0u8; 16];
@@ -128,6 +178,35 @@ mod tests {
         let d = std::env::temp_dir().join(format!("config-{nom}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn req189_ac18_jeton_cree_garde_et_contenu_invalide_refuse() {
+        let d = dossier("jeton");
+        let j = jeton_mcp(&d).unwrap();
+        assert_eq!(j.len(), 64);
+        assert_eq!(jeton_mcp(&d).unwrap(), j);
+        let f = fichier_jeton_mcp(&d);
+        assert_eq!(
+            std::fs::metadata(&f).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        for mauvais in ["court", &"g".repeat(64), &"a".repeat(65)] {
+            std::fs::write(&f, mauvais).unwrap();
+            let e = jeton_mcp(&d).unwrap_err();
+            assert!(
+                e.contains(&f.display().to_string()) && e.contains("supprimez"),
+                "{e}"
+            );
+            assert_eq!(std::fs::read_to_string(&f).unwrap(), mauvais);
+        }
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::fs::write(&f, "").unwrap();
+        assert_eq!(jeton_mcp(&d).unwrap().len(), 64);
+        assert_eq!(
+            std::fs::metadata(&f).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     #[test]

@@ -904,12 +904,32 @@ fn adresse_mcp(s: &Serveur) -> String {
     v["adresse"].as_str().unwrap().to_string()
 }
 
-/// Arguments de `claude` après `args=` dans le témoin, séparés par une espace (le JSON n'en a pas).
-fn mcp_du_temoin(t: &str) -> (Vec<String>, serde_json::Value) {
+/// Le jeton du serveur MCP, lu dans le fichier que donne `/api/serveur-mcp`.
+fn jeton_mcp(s: &Serveur) -> String {
+    let (_, corps) = http(s.port, "GET", "/api/serveur-mcp", &s.cookie, "");
+    let v: serde_json::Value = serde_json::from_str(&corps).unwrap();
+    std::fs::read_to_string(v["fichier_jeton"].as_str().unwrap())
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+/// Le fichier donné à `--mcp-config` (dans le dossier de configuration, en droits 600) et son
+/// contenu ; le jeton n'est dans aucun argument de `claude` (AC-257-8).
+fn mcp_du_temoin(s: &Serveur, t: &str) -> (Vec<String>, serde_json::Value) {
+    use std::os::unix::fs::PermissionsExt;
     let ligne = t.lines().find_map(|l| l.strip_prefix("args=")).unwrap();
     let args: Vec<String> = ligne.split(' ').map(str::to_string).collect();
     let i = args.iter().position(|a| a == "--mcp-config").unwrap();
-    let json = serde_json::from_str(&args[i + 1]).unwrap();
+    let fichier = std::path::Path::new(&args[i + 1]);
+    let cfg = s.projet.parent().unwrap().join("cfg/yaide");
+    assert_eq!(fichier.parent().unwrap(), cfg, "{fichier:?}");
+    assert_eq!(
+        std::fs::metadata(fichier).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert!(!ligne.contains(&jeton_mcp(s)), "{ligne}");
+    let json = serde_json::from_slice(&std::fs::read(fichier).unwrap()).unwrap();
     (args, json)
 }
 
@@ -921,13 +941,16 @@ fn req257_ac1_session_claude_nouvelle_puis_reprise_recoit_mcp_config() {
     let s = lancer_avec_env("mcp", &path, &[("CLAUDE_CONFIG_DIR", d.to_str().unwrap())]);
     ecrire_interface(&s, MCP_ACTIF);
     let attendu = serde_json::json!({
-        "mcpServers": { "yaide": { "type": "http", "url": adresse_mcp(&s) } }
+        "mcpServers": { "yaide": {
+            "type": "http", "url": adresse_mcp(&s),
+            "headers": { "Authorization": format!("Bearer {}", jeton_mcp(&s)) }
+        } }
     });
     let (code, corps) = reprise(&s, "");
     assert_eq!(code, 201, "{corps}");
     let uuid = uuid_de(&lire_temoin(&temoin));
     let t = lire_temoin(&temoin);
-    let (args, json) = mcp_du_temoin(&t);
+    let (args, json) = mcp_du_temoin(&s, &t);
     assert_eq!(args[..2], ["--session-id".to_string(), uuid]);
     assert_eq!(json, attendu);
     assert!(!t.contains("--strict-mcp-config"), "{t}");
@@ -935,7 +958,7 @@ fn req257_ac1_session_claude_nouvelle_puis_reprise_recoit_mcp_config() {
     let (code, corps) = reprise(&s, &format!("{{\"reprise\":\"{UUID}\"}}"));
     assert_eq!(code, 201, "{corps}");
     let t = lire_temoin(&temoin);
-    let (args, json) = mcp_du_temoin(&t);
+    let (args, json) = mcp_du_temoin(&s, &t);
     assert_eq!(args[..2], ["--resume".to_string(), UUID.to_string()]);
     assert_eq!(json, attendu);
     assert!(!t.contains("--strict-mcp-config"), "{t}");
@@ -992,7 +1015,7 @@ fn req257_ac7_la_cle_est_relue_a_chaque_session_sans_relancer_yaide() {
     let (code, corps) = reprise(&s, "");
     assert_eq!(code, 201, "{corps}");
     let t = lire_temoin(&temoin);
-    let (_, json) = mcp_du_temoin(&t);
+    let (_, json) = mcp_du_temoin(&s, &t);
     assert_eq!(json["mcpServers"]["yaide"]["url"], adresse_mcp(&s));
     std::fs::remove_file(&temoin).unwrap();
     ecrire_interface(&s, "{}");

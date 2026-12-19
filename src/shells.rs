@@ -225,7 +225,7 @@ pub struct Registre {
     commandes: Mutex<Vec<Commande>>,
     /// Sérialise les reprises de session Claude : un seul `claude` par UUID (AC-216-6).
     reprises: Mutex<()>,
-    /// Adresse du serveur MCP de Yaide, donnée aux sessions Claude (REQ-257).
+    /// Fichier `mcp-claude-<m>.json` des sessions Claude (REQ-257).
     mcp: Option<String>,
 }
 
@@ -479,7 +479,7 @@ impl Shell {
 }
 
 impl Registre {
-    /// Registre dont les sessions Claude reçoivent l'adresse du serveur MCP, s'il y en a un (REQ-257).
+    /// Registre dont les sessions Claude reçoivent le chemin du fichier de branchement du serveur MCP (`mcp-claude-<m>.json`), s'il y en a un (REQ-257).
     pub fn avec_mcp(mcp: Option<String>) -> Self {
         Registre {
             mcp,
@@ -582,12 +582,12 @@ impl Registre {
             }
         };
         let mut args = vec![option.to_string(), uuid.clone()];
-        if let Some(adresse) = self
+        if let Some(fichier) = self
             .mcp
             .as_ref()
             .filter(|_| crate::agent::outils_config::mcp_yaide_actif(projet))
         {
-            args.extend(crate::agent::serveur_mcp::arguments_claude(adresse));
+            args.extend(crate::agent::serveur_mcp::arguments_claude(fichier));
         }
         let id = self.lancer(projet, &programme, Some(&uuid), &args, variables, None)?;
         Ok((id, uuid))

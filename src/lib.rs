@@ -97,6 +97,7 @@ pub fn main(version: &'static str) {
             // déjà dans `ports.json` l'est, celui-ci compris.
             let _ = accords::reprendre(&config);
             let (cert, cle) = tls::assurer_certificat(&config).unwrap_or_else(|e| echec(1, &e));
+            let jeton_mcp = config::jeton_mcp(&config).unwrap_or_else(|e| echec(1, &e));
             let port = port
                 .or_else(|| config::port_prefere(&config, &projet))
                 .unwrap_or(cli::PORT_PAR_DEFAUT);
@@ -144,7 +145,7 @@ pub fn main(version: &'static str) {
                 }
             }
             if let Err(e) = rt.block_on(serveur::servir(
-                listener, mcp, &cert, &cle, &config, &projet,
+                listener, mcp, &jeton_mcp, &cert, &cle, &config, &projet,
             )) {
                 echec(1, &e);
             }

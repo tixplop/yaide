@@ -32,6 +32,7 @@ pub fn curl(args: &[String], corps: &[u8]) -> (u16, String, String) {
 /// Un client du serveur MCP, en HTTP simple.
 pub struct Client {
     pub port: u16,
+    pub jeton: String,
     pub session: Option<String>,
 }
 
@@ -67,6 +68,15 @@ impl Client {
         if let Some(s) = &self.session {
             a.extend(["-H".into(), format!("Mcp-Session-Id: {s}")]);
         }
+        // Le jeton accompagne chaque requête, sauf si le test donne son propre `Authorization`
+        // ou si le jeton est vide (aucun en-tête, pour les essais de refus).
+        if !self.jeton.is_empty()
+            && !entetes
+                .iter()
+                .any(|(n, _)| n.eq_ignore_ascii_case("Authorization"))
+        {
+            a.extend(["-H".into(), format!("Authorization: Bearer {}", self.jeton)]);
+        }
         for (n, v) in entetes {
             a.extend(["-H".into(), format!("{n}: {v}")]);
         }
@@ -80,9 +90,10 @@ impl Client {
         (code, analyser(&rep))
     }
     /// `initialize` puis la notification `initialized`.
-    pub fn ouvrir(port: u16, entetes: &[(&str, &str)]) -> (Client, u16, Value) {
+    pub fn ouvrir(port: u16, jeton: &str, entetes: &[(&str, &str)]) -> (Client, u16, Value) {
         let mut c = Client {
             port,
+            jeton: jeton.to_string(),
             session: None,
         };
         let (code, v) = c.envoyer(

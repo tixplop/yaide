@@ -2,6 +2,11 @@
 
 use crate::agent::conversation::Gestionnaire;
 use crate::agent::outils;
+use crate::apercu::jeton_ok;
+use axum::extract::{Request, State};
+use axum::http::{header, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorData, JsonObject,
     ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -83,24 +88,53 @@ pub fn adresse(port: u16) -> String {
     format!("http://127.0.0.1:{port}/mcp")
 }
 
-/// Arguments de `claude` qui le branchent sur le serveur MCP de Yaide, sans fichier (REQ-257).
-pub fn arguments_claude(adresse: &str) -> Vec<String> {
-    let config = serde_json::json!({
-        "mcpServers": { "yaide": { "type": "http", "url": adresse } }
-    });
-    vec!["--mcp-config".to_string(), config.to_string()]
-}
-
-/// Texte de `OPENCODE_CONFIG_CONTENT` qui branche `opencode serve` sur le serveur MCP (REQ-257).
-pub fn configuration_opencode(adresse: &str) -> String {
+/// Contenu de `mcp-claude-<m>.json` : la configuration que `claude` lit par `--mcp-config` (REQ-257).
+/// Le jeton est dans ce fichier (droits 600) et non en argument, lisible par les autres comptes.
+pub fn configuration_claude(adresse: &str, jeton: &str) -> String {
     serde_json::json!({
-        "mcp": { "servers": { "yaide": { "type": "remote", "url": adresse, "oauth": false } } }
+        "mcpServers": { "yaide": {
+            "type": "http", "url": adresse,
+            "headers": { "Authorization": format!("Bearer {jeton}") }
+        } }
     })
     .to_string()
 }
 
-/// Le routeur du serveur MCP sur `/mcp`, pour l'écouteur de port `port`.
-pub fn routeur(agent: Arc<Gestionnaire>, port: u16) -> axum::Router {
+/// Arguments de `claude` qui le branchent sur le serveur MCP de Yaide : le fichier de
+/// `configuration_claude` (REQ-257).
+pub fn arguments_claude(fichier: &str) -> Vec<String> {
+    vec!["--mcp-config".to_string(), fichier.to_string()]
+}
+
+/// Texte de `OPENCODE_CONFIG_CONTENT` qui branche `opencode serve` sur le serveur MCP (REQ-257) :
+/// une variable d'environnement n'est lisible que par le compte du processus.
+pub fn configuration_opencode(adresse: &str, jeton: &str) -> String {
+    serde_json::json!({
+        "mcp": { "servers": { "yaide": {
+            "type": "remote", "url": adresse, "oauth": false,
+            "headers": { "Authorization": format!("Bearer {jeton}") }
+        } } }
+    })
+    .to_string()
+}
+
+/// Refuse (401) toute requête de `/mcp` qui n'a pas `Authorization: Bearer <jeton>`.
+async fn exiger_jeton(State(jeton): State<Arc<str>>, requete: Request, suite: Next) -> Response {
+    let ok = requete
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .is_some_and(|recu| jeton_ok(&jeton, recu));
+    if ok {
+        suite.run(requete).await
+    } else {
+        StatusCode::UNAUTHORIZED.into_response()
+    }
+}
+
+/// Le routeur du serveur MCP sur `/mcp`, pour l'écouteur de port `port`, derrière `jeton` (REQ-189).
+pub fn routeur(agent: Arc<Gestionnaire>, port: u16, jeton: &str) -> axum::Router {
     let config = StreamableHttpServerConfig::default().with_allowed_origins([
         format!("http://127.0.0.1:{port}"),
         format!("http://localhost:{port}"),
@@ -114,5 +148,10 @@ pub fn routeur(agent: Arc<Gestionnaire>, port: u16) -> axum::Router {
         Arc::new(LocalSessionManager::default()),
         config,
     );
-    axum::Router::new().route_service("/mcp", service)
+    axum::Router::new()
+        .route_service("/mcp", service)
+        .layer(middleware::from_fn_with_state(
+            Arc::<str>::from(jeton),
+            exiger_jeton,
+        ))
 }

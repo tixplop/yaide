@@ -3,6 +3,7 @@ use crate::commun;
 use commun::mcp::{curl, port_yaide, Client};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
@@ -63,6 +64,13 @@ impl Inst {
         );
         (code, serde_json::from_str(&rep).unwrap_or(Value::Null))
     }
+    /// Le jeton du serveur MCP, lu dans le dossier de configuration de l'instance.
+    pub(crate) fn jeton(&self) -> String {
+        std::fs::read_to_string(self.racine.join("cfg/yaide/mcp-jeton"))
+            .expect("mcp-jeton")
+            .trim()
+            .to_string()
+    }
     pub(crate) fn mcp(&self) -> u16 {
         let l = self
             .lignes
@@ -104,7 +112,22 @@ pub(crate) fn lancer_avec_env(
     path: Option<&str>,
     env: &[(&str, &str)],
 ) -> Inst {
-    let projet = racine.join("projet");
+    lancer_dans(racine, "projet", port, path, env)
+}
+
+/// Une instance sur le projet `nom` de `racine` : la configuration reste celle de `racine`.
+fn lancer_projet(racine: &Path, nom: &str, port: u16) -> Inst {
+    lancer_dans(racine, nom, port, None, &[])
+}
+
+fn lancer_dans(
+    racine: &Path,
+    nom: &str,
+    port: u16,
+    path: Option<&str>,
+    env: &[(&str, &str)],
+) -> Inst {
+    let projet = racine.join(nom);
     std::fs::create_dir_all(&projet).unwrap();
     let mut commande = Command::new(EXE);
     commande
@@ -206,9 +229,10 @@ fn fichiers(d: &Path) -> Vec<String> {
 }
 
 #[test]
-fn REQ189_AC1_AC3_adresse_affichee_initialize_loopback_sans_jeton_ni_fichier() {
+fn REQ189_AC1_AC3_adresse_affichee_initialize_loopback_avec_jeton_et_fichiers_attendus() {
     let s = nouvelle("ac1");
     let m = s.port + 1000;
+    let jeton = s.jeton();
     assert_eq!(
         s.lignes.last().unwrap(),
         &format!("Serveur MCP : http://127.0.0.1:{m}/mcp")
@@ -218,7 +242,7 @@ fn REQ189_AC1_AC3_adresse_affichee_initialize_loopback_sans_jeton_ni_fichier() {
         fichiers(&s.racine.join("cfg")),
         fichiers(&s.projet.join(".yaide")),
     );
-    let (mut c, code, v) = Client::ouvrir(m, &[]);
+    let (mut c, code, v) = Client::ouvrir(m, &jeton, &[]);
     assert_eq!(code, 200, "{v}");
     assert!(v["result"]["capabilities"]["tools"].is_object(), "{v}");
     assert!(!c.outils().is_empty());
@@ -227,6 +251,16 @@ fn REQ189_AC1_AC3_adresse_affichee_initialize_loopback_sans_jeton_ni_fichier() {
         fichiers(&s.projet.join(".yaide")),
     );
     assert_eq!(avant, apres);
+    // Dans la configuration, le serveur MCP n'a ajouté que le jeton et le fichier de Claude.
+    let cfg = fichiers(&s.racine.join("cfg"));
+    let ajoutes: Vec<&String> = cfg.iter().filter(|f| f.contains("mcp")).collect();
+    assert_eq!(
+        ajoutes,
+        [
+            &format!("yaide/mcp-claude-{m}.json"),
+            &"yaide/mcp-jeton".to_string()
+        ]
+    );
 }
 
 #[test]
@@ -239,7 +273,7 @@ fn REQ189_AC2_port_occupe_puis_tous_occupes() {
         &format!("Serveur MCP : http://127.0.0.1:{}/mcp", p + 1001)
     );
     assert_eq!(s.mcp(), p + 1001);
-    assert_eq!(Client::ouvrir(p + 1001, &[]).1, 200);
+    assert_eq!(Client::ouvrir(p + 1001, &s.jeton(), &[]).1, 200);
     drop(s);
 
     let p = port_yaide();
@@ -268,7 +302,8 @@ fn REQ189_AC2_port_occupe_puis_tous_occupes() {
 fn REQ189_AC4_origin_etranger_et_host_refuses_sans_outil_lance() {
     let s = nouvelle("ac4");
     let m = s.mcp();
-    let (mut c, code, _) = Client::ouvrir(m, &[]);
+    let jeton = s.jeton();
+    let (mut c, code, _) = Client::ouvrir(m, &jeton, &[]);
     assert_eq!(code, 200);
     for origine in [
         "http://exemple.test".to_string(),
@@ -276,7 +311,7 @@ fn REQ189_AC4_origin_etranger_et_host_refuses_sans_outil_lance() {
         format!("http://127.0.0.1:{}", m + 1),
     ] {
         let o = [("Origin", origine.as_str())];
-        assert_eq!(Client::ouvrir(m, &o).1, 403, "{origine}");
+        assert_eq!(Client::ouvrir(m, &jeton, &o).1, 403, "{origine}");
         assert_eq!(c.requete(&o, "tools/list", json!({})).0, 403, "{origine}");
         let appel = json!({"name": "write", "arguments": {"path": "intrus.txt", "content": "x"}});
         assert_eq!(c.requete(&o, "tools/call", appel).0, 403, "{origine}");
@@ -287,12 +322,12 @@ fn REQ189_AC4_origin_etranger_et_host_refuses_sans_outil_lance() {
         format!("http://localhost:{m}"),
     ] {
         let o = [("Origin", origine.as_str())];
-        assert_eq!(Client::ouvrir(m, &o).1, 200, "{origine}");
+        assert_eq!(Client::ouvrir(m, &jeton, &o).1, 200, "{origine}");
         assert_eq!(c.requete(&o, "tools/list", json!({})).0, 200, "{origine}");
     }
     let h = format!("exemple.test:{m}");
     let ho = [("Host", h.as_str())];
-    assert_eq!(Client::ouvrir(m, &ho).1, 403);
+    assert_eq!(Client::ouvrir(m, &jeton, &ho).1, 403);
     let appel = json!({"name": "write", "arguments": {"path": "intrus.txt", "content": "x"}});
     assert_eq!(c.requete(&ho, "tools/call", appel).0, 403);
     assert!(!s.projet.join("intrus.txt").exists());
@@ -300,6 +335,142 @@ fn REQ189_AC4_origin_etranger_et_host_refuses_sans_outil_lance() {
         let ho = [("Host", h.as_str())];
         assert_eq!(c.requete(&ho, "tools/list", json!({})).0, 200, "{h}");
     }
+}
+
+#[test]
+fn REQ189_AC17_sans_jeton_mauvais_jeton_ou_autre_schema_401_sans_outil_lance() {
+    let s = nouvelle("ac17");
+    let m = s.mcp();
+    let jeton = s.jeton();
+    let (mut bon, code, _) = Client::ouvrir(m, &jeton, &[]);
+    assert_eq!(code, 200);
+    let faux = "0".repeat(64);
+    let basic = format!("Basic {jeton}");
+    let mauvais = format!("Bearer {faux}");
+    let appel = json!({"name": "write", "arguments": {"path": "intrus.txt", "content": "x"}});
+    // Un jeton vide : le client n'envoie aucun en-tête `Authorization`.
+    let cas: [(&str, Option<&str>); 3] = [
+        ("sans en-tête", None),
+        ("mauvais jeton", Some(mauvais.as_str())),
+        ("schéma Basic", Some(basic.as_str())),
+    ];
+    for (nom, valeur) in cas {
+        let o: Vec<(&str, &str)> = valeur.map(|v| ("Authorization", v)).into_iter().collect();
+        assert_eq!(Client::ouvrir(m, "", &o).1, 401, "initialize, {nom}");
+        let mut c = Client {
+            port: m,
+            jeton: String::new(),
+            session: bon.session.clone(),
+        };
+        assert_eq!(
+            c.requete(&o, "tools/list", json!({})).0,
+            401,
+            "tools/list, {nom}"
+        );
+        assert_eq!(
+            c.requete(&o, "tools/call", appel.clone()).0,
+            401,
+            "tools/call, {nom}"
+        );
+    }
+    assert!(!s.projet.join("intrus.txt").exists());
+    // Le bon jeton, lui, passe.
+    assert!(!bon.outils().is_empty());
+}
+
+#[test]
+fn REQ189_AC18_jeton_cree_une_fois_partage_et_renouvele_apres_suppression() {
+    let racine = racine("ac18");
+    let fichier = racine.join("cfg/yaide/mcp-jeton");
+    // Premier lancement : le jeton est créé en droits 600, 64 caractères hexadécimaux.
+    let a = lancer(&racine, port_yaide());
+    let jeton = a.jeton();
+    assert_eq!(jeton.len(), 64);
+    assert!(jeton.chars().all(|c| c.is_ascii_hexdigit()), "{jeton}");
+    assert_eq!(
+        std::fs::metadata(&fichier).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    // Relancé : le même jeton, accepté.
+    let pa = a.port;
+    drop(a);
+    let a = lancer(&racine, pa);
+    assert_eq!(a.jeton(), jeton);
+    assert_eq!(Client::ouvrir(a.mcp(), &jeton, &[]).1, 200);
+    // Une deuxième instance, sur un autre projet : le même jeton, accepté par les deux.
+    let b = lancer_projet(&racine, "autre", port_yaide());
+    assert_eq!(b.jeton(), jeton);
+    assert_eq!(Client::ouvrir(b.mcp(), &jeton, &[]).1, 200);
+    assert_eq!(Client::ouvrir(a.mcp(), &jeton, &[]).1, 200);
+    drop((a, b));
+    // Deux instances lancées ensemble sans fichier : un seul jeton.
+    std::fs::remove_file(&fichier).unwrap();
+    let (pa, pb) = (port_yaide(), port_yaide());
+    let (r1, r2) = (racine.clone(), racine.clone());
+    let t1 = std::thread::spawn(move || lancer_projet(&r1, "un", pa));
+    let t2 = std::thread::spawn(move || lancer_projet(&r2, "deux", pb));
+    let (a, b) = (t1.join().unwrap(), t2.join().unwrap());
+    let nouveau = a.jeton();
+    assert_eq!(nouveau.len(), 64);
+    assert_eq!(b.jeton(), nouveau);
+    assert_eq!(Client::ouvrir(a.mcp(), &nouveau, &[]).1, 200);
+    assert_eq!(Client::ouvrir(b.mcp(), &nouveau, &[]).1, 200);
+    // Fichier supprimé puis Yaide relancé : un autre jeton, l'ancien est refusé.
+    let pa = a.port;
+    drop((a, b));
+    std::fs::remove_file(&fichier).unwrap();
+    let a = lancer_projet(&racine, "un", pa);
+    assert_ne!(a.jeton(), nouveau);
+    assert_eq!(Client::ouvrir(a.mcp(), &nouveau, &[]).1, 401);
+    assert_eq!(Client::ouvrir(a.mcp(), &a.jeton(), &[]).1, 200);
+}
+
+#[test]
+fn REQ257_AC8_deux_instances_deux_fichiers_de_claude_chacun_avec_son_adresse() {
+    let racine = racine("ac257-8");
+    let a = lancer_projet(&racine, "un", port_yaide());
+    let b = lancer_projet(&racine, "deux", port_yaide());
+    let jeton = a.jeton();
+    assert_ne!(a.mcp(), b.mcp());
+    for i in [&a, &b] {
+        let m = i.mcp();
+        let fichier = racine.join(format!("cfg/yaide/mcp-claude-{m}.json"));
+        assert_eq!(
+            std::fs::metadata(&fichier).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let v: Value = serde_json::from_slice(&std::fs::read(&fichier).unwrap()).unwrap();
+        assert_eq!(
+            v,
+            json!({"mcpServers": {"yaide": {"type": "http", "url": format!("http://127.0.0.1:{m}/mcp"),
+                "headers": {"Authorization": format!("Bearer {jeton}")}}}})
+        );
+    }
+}
+
+#[test]
+fn REQ189_AC19_le_jeton_n_est_ni_dans_la_sortie_ni_dans_le_journal() {
+    let s = nouvelle("ac19");
+    let jeton = s.jeton();
+    assert!(
+        s.lignes.iter().all(|l| !l.contains(&jeton)),
+        "{:?}",
+        s.lignes
+    );
+    // Un appel refusé et un appel accepté, puis le journal.
+    let m = s.mcp();
+    assert_eq!(Client::ouvrir(m, &"0".repeat(64), &[]).1, 401);
+    assert_eq!(Client::ouvrir(m, &jeton, &[]).1, 200);
+    let (code, journal) = s.api(
+        "GET",
+        "/api/journal",
+        true,
+        &format!("https://127.0.0.1:{}", s.port),
+        &Value::Null,
+    );
+    assert_eq!(code, 200);
+    assert!(journal.contains("Yaide v"), "{journal}");
+    assert!(!journal.contains(&jeton));
 }
 
 type Recues = std::sync::Arc<std::sync::Mutex<Vec<Value>>>;
@@ -406,7 +577,7 @@ fn REQ189_AC5_liste_des_outils_identique_a_celle_d_une_conversation() {
     let s = nouvelle("ac5");
     let (adresse, recues) = faux_provider();
     let profil = configurer(&s, &adresse, "sk-x");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let outils = c.outils();
     let noms: Vec<&str> = outils.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(noms.contains(&"read") && noms.contains(&"subagent") && noms.contains(&"grep"));
@@ -455,8 +626,10 @@ fn REQ189_AC5_liste_des_outils_identique_a_celle_d_une_conversation() {
 #[test]
 fn REQ189_AC6_appels_d_outils_comme_pour_un_agent() {
     let s = nouvelle("ac6");
-    let profil = configurer(&s, "http://127.0.0.1:9", "sk-secret-123");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    // Un port libre puis fermé : la connexion est refusée aussitôt.
+    let url = format!("http://127.0.0.1:{}", commun::port_libre());
+    let profil = configurer(&s, &url, "sk-secret-123");
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let (erreur, texte) = c.appeler("write", json!({"path": "notes/a.md", "content": "bonjour"}));
     assert!(!erreur, "{texte}");
     assert_eq!(
@@ -515,7 +688,7 @@ fn REQ189_AC6_appels_d_outils_comme_pour_un_agent() {
     );
     assert_eq!(
         vue["providers"][0],
-        json!({"has_key": true, "id": "openai", "name": "OpenAI", "url": "http://127.0.0.1:9"})
+        json!({"has_key": true, "id": "openai", "name": "OpenAI", "url": url})
     );
     assert_eq!(vue["mcp_servers"], json!([]));
     let (erreur, texte) = c.appeler("mcp__x__y", json!({}));
@@ -529,7 +702,7 @@ fn REQ265_AC1_AC6_REQ277_AC1_classeurs_et_export_par_le_serveur_mcp() {
     let s = nouvelle("ac265");
     let (adresse, recues) = faux_provider();
     let profil = configurer(&s, &adresse, "sk-x");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let outils = c.outils();
     let noms: Vec<&str> = outils.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(
@@ -629,7 +802,7 @@ fn REQ272_AC1_AC2_AC3_REQ270_AC4_REQ274_AC1_AC4_graphiques_par_le_serveur_mcp() 
     let s = lancer_avec_path(&racine("ac272"), port_yaide(), Some(""));
     let (adresse, recues) = faux_provider();
     let profil = configurer(&s, &adresse, "sk-x");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let outils = c.outils();
     let noms: Vec<&str> = outils.iter().map(|t| t["name"].as_str().unwrap()).collect();
     for nom in ["chart_write", "chart_read", "chart_refresh"] {
@@ -789,7 +962,7 @@ fn REQ214_AC1_AC6_kanban_par_le_serveur_mcp() {
     let s = nouvelle("ac214");
     let (adresse, recues) = faux_provider();
     let profil = configurer(&s, &adresse, "sk-x");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let outils = c.outils();
     let noms: Vec<&str> = outils.iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(
@@ -923,7 +1096,7 @@ fn REQ214_AC1_AC6_kanban_par_le_serveur_mcp() {
 #[test]
 fn REQ242_AC7_route_et_outil_rendent_le_meme_texte_et_tools_list_l_offre() {
     let s = nouvelle("ac242");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let outils = c.outils();
     let layout = outils
         .iter()
@@ -1021,7 +1194,7 @@ fn REQ242_AC17_REQ243_AC11_route_disposition_limitee_a_la_selection() {
 #[test]
 fn REQ242_AC21_tools_list_decrit_selection_et_tools_call_la_traite() {
     let s = nouvelle("sel242");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let outils = c.outils();
     let layout = outils
         .iter()
@@ -1084,7 +1257,7 @@ fn REQ242_AC21_tools_list_decrit_selection_et_tools_call_la_traite() {
 #[test]
 fn REQ259_AC4_whiteboard_write_rend_le_bloc_d_informations_et_tools_list_le_decrit() {
     let s = nouvelle("ac259");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let outils = c.outils();
     for nom in ["whiteboard_write", "whiteboard_layout"] {
         let d = outils.iter().find(|t| t["name"] == nom).unwrap()["description"]
@@ -1116,7 +1289,7 @@ fn REQ259_AC4_whiteboard_write_rend_le_bloc_d_informations_et_tools_list_le_decr
 #[test]
 fn REQ243_AC6_route_et_outil_rendent_le_meme_texte_pour_arrange_boxes() {
     let s = nouvelle("ac243");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let boite = |id: &str, x: i64, y: i64| json!({"id": id, "x": x, "y": y, "width": 160, "height": 80, "text": id});
     let texte = serde_json::to_string(&json!({
         "version": 1,
@@ -1171,8 +1344,10 @@ fn REQ189_AC9_route_de_l_adresse_derriere_la_session_et_l_origine() {
     assert_eq!(code, 200);
     assert_eq!(
         v,
-        json!({"adresse": format!("http://127.0.0.1:{}/mcp", s.port + 1000)})
+        json!({"adresse": format!("http://127.0.0.1:{}/mcp", s.port + 1000),
+               "fichier_jeton": s.racine.join("cfg/yaide/mcp-jeton")})
     );
+    assert!(!v.to_string().contains(&s.jeton()));
     let (code, _) = s.api("GET", "/api/serveur-mcp", true, "", &Value::Null);
     assert_eq!(code, 200);
 
@@ -1235,7 +1410,7 @@ fn dit(t: &str) -> Value {
 fn REQ189_AC7_subagent_sans_conversation_sans_profil_et_annulation() {
     // Sans profil : le refus de REQ-055, en isError.
     let s = nouvelle("ac7a");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let (erreur, texte) = c.appeler("subagent", json!({"prompt": "x"}));
     assert!(erreur);
     assert_eq!(
@@ -1249,7 +1424,7 @@ fn REQ189_AC7_subagent_sans_conversation_sans_profil_et_annulation() {
     std::fs::write(s.projet.join("README.md"), "contenu du readme").unwrap();
     let (adresse, etat) = provider_scenarise(vec![lire_readme(), dit("trouvé")], 0);
     configurer(&s, &adresse, "sk-x");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let avant = fichiers(&s.projet.join(".yaide"));
     let attendus: Vec<String> = c
         .outils()
@@ -1284,9 +1459,10 @@ fn REQ189_AC7_subagent_sans_conversation_sans_profil_et_annulation() {
     std::fs::write(s.projet.join("README.md"), "x").unwrap();
     let (adresse, etat) = provider_scenarise(vec![lire_readme()], 300);
     configurer(&s, &adresse, "sk-x");
-    let (mut c, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let mut c2 = Client {
         port: c.port,
+        jeton: c.jeton.clone(),
         session: c.session.clone(),
     };
     let fil = std::thread::spawn(move || {
@@ -1429,7 +1605,7 @@ fn REQ196_AC1_AC3_conversation_et_mcp_lancent_un_workflow_publie_sans_attendre()
     assert!(noms_des_outils(&requete).contains(&"run_workflow".to_string()));
 
     // Le serveur MCP : même description et même schéma, même résultat.
-    let (mut m, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut m, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let outils = m.outils();
     let mcp = outils.iter().find(|t| t["name"] == "run_workflow").unwrap();
     let agent = requete["tools"]
@@ -1463,7 +1639,7 @@ fn REQ196_AC1_AC3_conversation_et_mcp_lancent_un_workflow_publie_sans_attendre()
 #[test]
 fn REQ196_AC2_refus_nom_inconnu_brouillon_autre_declencheur_en_cours_et_fonction_inactive() {
     let s = nouvelle("run2");
-    let (mut m, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut m, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let (erreur, texte) = m.appeler("run_workflow", json!({"name": "x"}));
     assert!(erreur);
     assert_eq!(
@@ -1546,7 +1722,7 @@ fn REQ196_AC4_agent_personnalise_et_sous_agent_recoivent_run_workflow() {
     );
     configurer(&s, &adresse, "sk-x");
     publier_workflow(&s, "Revue", "appel", ecrire_entree("r.txt"), true);
-    let (mut m, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut m, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let (erreur, texte) = m.appeler("subagent", json!({"prompt": "lance la revue"}));
     assert!(!erreur, "{texte}");
     let g = etat.lock().unwrap();
@@ -1592,7 +1768,7 @@ fn REQ283_AC1_AC3_conversation_et_mcp_suppriment_un_brouillon() {
     let requete = etat.lock().unwrap().1[0].clone();
 
     // Le serveur MCP : même description et même schéma, même résultat, mêmes échecs.
-    let (mut m, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut m, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let outils = m.outils();
     let mcp = outils
         .iter()
@@ -1634,13 +1810,18 @@ fn REQ189_AC16_readme_dit_le_risque_du_serveur_mcp() {
     for texte in [
         "serveur MCP écoute sur `127.0.0.1`",
         "« Serveur MCP : … »",
-        "ne demande pas de mot de passe",
-        "Tout programme ou utilisateur de cette machine peut y lancer des commandes en votre nom",
-        "machine que vous ne partagez pas",
+        "Il demande un jeton, celui du fichier `mcp-jeton` du dossier de configuration",
+        "que vous seul pouvez lire",
+        "tout programme lancé sous votre compte peut lire ce fichier",
+        "supprimez le fichier `mcp-jeton`, relancez Yaide, puis refaites le réglage",
     ] {
         assert!(section.contains(texte), "manquant : {texte}");
     }
-    assert!(!section.contains("DEC-125") && !section.contains("jeton"));
+    assert!(!section.contains("DEC-125"));
+    assert!(!section.contains("Tout programme ou utilisateur de cette machine"));
+    assert!(!section.contains("ne demande pas de mot de passe"));
+    // Le reste de la section est inchangé.
+    assert!(section.contains("ne lancez pas Yaide en administrateur."));
 }
 
 #[test]
@@ -1653,7 +1834,7 @@ fn REQ288_AC5_run_workflow_et_delete_workflow_sur_un_workflow_a_publier_de_nouve
     let mut doc: Value = serde_json::from_slice(&std::fs::read(&fichier).unwrap()).unwrap();
     doc["publie"] = json!(true);
     std::fs::write(&fichier, doc.to_string()).unwrap();
-    let (mut m, _, _) = Client::ouvrir(s.mcp(), &[]);
+    let (mut m, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     assert_eq!(
         m.appeler("run_workflow", json!({"name": "Revue"})),
         (

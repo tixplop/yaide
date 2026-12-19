@@ -9,11 +9,11 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const texteDuPdf = (pdf) => [...pdf.matchAll(/<([0-9a-f]+)>/g)].map((m) => Buffer.from(m[1], "hex").toString("latin1")).join("");
 
 /** Client minimal du serveur MCP : `initialize`, puis `tools/call`. Rend `{ isError, texte }`. */
-async function clientMcp(adresse) {
+async function clientMcp(adresse, jeton) {
   const envoyer = async (corps, session) => {
     const r = await fetch(adresse, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(session ? { "Mcp-Session-Id": session } : {}) },
+      headers: { Authorization: `Bearer ${jeton}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(session ? { "Mcp-Session-Id": session } : {}) },
       body: JSON.stringify(corps),
     });
     const texte = await r.text();
@@ -49,7 +49,8 @@ test("REQ277_AC2_AC3_AC4_export_par_le_serveur_mcp_sans_téléchargement_ni_text
     page.on("download", () => telechargements++);
 
     await expect.poll(() => yaide.sortie()).toMatch(/Serveur MCP : (http:\/\/127\.0\.0\.1:\d+\/mcp)/);
-    const appeler = await clientMcp(/Serveur MCP : (http:\/\/127\.0\.0\.1:\d+\/mcp)/.exec(yaide.sortie())[1]);
+    const jeton = fs.readFileSync(path.join(path.dirname(dossier), "cfg", "yaide", "mcp-jeton"), "utf8").trim();
+    const appeler = await clientMcp(/Serveur MCP : (http:\/\/127\.0\.0\.1:\d+\/mcp)/.exec(yaide.sortie())[1], jeton);
     const lire = (nom) => fs.readFileSync(path.join(dossier, nom));
 
     // AC-277-2 : PDF par défaut.

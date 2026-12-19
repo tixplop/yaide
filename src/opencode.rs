@@ -84,7 +84,7 @@ pub struct Opencode {
     /// Posé dès le début de l'arrêt de Yaide : plus aucun lancement.
     arret: AtomicBool,
     journal: Arc<Journal>,
-    /// Adresse du serveur MCP de Yaide, donnée à chaque `opencode serve` (REQ-257).
+    /// Configuration complète (jeton compris) donnée à chaque `opencode serve` (REQ-257).
     mcp: Option<String>,
 }
 
@@ -118,7 +118,7 @@ impl Opencode {
         }
     }
 
-    /// Les serveurs lancés ensuite reçoivent l'adresse du serveur MCP de Yaide (REQ-257).
+    /// Les serveurs lancés ensuite reçoivent la configuration complète (avec le jeton) du serveur MCP de Yaide (REQ-257).
     pub fn avec_mcp(mut self, mcp: Option<String>) -> Self {
         self.mcp = mcp;
         self
@@ -296,11 +296,10 @@ async fn demarrer(
         .stderr(Stdio::piped())
         .process_group(0)
         .kill_on_drop(true);
-    if let Some(adresse) = mcp.filter(|_| crate::agent::outils_config::mcp_yaide_actif(projet)) {
-        commande.env(
-            "OPENCODE_CONFIG_CONTENT",
-            crate::agent::serveur_mcp::configuration_opencode(adresse),
-        );
+    if let Some(configuration) =
+        mcp.filter(|_| crate::agent::outils_config::mcp_yaide_actif(projet))
+    {
+        commande.env("OPENCODE_CONFIG_CONTENT", configuration);
     }
     let mut enfant = commande.spawn().map_err(|e| format!("opencode : {e}"))?;
     // Les 4 derniers Ko de la sortie d'erreur donnent la raison d'un échec.

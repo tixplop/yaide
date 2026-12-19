@@ -91,7 +91,7 @@ Yaide sert en HTTPS avec un certificat auto-signé, créé au premier lancement 
 
 Yaide écoute sur toutes les adresses de la machine. Le mot de passe est la seule protection, et le certificat auto-signé ne prouve pas l'identité du serveur. Quiconque atteint le port peut tenter de deviner le mot de passe, et quiconque se connecte donne accès à un shell et aux fichiers du dossier avec vos droits. Sur un réseau public, ce risque est accepté : choisissez un mot de passe long et unique, limitez l'accès avec un pare-feu ou un VPN si vous le pouvez, et ne lancez pas Yaide en administrateur.
 
-En plus du port de Yaide, un serveur MCP écoute sur `127.0.0.1`, à l'adresse de la ligne « Serveur MCP : … » affichée au lancement. Il ne demande pas de mot de passe. Tout programme ou utilisateur de cette machine peut y lancer des commandes en votre nom. Utilisez Yaide sur une machine que vous ne partagez pas.
+En plus du port de Yaide, un serveur MCP écoute sur `127.0.0.1`, à l'adresse de la ligne « Serveur MCP : … » affichée au lancement. Il demande un jeton, celui du fichier `mcp-jeton` du dossier de configuration, que vous seul pouvez lire : tout programme lancé sous votre compte peut lire ce fichier, et donc lancer des commandes en votre nom. Pour changer le jeton, supprimez le fichier `mcp-jeton`, relancez Yaide, puis refaites le réglage de Claude Code et d'opencode.
 
 ## Workflows et déclencheurs venus du projet
 
