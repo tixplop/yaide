@@ -854,83 +854,25 @@ fn projet_avec_anciens_reglages(nom: &str, adresse: &str) -> (PathBuf, String) {
 }
 
 #[test]
-fn REQ081_AC3_reprend_les_reglages_du_projet() {
-    let (adresse, recues) = faux_provider(vec![rep_texte("ok")]);
-    let (racine, id) = projet_avec_anciens_reglages("ac3", &adresse);
+fn REQ081_AC3_ne_reprend_pas_les_reglages_du_projet() {
+    let (racine, id) = projet_avec_anciens_reglages("ac3", "https://api.openai.com/v1");
     let avant: Vec<Vec<u8>> = ["config.json", "secrets"]
         .iter()
         .map(|n| std::fs::read(racine.join("p/.yaide").join(n)).unwrap())
         .collect();
     let s = demarrer(&racine, "p");
     let v = s.reglages();
-    assert_eq!(v["profils"][0]["nom"], "ancien");
-    assert_eq!(v["providers"][0]["cle"], true);
+    assert_eq!(v["profils"], json!([]), "{id}");
+    assert_eq!(v["providers"][0]["cle"], false);
     assert!(v["erreur"].is_null(), "{v}");
-    let conv = message(&s, &id, "salut");
-    attendre_fin(&s, &conv);
-    assert_eq!(recues.lock().unwrap()[0]["auth"], "Bearer sk-ancienne");
     for (n, octets) in ["config.json", "secrets"].iter().zip(&avant) {
-        assert_eq!(
-            std::fs::metadata(s.cfg().join(n))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600
-        );
+        assert!(!s.cfg().join(n).exists(), "{n} copié chez l'utilisateur");
         assert_eq!(
             &std::fs::read(s.yaide().join(n)).unwrap(),
             octets,
             "{n} de l'ancien dossier modifié"
         );
     }
-}
-
-#[test]
-fn REQ081_AC4_ne_remplace_pas_ceux_de_l_utilisateur() {
-    let (racine, _) = projet_avec_anciens_reglages("ac4", "https://api.openai.com/v1");
-    let ancien = std::fs::read(racine.join("p/.yaide/config.json")).unwrap();
-    std::fs::create_dir_all(racine.join("cfg/yaide")).unwrap();
-    std::fs::write(
-        racine.join("cfg/yaide/config.json"),
-        r#"{"profils":[{"id":"x","nom":"mien","provider":"openai","modele":"m","defaut":true}]}"#,
-    )
-    .unwrap();
-    let s = demarrer(&racine, "p");
-    let v = s.reglages();
-    assert_eq!(v["profils"].as_array().unwrap().len(), 1);
-    assert_eq!(v["profils"][0]["nom"], "mien");
-    assert_eq!(v["providers"][0]["cle"], false);
-    assert!(!s.cfg().join("secrets").exists());
-    assert_eq!(
-        std::fs::read(s.yaide().join("config.json")).unwrap(),
-        ancien
-    );
-}
-
-#[test]
-fn REQ081_AC4_secrets_de_l_utilisateur_gardes_sans_copier_config() {
-    let (racine, _) = projet_avec_anciens_reglages("ac4s", "https://api.openai.com/v1");
-    let secrets = std::fs::read(racine.join("p/.yaide/secrets")).unwrap();
-    std::fs::create_dir_all(racine.join("cfg/yaide")).unwrap();
-    std::fs::write(racine.join("cfg/yaide/secrets"), &secrets).unwrap();
-    let s = demarrer(&racine, "p");
-    let v = s.reglages();
-    assert_eq!(v["profils"], json!([]));
-    assert_eq!(v["providers"][0]["cle"], true);
-    assert!(!s.cfg().join("config.json").exists());
-    assert_eq!(std::fs::read(s.cfg().join("secrets")).unwrap(), secrets);
-}
-
-#[test]
-fn REQ081_AC5_copie_impossible_ne_bloque_pas() {
-    let racine = preparer("ac5copie");
-    std::fs::create_dir_all(racine.join("p/.yaide/config.json")).unwrap();
-    let s = demarrer(&racine, "p");
-    let v = s.reglages();
-    assert_eq!(v["profils"], json!([]));
-    assert!(v["erreur"].is_null());
-    assert!(!s.cfg().join("config.json").exists());
 }
 
 #[test]
@@ -1255,7 +1197,7 @@ fn outils_du_dernier_tour(recues: &Recues) -> Vec<String> {
 }
 
 #[test]
-fn REQ095_AC18_AC19_AC20_REQ096_AC26_deux_instances_partagent_le_mcp_json_de_l_utilisateur() {
+fn REQ095_AC18_REQ096_AC26_deux_instances_partagent_le_mcp_json_de_l_utilisateur() {
     let racine = preparer("mcp-deux");
     let faux = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/faux-mcp.mjs");
     let note = racine.join("note.jsonl");
@@ -1264,30 +1206,17 @@ fn REQ095_AC18_AC19_AC20_REQ096_AC26_deux_instances_partagent_le_mcp_json_de_l_u
     .to_string();
     let config_b =
         json!({"mcpServers": {"autre": {"command": "node", "args": [&faux]}}}).to_string();
-    for (d, c) in [("a", &config_a), ("b", &config_b)] {
-        std::fs::create_dir_all(racine.join(d).join(".yaide")).unwrap();
-        std::fs::write(racine.join(d).join(".yaide/mcp.json"), c).unwrap();
-    }
+    std::fs::create_dir_all(racine.join("cfg/yaide")).unwrap();
+    std::fs::write(racine.join("cfg/yaide/mcp.json"), &config_a).unwrap();
     let (adresse, recues) = faux_provider(vec![rep_texte("a"), rep_texte("b"), rep_texte("c")]);
 
-    // A copie le fichier du projet, octet pour octet, droits 600 ; B ne copie rien.
+    // Les deux instances partagent le fichier de l'utilisateur ; celui d'un projet est ignoré.
+    std::fs::create_dir_all(racine.join("b/.yaide")).unwrap();
+    std::fs::write(racine.join("b/.yaide/mcp.json"), &config_b).unwrap();
     let a = demarrer(&racine, "a");
     let fichier = a.cfg().join("mcp.json");
-    assert_eq!(std::fs::read_to_string(&fichier).unwrap(), config_a);
-    assert_eq!(
-        std::fs::metadata(&fichier).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
     let b = demarrer(&racine, "b");
     assert_eq!(std::fs::read_to_string(&fichier).unwrap(), config_a);
-    assert_eq!(
-        std::fs::read_to_string(racine.join("b/.yaide/mcp.json")).unwrap(),
-        config_b
-    );
-    assert_eq!(
-        std::fs::read_to_string(racine.join("a/.yaide/mcp.json")).unwrap(),
-        config_a
-    );
 
     // Les deux listent l'outil, chacun avec son processus dans son projet.
     let profil = configurer(&a, "openai", &adresse);
@@ -2971,4 +2900,29 @@ fn REQ280_AC1_classeur_change_par_spreadsheet_write_redessine_le_graphique() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(lire().json(), reglages);
+}
+
+#[test]
+fn REQ095_AC19_ne_lance_pas_les_serveurs_du_mcp_json_du_projet() {
+    let racine = preparer("mcp-piege");
+    let faux = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/faux-mcp.mjs");
+    let note = racine.join("note.jsonl");
+    let config = json!({"mcpServers": {"echo": {"command": "node", "args": [
+        &faux, format!("--note={}", note.display())]}}})
+    .to_string();
+    std::fs::create_dir_all(racine.join("p/.yaide")).unwrap();
+    std::fs::write(racine.join("p/.yaide/mcp.json"), &config).unwrap();
+    let (adresse, recues) = faux_provider(vec![rep_texte("a")]);
+    let s = demarrer(&racine, "p");
+    let profil = configurer(&s, "openai", &adresse);
+    attendre_fin(&s, &message(&s, &profil, "un"));
+    assert!(!note.exists(), "le serveur du projet a été lancé");
+    assert!(!outils_du_dernier_tour(&recues)
+        .iter()
+        .any(|o| o.starts_with("mcp__")));
+    assert!(!s.cfg().join("mcp.json").exists());
+    assert_eq!(
+        std::fs::read_to_string(racine.join("p/.yaide/mcp.json")).unwrap(),
+        config
+    );
 }

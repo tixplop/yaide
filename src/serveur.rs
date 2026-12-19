@@ -3183,8 +3183,6 @@ pub async fn servir(
         .map_err(|e| format!("certificat illisible : {e}"))?;
     let journal: Arc<Journal> = Arc::default();
     let reglages = Arc::new(Reglages::new(config.to_path_buf(), config.to_path_buf()));
-    reglages.reprendre_du_projet(&projet.join(".yaide"), &journal);
-    mcp::reprendre_du_projet(&config.join("mcp.json"), &projet.join(".yaide/mcp.json"));
     let agents = Arc::new(Agents::new(projet.join(".yaide"), reglages.clone()));
     let lsp = Arc::new(crate::lsp::processus::Gestionnaire::new(
         journal.clone(),

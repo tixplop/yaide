@@ -924,21 +924,6 @@ pub fn supprimer_serveur(fichier_mcp: &Path, nom: &str) -> Result<Vec<Serveur>, 
     lister_serveurs(fichier_mcp).map_err(ErreurMcp::Illisible)
 }
 
-/// Au lancement : si l'utilisateur n'a pas encore de `mcp.json`, copie celui de l'ancien emplacement
-/// (`.yaide/mcp.json` du projet), octet pour octet, droits 600. N'écrit jamais dans le projet ; un
-/// échec est écrit sur la sortie d'erreur seulement.
-pub fn reprendre_du_projet(fichier: &Path, ancien: &Path) {
-    if fichier.exists() {
-        return;
-    }
-    let Ok(octets) = std::fs::read(ancien) else {
-        return;
-    };
-    if let Err(e) = config::ecrire_atomique(fichier, &octets) {
-        eprintln!("{e}");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1579,48 +1564,6 @@ mod tests {
         assert_eq!(pb, vec![]);
         assert_eq!(noms(&o), ["mcp__echo__dire"]);
         mcp.arreter().await;
-    }
-
-    #[test]
-    fn req095_ac19_reprise_copie_octet_pour_octet_droits_600_projet_inchange() {
-        use std::os::unix::fs::PermissionsExt;
-        let p = projet("reprise");
-        let ancien = p.join(".yaide/mcp.json");
-        std::fs::create_dir_all(p.join(".yaide")).unwrap();
-        let octets = b"{ \"mcpServers\" :{\"a\":{\"command\":\"x\"}} }\r\n\xff";
-        std::fs::write(&ancien, octets).unwrap();
-        reprendre_du_projet(&fich(&p), &ancien);
-        assert_eq!(std::fs::read(fich(&p)).unwrap(), octets);
-        let droits = std::fs::metadata(fich(&p)).unwrap().permissions().mode();
-        assert_eq!(droits & 0o777, 0o600);
-        assert_eq!(std::fs::read(&ancien).unwrap(), octets);
-    }
-
-    #[test]
-    fn req095_ac20_reprise_fichier_de_l_utilisateur_present_rien_ne_change() {
-        let p = projet("reprise-presente");
-        let ancien = p.join(".yaide/mcp.json");
-        std::fs::create_dir_all(p.join(".yaide")).unwrap();
-        std::fs::write(&ancien, "projet").unwrap();
-        std::fs::write(fich(&p), "utilisateur").unwrap();
-        reprendre_du_projet(&fich(&p), &ancien);
-        assert_eq!(std::fs::read_to_string(fich(&p)).unwrap(), "utilisateur");
-        assert_eq!(std::fs::read_to_string(&ancien).unwrap(), "projet");
-    }
-
-    #[test]
-    fn req095_ac21_reprise_impossible_ne_cree_rien_et_ne_panique_pas() {
-        let p = projet("reprise-impossible");
-        // pas de fichier dans le projet
-        reprendre_du_projet(&fich(&p), &p.join(".yaide/mcp.json"));
-        assert!(!fich(&p).exists());
-        // copie impossible : le « dossier » de configuration est un fichier
-        let ancien = p.join("ancien.json");
-        std::fs::write(&ancien, "{}").unwrap();
-        std::fs::write(p.join("bloc"), "").unwrap();
-        reprendre_du_projet(&p.join("bloc/mcp.json"), &ancien);
-        assert!(!p.join("bloc/mcp.json").exists());
-        assert_eq!(std::fs::read_to_string(&ancien).unwrap(), "{}");
     }
 
     #[test]
