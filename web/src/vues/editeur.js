@@ -19,6 +19,7 @@ import { menu } from "../ui/menu.js";
 import { message } from "../ui/message.js";
 import { onglets } from "../ui/onglets.js";
 import { zoneCode } from "../ui/zone-code.js";
+import { groupeConfiance, questionConfiance } from "./confiance.js";
 import { renommerSymbole } from "./renommer-symbole.js";
 import { ouvrirMenuCode } from "./menu-code.js";
 import { actionsDeCode, organiserImports } from "./actions-code.js";
@@ -423,6 +424,25 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     return l === "M" || l === "A" || l === "U" ? l : undefined;
   };
 
+  // Accord de confiance (REQ-290) : une seule question dans la page, dans le groupe `groupeQuestion` (`groupeVisible` : celui qui la montre à ce rendu).
+  let groupeQuestion = null;
+  let groupeVisible = null;
+  let questionConf = null;
+  const ongletActifDe = (g) => item(g.id === courant ? actif : g.actif);
+  const aUnServeur = (o) => Boolean(o && !special(o) && o.lsp);
+  const questionDeConfiance = () =>
+    (questionConf ??= questionConfiance({
+      projet: cheminProjet,
+      surAccepter: () => lsp.accorderConfiance(),
+      surRefuser: () => lsp.refuserConfiance(),
+      apres: () => {
+        const g = groupes.get(groupeQuestion);
+        const o = g && ongletActifDe(g);
+        if (o) zoneDe(o).vue?.focus();
+      },
+    })).element;
+  const desabonnerConfiance = lsp?.abonnerConfiance?.(() => afficher());
+
   /** Rend la barre, la question et les boutons d'un groupe. Rend son onglet actif (`null` : état vide). */
   function rendreGroupe(g) {
     const estCourant = g.id === courant;
@@ -524,7 +544,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     const gardee = commandeFocus?.match(/^(Router les liens|Réorganiser les boîtes)/) ? ongl.querySelector(`.onglets-droite button[aria-label="${commandeFocus}"]`) : null;
     if (gardee) gardee.focus();
     else if (avaitLeFocus) ongl.querySelector("[role=tab][aria-selected=true]")?.focus();
-    const enfants = [o.alerteCsv, o.elements, o.avis, o.erreurWf].filter(Boolean);
+    const enfants = [o.alerteCsv, o.elements, o.avis, o.erreurWf, g.id === groupeVisible && questionDeConfiance()].filter(Boolean);
     const presents = [...g.questionOnglet.childNodes];
     if (enfants.length !== presents.length || enfants.some((e, i) => e !== presents[i])) g.questionOnglet.replaceChildren(...enfants);
     return o;
@@ -537,6 +557,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       aRefaire = true;
       return;
     }
+    groupeVisible = lsp?.confiance?.() === "posee" ? groupeConfiance(feuilles(arbre).map((f) => ({ id: f.id, convient: aUnServeur(ongletActifDe(groupes.get(f.id))) })), courant, groupeQuestion) : null;
+    if (groupeVisible) groupeQuestion = groupeVisible;
     const rendus = new Map([...groupes.values()].map((g) => [g, rendreGroupe(g)]));
     // D'abord chaque vue dans le contenu de son groupe, puis ce qui ne lui appartient plus en sort.
     for (const g of groupes.values()) {
@@ -2789,6 +2811,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     restaurer,
     detruire() {
       detruit = true;
+      desabonnerConfiance?.();
       depot.detruire();
       clearTimeout(minuteur);
       clearTimeout(minuteurDisque);

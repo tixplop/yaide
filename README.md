@@ -99,6 +99,14 @@ Un workflow publié ou les déclencheurs d'un agent qui viennent du projet (un `
 
 Limite connue : un script du projet lancé par un workflow accepté, ou les consignes d'un agent (`AGENTS.md`, `PERSONA.md`), peuvent changer sans nouvelle demande.
 
+## Serveurs de langage et confiance
+
+Un serveur de langage (rust-analyzer, typescript-language-server, clangd, jdtls, pyright, gopls) peut exécuter du code du projet : scripts de construction, macros, extensions. Yaide vous demande donc votre accord, une fois par projet, à l'ouverture du premier fichier de code. Sans cet accord, rien n'est lancé, cherché ni installé : vous pouvez lire, modifier et enregistrer vos fichiers, mais sans erreurs soulignées, ni complétion, ni « Aller à la définition », et les outils `lsp_*` des agents rendent une erreur.
+
+L'accord vaut pour le dossier donné au lancement, tous ses langages et ses worktrees, et reste valable après un redémarrage. Il est gardé dans `accords.json`, dans le dossier de configuration, jamais dans le projet. Il est indépendant de celui des workflows et des déclencheurs. Après « Pas maintenant », la question ne revient qu'au prochain chargement de la page : rechargez-la pour la revoir.
+
+Limite connue : après l'accord, un `git pull` ou la branche d'un worktree peut apporter un script piégé, exécuté sans nouvelle question. Un programme qui tourne déjà sous votre compte, l'outil `bash` d'un agent compris, peut écrire `accords.json`.
+
 ## Agent
 
 Chaque conversation avec l'agent s'ouvre dans un onglet de l'éditeur, à côté de vos fichiers (« Agent 1 », « Agent 2 »…). Le bouton « Agent » du rail droit (ou la touche A quand le focus est sur l'un des rails) ouvre une nouvelle conversation dans un nouvel onglet, à chaque clic. Plusieurs conversations tournent en même temps, une par onglet. Fermer un onglet n'arrête pas son tour : la conversation reste dans « Conversations », en haut de l'onglet, d'où vous pouvez la rouvrir. La colonne à droite de l'éditeur ne montre que la vue « Agents » ; « Replier l'agent », en haut de la colonne, la referme.

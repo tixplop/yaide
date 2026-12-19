@@ -332,3 +332,96 @@ test("REQ228_AC1_AC2_AC4_AC5_parcours_P185_Ctrl_Maj_O_ai_puis_Ctrl_P_diese_ai_pu
   await page.keyboard.press("Escape");
   await expect(dialogue).toHaveCount(0);
 });
+
+test("REQ290_AC8_AC9_AC11_AC13_AC15_parcours_P258_question_de_confiance_une_seule_refus_rechargement_puis_accord_et_relie_sans_rechargement", async ({ page }) => {
+  const dossier = depotExemple();
+  fs.writeFileSync(path.join(dossier, "src", "main.rs"), "fn main() {\n    let a = 1;\n    let b = 2;\n    let c = 3;\n    let d = 4;\n    let e = 5;\n}\n");
+  fs.writeFileSync(path.join(dossier, "src", "lib.rs"), "pub fn lib() {}\n");
+  fs.writeFileSync(path.join(dossier, "src", "autre.rs"), "pub fn autre() {}\n");
+  fs.writeFileSync(path.join(dossier, "a.ts"), "export const a = 1;\n");
+  yaide = await lancerYaide({ dossier, confiance: false });
+  const trames = [];
+  const navigations = [];
+  page.on("websocket", (ws) => ws.url().includes("/api/lsp/ws") && ws.on("framereceived", (t) => trames.push(String(t.payload))));
+  page.on("framenavigated", (f) => f === page.mainFrame() && navigations.push(f.url()));
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  const question = page.getByRole("alert").filter({ hasText: "Faites-vous confiance" });
+  const refus = () => trames.filter((t) => t.includes('"confiance"')).length;
+  const prets = () => trames.filter((t) => t.includes('"pret"')).length;
+
+  // AC-290-8, AC-290-11 : main.rs, lib.rs et a.ts ouverts, une seule question, au texte exact, au-dessus du fil d'Ariane ; le focus reste dans l'éditeur.
+  await ligne(page, "src").click();
+  await ouvrirPourEcrire(page, "main.rs");
+  await ouvrirPourEcrire(page, "lib.rs");
+  await ouvrirPourEcrire(page, "a.ts");
+  await expect(question).toHaveCount(1);
+  await expect(question).toHaveText(`Faites-vous confiance au projet ${fs.realpathSync(dossier)} ? Les aides au code (erreurs, complétion, définitions) passent par un serveur de langage, qui peut exécuter du code du projet. Sans votre accord, vos fichiers restent modifiables, sans ces aides.`);
+  const boutons = page.locator(".ya-confiance button");
+  await expect(boutons).toHaveText(["Pas maintenant", "Faire confiance"]);
+  const q = await question.boundingBox();
+  expect(q.y + q.height).toBeLessThanOrEqual((await page.locator(".ya-crumbs:visible").first().boundingBox()).y);
+  await expect(editeur(page, "a.ts")).toBeFocused();
+  await expect(page.getByRole("tab", { name: /main\.rs/ })).not.toContainText("!");
+  await expect.poll(refus).toBeGreaterThanOrEqual(2); // chaque serveur est refusé, mais la page ne pose qu'une question
+
+  // Pendant la question, main.rs se modifie et s'enregistre.
+  await page.getByRole("tab", { name: /main\.rs/ }).click();
+  await ouvrirPourEcrire(page, "main.rs");
+  await expect(editeur(page, "main.rs")).toBeFocused();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("// modifié\n");
+  await page.keyboard.press("Control+s");
+  await expect.poll(() => fs.readFileSync(path.join(dossier, "src", "main.rs"), "utf8")).toMatch(/^\/\/ modifié\n/);
+  await expect(question).toHaveCount(1);
+
+  // AC-290-15 : 800 × 480, panneau, shells et agent repliés : la question entière, ses boutons et trois lignes de code sont visibles, sans défilement en largeur.
+  await page.locator("aside.cadre-panneau").getByRole("button", { name: "Replier le panneau", exact: true }).click();
+  const agent = page.getByRole("button", { name: "Replier l'agent" });
+  if (await agent.count()) await agent.click();
+  await page.setViewportSize({ width: 800, height: 480 });
+  const vue = page.viewportSize();
+  for (const b of [await question.boundingBox(), ...(await boutons.evaluateAll((l) => l.map((e) => e.getBoundingClientRect().toJSON())))]) {
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(vue.width);
+    expect(b.y + b.height).toBeLessThanOrEqual(vue.height);
+  }
+  const visibles = await page.locator(".cm-line").evaluateAll((l, h) => l.filter((e) => e.getBoundingClientRect().bottom <= h && e.getBoundingClientRect().height > 0).length, vue.height);
+  expect(visibles).toBeGreaterThanOrEqual(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+
+  // AC-290-13, AC-290-9 : Tab depuis l'onglet actif atteint « Pas maintenant » ; Entrée : la question part, le focus est dans l'éditeur ; un autre .rs n'en pose pas.
+  await page.getByRole("tab", { name: /main\.rs/ }).focus();
+  await page.keyboard.press("Tab");
+  await expect(boutons.nth(0)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(boutons.nth(1)).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(question).toHaveCount(0);
+  await expect(editeur(page, "main.rs")).toBeFocused();
+  const refusAvant = refus();
+  await page.keyboard.press("Control+p");
+  const ouverture = page.getByRole("dialog", { name: "Ouvrir un fichier" }).getByRole("textbox", { name: "Chemin du fichier" });
+  await ouverture.fill("autre.rs");
+  await expect(page.getByRole("dialog", { name: "Ouvrir un fichier" }).getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(editeur(page, "autre.rs")).toBeVisible();
+  await expect.poll(refus).toBeGreaterThan(refusAvant); // le serveur a refusé, sans nouvelle question
+  await expect(question).toHaveCount(0);
+
+  // Page rechargée : les onglets reviennent, la question aussi ; « Faire confiance » au clavier relie les onglets sans rechargement.
+  await page.reload();
+  await expect(question).toHaveCount(1);
+  const avant = prets();
+  const navs = navigations.length;
+  await page.getByRole("tab", { name: /main\.rs/ }).focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(boutons.nth(1)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(question).toHaveCount(0);
+  await expect(editeur(page, "main.rs")).toBeFocused();
+  await expect.poll(prets).toBeGreaterThanOrEqual(avant + 2);
+  expect(navigations.length).toBe(navs);
+  expect(fs.statSync(path.join(path.dirname(dossier), "cfg", "yaide", "accords.json")).mode & 0o777).toBe(0o600);
+});

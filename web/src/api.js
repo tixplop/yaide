@@ -216,6 +216,9 @@ async function action(chemin, options) {
   return erreurServeur(r);
 }
 
+/** Donne au projet l'accord de confiance aux serveurs de langage (REQ-290). Rend `{}`, `{ cause, message }` ou `{ coupure: true }`. */
+export const donnerConfianceLsp = () => action("/api/lsp/confiance", { method: "POST" });
+
 /** `type` : "fichier" ou "dossier". Rend `{}` ou `{ cause, message }` ou `{ coupure: true }`. */
 export const creerChemin = (chemin, type) => action(`/api/fichiers/creer?chemin=${q(chemin)}&type=${type}`, { method: "POST" });
 export const renommerChemin = (de, vers) => action(`/api/fichiers/renommer?de=${q(de)}&vers=${q(vers)}`, { method: "POST" });

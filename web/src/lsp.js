@@ -1,7 +1,7 @@
 import { LSPClient, LSPPlugin, Workspace, serverDiagnostics } from "@codemirror/lsp-client";
 import { forEachDiagnostic } from "@codemirror/lint";
 import { EditorView } from "@codemirror/view";
-import { adresseLsp, lireEnvironnements } from "./api.js";
+import { adresseLsp, donnerConfianceLsp, lireEnvironnements } from "./api.js";
 import { appliquer, cheminDeUri, horsDuProjet, lireEdition } from "./lsp-modifications.js";
 import { estSous } from "./onglets-fichiers.js";
 import { depuisProjet } from "./references.js";
@@ -332,12 +332,19 @@ const environnementParDefaut = async () => {
  * `retourConnexion()` : relance les connexions perdues. `diagnostics()` : les diagnostics de tous les fichiers, tels que le serveur les publie.
  * `ouvrirSocket`, `environnement`, `racines` (worktrees) et `afficherFichier(uri)` (un onglet de Yaide, rend l'éditeur ou `null`) s'injectent pour les tests.
  */
-export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environnement = environnementParDefaut, racines = () => lister().map((w) => w.chemin), afficherFichier = async () => null } = {}) {
+export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environnement = environnementParDefaut, racines = () => lister().map((w) => w.chemin), afficherFichier = async () => null, donnerConfiance = donnerConfianceLsp } = {}) {
   let affichage = afficherFichier;
   let projet = "";
   const entrees = new Map();
   const abonnes = new Set();
   const erreurs = new Set(); // programmes dont le toast d'échec est affiché
+  let confiance = "aucune"; // la question de confiance de la page (REQ-290) : "aucune", "posee" ou "refusee"
+  const abonnesConfiance = new Set();
+  const changerConfiance = (etat) => {
+    if (etat === confiance) return;
+    confiance = etat;
+    abonnesConfiance.forEach((f) => f());
+  };
 
   const cause = (p) => `installation:${p}`;
   function message(m) {
@@ -434,6 +441,11 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
   function pret(e, ws, racineUri) {
     e.racineUri = racineUri;
     e.etat = "pret";
+    // Accord donné dans une autre page : la question part, les autres onglets se relient.
+    if (confiance !== "aucune") {
+      changerConfiance("aucune");
+      retourConnexion();
+    }
     // Reconnexion : les problèmes d'avant la coupure partent avant les nouvelles publications.
     if (e.diagnostics.size) {
       e.diagnostics.clear();
@@ -479,6 +491,13 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
         } catch {
           // pas du JSON : transmis tel quel
         }
+        if (m?.yaide === "confiance") {
+          // Pas d'accord : la WebSocket est oubliée, sa fermeture n'annule pas une reconnexion déjà demandée.
+          e.etat = "ferme";
+          e.ws = null;
+          if (confiance === "aucune") changerConfiance("posee");
+          return;
+        }
         if (m?.yaide) return m.yaide === "pret" ? pret(e, ws, m.racine) : message(m);
       }
       // `LSPClient` répondrait « méthode inconnue » : la page applique elle-même (DEC-140).
@@ -498,6 +517,10 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
     };
     ws.onclose = (ev) => perdu(e, ws, ev?.wasClean === true);
     ws.onerror = () => {};
+  }
+
+  function retourConnexion() {
+    for (const e of entrees.values()) if (e.etat === "ferme" && e.onglets.size) connecter(e);
   }
 
   return {
@@ -575,8 +598,25 @@ export function creerLsp({ ouvrirSocket = (url) => new WebSocket(url), environne
       );
     },
     appliquerAuServeur,
-    retourConnexion() {
-      for (const e of entrees.values()) if (e.etat === "ferme" && e.onglets.size) connecter(e);
+    retourConnexion,
+    /** L'état de la question de confiance (REQ-290) : `"aucune"`, `"posee"` ou `"refusee"` (jusqu'au rechargement de la page). */
+    confiance: () => confiance,
+    abonnerConfiance(f) {
+      abonnesConfiance.add(f);
+      return () => abonnesConfiance.delete(f);
+    },
+    /** « Pas maintenant » : la question ne revient pas avant le prochain chargement de la page. */
+    refuserConfiance() {
+      if (confiance === "posee") changerConfiance("refusee");
+    },
+    /** « Faire confiance » : rend `{}` (la question part, les onglets se relient), `{ cause, message }` ou `{ coupure: true }`. */
+    async accorderConfiance() {
+      const r = await donnerConfiance();
+      if (!r.coupure && !r.message) {
+        changerConfiance("aucune");
+        retourConnexion();
+      }
+      return r;
     },
     /** `Map` uri → diagnostics du serveur (`severity`, `range`, `message`…), de tous les fichiers de tous les serveurs. */
     diagnostics() {

@@ -253,3 +253,18 @@ test("REQ217_AC21_le_guide_a_66_images_toutes_dans_la_liste_des_captures", () =>
   expect(fichiersImage).toHaveLength(66);
   expect(NOMS).toHaveLength(66);
 });
+
+test("REQ290_AC10_le_guide_et_le_readme_disent_l_accord_une_fois_par_projet_pourquoi_ce_qui_manque_et_comment_revoir_la_question", () => {
+  const guide = lire("07-code.md");
+  const section = guide.split("## Les serveurs de langage\n")[1].split("\n## ")[0];
+  const paragraphes = section.trim().split(/\n\s*\n/);
+  const accord = paragraphes.findIndex((p) => p.startsWith("Un serveur de langage peut exécuter du code du projet."));
+  expect(paragraphes[accord]).toBe(
+    "Un serveur de langage peut exécuter du code du projet. Yaide vous demande donc votre accord, une fois par projet, à l'ouverture du premier fichier de code. Cliquez sur « Faire confiance » si vous connaissez l'origine du projet. Sinon, cliquez sur « Pas maintenant » : vous pouvez lire, modifier et enregistrer vos fichiers, mais sans erreurs soulignées, ni complétion, ni « Aller à la définition ». Les outils `lsp_*` des agents ne marchent pas non plus. Pour revoir la question, rechargez la page.",
+  );
+  expect(paragraphes[accord + 1]).toMatch(/^Si le serveur n'est pas installé/);
+  const readme = readFileSync("README.md", "utf8");
+  const partie = readme.split("## Serveurs de langage et confiance\n")[1].split("\n## ")[0];
+  for (const mot of ["une fois par projet", "peut exécuter du code du projet", "sans erreurs soulignées, ni complétion", "rechargez-la", "`accords.json`", "`git pull`"]) expect(partie, mot).toContain(mot);
+  expect(readme.indexOf("## Workflows et déclencheurs venus du projet")).toBeLessThan(readme.indexOf("## Serveurs de langage et confiance"));
+});

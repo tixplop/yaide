@@ -15,6 +15,8 @@ Yaide choisit le serveur d'après l'extension du fichier :
 
 Un fichier markdown, un tableur CSV, un whiteboard ou un kanban n'a pas de serveur. Un seul serveur sert tous les onglets d'un même projet.
 
+Un serveur de langage peut exécuter du code du projet. Yaide vous demande donc votre accord, une fois par projet, à l'ouverture du premier fichier de code. Cliquez sur « Faire confiance » si vous connaissez l'origine du projet. Sinon, cliquez sur « Pas maintenant » : vous pouvez lire, modifier et enregistrer vos fichiers, mais sans erreurs soulignées, ni complétion, ni « Aller à la définition ». Les outils `lsp_*` des agents ne marchent pas non plus. Pour revoir la question, rechargez la page.
+
 Si le serveur n'est pas installé, Yaide l'installe seul, à l'ouverture du premier fichier. Un toast « Installation de rust-analyzer… » montre l'avancement, puis « rust-analyzer est installé. ». Vous pouvez écrire pendant ce temps. Si l'installation échoue, un toast le dit : le fichier reste utilisable, sans ces aides.
 
 ## Lire les erreurs
