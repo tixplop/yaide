@@ -1852,9 +1852,10 @@ mod tests {
         assert_eq!(e.cause, "LiteLLM a refusé la requête (401).");
         assert_eq!(e.detail, "non");
         assert_eq!(b.fichiers("n").unwrap(), vec!["a.txt"]);
+        let ferme = crate::opencode::port_libre().unwrap();
         let e = b
             .ajouter(
-                &acces(&c, "http://127.0.0.1:1", None),
+                &acces(&c, &format!("http://127.0.0.1:{ferme}"), None),
                 "n",
                 "c.txt",
                 &[f("c.txt", "x2")],

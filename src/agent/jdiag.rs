@@ -482,6 +482,17 @@ mod tests {
     const VIDE: &str = "{\n  \"version\": 1,\n  \"boxes\": [],\n  \"links\": []\n}\n";
 
     #[test]
+    fn t734_json_piege_rustsec_2026_0650_rend_une_erreur() {
+        let mut piege = String::from("1");
+        for _ in 0..400 {
+            let enveloppe = format!("{}{}{}", "[".repeat(120), piege, "]".repeat(120));
+            let echappe = enveloppe.replace('\\', "\\u005c").replace('"', "\\u0022");
+            piege = format!("{{\"$serde_json::private::RawValue\":\"{echappe}\"}}");
+        }
+        assert_eq!(relire(&piege).unwrap_err(), "The file is not valid JSON.");
+    }
+
+    #[test]
     fn req151_ac1_model_apres_version_echappements_et_relecture() {
         let m = "Flux \"A\" \\ 😀\nSuite.";
         let brut = json!({"links": [], "boxes": [], "model": m, "version": 1});

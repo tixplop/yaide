@@ -3179,7 +3179,8 @@ mod tests {
     async fn outils_web_par_executer() {
         let d = dossier("web");
         let mut c = ctx(&d);
-        c.limites.recherche = "http://127.0.0.1:1/html/".into();
+        let ferme = crate::opencode::port_libre().unwrap();
+        c.limites.recherche = format!("http://127.0.0.1:{ferme}/html/");
         let r = lancer_outil(&c, "webfetch", json!({"url": "ftp://x"})).await;
         assert!(r.echec);
         let r = lancer_outil(&c, "websearch", json!({"query": "x"})).await;

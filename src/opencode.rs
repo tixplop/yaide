@@ -247,7 +247,7 @@ pub(crate) fn signaler(pgid: i32, signal: i32) {
     unsafe { libc::kill(-pgid, signal) };
 }
 
-fn port_libre() -> Result<u16, String> {
+pub(crate) fn port_libre() -> Result<u16, String> {
     std::net::TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
         .map(|a| a.port())
