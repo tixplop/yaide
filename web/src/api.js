@@ -603,6 +603,15 @@ export async function lireConversation(id, depuis = 0) {
   return erreurServeur(r);
 }
 
+/** Réponse à la demande d'autorisation `demande` (REQ-291). Rend `{}`, `{ disparue: true }` (déjà traitée ou inconnue : 404), `{ cause, message }` ou `{ coupure: true }`. */
+export async function repondreAutorisationAgent(conversation, demande, autoriser) {
+  const r = await appeler(`/api/agent/conversations/${q(conversation)}/autorisation`, { method: "POST", body: JSON.stringify({ demande, autoriser }) });
+  if (!r) return { coupure: true };
+  if (r.ok) return {};
+  if (r.status === 404) return { disparue: true };
+  return erreurServeur(r);
+}
+
 export const arreterConversation = (id) => action(`/api/agent/conversations/${q(id)}/arreter`, { method: "POST" });
 
 /** `[{ id, titre, maj }]`, la plus récente en premier ; null si le serveur ne répond pas. */

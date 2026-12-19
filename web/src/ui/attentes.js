@@ -7,11 +7,16 @@ import { pluriel } from "../pluriel.js";
 // `surAutorisation(id, decision)`, `surReponse(id, reponse)` et `surIgnorer(id)` rendent le résultat de `opencode.js`
 // (`{ donnees }`, `{ disparue }`, `{ coupure }` ou `{ erreur }`). Une réponse réussie ne retire pas la demande :
 // `mettreAJour(demandes)` le fait, quand l'appelant a la nouvelle liste.
+// Une autorisation de l'agent de Yaide (REQ-291) porte `commande` : `{ id, auteur, sousAgent, action, commande }` ; `surAutorisation(id, "autoriser" | "refuser")`.
 
 const DECISIONS = [
   { cle: "once", libelle: "Autoriser une fois" },
   { cle: "always", libelle: "Toujours autoriser" },
   { cle: "reject", libelle: "Refuser" },
+];
+const DECISIONS_AGENT = [
+  { cle: "autoriser", libelle: "Autoriser" },
+  { cle: "refuser", libelle: "Refuser" },
 ];
 const NOMBRE = /^[-+]?(\d+\.?\d*|\.\d+)$/;
 const ENTIER = /^[-+]?\d+$/;
@@ -168,6 +173,7 @@ function pilote(racine, zone, defs, agir, avant) {
     erreur?.remove();
     erreur = null;
     if (avant?.(cle) === false) return;
+    const avaitLeFocus = zone.contains(document.activeElement);
     boutons(zone, defs, cle, clic);
     let r;
     try {
@@ -177,6 +183,8 @@ function pilote(racine, zone, defs, agir, avant) {
     }
     if (!r?.coupure && !r?.erreur) return; // réussi : l'appelant retire la demande
     boutons(zone, defs, null, clic);
+    // Les boutons refaits ont perdu le focus : il revient au bouton cliqué, sauf si l'utilisateur est allé ailleurs.
+    if (avaitLeFocus && document.activeElement === document.body) zone.querySelectorAll("button")[defs.findIndex((d) => d.cle === cle)]?.focus();
     erreur = message({ variante: "erreur", texte: r.coupure ? "Connexion perdue. Réessayez au retour." : `Réponse impossible : ${r.erreur}.` });
     racine.append(erreur);
   };
@@ -199,6 +207,45 @@ function creerAutorisation(d, rappels) {
   m.append(zone);
   racine.append(m);
   pilote(racine, zone, DECISIONS, (cle) => rappels.surAutorisation?.(d.id, cle));
+  return { noeud: racine };
+}
+
+/** « Faites défiler pour tout lire. » et `tabindex="0"` seulement si `detail` défile. Un onglet inactif est masqué (hauteur 0) : la mesure d'avant reste. */
+function surveillerDefilement(detail, suite) {
+  const mesurer = () => {
+    if (!detail.clientHeight) return;
+    const defile = detail.scrollHeight > detail.clientHeight;
+    suite.hidden = !defile;
+    if (defile) detail.setAttribute("tabindex", "0");
+    else detail.removeAttribute("tabindex");
+  };
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(mesurer).observe(detail);
+}
+
+// L'autorisation de l'agent de Yaide : `role="alert"` sur le texte et la commande seulement, boutons et erreur dehors.
+function creerAutorisationAgent(d, rappels) {
+  const racine = document.createElement("div");
+  racine.className = "ya-attente";
+  const qui = d.sousAgent ? `Le sous-agent${d.auteur ? ` de ${d.auteur}` : ""}` : (d.auteur ?? "L'agent");
+  const m = message({ variante: "alerte", texte: `${qui} demande une autorisation : ${d.action}.`, detail: d.commande });
+  m.removeAttribute("role");
+  const alerte = document.createElement("div");
+  alerte.className = "ya-attente-alerte";
+  alerte.setAttribute("role", "alert");
+  alerte.append(...m.children);
+  const suite = document.createElement("p");
+  suite.className = "ya-attente-suite";
+  suite.textContent = "Faites défiler pour tout lire.";
+  suite.hidden = true;
+  const corps = document.createElement("div");
+  corps.className = "ya-attente-corps";
+  corps.append(alerte, suite);
+  const zone = zoneActions();
+  m.append(corps, zone);
+  racine.append(m);
+  const detail = alerte.querySelector(".message-detail");
+  if (detail) surveillerDefilement(detail, suite);
+  pilote(racine, zone, DECISIONS_AGENT, (cle) => rappels.surAutorisation?.(d.id, cle));
   return { noeud: racine };
 }
 
@@ -274,11 +321,12 @@ function creerQuestion(d, rappels) {
   return { noeud: racine };
 }
 
-export function attentes({ demandes = [], surAutorisation, surReponse, surIgnorer } = {}) {
+/** `nom` : le nom de la région (« Demandes d'opencode » par défaut ; « Demandes de l'agent », REQ-291). */
+export function attentes({ demandes = [], nom = "Demandes d'opencode", surAutorisation, surReponse, surIgnorer } = {}) {
   const region = document.createElement("div");
   region.className = "ya-attentes";
   region.setAttribute("role", "region");
-  region.setAttribute("aria-label", "Demandes d'opencode");
+  region.setAttribute("aria-label", nom);
   const rappels = { surAutorisation, surReponse, surIgnorer };
   const entrees = new Map();
 
@@ -293,7 +341,7 @@ export function attentes({ demandes = [], surAutorisation, surReponse, surIgnore
     liste.forEach((d, i) => {
       let e = entrees.get(d.id);
       if (!e) {
-        e = d.type === "question" ? creerQuestion(d, rappels) : creerAutorisation(d, rappels);
+        e = d.type === "question" ? creerQuestion(d, rappels) : d.commande !== undefined ? creerAutorisationAgent(d, rappels) : creerAutorisation(d, rappels);
         entrees.set(d.id, e);
       }
       if (region.children[i] !== e.noeud) region.insertBefore(e.noeud, region.children[i] ?? null);

@@ -4450,3 +4450,24 @@ test("REQ288_AC19_onglet_illisible_dont_le_fichier_change_n_est_pas_relu_sans_er
   await expect(e2.relireWorkflow("revue")).resolves.toBeUndefined();
   expect(document.querySelector(".ya-wf-illisible")).not.toBeNull();
 });
+
+test("REQ291_AC20_marque_question_de_l_onglet_agent_actif_ou_non", () => {
+  const { e } = monterAg();
+  e.ouvrirAgent();
+  e.ouvrirAgent();
+  expect(onglet("Agent 2")).not.toBeNull();
+  onglet("Agent").click();
+  expect(actifNom()).toBe("Agent");
+  // « Agent 2 » est inactif : sa marque se pose quand même.
+  faux.ag[1].surQuestion(true);
+  expect(onglet("Agent 2").getAttribute("aria-label")).toBe("Agent 2, question en attente");
+  expect(onglet("Agent 2").textContent).toContain("!");
+  expect(onglet("Agent").getAttribute("aria-label")).toBe("Agent");
+  faux.ag[0].surQuestion(true);
+  expect(onglet("Agent").getAttribute("aria-label")).toBe("Agent, question en attente");
+  faux.ag[0].surQuestion(false);
+  faux.ag[1].surQuestion(false);
+  expect(onglet("Agent").getAttribute("aria-label")).toBe("Agent");
+  expect(onglet("Agent 2").getAttribute("aria-label")).toBe("Agent 2");
+  expect(onglet("Agent 2").textContent).not.toContain("!");
+});

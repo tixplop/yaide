@@ -309,3 +309,153 @@ test("REQ072_AC9_when_vers_un_champ_cache_utilise_sa_valeur_de_depart", () => {
   ])]);
   expect(r.querySelector(".message-champs").firstElementChild.hidden).toBe(false);
 });
+
+// --- Demande d'autorisation de l'agent de Yaide (REQ-291) ---
+
+const demandeAgent = (o = {}) => ({ type: "autorisation", id: "d1", action: "bash", commande: "cargo test", sousAgent: false, ...o });
+const monterAgent = (demandes, rappels = {}) => monter(demandes, { nom: "Demandes de l'agent", ...rappels });
+
+test("REQ291_AC17_AC18_textes_commande_roles_boutons_sans_focus", () => {
+  const r = monterAgent([demandeAgent()]);
+  expect(r.getAttribute("role")).toBe("region");
+  expect(r.getAttribute("aria-label")).toBe("Demandes de l'agent");
+  const m = r.querySelector(".message");
+  expect(m.classList.contains("message-alerte")).toBe(true);
+  // role="alert" sur le texte et la commande seulement : les boutons sont hors de cette zone.
+  expect(m.getAttribute("role")).toBeNull();
+  const alerte = m.querySelector("[role=alert]");
+  expect(alerte.querySelector(".message-texte").textContent).toBe("L'agent demande une autorisation : bash.");
+  expect(alerte.querySelector(".message-detail").textContent).toBe("cargo test");
+  expect(boutons(m).map((b) => b.textContent)).toEqual(["Autoriser", "Refuser"]);
+  for (const b of boutons(m)) {
+    expect(alerte.contains(b)).toBe(false);
+    expect(b.className).toContain("bouton-secondaire");
+  }
+  expect(r.textContent).not.toContain("Toujours autoriser");
+  expect(document.activeElement).toBe(document.body);
+  // La région d'opencode garde son nom par défaut.
+  expect(monter([]).getAttribute("aria-label")).toBe("Demandes d'opencode");
+});
+
+test("REQ291_AC18_texte_selon_l_agent_le_sous_agent_et_l_outil", () => {
+  const texte = (d) => {
+    document.body.innerHTML = "";
+    return monterAgent([demandeAgent(d)]).querySelector(".message-texte").textContent;
+  };
+  expect(texte({ auteur: "Relecteur" })).toBe("Relecteur demande une autorisation : bash.");
+  expect(texte({ sousAgent: true })).toBe("Le sous-agent demande une autorisation : bash.");
+  expect(texte({ sousAgent: true, auteur: "Relecteur" })).toBe("Le sous-agent de Relecteur demande une autorisation : bash.");
+  const json = JSON.stringify({ name: "notes", command: "npx", args: ["-y", "x"] }, null, 2);
+  document.body.innerHTML = "";
+  const r = monterAgent([demandeAgent({ action: "save_mcp_server", commande: json })]);
+  expect(r.querySelector(".message-texte").textContent).toBe("L'agent demande une autorisation : save_mcp_server.");
+  expect(r.querySelector(".message-detail").textContent).toBe(json);
+  expect(r.querySelector(".message-detail").textContent).toContain('\n  "command": "npx"');
+});
+
+test("REQ291_AC18_commande_en_texte_brut_jamais_en_html", () => {
+  const r = monterAgent([demandeAgent({ commande: "echo <b>x</b>" })]);
+  expect(r.querySelector(".message-detail").textContent).toBe("echo <b>x</b>");
+  expect(r.querySelector(".message-detail b")).toBeNull();
+});
+
+test("REQ291_AC19_defilement_phrase_et_tabindex_seulement_si_la_commande_defile", () => {
+  const tailles = new Map();
+  const rappels = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(f) {
+        rappels.push(f);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const mesurer = (el, haut, plein) => {
+    Object.defineProperty(el, "clientHeight", { configurable: true, get: () => haut });
+    Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => plein });
+    tailles.set(el, [haut, plein]);
+  };
+  const longue = Array.from({ length: 40 }, (_, i) => `ligne ${i + 1}`).join("\n");
+  const r = monterAgent([demandeAgent({ commande: longue }), demandeAgent({ id: "d2", commande: "ls" })]);
+  expect(r.querySelector(".message-detail").textContent).toBe(longue);
+  const [d1, d2] = r.querySelectorAll(".message-detail");
+  // Avant toute mesure (jsdom : 0 × 0) : rien.
+  expect(d1.hasAttribute("tabindex")).toBe(false);
+  mesurer(d1, 160, 640);
+  mesurer(d2, 20, 20);
+  for (const f of rappels) f();
+  const suite = (el) => el.closest(".message").querySelector(".ya-attente-suite");
+  expect(d1.getAttribute("tabindex")).toBe("0");
+  expect(suite(d1).hidden).toBe(false);
+  expect(suite(d1).textContent).toBe("Faites défiler pour tout lire.");
+  expect(d1.compareDocumentPosition(suite(d1)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(d2.hasAttribute("tabindex")).toBe(false);
+  expect(suite(d2).hidden).toBe(true);
+  // Onglet inactif : hauteur 0, la mesure précédente reste. Puis la commande ne défile plus.
+  mesurer(d1, 0, 0);
+  for (const f of rappels) f();
+  expect(d1.getAttribute("tabindex")).toBe("0");
+  mesurer(d1, 160, 160);
+  for (const f of rappels) f();
+  expect(d1.hasAttribute("tabindex")).toBe(false);
+  expect(suite(d1).hidden).toBe(true);
+  vi.unstubAllGlobals();
+});
+
+test("REQ291_AC21_envoi_boutons_desactives_puis_reussite_les_boutons_restent_jusqu_a_la_mise_a_jour", async () => {
+  let fin;
+  const surAutorisation = vi.fn(() => new Promise((r) => (fin = r)));
+  const r = monterAgent([demandeAgent()], { surAutorisation });
+  parNom(r, "Autoriser").click();
+  expect(surAutorisation).toHaveBeenCalledWith("d1", "autoriser");
+  expect(boutons(r).map((b) => b.textContent)).toEqual(["Envoi…", "Refuser"]);
+  expect(boutons(r).every((b) => b.disabled || b.getAttribute("aria-disabled") === "true")).toBe(true);
+  fin({});
+  await vider();
+  expect(r.querySelector(".message-erreur")).toBeNull();
+  r.mettreAJour([]);
+  expect(r.children).toHaveLength(0);
+  const refus = vi.fn().mockResolvedValue({});
+  const r2 = monterAgent([demandeAgent({ id: "d2" })], { surAutorisation: refus });
+  parNom(r2, "Refuser").click();
+  expect(refus).toHaveBeenCalledWith("d2", "refuser");
+});
+
+test("REQ291_AC21_connexion_coupee_erreur_hors_de_la_zone_d_alerte_et_focus_sur_Autoriser", async () => {
+  const surAutorisation = vi.fn().mockResolvedValue({ coupure: true });
+  const r = monterAgent([demandeAgent()], { surAutorisation });
+  parNom(r, "Autoriser").focus();
+  parNom(r, "Autoriser").click();
+  await vider();
+  const erreur = r.querySelector(".message-erreur");
+  expect(erreur.textContent).toContain("Connexion perdue. Réessayez au retour.");
+  expect(erreur.getAttribute("role")).toBe("alert");
+  expect(r.querySelector(".message-alerte [role=alert]").contains(erreur)).toBe(false);
+  expect(boutons(r).map((b) => b.textContent)).toEqual(["Autoriser", "Refuser"]);
+  expect(boutons(r).some((b) => b.disabled)).toBe(false);
+  expect(document.activeElement).toBe(parNom(r, "Autoriser"));
+  // Autre échec : la raison.
+  surAutorisation.mockResolvedValue({ erreur: "disque plein" });
+  parNom(r, "Refuser").focus();
+  parNom(r, "Refuser").click();
+  await vider();
+  expect(r.querySelectorAll(".message-erreur")).toHaveLength(1);
+  expect(r.querySelector(".message-erreur").textContent).toContain("Réponse impossible : disque plein.");
+  expect(document.activeElement).toBe(parNom(r, "Refuser"));
+});
+
+test("REQ291_AC21_apres_un_echec_le_focus_n_est_pas_repris_si_l_utilisateur_est_alle_ailleurs", async () => {
+  let fin;
+  const r = monterAgent([demandeAgent()], { surAutorisation: () => new Promise((ok) => (fin = ok)) });
+  const ailleurs = document.createElement("textarea");
+  document.body.append(ailleurs);
+  parNom(r, "Autoriser").focus();
+  parNom(r, "Autoriser").click();
+  ailleurs.focus();
+  fin({ coupure: true });
+  await vider();
+  expect(r.querySelector(".message-erreur")).not.toBeNull();
+  expect(document.activeElement).toBe(ailleurs);
+});

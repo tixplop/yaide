@@ -1983,3 +1983,80 @@ test("REQ288_AC14_AC15_parcours_254_declencheurs_en_attente_puis_enregistrer", a
   await expect(colonne.getByRole("checkbox", { name: "Relecteur" })).toBeVisible();
   await expect(colonne.getByText("Déclencheurs en attente")).toHaveCount(0);
 });
+
+test("REQ291_AC12_AC17_AC19_AC21_parcours_260_262_autoriser_puis_refuser_une_longue_commande_apres_rechargement", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "DEC-037 : Chromium seul");
+  // P-260 et P-262 (étapes 1 et 2) : une demande attend, la page est rechargée, « Autoriser » lance la commande ; une commande de 40 lignes à 800 × 480, « Refuser ».
+  const dossier = depotAgent();
+  const longue = Array.from({ length: 40 }, (_, i) => `: ligne ${i + 1}`).join("\n");
+  faux = await lancerFauxProvider([
+    reponse({ outils: [{ id: "b1", nom: "bash", entree: { command: "echo autorise > temoin.txt" } }], tokens: 1000 }),
+    reponse({ outils: [{ id: "b2", nom: "bash", entree: { command: longue } }], tokens: 1500 }),
+    reponse({ texte: "Commande refusée, je m'arrête.", tokens: 2000 }),
+  ]);
+  await page.clock.install();
+  yaide = await lancerYaide({ dossier });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+  await reglerAnthropic(page);
+  await api(page, "PUT", "/api/agent/confirmation", { valeur: "toujours" });
+  await page.reload();
+  await rail(page, "Agent").click();
+  await expect(profil(page)).toBeEnabled();
+  await champMessage(page).fill("Lance deux commandes.");
+  await page.keyboard.press("Enter");
+
+  const region = page.getByRole("region", { name: "Demandes de l'agent" });
+  const autoriser = region.getByRole("button", { name: "Autoriser", exact: true });
+  const refuser = region.getByRole("button", { name: "Refuser", exact: true });
+  const marque = page.getByRole("tab", { name: "Agent, question en attente", exact: true });
+  await patienter(page, () => expect(region.getByText("L'agent demande une autorisation : bash.")).toBeVisible({ timeout: 300 }));
+  // AC-291-17 : commande entière, deux boutons, pas de « Toujours autoriser », focus inchangé, marque `!`.
+  await expect(region.getByRole("alert")).toContainText("echo autorise > temoin.txt");
+  await expect(region.getByText("Toujours autoriser")).toHaveCount(0);
+  await expect(champMessage(page)).toBeFocused();
+  await expect(marque).toBeVisible();
+  expect(fs.existsSync(path.join(dossier, "temoin.txt"))).toBe(false);
+  // Commande d'une ligne courte : ni phrase de défilement, ni arrêt de Tab de plus (AC-291-19).
+  await expect(region.getByText("Faites défiler pour tout lire.")).toBeHidden();
+  await expect(region.locator(".message-detail")).not.toHaveAttribute("tabindex", /.*/);
+  await page.keyboard.press("Shift+Tab");
+  await expect(refuser).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(autoriser).toBeFocused();
+  await champMessage(page).focus();
+
+  // AC-291-12 : page rechargée pendant l'attente, la question est toujours là.
+  await page.reload();
+  await patienter(page, () => expect(region.getByText("L'agent demande une autorisation : bash.")).toBeVisible({ timeout: 300 }));
+  await expect(region.getByRole("alert")).toContainText("echo autorise > temoin.txt");
+  await expect(marque).toBeVisible();
+
+  // AC-291-21 : « Autoriser » lance la commande, la demande part, le focus va dans « Message à l'agent ».
+  await autoriser.click();
+  await expect.poll(() => fs.existsSync(path.join(dossier, "temoin.txt"))).toBe(true);
+  await expect(region).toBeHidden();
+  await expect(champMessage(page)).toBeFocused();
+  await expect(marque).toHaveCount(0);
+
+  // AC-291-19 : 40 lignes, 800 × 480.
+  await page.setViewportSize({ width: 800, height: 480 });
+  await patienter(page, () => expect(region.getByText("Faites défiler pour tout lire.")).toBeVisible({ timeout: 300 }));
+  const detail = region.locator(".message-detail");
+  await expect(detail).toContainText("ligne 40");
+  await expect(autoriser).toBeInViewport({ ratio: 1 });
+  await expect(refuser).toBeInViewport({ ratio: 1 });
+  expect(await detail.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(refuser).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(autoriser).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(detail).toBeFocused();
+  // « Refuser » : la commande n'est pas lancée, le modèle en est informé, le tour continue.
+  await refuser.click();
+  await expect(region).toBeHidden();
+  await expect(champMessage(page)).toBeFocused();
+  await patienter(page, () => expect(fil(page)).toContainText("Commande refusée, je m'arrête.", { timeout: 300 }));
+  expect(JSON.stringify(faux.recues[2].corps.messages)).toContain("Refused by the user. Do not retry this command without asking.");
+});

@@ -20,21 +20,22 @@ const SONNET = { id: "p1", nom: "sonnet", provider: "anthropic", modele: "claude
 const RAPIDE = { id: "p2", nom: "rapide", provider: "openai", modele: "mini", defaut: false };
 
 /** `lectures` : réponses successives de `lireConversation`. */
-async function monter({ ouvrirReference, profils = [SONNET, RAPIDE], lectures = [], envoi = { conversation: "c1" }, ouvrirProfils = vi.fn(), erreur = null, conversations = [], conversation, equipe, message } = {}) {
+async function monter({ surQuestion, repondre = vi.fn(async () => ({})), ouvrirReference, profils = [SONNET, RAPIDE], lectures = [], envoi = { conversation: "c1" }, ouvrirProfils = vi.fn(), erreur = null, conversations = [], conversation, equipe, message } = {}) {
   const api = {
     reglagesAgent: vi.fn(async () => ({ providers: [], profils, erreur })),
     listeConversations: vi.fn(async () => conversations),
     envoyerMessage: vi.fn(async () => envoi),
     lireConversation: vi.fn(async () => lectures.shift() ?? { entrees: [], enCours: false, total: 0, tokens: 0 }),
     arreterConversation: vi.fn(async () => ({})),
+    repondreAutorisationAgent: repondre,
   };
   const surConversation = vi.fn();
-  const vue = vueAgent({ api, ouvrirProfils, ouvrirReference, surConversation, conversation, equipe, message });
+  const vue = vueAgent({ api, ouvrirProfils, ouvrirReference, surQuestion, surConversation, conversation, equipe, message });
   vues.push(vue);
   document.body.append(vue.corps);
   vue.focuser();
   await vi.advanceTimersByTimeAsync(0);
-  return { vue, api, ouvrirProfils, surConversation };
+  return { vue, api, ouvrirProfils, surConversation, repondre };
 }
 
 const champ = (vue) => vue.corps.querySelector("textarea");
@@ -1519,4 +1520,204 @@ test("REQ258_AC12_pendant_un_tour_Entree_insere_sans_envoyer", async () => {
   expect(champ(vue).value).toBe("/revue-pr ");
   expect(api.envoyerMessage).toHaveBeenCalledTimes(1);
   expect(envoyer(vue).disabled).toBe(true);
+});
+
+// --- Demande d'autorisation (REQ-291) ---
+
+const DEMANDE = { id: "d1", appel: "a1", agent: null, sousAgent: false, outil: "bash", commande: "cargo test" };
+const lecture = (demande, o = {}) => ({ entrees: [], enCours: true, total: 1, tokens: 0, ...(demande ? { demande } : {}), ...o });
+const regionDemandes = (vue) => vue.corps.querySelector("[role=region]");
+const boutonDemande = (vue, nom) => [...vue.corps.querySelectorAll(".agent-attentes button")].find((b) => b.textContent === nom);
+
+test("REQ291_AC17_AC12_la_demande_est_entre_le_fil_et_la_saisie_lue_au_chargement_puis_disparue_a_la_relecture", async () => {
+  const { vue } = await monter({ conversation: "c1", lectures: [lecture(DEMANDE), lecture(null, { enCours: false })] });
+  const region = regionDemandes(vue);
+  expect(region.getAttribute("aria-label")).toBe("Demandes de l'agent");
+  expect(region.hidden).toBe(false);
+  expect(region.previousElementSibling).toBe(fil(vue));
+  expect(region.nextElementSibling.contains(champ(vue))).toBe(true);
+  expect(region.querySelector("[role=alert] .message-texte").textContent).toBe("L'agent demande une autorisation : bash.");
+  expect(region.querySelector(".message-detail").textContent).toBe("cargo test");
+  expect(boutonDemande(vue, "Autoriser")).toBeDefined();
+  expect(boutonDemande(vue, "Refuser")).toBeDefined();
+  expect(region.textContent).not.toContain("Toujours autoriser");
+  // Une demande ne prend jamais le focus.
+  expect(document.activeElement).toBe(champ(vue));
+  // Maj+Tab depuis le champ : « Refuser » puis « Autoriser » (ordre du DOM).
+  const ordre = [...vue.corps.querySelectorAll("button, textarea")];
+  expect(ordre.indexOf(boutonDemande(vue, "Autoriser"))).toBeLessThan(ordre.indexOf(boutonDemande(vue, "Refuser")));
+  expect(ordre.indexOf(boutonDemande(vue, "Refuser"))).toBeLessThan(ordre.indexOf(champ(vue)));
+  // Relecture : plus de demande.
+  await tick();
+  expect(region.hidden).toBe(true);
+  expect(region.children).toHaveLength(0);
+});
+
+test("REQ291_AC18_texte_selon_le_champ_agent_et_sousAgent_de_la_demande", async () => {
+  const cas = [
+    [{ agent: "Relecteur" }, "Relecteur demande une autorisation : bash."],
+    [{ sousAgent: true }, "Le sous-agent demande une autorisation : bash."],
+    [{ agent: "Relecteur", sousAgent: true }, "Le sous-agent de Relecteur demande une autorisation : bash."],
+    [{ agent: null }, "L'agent demande une autorisation : bash."],
+  ];
+  for (const [champs, attendu] of cas) {
+    document.body.replaceChildren();
+    const { vue } = await monter({ conversation: "c1", lectures: [lecture({ ...DEMANDE, ...champs })] });
+    expect(regionDemandes(vue).querySelector(".message-texte").textContent).toBe(attendu);
+  }
+  const json = JSON.stringify({ name: "notes", command: "npx" }, null, 2);
+  const { vue } = await monter({ conversation: "c1", lectures: [lecture({ ...DEMANDE, outil: "save_mcp_server", commande: json })] });
+  expect(regionDemandes(vue).querySelector(".message-texte").textContent).toBe("L'agent demande une autorisation : save_mcp_server.");
+  expect(regionDemandes(vue).querySelector(".message-detail").textContent).toBe(json);
+});
+
+test("REQ291_AC20_la_marque_suit_la_demande_et_disparait_a_la_reponse_ou_a_Arreter", async () => {
+  const surQuestion = vi.fn();
+  const { vue } = await monter({ conversation: "c1", surQuestion, lectures: [lecture(DEMANDE), lecture(null)] });
+  expect(surQuestion).toHaveBeenLastCalledWith(true);
+  expect(surQuestion).toHaveBeenCalledTimes(1);
+  await tick();
+  expect(surQuestion).toHaveBeenLastCalledWith(false);
+  expect(vue.corps.querySelector(".agent-attentes").children).toHaveLength(0);
+  // « Arrêter » : la demande part aussitôt.
+  const s2 = vi.fn();
+  const m = await monter({ conversation: "c2", surQuestion: s2, lectures: [lecture(DEMANDE), lecture(null, { enCours: false })] });
+  expect(s2).toHaveBeenLastCalledWith(true);
+  arreter(m.vue).click();
+  await tick(0);
+  expect(s2).toHaveBeenLastCalledWith(false);
+  expect(regionDemandes(m.vue).hidden).toBe(true);
+});
+
+test("REQ291_AC21_Autoriser_envoie_la_reponse_la_demande_part_et_le_focus_va_dans_le_champ", async () => {
+  let fin;
+  const repondre = vi.fn(() => new Promise((r) => (fin = r)));
+  const { vue } = await monter({ conversation: "c1", repondre, lectures: [lecture(DEMANDE), lecture(DEMANDE), lecture(null)] });
+  boutonDemande(vue, "Autoriser").focus();
+  boutonDemande(vue, "Autoriser").click();
+  expect(repondre).toHaveBeenCalledWith("c1", "d1", true);
+  expect([...regionDemandes(vue).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Envoi…", "Refuser"]);
+  fin({});
+  await tick(0);
+  expect(regionDemandes(vue).hidden).toBe(true);
+  expect(document.activeElement).toBe(champ(vue));
+  // La relecture partie avant la réponse ne la remet pas.
+  await tick();
+  expect(regionDemandes(vue).hidden).toBe(true);
+});
+
+test("REQ291_AC21_Refuser_et_demande_deja_traitee_ailleurs_part_sans_message", async () => {
+  const repondre = vi.fn(async () => ({ disparue: true }));
+  const { vue } = await monter({ conversation: "c1", repondre, lectures: [lecture(DEMANDE)] });
+  boutonDemande(vue, "Refuser").click();
+  expect(repondre).toHaveBeenCalledWith("c1", "d1", false);
+  await tick(0);
+  expect(regionDemandes(vue).hidden).toBe(true);
+  expect(vue.corps.querySelector(".message-erreur")).toBeNull();
+});
+
+test("REQ291_AC21_demande_traitee_pendant_l_envoi_une_relecture_lue_avant_la_reponse_ne_la_remet_pas", async () => {
+  let fin;
+  const repondre = vi.fn(() => new Promise((r) => (fin = r)));
+  let rendre;
+  const lectures = [lecture(DEMANDE)];
+  const { vue, api } = await monter({ conversation: "c1", repondre, lectures });
+  // La prochaine relecture est lente : elle part avant la réponse et rend la demande.
+  api.lireConversation.mockImplementation(() => new Promise((r) => (rendre = r)));
+  await tick();
+  boutonDemande(vue, "Autoriser").click();
+  fin({});
+  await tick(0);
+  rendre(lecture(DEMANDE));
+  await tick(0);
+  expect(regionDemandes(vue).hidden).toBe(true);
+});
+
+test("REQ291_AC21_connexion_coupee_la_demande_reste_et_le_focus_est_sur_Autoriser", async () => {
+  const repondre = vi.fn(async () => ({ coupure: true }));
+  const { vue } = await monter({ conversation: "c1", repondre, lectures: [lecture(DEMANDE)] });
+  boutonDemande(vue, "Autoriser").focus();
+  boutonDemande(vue, "Autoriser").click();
+  await tick(0);
+  expect(regionDemandes(vue).querySelector(".message-erreur").textContent).toContain("Connexion perdue. Réessayez au retour.");
+  expect(boutonDemande(vue, "Autoriser").disabled).toBe(false);
+  expect(document.activeElement).toBe(boutonDemande(vue, "Autoriser"));
+});
+
+test("REQ291_AC17_la_demande_part_avec_la_fin_du_tour_et_le_changement_de_conversation", async () => {
+  const { vue } = await monter({ conversation: "c1", lectures: [lecture(DEMANDE), lecture(DEMANDE, { enCours: false }), lecture(DEMANDE)] });
+  expect(regionDemandes(vue).hidden).toBe(false);
+  await tick();
+  expect(regionDemandes(vue).hidden).toBe(true);
+  // Changement de conversation : « Nouvelle conversation ».
+  const m = await monter({ conversation: "c2", lectures: [lecture(DEMANDE)] });
+  expect(regionDemandes(m.vue).hidden).toBe(false);
+  m.vue.corps.querySelector("[aria-label='Nouvelle conversation']").click();
+  expect(regionDemandes(m.vue).hidden).toBe(true);
+});
+
+test("REQ291_AC21_la_demande_qui_part_par_une_relecture_rend_le_focus_au_champ_si_il_etait_dedans", async () => {
+  const { vue } = await monter({ conversation: "c1", lectures: [lecture(DEMANDE), lecture(null)] });
+  boutonDemande(vue, "Refuser").focus();
+  await tick();
+  expect(regionDemandes(vue).hidden).toBe(true);
+  expect(document.activeElement).toBe(champ(vue));
+});
+
+test("REQ291_AC21_la_demande_qui_part_ailleurs_ne_prend_pas_le_focus_de_l_utilisateur", async () => {
+  const ailleurs = document.createElement("button");
+  document.body.append(ailleurs);
+  const { vue } = await monter({ conversation: "c1", lectures: [lecture(DEMANDE), lecture(null)] });
+  ailleurs.focus();
+  await tick();
+  expect(regionDemandes(vue).hidden).toBe(true);
+  expect(document.activeElement).toBe(ailleurs);
+});
+
+test("REQ291_AC21_reponse_acceptee_le_focus_ne_va_pas_dans_le_champ_si_l_utilisateur_est_parti_ailleurs", async () => {
+  let fin;
+  const repondre = vi.fn(() => new Promise((r) => (fin = r)));
+  const ailleurs = document.createElement("button");
+  document.body.append(ailleurs);
+  const { vue } = await monter({ conversation: "c1", repondre, lectures: [lecture(DEMANDE)] });
+  boutonDemande(vue, "Autoriser").focus();
+  boutonDemande(vue, "Autoriser").click();
+  ailleurs.focus();
+  fin({});
+  await tick(0);
+  expect(regionDemandes(vue).hidden).toBe(true);
+  expect(document.activeElement).toBe(ailleurs);
+});
+
+test("REQ291_AC20_Arreter_en_coupure_garde_la_demande_et_la_marque", async () => {
+  const surQuestion = vi.fn();
+  const { vue, api } = await monter({ conversation: "c1", surQuestion, lectures: [lecture(DEMANDE), lecture(DEMANDE)] });
+  api.arreterConversation.mockResolvedValue({ coupure: true });
+  arreter(vue).click();
+  await tick(0);
+  expect(regionDemandes(vue).hidden).toBe(false);
+  expect(surQuestion).toHaveBeenCalledTimes(1);
+  expect(surQuestion).toHaveBeenLastCalledWith(true);
+});
+
+test("REQ291_AC21_repondre_a_une_ancienne_demande_ne_retire_pas_la_demande_affichee", async () => {
+  let fin;
+  const repondre = vi.fn(() => new Promise((r) => (fin = r)));
+  const { vue } = await monter({ conversation: "c1", repondre, lectures: [lecture(DEMANDE), lecture({ ...DEMANDE, id: "d2", commande: "ls" })] });
+  boutonDemande(vue, "Autoriser").click();
+  // Une relecture apporte d2 pendant l'envoi ; la réponse tardive à d1 n'efface pas d2.
+  await tick();
+  expect(regionDemandes(vue).querySelector(".message-detail").textContent).toBe("ls");
+  fin({});
+  await tick(0);
+  expect(regionDemandes(vue).hidden).toBe(false);
+  expect(regionDemandes(vue).querySelector(".message-detail").textContent).toBe("ls");
+});
+
+test("REQ291_AC21_une_autre_demande_qui_remplace_celle_qui_a_le_focus_le_rend_au_champ", async () => {
+  const { vue } = await monter({ conversation: "c1", lectures: [lecture(DEMANDE), lecture({ ...DEMANDE, id: "d2", commande: "ls" })] });
+  boutonDemande(vue, "Autoriser").focus();
+  await tick();
+  expect(regionDemandes(vue).querySelector(".message-detail").textContent).toBe("ls");
+  expect(document.activeElement).toBe(champ(vue));
 });

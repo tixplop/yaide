@@ -547,3 +547,15 @@ test("REQ218_AC7_date_style_par_tokens_champ_et_bouton_vider", () => {
   a(".ya-date-ligne", "gap: var(--space-1)");
   a(".ya-date-ligne .ya-input", "flex: 1");
 });
+
+test("REQ116_aide_en_paragraphes_8_px_sous_le_champ_gap_de_4_px_compris", () => {
+  // `.champ` met déjà 4 px (`--space-1`) entre ses enfants : 4 + 4 = 8 px (V-011).
+  a(".champ-aide-paragraphes", "margin-top: var(--space-1)");
+  a(".champ-aide-paragraphes", "gap: var(--space-2)");
+});
+
+test("REQ291_AC17_la_demande_de_l_agent_est_sous_le_filet_de_la_saisie", () => {
+  a(".agent-attentes", "flex: none");
+  a(".agent-attentes .message-detail", "max-height: min(var(--hauteur-detail), 20vh)");
+  a(".agent-attentes:not([hidden]) + .agent-saisie", "border-top: 0");
+});

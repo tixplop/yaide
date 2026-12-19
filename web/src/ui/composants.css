@@ -79,8 +79,8 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-adresse-libelle { font: 600 13px/20px var(--font-sans); color: var(--ink); }
 .ya-adresse-valeur { font: 12px/18px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
 .champ-aide { font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
-/* V-011, section « Agent » : aide de la liste en paragraphes, 8 px dessous et entre eux. */
-.champ-aide-paragraphes { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
+/* V-011, section « Agent » : aide de la liste en paragraphes, 8 px dessous (4 px du `gap` de `.champ` et 4 px ici) et entre eux. */
+.champ-aide-paragraphes { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-1); }
 .champ-aide-paragraphes p { margin: 0; }
 /* Motif « Formulaire en dialogue », « Plusieurs champs » : champs l'un sous l'autre, deux champs courts liés côte à côte. */
 .ya-formulaire { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -912,7 +912,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .cadre-code .agent-entete { padding-inline: var(--marge); }
 .cadre-code .ya-agents { padding-inline: var(--marge); }
 .cadre-code .agent-fil { background: none; padding-inline: var(--marge); }
-.cadre-code .agent-saisie { padding-inline: var(--marge); }
+.cadre-code .agent-saisie, .cadre-code .agent-attentes { padding-inline: var(--marge); }
 
 /* C-015 */
 .ya-chat { display: flex; flex-direction: column; gap: var(--space-3); position: relative; box-sizing: border-box; height: 100%; overflow: auto; padding: var(--space-2) var(--space-3); background: var(--bg-100); color: var(--ink); font: 13px/20px var(--font-sans); }
@@ -1080,6 +1080,18 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 /* C-015 attentes (REQ-072) */
 .ya-attentes { display: flex; flex-direction: column; gap: var(--space-2); }
 .ya-attente { display: flex; flex-direction: column; gap: var(--space-2); }
+/* C-015 `autorisation` de l'agent de Yaide (REQ-291) : texte et commande en alerte, « Faites défiler… » à 4 px, boutons dessous. */
+.ya-attente-corps { flex: 1 0 100%; display: flex; flex-direction: column; gap: var(--space-1); }
+.ya-attente-alerte { display: flex; flex-direction: column; gap: var(--space-1); }
+.ya-attente-suite { margin: 0; font: var(--texte-petit) var(--font-sans); color: var(--ink); }
+.ya-attente-suite[hidden] { display: none; }
+.ya-attente .message-detail { overflow-wrap: anywhere; }
+.ya-attente .message-detail:focus-visible { outline: var(--trait-fort) solid var(--accent-fg); outline-offset: calc(-1 * var(--trait-fort)); }
+/* La demande de l'agent : sous le même filet que la saisie, 8 px au-dessus d'elle ; la conversation rétrécit, pas elle. */
+.agent-attentes { flex: none; padding: var(--space-2) var(--space-3) 0; border-top: var(--trait) solid var(--line); }
+.agent-attentes[hidden] { display: none; }
+.agent-attentes .message-detail { max-height: min(var(--hauteur-detail), 20vh); }
+.agent-attentes:not([hidden]) + .agent-saisie { border-top: 0; }
 .ya-requete { color: var(--ink-muted); font: 13px/20px var(--font-sans); }
 
 /* C-015 `agent` : valeurs propres à la réponse, `.ya-chat` en plus pour passer devant les règles partagées avec l'aperçu, plus bas. */

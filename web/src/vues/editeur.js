@@ -519,7 +519,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       actionsDroite = [th.enveloppe];
     }
     const ongl = onglets({
-      onglets: ongletsDe(g).map((x) => x === diff ? { id: DIFF, libelle: diff.nomDonne ?? nomDiffOrigine(), titre: diff.chemin, fermable: true } : x === cmp ? { id: CMP, libelle: cmp.nomDonne ?? nomOnglet(cmp.el.commit()), icone: "git-compare", titre: infoBulleOnglet(cmp.el.commit()), modifie: cmp.modifie, fermable: true } : x.workflow ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "waypoints", titre: `Workflow ${x.chemin}`, modifie: x.modifie, fermable: true } : x.claude ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "asterisk", titre: `Claude Code dans ${cheminProjet}`, fermable: true } : x.conversationAgent ? { id: x.chemin, ...noms.get(x), titre: `Agent dans ${cheminProjet}`, fermable: true } : x.opencode ? ongletOpencode(x, noms.get(x).libelle) : ({
+      onglets: ongletsDe(g).map((x) => x === diff ? { id: DIFF, libelle: diff.nomDonne ?? nomDiffOrigine(), titre: diff.chemin, fermable: true } : x === cmp ? { id: CMP, libelle: cmp.nomDonne ?? nomOnglet(cmp.el.commit()), icone: "git-compare", titre: infoBulleOnglet(cmp.el.commit()), modifie: cmp.modifie, fermable: true } : x.workflow ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "waypoints", titre: `Workflow ${x.chemin}`, modifie: x.modifie, fermable: true } : x.claude ? { id: x.chemin, libelle: noms.get(x).libelle, icone: "asterisk", titre: `Claude Code dans ${cheminProjet}`, fermable: true } : x.conversationAgent ? { id: x.chemin, ...noms.get(x), titre: `Agent dans ${cheminProjet}`, question: x.marque, fermable: true } : x.opencode ? ongletOpencode(x, noms.get(x).libelle) : ({
         id: x.chemin,
         libelle: noms.get(x).libelle,
         detail: noms.get(x).detail,
@@ -1665,7 +1665,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   }
 
   function creerAgent({ numero, conversation, equipe, message, nomDonne }) {
-    const o = { conversationAgent: true, numero, conversation: conversation ?? null, groupe: courant, chemin: AGENT + numero, modifie: false, nomDonne };
+    const o = { conversationAgent: true, numero, conversation: conversation ?? null, groupe: courant, chemin: AGENT + numero, modifie: false, marque: false, nomDonne };
     o.vue = vueAgent({
       ...(o.conversation ? { conversation: o.conversation } : { equipe, message }),
       ouvrirReference: (ref, lien) => ouvrirReference(o, ref, lien),
@@ -1677,6 +1677,12 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       surEquipe: (agents) => {
         o.equipe = agents;
         o.zone?.setAttribute("aria-label", nomOngletAgent(o));
+        if (liste.includes(o)) afficher();
+      },
+      // Demande d'autorisation en attente (REQ-291) : la marque `!` de l'onglet, actif ou non.
+      surQuestion: (oui) => {
+        if (o.marque === oui) return;
+        o.marque = oui;
         if (liste.includes(o)) afficher();
       },
       surDejaOuverte: (id) => {

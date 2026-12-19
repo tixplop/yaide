@@ -1,12 +1,13 @@
 import * as apiReelle from "../api.js";
 import { avatar } from "../ui/avatar.js";
 import { bouton } from "../ui/bouton.js";
+import { attentes } from "../ui/attentes.js";
 import { champ } from "../ui/champ.js";
 import { completion, filtrerParNom } from "../ui/completion.js";
 import { conversation } from "../ui/conversation.js";
 import { indication } from "../ui/indication.js";
 import { menu } from "../ui/menu.js";
-import { message } from "../ui/message.js";
+import { message, sansPoint } from "../ui/message.js";
 import { ouvrirProfils as ouvrirProfilsReel } from "./profils.js";
 import { pluriel } from "../pluriel.js";
 
@@ -138,10 +139,10 @@ export function saisieMessage({ libelle, surEnvoi, retenirEntree }) {
  * V-007. `api` : `reglagesAgent`, `envoyerMessage`, `lireConversation`, `arreterConversation`, `listeConversations`.
  * Vue d'un onglet de l'éditeur (REQ-078) : `conversation` (id à charger à la création) ou `equipe`
  * (agents d'une conversation vide) disent d'où part la vue, `surConversation(id | null)` est appelée à chaque changement de conversation
- * (rien n'est gardé ici), `surEquipe(agents | null)` à chaque changement des agents de la conversation, `ouvrirReference({ chemin, ligne }, lien)` ouvre un fichier cité par une réponse, et `surDejaOuverte(id)` rend vrai si un autre onglet affiche `id` et vient d'être activé : le menu ne charge alors rien.
+ * (rien n'est gardé ici), `surEquipe(agents | null)` à chaque changement des agents de la conversation, `ouvrirReference({ chemin, ligne }, lien)` ouvre un fichier cité par une réponse, `surQuestion(vrai|faux)` dit si une demande d'autorisation attend (REQ-291), et `surDejaOuverte(id)` rend vrai si un autre onglet affiche `id` et vient d'être activé : le menu ne charge alors rien.
  * Rend `{ corps, focuser(), relireReglages(), majListe(), detruire() }`.
  */
-export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, conversation: conversationGardee, equipe: agentsInitiaux, surConversation = () => {}, surEquipe = () => {}, surDejaOuverte, ouvrirReference, message: premierMessage } = {}) {
+export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, conversation: conversationGardee, equipe: agentsInitiaux, surConversation = () => {}, surEquipe = () => {}, surDejaOuverte, surQuestion, ouvrirReference, message: premierMessage } = {}) {
   const corps = document.createElement("div");
   corps.className = "agent-corps";
 
@@ -163,6 +164,10 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
   let detruite = false;
   let equipe = null; // agents de la conversation (copie du serveur), ou null sans agent personnalisé
   let dernierDossier = null; // dernier agent qui a répondu
+
+  let demande = null; // demande d'autorisation en attente (REQ-291) : { id, agent, sousAgent, outil, commande }
+  const traitees = new Set(); // identifiants des demandes déjà répondues : une relecture partie avant la réponse ne les remet pas
+  let surDemande = false; // le dernier focus était dans la demande (ses boutons sont refaits pendant l'envoi)
 
   let retour = null; // nouvelle tentative d'ouverture de la conversation gardée, après une coupure
 
@@ -242,6 +247,43 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
     fil = neuf;
   }
 
+  // Demande d'autorisation, entre le fil et la saisie.
+  const region = attentes({ nom: "Demandes de l'agent", surAutorisation: repondreDemande });
+  region.classList.add("agent-attentes");
+  region.hidden = true;
+  region.addEventListener("focusin", () => {
+    surDemande = true;
+  });
+  region.addEventListener("focusout", (e) => {
+    if (e.relatedTarget && !region.contains(e.relatedTarget)) surDemande = false;
+  });
+  corps.addEventListener("focusin", (e) => {
+    if (!region.contains(e.target)) surDemande = false;
+  });
+  /** Pose la demande lue (ou aucune) : celle qu'on vient de répondre n'est jamais remise. */
+  function fixerDemande(lue) {
+    const neuve = lue && !traitees.has(lue.id) ? lue : null;
+    if (neuve?.id === demande?.id) return;
+    const marque = Boolean(demande) !== Boolean(neuve);
+    // Le focus était dans la demande (ou ses boutons refaits l'ont perdu) : il va dans le champ ; ailleurs, il ne bouge pas.
+    const active = document.activeElement;
+    const rendreLeFocus = demande && (region.contains(active) || (surDemande && active === document.body));
+    demande = neuve;
+    region.mettreAJour(neuve ? [{ type: "autorisation", id: neuve.id, auteur: neuve.agent, sousAgent: Boolean(neuve.sousAgent), action: neuve.outil, commande: neuve.commande }] : []);
+    region.hidden = !neuve;
+    if (marque) surQuestion?.(Boolean(neuve));
+    if (rendreLeFocus && !detruite) focuser();
+  }
+  async function repondreDemande(id, decision) {
+    const r = await api.repondreAutorisationAgent(convId, id, decision === "autoriser");
+    if (r.coupure) return r;
+    if (r.cause || r.message) return { erreur: sansPoint(r.message) };
+    // Réponse acceptée, ou demande déjà traitée ailleurs (404) : elle part.
+    traitees.add(id);
+    if (demande?.id === id) fixerDemande(null);
+    return r;
+  }
+
   // Saisie.
   const saisie = document.createElement("div");
   saisie.className = "agent-saisie";
@@ -260,7 +302,7 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
   compteur.className = "agent-compteur";
   barre.prepend(compteur);
   saisie.append(champMessage, barre);
-  corps.append(entete, ligneAgents, fil, saisie);
+  corps.append(entete, ligneAgents, fil, region, saisie);
 
   const focuser = () => texteSaisi.focus();
 
@@ -387,6 +429,7 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
     titre = r.titre ?? titre;
     tokens = r.tokens ?? tokens;
     enCours = Boolean(r.enCours);
+    fixerDemande(enCours ? r.demande : null);
     if (enCours) planifier(gen);
     else terminer();
     afficher();
@@ -395,6 +438,7 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
     // « Arrêter » disparaît : le focus qu'il avait va dans le champ.
     if (document.activeElement === arreter) focuser();
     enCours = false;
+    fixerDemande(null);
     afficher();
   }
 
@@ -435,8 +479,9 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
   arreter.addEventListener("click", async () => {
     if (!convId) return;
     const gen = generation;
-    await api.arreterConversation(convId);
+    const arret = await api.arreterConversation(convId);
     if (detruite || gen !== generation) return;
+    if (!arret?.coupure && !arret?.cause) fixerDemande(null);
     // Relecture tout de suite : « Arrêté. » vient du serveur, la vue continue jusqu'à la fin du tour.
     clearTimeout(minuteur);
     relire(gen);
@@ -464,6 +509,8 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
     fixerEquipe(r.agents);
     fixerEntrees(r.entrees.map(pourLeFilAgents), r.etape);
     enCours = Boolean(r.enCours);
+    traitees.clear();
+    fixerDemande(enCours ? r.demande : null);
     profilId = r.profil ?? null;
     effacerRefus();
     dessinerProfils();
@@ -523,6 +570,8 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
     tokens = 0;
     fixerEntrees([]);
     enCours = false;
+    traitees.clear();
+    fixerDemande(null);
     dernierDossier = null;
     profilId = defaut()?.id ?? null;
     fixerEquipe(null);
