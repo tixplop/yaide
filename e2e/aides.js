@@ -134,8 +134,8 @@ function copierMotDePasse(motDePasse, exe, env, cible) {
   fs.chmodSync(path.join(cible, "mot-de-passe"), fs.statSync(source).mode);
 }
 
-/** Lance Yaide sur un port libre (ou `port`). `lsp` : faux, aucun faux serveur de langage en tête du `PATH` (un serveur absent s'installe : voir `fauxTelechargement`) ; `env` : variables ajoutées à celles de Yaide. `releases` : adresse des dernières releases (par défaut une adresse locale fermée) ; `outils` : dossier mis en tête du `PATH` (faux `curl`). `claude`, `opencode` : dossier d'un faux `claude` ou `opencode`, sinon aucun dans le `PATH`. `intervalle` : millisecondes entre deux passes du serveur (`YAIDE_INTERVALLE_BASE_MS`), 3 s sinon. Rend `{ origine, port, dossier, arreter, relancer }`. */
-export async function lancerYaide({ motDePasse = "mdp", dossier = depotExemple(), port, shell = "/bin/sh", reprise = false, binaire, claude, opencode, releases = "http://127.0.0.1:9/", outils, intervalle, lsp = true, env: extra } = {}) {
+/** Lance Yaide sur un port libre (ou `port`). `lsp` : faux, aucun faux serveur de langage en tête du `PATH` (un serveur absent s'installe : voir `fauxTelechargement`) ; `env` : variables ajoutées à celles de Yaide. `releases` : adresse des dernières releases (par défaut une adresse locale fermée) ; `outils` : dossier mis en tête du `PATH` (faux `curl`). `claude`, `opencode` : dossier d'un faux `claude` ou `opencode`, sinon aucun dans le `PATH`. `confiance` : vrai par défaut, donne au projet l'accord de confiance aux serveurs de langage (REQ-290). `intervalle` : millisecondes entre deux passes du serveur (`YAIDE_INTERVALLE_BASE_MS`), 3 s sinon. Rend `{ origine, port, dossier, arreter, relancer }`. */
+export async function lancerYaide({ motDePasse = "mdp", dossier = depotExemple(), port, shell = "/bin/sh", reprise = false, binaire, claude, opencode, releases = "http://127.0.0.1:9/", outils, intervalle, lsp = true, confiance = true, env: extra } = {}) {
   const imposé = port !== undefined;
   const racine = path.dirname(dossier);
   const home = path.join(racine, "home");
@@ -179,6 +179,14 @@ export async function lancerYaide({ motDePasse = "mdp", dossier = depotExemple()
     if (issue === "delai") throw new Error(`Yaide n'écoute pas sur le port ${port}`);
     if (imposé || essai >= 5) throw new Error(`Yaide s'est arrêté au démarrage (port ${port})`);
   }
+  // L'accord de confiance (REQ-290) est ajouté une fois Yaide prêt : l'écrire avant le lancement empêcherait la reprise de REQ-288.
+  if (confiance) {
+    const fichier = path.join(racine, "cfg", "yaide", "accords.json");
+    const accords = fs.existsSync(fichier) ? JSON.parse(fs.readFileSync(fichier, "utf8")) : {};
+    const cle = fs.realpathSync(dossier);
+    accords[cle] = { ...accords[cle], confiance: { "serveurs-de-langage": "oui" } };
+    fs.writeFileSync(fichier, JSON.stringify(accords), { mode: 0o600 });
+  }
   return {
     origine,
     port,
@@ -199,7 +207,7 @@ export async function lancerYaide({ motDePasse = "mdp", dossier = depotExemple()
     /** Arrête Yaide et le relance sur le même port, avec la même configuration. */
     relancer: async function () {
       await this.arreter();
-      return lancerYaide({ motDePasse, dossier, port, shell, reprise: true, binaire, claude, opencode, releases, outils, intervalle, lsp, env: extra });
+      return lancerYaide({ motDePasse, dossier, port, shell, reprise: true, binaire, claude, opencode, releases, outils, intervalle, lsp, confiance, env: extra });
     },
   };
 }

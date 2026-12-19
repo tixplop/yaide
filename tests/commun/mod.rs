@@ -38,6 +38,39 @@ pub fn definir_mot_de_passe(cfg: &std::path::Path) {
     std::io::Write::write_all(&mut f, HACHAGE_MDP.as_bytes()).unwrap();
 }
 
+/// Ajoute l'accord de confiance aux serveurs de langage (REQ-290) du `projet` à `accords.json`,
+/// en gardant le reste. `cfg` : la valeur de `XDG_CONFIG_HOME` donnée à Yaide ; Yaide relit le
+/// fichier à chaque demande, il n'a pas à être relancé.
+pub fn donner_confiance(cfg: &std::path::Path, projet: &std::path::Path) {
+    let fichier = cfg.join("yaide/accords.json");
+    let mut accords: serde_json::Value = std::fs::read(&fichier)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let cle = projet.to_str().unwrap();
+    accords[cle]["confiance"]["serveurs-de-langage"] = serde_json::json!("oui");
+    std::fs::write(&fichier, accords.to_string()).unwrap();
+}
+
+/// Tous les fichiers et dossiers sous `projet`, `.git` exclu, triés.
+pub fn fichiers_du_projet(projet: &std::path::Path) -> Vec<std::path::PathBuf> {
+    fn parcourir(d: &std::path::Path, sortie: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            if e.file_name() == ".git" {
+                continue;
+            }
+            sortie.push(e.path());
+            if e.path().is_dir() {
+                parcourir(&e.path(), sortie);
+            }
+        }
+    }
+    let mut v = Vec::new();
+    parcourir(projet, &mut v);
+    v.sort();
+    v
+}
+
 /// Port libre hors de la plage éphémère (32768-60999, que les connexions sortantes se partagent),
 /// réservé par un fichier `create_new` dans le dossier temporaire : nextest lance chaque test dans
 /// son processus, et deux tests ne peuvent obtenir le même port.

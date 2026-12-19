@@ -147,8 +147,15 @@ pub fn git(dossier: &Path, home: &Path, args: &[&str]) {
 
 /// Lance Yaide sur un dépôt (`projet/`) avec `src/main.rs`, `src/lib.rs`, `a.ts`, `b.js`, `notes.md`,
 /// `data.csv` et un worktree `../essai`, et de faux `rust-analyzer` et `typescript-language-server`
-/// en tête du `PATH`.
+/// en tête du `PATH`, et l'accord de confiance du projet (REQ-290).
 pub fn lancer(nom: &str, env: &[(&str, &str)]) -> Serveur {
+    let s = lancer_sans_accord(nom, env);
+    super::donner_confiance(&s.dir.join("cfg"), &s.projet);
+    s
+}
+
+/// Comme `lancer`, sans l'accord de confiance.
+pub fn lancer_sans_accord(nom: &str, env: &[(&str, &str)]) -> Serveur {
     let d = std::env::temp_dir().join(format!("lsp-{nom}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -184,14 +191,28 @@ pub fn lancer(nom: &str, env: &[(&str, &str)]) -> Serveur {
     std::fs::write(d.join("dehors/a.rs"), "fn x() {}\n").unwrap();
     faux_programme(&d, "rust-analyzer");
     faux_programme(&d, "typescript-language-server");
+    let (child, port) = demarrer(&d, &projet, env);
+    let mut s = Serveur {
+        child,
+        port,
+        cookie: String::new(),
+        projet: projet.canonicalize().unwrap(),
+        dir: d,
+    };
+    s.attendre_pret();
+    s
+}
+
+/// Lance Yaide sur `projet`, avec la configuration de `d` ; rend le processus et son port.
+fn demarrer(d: &Path, projet: &Path, env: &[(&str, &str)]) -> (Child, u16) {
     let port = super::mcp::port_yaide();
     let child = Command::new(EXE)
-        .arg(&projet)
+        .arg(projet)
         .args(["--port", &port.to_string()])
         .current_dir("/")
-        .env("XDG_CONFIG_HOME", &cfg)
-        .env("HOME", &d)
-        .env("GIT_CEILING_DIRECTORIES", &d)
+        .env("XDG_CONFIG_HOME", d.join("cfg"))
+        .env("HOME", d)
+        .env("GIT_CEILING_DIRECTORIES", d)
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("PATH", format!("{}:/usr/bin:/bin", d.join("bin").display()))
         .env("FAUX_LSP_TEMOIN", d.join("temoin"))
@@ -200,21 +221,56 @@ pub fn lancer(nom: &str, env: &[(&str, &str)]) -> Serveur {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let mut s = Serveur {
-        child,
-        port,
-        cookie: String::new(),
-        projet: projet.canonicalize().unwrap(),
-        dir: d,
-    };
-    for _ in 0..1000 {
-        if appel_http(port, "GET", "/api/info", "") == 200 {
-            s.cookie = cookie_de(port);
-            return s;
+    (child, port)
+}
+
+impl Serveur {
+    fn attendre_pret(&mut self) {
+        for _ in 0..1000 {
+            if appel_http(self.port, "GET", "/api/info", "") == 200 {
+                self.cookie = cookie_de(self.port);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
-        std::thread::sleep(Duration::from_millis(10));
+        panic!("le serveur ne répond pas");
     }
-    panic!("le serveur ne répond pas");
+    /// Arrête Yaide et le relance sur le même projet et la même configuration.
+    pub fn relancer(&mut self, env: &[(&str, &str)]) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        (self.child, self.port) = demarrer(&self.dir, &self.projet, env);
+        self.attendre_pret();
+    }
+    /// Une seconde instance de Yaide, sur le dossier `projet`, avec la même configuration.
+    pub fn sur_projet(&self, projet: &Path) -> Serveur {
+        let (child, port) = demarrer(&self.dir, projet, &[]);
+        let mut s = Serveur {
+            child,
+            port,
+            cookie: String::new(),
+            projet: projet.canonicalize().unwrap(),
+            dir: self.dir.clone(),
+        };
+        s.attendre_pret();
+        s
+    }
+}
+
+/// Remplace les faux serveurs par des scripts qui notent chaque appel, même celui de la version.
+pub fn espions(s: &Serveur) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let lance = s.dir.join("lance");
+    for nom in ["rust-analyzer", "typescript-language-server"] {
+        let f = s.dir.join("bin").join(nom);
+        std::fs::write(
+            &f,
+            format!("#!/bin/sh\necho \"{nom} $*\" >> {}\n", lance.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    lance
 }
 
 pub type Ws = WebSocket<StreamOwned<ClientConnection, TcpStream>>;

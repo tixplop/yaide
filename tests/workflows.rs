@@ -2500,6 +2500,35 @@ fn REQ288_AC1_AC2_AC9_projet_jamais_ouvert_rien_ne_se_lance_puis_publier_donne_l
 }
 
 #[test]
+fn REQ290_AC7_publier_ne_donne_pas_la_confiance_et_la_confiance_ne_publie_pas() {
+    let racine = preparer("290ac7");
+    workflow_du_projet(&racine, "p", true, MARQUE);
+    let s = demarrer(&racine, "p");
+    let accords = || -> Value {
+        serde_json::from_slice(&std::fs::read(racine.join("cfg/yaide/accords.json")).unwrap())
+            .unwrap()
+    };
+    // La confiance donnée laisse le workflow « À publier de nouveau » dans cet état.
+    assert_eq!(etat_revue(&s)["aPublier"], true);
+    let r = s.appel("POST", "/api/lsp/confiance", &Value::Null);
+    assert_eq!(r.code, 204, "{}", r.corps);
+    let w = etat_revue(&s);
+    assert_eq!(
+        (&w["publie"], &w["aPublier"]),
+        (&json!(false), &json!(true))
+    );
+    let cle = s.projet.to_str().unwrap();
+    assert_eq!(accords()[cle]["confiance"]["serveurs-de-langage"], "oui");
+    assert!(accords()[cle].get("workflows").is_none());
+    // Publier donne l'accord du workflow, pas la confiance : on la retire à la main d'abord.
+    std::fs::write(racine.join("cfg/yaide/accords.json"), "{}").unwrap();
+    publier(&s, "revue");
+    let a = accords();
+    assert!(!a[cle]["workflows"].as_object().unwrap().is_empty(), "{a}");
+    assert!(a[cle].get("confiance").is_none(), "{a}");
+}
+
+#[test]
 fn REQ288_AC3_AC4_fichier_change_hors_de_yaide_ou_copie_ou_remis_a_publie_ne_se_lance_pas() {
     let racine = preparer("288ac3");
     let s = demarrer(&racine, "p");

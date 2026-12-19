@@ -884,3 +884,54 @@ fn REQ238_AC6_apply_edit_hors_du_projet_refuse_et_erreur_de_execute_command() {
     assert!(erreur);
     assert_eq!(texte, "rust-analyzer: boom.");
 }
+
+#[test]
+fn REQ290_AC4_sans_accord_les_neuf_outils_rendent_l_erreur_sans_rien_lancer_puis_reussissent() {
+    let (c, r) = (
+        json!({"hoverProvider": true}).to_string(),
+        json!({"textDocument/hover": {"contents": {"kind": "markdown", "value": "Doc."}}})
+            .to_string(),
+    );
+    let s = lancer_sans_accord(
+        "outils-290",
+        &[("FAUX_LSP_CAPACITES", &c), ("FAUX_LSP_REPONSES", &r)],
+    );
+    std::fs::write(s.projet.join("src/main.rs"), PRINCIPAL).unwrap();
+    let lance = espions(&s);
+    let mut client = s.client_mcp();
+    let place = json!({"path": "src/main.rs", "line": 5, "column": 9});
+    let appels = [
+        ("lsp_definition", place.clone()),
+        ("lsp_implementation", place.clone()),
+        ("lsp_references", place.clone()),
+        ("lsp_hover", place.clone()),
+        (
+            "lsp_rename",
+            json!({"path": "src/main.rs", "line": 5, "column": 9, "new_name": "x"}),
+        ),
+        ("lsp_format", json!({"path": "src/main.rs"})),
+        ("lsp_code_actions", place),
+        ("lsp_symbols", json!({"query": "aid"})),
+        ("lsp_diagnostics", json!({})),
+    ];
+    for (nom, arguments) in appels {
+        let (erreur, texte) = client.appeler(nom, arguments);
+        assert!(erreur, "{nom} : {texte}");
+        assert_eq!(texte, SANS_CONFIANCE, "{nom}");
+    }
+    // Aucun programme lancé, pas même pour sa version.
+    assert!(!lance.exists());
+    assert!(s.lancements().is_empty());
+    // Accord donné : le même appel réussit, sans relancer Yaide.
+    faux_programme(&s.dir, "rust-analyzer");
+    commun::donner_confiance(&s.dir.join("cfg"), &s.projet);
+    let (erreur, texte) = client.appeler(
+        "lsp_hover",
+        json!({"path": "src/main.rs", "line": 5, "column": 9}),
+    );
+    assert!(!erreur, "{texte}");
+    assert!(texte.contains("Doc."), "{texte}");
+    assert_eq!(s.lancements().len(), 1);
+}
+
+const SANS_CONFIANCE: &str = "Language servers are off: the user has not trusted this project in Yaide. Ask the user to open a code file in Yaide, or to reload the page, and to accept.";

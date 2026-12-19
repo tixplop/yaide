@@ -2,7 +2,7 @@
 use crate::commun;
 use commun::lsp::*;
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[test]
 fn REQ223_AC1_un_processus_dans_la_racine_initialize_didopen_et_ligne_de_demarrage() {
@@ -299,4 +299,185 @@ fn REQ231_AC2_apply_edit_a_la_page_qui_a_lance_la_commande_sa_reponse_revient_au
         10
     ));
     b.reponse(id);
+}
+
+// ---- Accord de confiance (REQ-290, DEC-181) ----
+
+/// La page demande `chemin` : elle reçoit `{"yaide":"confiance"}`, puis la connexion se ferme.
+fn refus_confiance(s: &Serveur, chemin: &str) {
+    let origine = format!("https://127.0.0.1:{}", s.port);
+    let mut ws = essayer_ws(s.port, &s.cookie, &origine, &s.url_ws(chemin, "")).unwrap();
+    let refus = lire(&mut ws, 10, |_| true);
+    assert_eq!(refus, Some(json!({"yaide": "confiance"})), "{chemin}");
+    let fin = Instant::now() + Duration::from_secs(10);
+    let mut fermee = false;
+    while Instant::now() < fin {
+        match ws.read() {
+            Ok(tungstenite::Message::Close(_)) | Err(tungstenite::Error::ConnectionClosed) => {
+                fermee = true;
+                break;
+            }
+            Ok(m) => assert!(!m.is_text(), "message inattendu : {m:?}"),
+            Err(tungstenite::Error::Io(_)) => {}
+            Err(_) => {
+                fermee = true;
+                break;
+            }
+        }
+    }
+    assert!(fermee, "la connexion reste ouverte pour {chemin}");
+}
+
+fn rien_lance(s: &Serveur, lance: &std::path::Path) {
+    assert!(
+        !lance.exists(),
+        "programme lancé : {:?}",
+        std::fs::read(lance)
+    );
+    assert!(s.lancements().is_empty());
+    assert!(
+        s.journal()
+            .iter()
+            .all(|(_, m)| !m.starts_with("rust-analyzer") && !m.starts_with("typescript")),
+        "{:?}",
+        s.journal()
+    );
+}
+
+fn accords_json(s: &Serveur) -> Vec<u8> {
+    std::fs::read(s.dir.join("cfg/yaide/accords.json")).unwrap_or_default()
+}
+
+fn confiance_http(s: &Serveur, cookie: &str, origine: &str) -> crate::commun::http::Rep {
+    crate::commun::http::requete_locale(
+        s.port,
+        "POST",
+        "/api/lsp/confiance",
+        cookie,
+        origine,
+        b"",
+        Duration::from_secs(10),
+    )
+}
+
+#[test]
+fn REQ290_AC1_sans_accord_refus_confiance_puis_fermeture_et_rien_n_est_lance() {
+    let s = lancer_sans_accord("290ac1", &[]);
+    let lance = espions(&s);
+    for f in ["src/main.rs", "a.ts", "../essai/src/main.rs"] {
+        refus_confiance(&s, f);
+    }
+    rien_lance(&s, &lance);
+}
+
+#[test]
+fn REQ290_AC2_accord_donne_lance_comme_avant_relie_ts_et_worktree_et_survit_au_redemarrage() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut s = lancer_sans_accord("290ac2", &[]);
+    let fichiers = commun::fichiers_du_projet(&s.projet);
+    refus_confiance(&s, "src/main.rs");
+    assert_eq!(
+        confiance_http(&s, &s.cookie, &format!("https://127.0.0.1:{}", s.port)).code,
+        204
+    );
+    let mode = std::fs::metadata(s.dir.join("cfg/yaide/accords.json"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(String::from_utf8(accords_json(&s))
+        .unwrap()
+        .contains(&format!("\"{}\"", s.projet.display())));
+    let mut p = s.ouvrir("src/main.rs", "");
+    assert_eq!(p.pret["serveur"], "rust-analyzer");
+    p.initialiser();
+    let mut ts = s.ouvrir("a.ts", "");
+    assert_eq!(ts.pret["serveur"], "typescript-language-server");
+    ts.initialiser();
+    let mut w = s.ouvrir("../essai/src/lib.rs", "");
+    assert_eq!(w.pret["serveur"], "rust-analyzer");
+    w.initialiser();
+    assert_eq!(s.lancements().len(), 3);
+    // Rien n'est écrit dans le projet.
+    assert_eq!(commun::fichiers_du_projet(&s.projet), fichiers);
+    drop((p, ts, w));
+    s.relancer(&[]);
+    let mut p = s.ouvrir("src/main.rs", "");
+    assert_eq!(p.pret["serveur"], "rust-analyzer");
+    p.initialiser();
+}
+
+#[test]
+fn REQ290_AC3_autre_projet_copie_et_fichiers_poses_dans_le_projet_ne_donnent_pas_l_accord() {
+    let s = lancer_sans_accord("290ac3", &[]);
+    let lance = espions(&s);
+    // Fichiers posés dans le projet et dans son `.yaide/`, avec l'accord de ce projet.
+    let faux =
+        json!({s.projet.display().to_string(): {"confiance": {"serveurs-de-langage": "oui"}}});
+    std::fs::create_dir_all(s.projet.join(".yaide")).unwrap();
+    std::fs::write(s.projet.join("accords.json"), faux.to_string()).unwrap();
+    std::fs::write(s.projet.join(".yaide/accords.json"), faux.to_string()).unwrap();
+    refus_confiance(&s, "src/main.rs");
+    // `accords.json` illisible : aucun accord, même après l'accord de ce projet.
+    assert_eq!(
+        confiance_http(&s, &s.cookie, &format!("https://127.0.0.1:{}", s.port)).code,
+        204
+    );
+    std::fs::write(s.dir.join("cfg/yaide/accords.json"), "pas du json").unwrap();
+    refus_confiance(&s, "src/main.rs");
+    // Accord donné au projet A : la copie de A n'en a pas.
+    std::fs::write(s.dir.join("cfg/yaide/accords.json"), "{}").unwrap();
+    assert_eq!(
+        confiance_http(&s, &s.cookie, &format!("https://127.0.0.1:{}", s.port)).code,
+        204
+    );
+    let copie = s.dir.join("copie");
+    std::fs::create_dir_all(copie.join("src")).unwrap();
+    std::fs::write(copie.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let b = s.sur_projet(&copie);
+    refus_confiance(&b, "src/main.rs");
+    // Le projet A, lui, l'a : le faux programme est lancé pour lui seul.
+    assert!(!lance.exists());
+    let a = s.ouvrir("src/main.rs", "");
+    assert_eq!(a.pret["serveur"], "rust-analyzer");
+    assert!(lance.exists());
+}
+
+#[test]
+fn REQ290_AC5_route_de_l_accord_refuse_sans_session_et_depuis_une_origine_etrangere() {
+    let s = lancer_sans_accord("290ac5", &[]);
+    let avant = accords_json(&s);
+    let origine = format!("https://127.0.0.1:{}", s.port);
+    assert_eq!(confiance_http(&s, "", &origine).code, 401);
+    assert_eq!(
+        confiance_http(&s, &s.cookie, "https://exemple.org").code,
+        403
+    );
+    assert_eq!(accords_json(&s), avant);
+    refus_confiance(&s, "src/main.rs");
+    assert_eq!(confiance_http(&s, &s.cookie, &origine).code, 204);
+    assert_ne!(accords_json(&s), avant);
+}
+
+#[test]
+fn REQ290_AC6_accords_impossible_a_ecrire_cause_rendue_rien_lance_puis_nouvel_essai() {
+    let s = lancer_sans_accord("290ac6", &[]);
+    let lance = espions(&s);
+    let origine = format!("https://127.0.0.1:{}", s.port);
+    // Un dossier non vide à la place du fichier : l'écriture échoue.
+    let accords = s.dir.join("cfg/yaide/accords.json");
+    std::fs::remove_file(&accords).unwrap();
+    std::fs::create_dir_all(accords.join("x")).unwrap();
+    let r = confiance_http(&s, &s.cookie, &origine);
+    assert_eq!(r.code, 500);
+    let v: Value = serde_json::from_slice(&r.corps).unwrap();
+    assert_eq!(v["cause"], "ecriture");
+    assert!(!v["message"].as_str().unwrap().is_empty(), "{v}");
+    refus_confiance(&s, "src/main.rs");
+    rien_lance(&s, &lance);
+    std::fs::remove_dir_all(&accords).unwrap();
+    assert_eq!(confiance_http(&s, &s.cookie, &origine).code, 204);
+    let p = s.ouvrir("src/main.rs", "");
+    assert_eq!(p.pret["serveur"], "rust-analyzer");
+    assert!(lance.exists());
 }

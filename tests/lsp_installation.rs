@@ -382,21 +382,7 @@ impl Serveur {
     }
     /// Tous les fichiers du projet, `.git` exclu.
     fn fichiers_du_projet(&self) -> Vec<PathBuf> {
-        fn parcourir(d: &Path, sortie: &mut Vec<PathBuf>) {
-            for e in std::fs::read_dir(d).unwrap().flatten() {
-                if e.file_name() == ".git" {
-                    continue;
-                }
-                sortie.push(e.path());
-                if e.path().is_dir() {
-                    parcourir(&e.path(), sortie);
-                }
-            }
-        }
-        let mut v = Vec::new();
-        parcourir(&self.projet, &mut v);
-        v.sort();
-        v
+        crate::commun::fichiers_du_projet(&self.projet)
     }
     /// Ouvre la WebSocket du fichier `chemin` du projet.
     fn ouvrir(&self, chemin: &str) -> Ws {
@@ -490,6 +476,19 @@ fn lancer_avec(
     supplement: &[Value],
     somme_fausse: bool,
 ) -> Serveur {
+    let s = lancer_sans_accord(nom, telechargement, archives, supplement, somme_fausse);
+    crate::commun::donner_confiance(&s.dir.join("cfg"), &s.projet);
+    s
+}
+
+/// Comme `lancer_avec`, sans l'accord de confiance du projet (REQ-290).
+fn lancer_sans_accord(
+    nom: &str,
+    telechargement: u16,
+    archives: &[&Archive],
+    supplement: &[Value],
+    somme_fausse: bool,
+) -> Serveur {
     let d = std::env::temp_dir().join(format!("lspinst-{nom}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -552,7 +551,8 @@ fn jusqu_au_bout(ws: &mut Ws) -> Vec<Value> {
         match ws.read() {
             Ok(Message::Text(t)) => {
                 let v: Value = serde_json::from_str(t.as_str()).unwrap();
-                let fini = v["yaide"] == "pret" || v["yaide"] == "echec";
+                let fini =
+                    ["pret", "echec", "confiance"].contains(&v["yaide"].as_str().unwrap_or(""));
                 vus.push(v);
                 if fini {
                     return vus;
@@ -773,6 +773,21 @@ fn REQ224_AC7_lsp_sous_le_dossier_de_configuration_et_projet_inchange() {
         &s.dir.join("cfg/yaide/lsp/rust-analyzer/rust-analyzer")
     ));
     assert_eq!(s.fichiers_du_projet(), avant);
+}
+
+#[test]
+fn REQ290_AC1_sans_accord_rien_n_est_telecharge_ni_installe_ni_lance() {
+    let ra = archive_gz();
+    let port = port_libre();
+    let faux = servir(port, &[&ra], Duration::ZERO);
+    let s = lancer_sans_accord("290ac1", port, &[&ra], &[], false);
+    let mut ws = s.ouvrir("src/main.rs");
+    let recus = jusqu_au_bout(&mut ws);
+    assert_eq!(dernier(&recus), &json!({"yaide": "confiance"}));
+    assert_eq!(recus.len(), 1, "{recus:?}");
+    assert_eq!(faux.requetes(), 0);
+    assert!(!s.lsp().exists() || std::fs::read_dir(s.lsp()).unwrap().next().is_none());
+    assert!(s.lancements().is_empty());
 }
 
 /// Les noms des programmes des messages `installation` / `installe`, dans l'ordre, sans doublon voisin.

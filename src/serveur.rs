@@ -652,12 +652,32 @@ async fn ws_lsp(State(etat): State<Partage>, Query(q): Requete, ws: WebSocketUpg
     let Some(serveur) = lsp::processus::serveur_pour(&rel) else {
         return texte(StatusCode::NOT_FOUND, "aucun serveur");
     };
+    // Sans accord de confiance (REQ-290), rien n'est lancé : la page lit le refus, pas un code HTTP.
+    if !crate::accords::confiance(&etat.config, &etat.projet_dir) {
+        return ws.on_upgrade(|mut socket| async move {
+            let refus = serde_json::json!({ "yaide": "confiance" });
+            let _ = socket.send(Message::Text(refus.to_string().into())).await;
+            let _ = socket.send(Message::Close(None)).await;
+        });
+    }
     let nom = param(&q, "environnement");
     let environnement = (!nom.is_empty())
         .then(|| opencode::variables_de(&etat.config.join("environnements.json"), nom))
         .flatten()
         .map(|v| (nom.to_string(), v));
     ws.on_upgrade(move |socket| client_lsp(socket, etat, racine, serveur, environnement))
+}
+
+/// Donne l'accord de confiance du projet aux serveurs de langage (REQ-290).
+async fn lsp_confiance(State(etat): State<Partage>) -> Response {
+    let (config, projet) = (etat.config.clone(), etat.projet_dir.clone());
+    let r = tokio::task::spawn_blocking(move || crate::accords::faire_confiance(&config, &projet))
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+    match r {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(m) => refus_base(StatusCode::INTERNAL_SERVER_ERROR, "ecriture", m),
+    }
 }
 
 async fn client_lsp(
@@ -3427,6 +3447,7 @@ pub async fn servir(
         .route("/api/shells/{id}", delete(fermer_shell))
         .route("/api/shells/{id}/ws", get(ws_shell))
         .route("/api/lsp/ws", get(ws_lsp))
+        .route("/api/lsp/confiance", post(lsp_confiance))
         .route("/api/fichiers", get(liste_fichiers))
         .route(
             "/api/fichier",

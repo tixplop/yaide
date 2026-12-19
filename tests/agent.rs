@@ -527,6 +527,34 @@ fn attendre_fin(s: &Serveur, id: &str) -> Value {
 }
 
 #[test]
+fn REQ290_AC4_sans_accord_l_outil_lsp_d_un_agent_rend_l_erreur_exacte_au_provider() {
+    let erreur = "Language servers are off: the user has not trusted this project in Yaide. Ask the user to open a code file in Yaide, or to reload the page, and to accept.";
+    let (adresse, recues) = faux_provider(vec![
+        (
+            200,
+            json!({"choices": [{"message": {"content": null, "tool_calls": [{
+                "id": "c1", "type": "function",
+                "function": {"name": "lsp_hover",
+                    "arguments": "{\"path\":\"src/main.rs\",\"line\":1,\"column\":1}"}}]}}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 1}}),
+            0,
+        ),
+        rep_texte("fini"),
+    ]);
+    let s = lancer("290");
+    std::fs::create_dir_all(s.projet.join("src")).unwrap();
+    std::fs::write(s.projet.join("src/main.rs"), "fn main() {}\n").unwrap();
+    let profil = configurer(&s, "openai", &adresse);
+    let id = message(&s, &profil, "survole main");
+    let v = attendre_fin(&s, &id);
+    assert_eq!(v["entrees"][2]["resultat"], erreur, "{v}");
+    assert_ne!(v["entrees"][2]["etat"], "reussi");
+    let envoyees = recues.lock().unwrap();
+    assert_eq!(envoyees.len(), 2);
+    assert!(envoyees[1]["corps"].to_string().contains(erreur));
+}
+
+#[test]
 fn REQ055_AC4_REQ051_AC2_un_tour_par_les_routes_avec_relecture_depuis() {
     let (adresse, recues) = faux_provider(vec![
         rep_lire_openai(0),

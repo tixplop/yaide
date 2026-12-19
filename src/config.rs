@@ -26,9 +26,19 @@ pub fn fichier_mot_de_passe(dossier: &Path) -> PathBuf {
 
 /// Écrit dans un fichier temporaire (droits 600) puis le renomme.
 pub fn ecrire_atomique(chemin: &Path, contenu: &[u8]) -> Result<(), String> {
-    let erreur = |e: std::io::Error| format!("écriture de {} impossible : {e}", chemin.display());
-    let parent = chemin.parent().ok_or("chemin de configuration invalide")?;
-    std::fs::create_dir_all(parent).map_err(erreur)?;
+    if chemin.parent().is_none() {
+        return Err("chemin de configuration invalide".to_string());
+    }
+    ecrire_atomique_io(chemin, contenu)
+        .map_err(|e| format!("écriture de {} impossible : {e}", chemin.display()))
+}
+
+/// Comme `ecrire_atomique`, mais rend l'erreur du système, pour en lire le genre.
+pub fn ecrire_atomique_io(chemin: &Path, contenu: &[u8]) -> std::io::Result<()> {
+    let parent = chemin
+        .parent()
+        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+    std::fs::create_dir_all(parent)?;
     let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
     let tmp = chemin.with_extension(format!("tmp{}", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
@@ -45,7 +55,7 @@ pub fn ecrire_atomique(chemin: &Path, contenu: &[u8]) -> Result<(), String> {
     if res.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
-    res.map_err(erreur)
+    res
 }
 
 pub fn fichier_jeton_mcp(dossier: &Path) -> PathBuf {

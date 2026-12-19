@@ -1,6 +1,8 @@
 //! Accord de l'utilisateur, gardé sur cette machine, avant de lancer un workflow ou les
 //! déclencheurs d'un agent venus du projet (REQ-288, DEC-177) : `accords.json` du dossier de
 //! configuration, `{ "<projet>": { "workflows": { "<fichier>": "<empreinte>" }, "agents": {…} } }`.
+//! Sorte de plus, sans empreinte : `confiance`, nom `serveurs-de-langage`, valeur `oui` (accord de
+//! confiance avant tout serveur de langage, REQ-290, DEC-181).
 use crate::config;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -83,6 +85,17 @@ pub fn donner(
 ) -> Result<(), String> {
     let _g = verrouiller();
     let mut accords = lire(config);
+    inserer(&mut accords, projet, sorte, nom, empreinte)?;
+    ecrire(config, &accords)
+}
+
+fn inserer(
+    accords: &mut Map<String, Value>,
+    projet: &Path,
+    sorte: &str,
+    nom: &str,
+    valeur: &str,
+) -> Result<(), String> {
     let entree = accords
         .entry(cle(projet)?.to_string())
         .or_insert_with(|| json!({}));
@@ -97,8 +110,38 @@ pub fn donner(
     if !groupe.is_object() {
         *groupe = json!({});
     }
-    groupe[nom] = json!(empreinte);
-    ecrire(config, &accords)
+    groupe[nom] = json!(valeur);
+    Ok(())
+}
+
+/// Vrai si le projet a donné sa confiance aux serveurs de langage (REQ-290, DEC-181). Relu à
+/// chaque demande ; `projet` est le dossier donné au lancement.
+pub fn confiance(config: &Path, projet: &Path) -> bool {
+    valable(config, projet, "confiance", "serveurs-de-langage", "oui")
+}
+
+/// Donne la confiance aux serveurs de langage. Erreur : la raison, d'après l'erreur du système.
+pub fn faire_confiance(config: &Path, projet: &Path) -> Result<(), String> {
+    let _g = verrouiller();
+    let mut accords = lire(config);
+    inserer(
+        &mut accords,
+        projet,
+        "confiance",
+        "serveurs-de-langage",
+        "oui",
+    )?;
+    let octets = serde_json::to_vec_pretty(&accords).map_err(|e| e.to_string())?;
+    config::ecrire_atomique_io(&fichier(config), &octets).map_err(|e| raison_ecriture(&e))
+}
+
+fn raison_ecriture(e: &std::io::Error) -> String {
+    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem, StorageFull};
+    match e.kind() {
+        PermissionDenied | ReadOnlyFilesystem => "droits insuffisants".to_string(),
+        StorageFull => "disque plein".to_string(),
+        _ => e.to_string(),
+    }
 }
 
 /// Retire l'accord ; sans accord pour ce nom, rien n'est écrit.
@@ -162,6 +205,29 @@ mod tests {
         let d = std::env::temp_dir().join(format!("accords-{nom}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn REQ290_AC6_raison_d_ecriture_d_apres_le_genre_de_l_erreur() {
+        use std::io::{Error, ErrorKind};
+        let r = |k| raison_ecriture(&Error::from(k));
+        assert_eq!(r(ErrorKind::PermissionDenied), "droits insuffisants");
+        assert_eq!(r(ErrorKind::ReadOnlyFilesystem), "droits insuffisants");
+        assert_eq!(r(ErrorKind::StorageFull), "disque plein");
+        assert_eq!(raison_ecriture(&Error::other("panne")), "panne");
+    }
+
+    #[test]
+    fn REQ290_AC3_confiance_par_projet_et_fichier_illisible() {
+        let c = dossier("confiance");
+        let (p, autre) = (Path::new("/p/a"), Path::new("/p/copie"));
+        assert!(!confiance(&c, p));
+        faire_confiance(&c, p).unwrap();
+        assert!(confiance(&c, p));
+        assert!(!confiance(&c, autre));
+        assert!(!valable(&c, p, "workflows", "serveurs-de-langage", "oui"));
+        std::fs::write(fichier(&c), "pas du json").unwrap();
+        assert!(!confiance(&c, p));
     }
 
     #[test]

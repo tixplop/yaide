@@ -1,6 +1,7 @@
 //! Client LSP des outils `lsp_*` (REQ-237, DEC-142) : une `Connexion` au processus partagé du
 //! serveur de langage, comme celle d'une page, dont l'outil se sert le temps d'un appel.
 
+use crate::accords;
 use crate::agent::outils::phrase;
 use crate::environnements;
 use crate::fichiers;
@@ -487,6 +488,9 @@ pub struct Client {
     edits_recus: Vec<Result<String, String>>,
 }
 
+/// L'erreur des outils `lsp_*` sans accord de confiance du projet (REQ-290).
+const SANS_CONFIANCE: &str = "Language servers are off: the user has not trusted this project in Yaide. Ask the user to open a code file in Yaide, or to reload the page, and to accept.";
+
 impl Client {
     /// Se connecte au serveur du fichier `chemin` (relatif au projet), lancé et installé au
     /// besoin, et l'initialise. Erreur : le message à rendre au modèle.
@@ -496,6 +500,9 @@ impl Client {
         config: &Path,
         chemin: &str,
     ) -> Result<Client, String> {
+        if !accords::confiance(config, projet) {
+            return Err(SANS_CONFIANCE.to_string());
+        }
         let serveur = serveur_pour(chemin).ok_or_else(|| sans_serveur(chemin))?;
         let (p, c) = (projet.to_path_buf(), chemin.to_string());
         let (racine, reste) = tokio::task::spawn_blocking(move || racine_du_fichier(&p, &c))
