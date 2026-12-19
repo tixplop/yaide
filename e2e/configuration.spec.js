@@ -54,6 +54,7 @@ test("REQ116_AC1_AC6_AC7_REQ117_AC5_AC18_parcours_85_86_dialogue_configuration",
       titre: await boite(dlg.getByRole("heading", { name: "Configuration" })),
       interface: await boite(dlg.getByRole("tab", { name: "Interface", exact: true })),
       couleurs: await boite(dlg.getByRole("tab", { name: "Couleurs markdown", exact: true })),
+      agent: await boite(dlg.getByRole("tab", { name: "Agent", exact: true })),
       fermer: await boite(dlg.getByRole("button", { name: "Fermer", exact: true })),
       enregistrer: await boite(dlg.getByRole("button", { name: "Enregistrer", exact: true })),
     });
@@ -81,6 +82,16 @@ test("REQ116_AC1_AC6_AC7_REQ117_AC5_AC18_parcours_85_86_dialogue_configuration",
     await expect(ardoise).toBeVisible();
     expect(await reperes()).toEqual(reperesInterface);
 
+    // Section « Agent » (REQ-116, REQ-291) : Droite, puis Tab sur la liste ; la barre ne bouge pas.
+    await page.keyboard.press("ArrowRight");
+    await expect(dlg.getByRole("tab", { name: "Agent", exact: true })).toBeFocused();
+    await expect(dlg.getByRole("tab", { name: "Agent", exact: true })).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Tab");
+    await expect(dlg.getByRole("combobox", { name: "Demander avant une commande" })).toBeFocused();
+    await expect(dlg.getByRole("combobox", { name: "Demander avant une commande" })).toHaveValue("toujours");
+    expect(await reperes()).toEqual(reperesInterface);
+    await tabCouleurs.click();
+
     // AC-117-5 : « Ardoise », « Enregistrer » → couleurs appliquées sans recharger.
     await ardoise.click();
     await dlg.getByRole("button", { name: "Enregistrer", exact: true }).click();
@@ -99,6 +110,10 @@ test("REQ116_AC1_AC6_AC7_REQ117_AC5_AC18_parcours_85_86_dialogue_configuration",
     await ouvrir();
     await dlg.getByRole("tab", { name: "Couleurs markdown", exact: true }).click();
     await dansFenetre(dlg);
+    await dlg.getByRole("tab", { name: "Agent", exact: true }).click();
+    await dansFenetre(dlg);
+    await dansFenetre(dlg.getByText("« Jamais » : l'agent agit seul.", { exact: false }));
+    await dansFenetre(dlg.getByRole("button", { name: "Enregistrer", exact: true }));
     await dlg.getByRole("tab", { name: "Interface", exact: true }).click();
     await dansFenetre(dlg);
     await dansFenetre(dlg.getByRole("button", { name: "Enregistrer", exact: true }));

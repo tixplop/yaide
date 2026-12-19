@@ -29,6 +29,7 @@ function faux({ markdown, put } = {}) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url, opts = {}) => {
+      if (String(url) === "/api/agent/reglages") return { ok: true, status: 200, json: async () => ({ providers: [], profils: [], demanderAvantCommande: "toujours", fichierConfig: "/c/config.json", configIllisible: false }) };
       etat.requetes.push([String(url), opts.method ?? "GET"]);
       if (opts.method === "PUT") {
         etat.ecritures.push(opts.body);

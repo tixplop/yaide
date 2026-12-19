@@ -2954,3 +2954,74 @@ fn REQ095_AC19_ne_lance_pas_les_serveurs_du_mcp_json_du_projet() {
         config
     );
 }
+
+#[test]
+fn req291_ac15_route_confirmation_autre_instance_et_ecriture_impossible() {
+    let racine = preparer("ac291");
+    let a = demarrer(&racine, "a");
+    let b = demarrer(&racine, "b");
+    assert_eq!(a.reglages()["demanderAvantCommande"], "toujours");
+    let (adresse, _) = faux_provider(vec![]);
+    configurer(&a, "openai", &adresse);
+    let r = a.appel(
+        "PUT",
+        "/api/agent/confirmation",
+        &json!({ "valeur": "jamais" }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    assert_eq!(r.json()["demanderAvantCommande"], "jamais");
+    // Une autre instance suit, providers et profils intacts.
+    let vb = b.reglages();
+    assert_eq!(vb["demanderAvantCommande"], "jamais");
+    assert_eq!(vb["profils"][0]["nom"], "openai");
+    assert_eq!(vb["providers"][0]["adresse"], adresse.as_str());
+    assert!(vb["fichierConfig"]
+        .as_str()
+        .unwrap()
+        .ends_with("config.json"));
+    // Valeur hors des trois : 400, rien ne change.
+    let r = a.appel(
+        "PUT",
+        "/api/agent/confirmation",
+        &json!({ "valeur": "parfois" }),
+    );
+    assert_eq!(r.code, 400);
+    assert_eq!(b.reglages()["demanderAvantCommande"], "jamais");
+    // Enregistrer un profil ne change pas la règle.
+    let r = a.appel(
+        "PUT",
+        "/api/agent/profils",
+        &json!({ "nom": "p2", "provider": "openai", "modele": "m" }),
+    );
+    assert_eq!(r.code, 200, "{}", r.corps);
+    assert_eq!(b.reglages()["demanderAvantCommande"], "jamais");
+    // Écriture impossible (le fichier temporaire du serveur est pris par un dossier) : 500, cause, rien ne change.
+    let f = a.cfg().join("config.json");
+    let avant = std::fs::read(&f).unwrap();
+    let piege = a.cfg().join(format!("config.tmp{}", a.child.id()));
+    std::fs::create_dir(&piege).unwrap();
+    let r = a.appel(
+        "PUT",
+        "/api/agent/confirmation",
+        &json!({ "valeur": "apresWeb" }),
+    );
+    std::fs::remove_dir(&piege).unwrap();
+    assert_eq!(r.code, 500, "{}", r.corps);
+    assert!(!r.json()["erreur"].as_str().unwrap().is_empty());
+    assert_eq!(std::fs::read(&f).unwrap(), avant);
+    assert_eq!(a.reglages()["demanderAvantCommande"], "jamais");
+    assert_eq!(b.reglages()["demanderAvantCommande"], "jamais");
+    // Fichier illisible : refus, fichier inchangé.
+    std::fs::write(&f, "{ casse").unwrap();
+    let r = a.appel(
+        "PUT",
+        "/api/agent/confirmation",
+        &json!({ "valeur": "apresWeb" }),
+    );
+    assert_eq!(r.code, 500, "{}", r.corps);
+    assert!(r.corps.contains("config.json"));
+    assert_eq!(std::fs::read_to_string(&f).unwrap(), "{ casse");
+    let v = a.reglages();
+    assert_eq!(v["configIllisible"], true);
+    assert_eq!(v["demanderAvantCommande"], "toujours");
+}

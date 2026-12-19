@@ -17,10 +17,13 @@ afterEach(() => {
 
 const attendre = () => new Promise((r) => setTimeout(r, 0));
 
+const REGLAGES_AGENT = { providers: [], profils: [], demanderAvantCommande: "toujours", fichierConfig: "/home/ana/.config/yaide/config.json", configIllisible: false };
+
 /** Faux serveur : `lecture` rend la réponse à un GET, `ecriture` à un PUT ; `ecritures` garde les corps écrits. */
 function faux({ lecture, ecriture } = {}) {
   const etat = { ecritures: [], lectures: 0, fichier: lecture };
   const fetch = vi.fn(async (url, opts = {}) => {
+    if (String(url) === "/api/agent/reglages") return { ok: true, status: 200, json: async () => REGLAGES_AGENT };
     if (String(url).startsWith("/api/fichier?chemin=") && decodeURIComponent(String(url)).endsWith("interface.json")) {
       if (opts.method === "PUT") {
         if (ecriture) return ecriture(opts);
@@ -254,7 +257,7 @@ test("REQ116_AC5_dialogue_nomme_deux_onglets_fleches_et_fermeture_rend_le_focus"
   expect(d.getAttribute("aria-modal")).toBe("true");
   expect(d.getAttribute("aria-labelledby")).toBeTruthy();
   const onglets = [...d.querySelectorAll("[role=tab]")];
-  expect(onglets.map((o) => o.textContent)).toEqual(["Interface", "Couleurs markdown"]);
+  expect(onglets.map((o) => o.textContent)).toEqual(["Interface", "Couleurs markdown", "Agent"]);
   const panneaux = onglets.map((o) => document.getElementById(o.getAttribute("aria-controls")));
   panneaux.forEach((p, i) => {
     expect(p.getAttribute("role")).toBe("tabpanel");

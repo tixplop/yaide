@@ -6,6 +6,7 @@ import { amenerDansLaVue, dialogue, groupe } from "../ui/dialogue.js";
 import { indication } from "../ui/indication.js";
 import { message } from "../ui/message.js";
 import { onglets } from "../ui/onglets.js";
+import { sectionAgent } from "./configuration-agent.js";
 import { sectionCouleurs } from "./configuration-couleurs.js";
 
 const CHEMIN = ".yaide/interface.json";
@@ -32,11 +33,12 @@ const FONCTIONS = [
 const SECTIONS = [
   { id: "interface", libelle: "Interface" },
   { id: "couleurs", libelle: "Couleurs markdown" },
+  { id: "agent", libelle: "Agent" },
 ];
 
 /**
  * V-011 : dialogue « Configuration », sections « Interface » (`.yaide/interface.json`, sans écrire de JSON ;
- * n'applique rien à l'interface) et « Couleurs markdown » (`.yaide/markdown.json`, appliqué dès l'enregistrement ; `surCouleursEnregistrees` le suit).
+ * n'applique rien à l'interface) « Couleurs markdown » (`.yaide/markdown.json`, appliqué dès l'enregistrement ; `surCouleursEnregistrees` le suit) et « Agent » (`config.json` de l'utilisateur).
  * `couleurParDefaut` (requis) : la couleur calculée du projet (`#rrggbb`), celle de l'icône de l'onglet quand le champ est vide.
  * `surFermeture` est appelé à la fermeture (Fermer, Échap) ; le focus est alors à l'appelant.
  * Rend `{ fermer, element }`.
@@ -44,8 +46,6 @@ const SECTIONS = [
 export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregistrees = () => {}, couleurParDefaut } = {}) {
   let ferme = false;
   let enCours = false;
-  let enCoursC = false;
-  let pretC = false;
   let charge = false;
   const replis = {};
   const fonctions = Object.fromEntries(FONCTIONS.map(([c]) => [c, true]));
@@ -55,21 +55,12 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
   let premier = null;
 
   let section = "interface";
-  let messageCouleurs = null;
-  const couleurs = sectionCouleurs({
-    afficherResultat: (m) => {
-      messageCouleurs = m;
-      if (section === "couleurs") dlg.definirResultat(m);
-    },
-    surEnCours: (oui) => {
-      enCoursC = oui;
-      enregistrerC = nouveauBoutonC(oui);
-      majActions();
-      fermerB.disabled = oui || enCours;
-    },
-    surEnregistre: () => surCouleursEnregistrees(),
-  });
-  const panneaux = { interface: document.createElement("div"), couleurs: couleurs.panneau };
+  // Sections qui s'enregistrent par `{ panneau, charger, enregistrer }` : `pret` quand leur lecture a réussi.
+  const annexes = {
+    couleurs: annexe("couleurs", (h) => sectionCouleurs({ ...h, surEnregistre: () => surCouleursEnregistrees() })),
+    agent: annexe("agent", sectionAgent),
+  };
+  const panneaux = { interface: document.createElement("div"), couleurs: annexes.couleurs.section.panneau, agent: annexes.agent.section.panneau };
   const hote = document.createElement("div");
   hote.className = "ya-sections-hote";
   const aide = document.createElement("p");
@@ -79,7 +70,6 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
   const chargement = indication({ texte: "Chargement…", variante: "chargement" });
   const fermerB = bouton({ libelle: "Fermer" });
   let enregistrerB = bouton({ libelle: "Enregistrer", variante: "principal", desactive: true });
-  let enregistrerC = nouveauBoutonC(false);
   const zoneAlerte = document.createElement("div");
   const zoneResultat = document.createElement("div");
 
@@ -90,6 +80,27 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
     surFermeture();
   }
   fermerB.addEventListener("click", fermer);
+  const majFermer = () => {
+    fermerB.disabled = enCours || Object.values(annexes).some((a) => a.enCours);
+  };
+
+  function annexe(id, creer) {
+    const a = { enCours: false, pret: false, message: null, bouton: null, section: null };
+    a.section = creer({
+      afficherResultat: (m) => {
+        a.message = m;
+        if (section === id) dlg.definirResultat(m);
+      },
+      surEnCours: (oui) => {
+        a.enCours = oui;
+        a.bouton = nouveauBoutonAnnexe(a, oui);
+        majActions();
+        majFermer();
+      },
+    });
+    a.bouton = nouveauBoutonAnnexe(a, false);
+    return a;
+  }
 
   function montrerResultat(texte, variante) {
     const m = message({ texte, variante });
@@ -180,20 +191,18 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
     return b;
   }
 
-  function nouveauBoutonC(enCoursDeVie) {
+  function nouveauBoutonAnnexe(a, enCoursDeVie) {
     const b = enCoursDeVie
       ? bouton({ libelle: "Enregistrer", libelleEnCours: "Enregistrement…", variante: "principal" })
-      : bouton({ libelle: "Enregistrer", variante: "principal", desactive: !pretC });
-    b.addEventListener("click", enregistrerCouleurs);
+      : bouton({ libelle: "Enregistrer", variante: "principal", desactive: !a.pret });
+    b.addEventListener("click", async () => {
+      if (!a.pret || a.enCours || ferme) return;
+      await a.section.enregistrer();
+      if (ferme) return;
+      // Un refus a mis le focus dans le champ refusé : on n'y touche pas.
+      if (document.activeElement === document.body) a.bouton.focus();
+    });
     return b;
-  }
-
-  async function enregistrerCouleurs() {
-    if (!pretC || enCoursC || ferme) return;
-    await couleurs.enregistrer();
-    if (ferme) return;
-    // Un refus a mis le focus dans le champ refusé : on n'y touche pas.
-    if (document.activeElement === document.body) enregistrerC.focus();
   }
 
   async function enregistrer() {
@@ -211,7 +220,7 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
     const avecFocus = document.activeElement === enregistrerB;
     enregistrerB = nouveauBouton(true);
     majActions();
-    fermerB.disabled = true;
+    majFermer();
     const saisiesCouleur = champCouleur.querySelectorAll("input");
     for (const i of saisiesCouleur) i.disabled = true;
     const r = await ecrireFichier(CHEMIN, serialiser({ replis, fonctions, couleur, mcpYaide }));
@@ -220,7 +229,7 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
     for (const i of saisiesCouleur) i.disabled = false;
     enregistrerB = nouveauBouton(false);
     majActions();
-    fermerB.disabled = enCoursC;
+    majFermer();
     if (r.coupure || r.cause) montrerResultat(r.coupure ? TEXTE_COUPURE : `Enregistrement impossible : ${sansPoint(r.message)}.`, "erreur");
     else {
       zoneAlerte.replaceChildren();
@@ -232,7 +241,7 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
 
   // Les actions de la section affichée.
   function majActions() {
-    dlg.element.querySelector(".dialogue-actions").replaceChildren(fermerB, section === "interface" ? enregistrerB : enregistrerC);
+    dlg.element.querySelector(".dialogue-actions").replaceChildren(fermerB, section === "interface" ? enregistrerB : annexes[section].bouton);
   }
 
   panneaux.interface.append(aide, zoneAlerte, chargement);
@@ -244,7 +253,7 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
     surChoix: (id) => {
       section = id;
       majActions();
-      dlg.definirResultat(section === "couleurs" ? messageCouleurs : null);
+      dlg.definirResultat(annexes[section]?.message ?? null);
     },
     panneaux,
   });
@@ -254,7 +263,7 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
   const dlg = dialogue({
     titre: "Configuration",
     sections: hote,
-    contenu: [panneaux.interface, panneaux.couleurs],
+    contenu: Object.values(panneaux),
     actions: [fermerB, enregistrerB],
     focusInitial: fermerB,
     position: "reglages",
@@ -268,11 +277,13 @@ export function ouvrirConfiguration({ surFermeture = () => {}, surCouleursEnregi
     if (e.key === "Enter" && e.target.matches("input, select")) e.preventDefault();
   });
 
-  couleurs.charger().then((pret) => {
-    if (ferme) return;
-    pretC = pret;
-    enregistrerC.disabled = !pret;
-  });
+  for (const a of Object.values(annexes)) {
+    a.section.charger().then((pret) => {
+      if (ferme) return;
+      a.pret = pret;
+      a.bouton.disabled = !pret;
+    });
+  }
   lire().then((lu) => {
     if (ferme) return;
     if (lu.coupure || lu.raison !== undefined) {

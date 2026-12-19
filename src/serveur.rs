@@ -2061,6 +2061,15 @@ async fn agent_reglages(State(etat): State<Partage>) -> Response {
     json_rep(StatusCode::OK, etat.reglages.vue())
 }
 
+/// REQ-291 : règle « Demander avant une commande », `{ "valeur": "toujours" | "apresWeb" | "jamais" }`.
+async fn agent_confirmation(State(etat): State<Partage>, corps: Bytes) -> Response {
+    let valeur = corps_json(&corps).and_then(|v| v["valeur"].as_str().map(str::to_string));
+    match valeur {
+        Some(v) => reponse_reglages(&etat, etat.reglages.enregistrer_regle(&v)),
+        None => corps_invalide(),
+    }
+}
+
 async fn agent_provider(
     State(etat): State<Partage>,
     CheminUrl(id): CheminUrl<String>,
@@ -3480,6 +3489,7 @@ pub async fn servir(
         .route("/api/recherche", get(chercher))
         .route("/api/chemins", get(chemins))
         .route("/api/agent/reglages", get(agent_reglages))
+        .route("/api/agent/confirmation", put(agent_confirmation))
         .route("/api/agent/providers/{id}", put(agent_provider))
         .route("/api/agent/providers/{id}/cle", delete(agent_supprimer_cle))
         .route("/api/agent/profils", put(agent_profil))

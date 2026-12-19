@@ -517,7 +517,7 @@ export async function purgerJournal() {
   return r.ok ? "ok" : "erreur";
 }
 
-/** `{ providers: [{ id, nom, adresse, cle, cleObligatoire }], profils, erreur }`, `{ cause, message }` ou `{ coupure: true }`. */
+/** `{ providers: [{ id, nom, adresse, cle, cleObligatoire }], profils, erreur, demanderAvantCommande, fichierConfig, configIllisible }`, `{ cause, message }` ou `{ coupure: true }`. */
 export async function reglagesAgent() {
   const r = await appeler("/api/agent/reglages");
   if (!r) return { coupure: true };
@@ -540,6 +540,19 @@ export async function enregistrerProvider(id, { adresse, cle }) {
     }
   }
   return erreurServeur(r);
+}
+
+/** Règle « Demander avant une commande » (REQ-291) : rend `{}`, `{ cause, message }` ou `{ coupure: true }`. */
+export async function enregistrerConfirmation(valeur) {
+  const r = await appeler("/api/agent/confirmation", { method: "PUT", body: JSON.stringify({ valeur }) });
+  if (!r) return { coupure: true };
+  if (r.ok) return {};
+  try {
+    const c = await r.json();
+    return { cause: "erreur", message: c.message ?? c.erreur ?? `erreur ${r.status}` };
+  } catch {
+    return { cause: "erreur", message: `erreur ${r.status}` };
+  }
 }
 
 export const supprimerCle = (id) => action(`/api/agent/providers/${q(id)}/cle`, { method: "DELETE" });

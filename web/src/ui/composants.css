@@ -79,6 +79,9 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-adresse-libelle { font: 600 13px/20px var(--font-sans); color: var(--ink); }
 .ya-adresse-valeur { font: 12px/18px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
 .champ-aide { font: var(--texte-petit) var(--font-sans); color: var(--ink-muted); }
+/* V-011, section « Agent » : aide de la liste en paragraphes, 8 px dessous et entre eux. */
+.champ-aide-paragraphes { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
+.champ-aide-paragraphes p { margin: 0; }
 /* Motif « Formulaire en dialogue », « Plusieurs champs » : champs l'un sous l'autre, deux champs courts liés côte à côte. */
 .ya-formulaire { display: flex; flex-direction: column; gap: var(--space-3); }
 .ya-formulaire [hidden] { display: none; }

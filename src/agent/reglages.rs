@@ -48,6 +48,25 @@ struct Fichier {
     providers: BTreeMap<String, ReglageProvider>,
     #[serde(default)]
     profils: Vec<Profil>,
+    /// Valeur JSON brute (REQ-291) : une valeur inconnue ne rend pas le fichier illisible.
+    #[serde(
+        default,
+        rename = "demanderAvantCommande",
+        skip_serializing_if = "Option::is_none"
+    )]
+    demander_avant_commande: Option<Value>,
+}
+
+/// Règles de « Demander avant une commande » (REQ-291).
+const REGLES: [&str; 3] = ["toujours", "apresWeb", "jamais"];
+
+/// Absente ou inconnue : « toujours ».
+fn regle_de(f: &Fichier) -> &'static str {
+    let v = f.demander_avant_commande.as_ref().and_then(Value::as_str);
+    REGLES
+        .into_iter()
+        .find(|r| Some(*r) == v)
+        .unwrap_or(REGLES[0])
 }
 
 #[derive(Debug, PartialEq)]
@@ -249,7 +268,32 @@ impl Reglages {
                 })
             })
             .collect();
-        json!({ "providers": providers, "profils": fichier.profils, "erreur": e1.or(e2) })
+        json!({
+            "providers": providers, "profils": fichier.profils,
+            "demanderAvantCommande": regle_de(&fichier),
+            "fichierConfig": self.fichier().display().to_string(),
+            "configIllisible": e1.is_some(),
+            "erreur": e1.or(e2),
+        })
+    }
+
+    /// Règle « Demander avant une commande », relue sur le disque à chaque appel ;
+    /// absente, inconnue ou fichier illisible : « toujours » (REQ-291).
+    pub fn demander_avant_commande(&self) -> &'static str {
+        let _g = self.verrouiller();
+        self.charger().map_or(REGLES[0], |f| regle_de(&f))
+    }
+
+    /// Enregistre la règle sans toucher au reste ; `config.json` illisible : refus, fichier inchangé.
+    pub fn enregistrer_regle(&self, valeur: &str) -> Result<(), Erreur> {
+        let regle = REGLES
+            .into_iter()
+            .find(|r| *r == valeur)
+            .ok_or(Erreur::Champs(vec!["valeur"]))?;
+        let _g = self.verrouiller();
+        let mut f = self.charger().map_err(Erreur::Systeme)?;
+        f.demander_avant_commande = Some(Value::String(regle.into()));
+        self.sauver(&f)
     }
 
     /// Identifiants des profils existants (fichier illisible : aucun).
@@ -507,5 +551,58 @@ mod tests {
         r.supprimer_profil(&id_a).unwrap();
         assert_eq!(noms(&r), [("B2".into(), true)]);
         assert_eq!(r.supprimer_profil("nul"), Err(Erreur::Inconnu));
+    }
+
+    #[test]
+    fn req291_ac15_regle_par_defaut_inconnue_illisible_et_ecriture_intacte() {
+        let (r, y) = reglages("regle");
+        assert_eq!(r.demander_avant_commande(), "toujours");
+        assert_eq!(r.vue()["demanderAvantCommande"], "toujours");
+        assert_eq!(r.vue()["configIllisible"], false);
+        assert!(r.vue()["fichierConfig"]
+            .as_str()
+            .unwrap()
+            .ends_with("config.json"));
+        r.enregistrer_provider("openai", &json!({ "adresse": "http://x.test" }))
+            .unwrap();
+        r.enregistrer_profil(&profil("a", false)).unwrap();
+        assert!(!std::fs::read_to_string(y.join("config.json"))
+            .unwrap()
+            .contains("demanderAvantCommande"));
+        assert_eq!(
+            r.enregistrer_regle("peut-etre"),
+            Err(Erreur::Champs(vec!["valeur"]))
+        );
+        r.enregistrer_regle("jamais").unwrap();
+        assert_eq!(r.demander_avant_commande(), "jamais");
+        assert_eq!(r.vue()["providers"][0]["adresse"], "http://x.test");
+        r.enregistrer_profil(&profil("b", false)).unwrap();
+        r.enregistrer_provider("openai", &json!({ "adresse": "http://y.test" }))
+            .unwrap();
+        assert_eq!(r.demander_avant_commande(), "jamais");
+        assert_eq!(noms(&r).len(), 2);
+        // Valeur inconnue : « toujours », fichier lisible, rendue telle quelle à l'enregistrement d'un profil.
+        let mut v: Value =
+            serde_json::from_slice(&std::fs::read(y.join("config.json")).unwrap()).unwrap();
+        v["demanderAvantCommande"] = json!("bizarre");
+        std::fs::write(y.join("config.json"), v.to_string()).unwrap();
+        assert_eq!(r.demander_avant_commande(), "toujours");
+        assert_eq!(r.vue()["configIllisible"], false);
+        r.enregistrer_profil(&profil("c", false)).unwrap();
+        let apres: Value =
+            serde_json::from_slice(&std::fs::read(y.join("config.json")).unwrap()).unwrap();
+        assert_eq!(apres["demanderAvantCommande"], "bizarre");
+        // Illisible : « toujours », refus, fichier inchangé.
+        std::fs::write(y.join("config.json"), "{ casse").unwrap();
+        assert_eq!(r.demander_avant_commande(), "toujours");
+        assert_eq!(r.vue()["configIllisible"], true);
+        assert!(matches!(
+            r.enregistrer_regle("jamais"),
+            Err(Erreur::Systeme(_))
+        ));
+        assert_eq!(
+            std::fs::read_to_string(y.join("config.json")).unwrap(),
+            "{ casse"
+        );
     }
 }
