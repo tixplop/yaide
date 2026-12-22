@@ -440,23 +440,49 @@ describe("milieuTrace", () => {
   });
 });
 
+const nombres = (d) => d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+const casCommuns = (nom = "") => JSON.parse(readFileSync("src/agent/jdiag_traces.json", "utf8")).filter((c) => c.nom.includes(nom));
+
+// Un cas commun : le tracé de la page est celui que le cas donne. Rend le document et le lien.
+function memeTrace(c) {
+  const doc = { boxes: c.boxes, links: c.links };
+  const lien = c.links.find((l) => l.id === c.lien);
+  const attendu = (c.points ?? c.courbe).flat();
+  const obtenu = nombres(geometrieLien(doc, lien, 1).entier);
+  expect(obtenu.length, c.nom).toBe(attendu.length);
+  obtenu.forEach((n, i) => expect(Math.abs(n - attendu[i]), c.nom).toBeLessThanOrEqual(0.01));
+  return { doc, lien };
+}
+
 describe("cas communs avec le tracé Rust (src/agent/jdiag_traces.json)", () => {
-  const cas = JSON.parse(readFileSync("src/agent/jdiag_traces.json", "utf8"));
-  const nombres = (d) => d.match(/-?\d+(?:\.\d+)?/g).map(Number);
   test("REQ148_AC2_AC3_tous_les_cas_ont_le_meme_trace_et_le_meme_milieu", () => {
+    const cas = casCommuns();
     expect(cas.length).toBeGreaterThanOrEqual(20);
     for (const c of cas) {
-      const doc = { boxes: c.boxes, links: c.links };
-      const lien = c.links.find((l) => l.id === c.lien);
-      const attendu = (c.points ?? c.courbe).flat();
-      const obtenu = nombres(geometrieLien(doc, lien, 1).entier);
-      expect(obtenu.length, c.nom).toBe(attendu.length);
-      obtenu.forEach((n, i) => expect(Math.abs(n - attendu[i]), c.nom).toBeLessThanOrEqual(0.01));
+      const { doc, lien } = memeTrace(c);
       const m = milieuTrace(doc, lien);
       expect(Math.abs(m.x - c.milieu[0]), c.nom).toBeLessThanOrEqual(0.01);
       expect(Math.abs(m.y - c.milieu[1]), c.nom).toBeLessThanOrEqual(0.01);
     }
   });
+});
+
+test("REQ135_AC11_bout_ecarte_du_milieu_du_cote_sur_les_trois_traces", () => {
+  const doc = { boxes: [{ ...boite(0, 0, 160, 400), id: "b1" }, { ...boite(320, 0, 160, 80), id: "b2" }], links: [] };
+  const lien = { id: "l1", from: "b1", to: "b2", fromSide: "right", toSide: "left", fromOffset: -160 };
+  const entier = (extra, d = doc) => geometrieLien(d, { ...lien, ...extra }, 1).entier;
+  expect(entier({ route: "orthogonal" })).toBe("M 160 40 L 320 40");
+  expect(entier({ route: "direct" })).toBe("M 160 40 L 320 40");
+  expect(entier({ route: "curved" })).toMatch(/^M 160 40 C /);
+  const cercle = { boxes: [{ ...boite(0, 0, 160, 80), id: "b1", shape: "ellipse" }, doc.boxes[1]], links: [] };
+  const depart = geometrieLien(cercle, { ...lien, fromOffset: 20 }, 1).debut.point;
+  expect(Math.abs(depart.y - 60)).toBeLessThanOrEqual(1);
+  expect(Math.abs(Math.hypot((depart.x - 80) / 80, (depart.y - 40) / 40) - 1) * 40).toBeLessThanOrEqual(1);
+  expect(geometrieLien(doc, { ...lien, fromOffset: 900 }, 1).debut.point).toEqual({ x: 160, y: 400 });
+  // Les cas communs avec le tracé du serveur.
+  const cas = casCommuns("REQ-135");
+  expect(cas.length).toBe(14);
+  cas.forEach(memeTrace);
 });
 
 test("REQ135_AC9_lien_a_points_en_segments_droits_du_haut_de_b1_au_haut_de_b2_pointe_verticale", () => {
@@ -565,12 +591,12 @@ describe("REQ-245 : pas de marches sur les liens coudés", () => {
   });
 
   test("REQ245_AC3_les_cas_communs_de_la_fusion_sont_dans_jdiag_traces_json", () => {
-    const cas = JSON.parse(readFileSync("src/agent/jdiag_traces.json", "utf8")).filter((c) => c.nom.includes("REQ-245"));
+    const cas = casCommuns("REQ-245");
     expect(cas.length).toBe(4);
     for (const c of cas) {
       const lien = c.links.find((l) => l.id === c.lien);
-      const nombres = geometrieLien({ boxes: c.boxes, links: c.links }, lien, 1).entier.match(/-?\d+(?:\.\d+)?/g).map(Number);
-      expect(nombres, c.nom).toEqual(c.points.flat());
+      const obtenu = nombres(geometrieLien({ boxes: c.boxes, links: c.links }, lien, 1).entier);
+      expect(obtenu, c.nom).toEqual(c.points.flat());
     }
   });
 

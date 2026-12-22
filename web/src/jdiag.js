@@ -171,6 +171,19 @@ function pointsGardes(lien, brut) {
   return gardes && brut.length > 0 ? brut.map(([x, y]) => [x, y]) : undefined;
 }
 
+// Écarts des bouts d'un lien au milieu de leur côté (REQ-132, DEC-185) : `null` si l'un n'est pas un nombre ; sinon ceux que
+// le lien garde (il a ses deux côtés, ce bout est sur l'un des quatre, et l'écart n'est pas 0).
+function ecartsGardes(lien, brut) {
+  const gardes = {};
+  for (const [cle, cote] of [["fromOffset", lien.fromSide], ["toOffset", lien.toSide]]) {
+    const v = brut[cle];
+    if (v === undefined) continue;
+    if (!Number.isFinite(v)) return null;
+    if (v !== 0 && lien.fromSide && lien.toSide && QUATRE_COTES.includes(cote)) gardes[cle] = v;
+  }
+  return gardes;
+}
+
 function lireCotes(objet, copie) {
   const de = objet.fromSide;
   const vers = objet.toSide;
@@ -220,6 +233,9 @@ export function lireJdiag(texte) {
   for (const l of brut.links) {
     const lien = copier(l, CLES_LIEN, STYLE_TRAIT);
     if (!lien || ids.has(lien.id) || !lireCotes(l, lien)) return null;
+    const ecarts = ecartsGardes(lien, l);
+    if (!ecarts) return null;
+    Object.assign(lien, ecarts);
     const points = pointsGardes(lien, l.points);
     if (points === null) return null;
     if (points) lien.points = points;
@@ -290,8 +306,10 @@ function ligneBoite(o) {
 
 function ligneLien(o) {
   const points = pointsGardes(o, o.points) ?? undefined;
+  const ecarts = ecartsGardes(o, o) ?? {};
   const l = { ...spansEcrits(o), points };
   const cles = clesEcrites(l, CLES_LIEN, STYLE_TRAIT, true);
+  cles.splice(cles.indexOf("toSide") + 1, 0, ...Object.keys(ecarts));
   if (points) cles.splice(cles.indexOf("route") + 1, 0, "points");
   const texte = !/^\s*$/.test(l.text ?? "");
   if (texte) cles.push("text");

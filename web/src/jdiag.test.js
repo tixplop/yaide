@@ -216,6 +216,42 @@ describe("jdiag", () => {
   });
 });
 
+describe("REQ132_AC20 : bouts de lien écartés du milieu", () => {
+  const fichier = (extra) =>
+    `{\n  "version": 1,\n  "boxes": [\n    {"id": "b1", "x": 0, "y": 0, "width": 160, "height": 400, "text": ""},\n    {"id": "b2", "x": 320, "y": 0, "width": 160, "height": 80, "text": ""}\n  ],\n  "links": [\n    {"id": "l1", "from": "b1", "to": "b2"${extra}}\n  ]\n}\n`;
+  const COTES = ', "fromSide": "right", "toSide": "left"';
+  const reecrit = (extra) => ecrireJdiag(lireJdiag(fichier(extra)));
+
+  test("lu puis réécrit à l'identique, les écarts juste après toSide", () => {
+    for (const extra of [`${COTES}, "fromOffset": -160, "route": "orthogonal"`, `${COTES}, "toOffset": 12.5`, `${COTES}, "fromOffset": -160, "toOffset": 20, "route": "curved"`]) {
+      expect(reecrit(extra)).toBe(fichier(extra));
+    }
+    expect(lireJdiag(fichier(`${COTES}, "fromOffset": -160`)).links[0].fromOffset).toBe(-160);
+  });
+
+  test.each([
+    ["à 0", `${COTES}, "fromOffset": 0, "toOffset": 0`, COTES],
+    ["bout au centre", ', "fromSide": "center", "toSide": "left", "fromOffset": 5', ', "fromSide": "center", "toSide": "left"'],
+    ["arrivée au centre", ', "fromSide": "right", "toSide": "center", "toOffset": 5', ', "fromSide": "right", "toSide": "center"'],
+    ["sans côtés", ', "fromOffset": -160', ""],
+  ])("ignoré et non réécrit : %s", (nom, extra, attendu) => {
+    expect(reecrit(extra)).toBe(fichier(attendu));
+    expect(lireJdiag(fichier(extra)).links[0].fromOffset).toBeUndefined();
+    expect(lireJdiag(fichier(extra)).links[0].toOffset).toBeUndefined();
+  });
+
+  test("un écart posé sur un document sans côté ou au centre n'est pas écrit", () => {
+    const doc = lireJdiag(fichier(""));
+    doc.links[0].fromOffset = 3;
+    expect(ecrireJdiag(doc)).toBe(fichier(""));
+  });
+
+  test.each([`"fromOffset": "3"`, `"toOffset": null`, `"fromOffset": 1e999`])("illisible : %s", (p) => {
+    expect(lireJdiag(fichier(`${COTES}, ${p}`))).toBeNull();
+    expect(lireJdiag(fichier(`, ${p}`))).toBeNull();
+  });
+});
+
 describe("REQ132_AC17 : points de passage d'un lien coudé", () => {
   const lien = (extra) => `{"id": "l1", "from": "b1", "to": "b2", ${extra}}`;
   const fichier = (l) =>

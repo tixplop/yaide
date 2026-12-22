@@ -285,10 +285,25 @@ function profondeurBord(boite, cote, e) {
   return long;
 }
 
+// Point d'attache d'un bout : le côté `cote` de `boite`, à `ecart` px de son milieu (vers la droite ou le bas, REQ-135,
+// DEC-185), sur le bord de la forme. L'écart s'arrête à la moitié du côté ; sans écart, le milieu du côté (`connecteurs`).
+function pointAttache(boite, cote, ecart) {
+  if (!ecart) return connecteurs(boite)[cote];
+  const horizontal = cote === "left" || cote === "right";
+  const moitie = (horizontal ? boite.height : boite.width) / 2;
+  const e = Math.max(-moitie, Math.min(moitie, ecart));
+  const cx = boite.x + boite.width / 2;
+  const cy = boite.y + boite.height / 2;
+  const n = NORMALES[cote];
+  const profondeur = profondeurBord(boite, cote, e);
+  return horizontal ? { x: cx + n.x * profondeur, y: cy + e } : { x: cx + e, y: cy + n.y * profondeur };
+}
+
 // Deux marches de bout : une seule droite sur la ligne du départ, l'arrivée glisse sur son côté jusqu'au bord de la
 // forme, si elle reste à moins d'un quart du côté de son milieu. `null` si la fusion n'a pas lieu.
 function glisserArrivee(points, depart, arrivee) {
-  if (!arrivee?.boite || !arrivee.cote) return null;
+  // Une arrivée écartée du milieu reste au point choisi (DEC-185).
+  if (!arrivee?.boite || !arrivee.cote || arrivee.ecart) return null;
   const { boite: b, cote } = arrivee;
   const a = points[0];
   const sortie = vecteur(a, points[1]);
@@ -470,7 +485,7 @@ export function pointe(bout, zoom, weight = "thin") {
   ];
 }
 
-// Géométrie d'un lien de `doc` : le tracé et les deux pointes. Avec côtés : les connecteurs ; un bout `center` vise le centre de sa boîte et s'arrête sur le bord de sa forme (droit), ou prend le côté le plus proche de l'autre bout (coudé, courbe). Sans côté et droit :
+// Géométrie d'un lien de `doc` : le tracé et les deux pointes. Avec côtés : les connecteurs, ou le point à l'écart `fromOffset` / `toOffset` de leur milieu (`pointAttache`) ; un bout `center` vise le centre de sa boîte et s'arrête sur le bord de sa forme (droit), ou prend le côté le plus proche de l'autre bout (coudé, courbe). Sans côté et droit :
 // la droite des centres, d'un bord de forme à l'autre, décalée de 4 px si un lien de sens contraire existe.
 // Sans côté, coudé ou courbe : les côtés les plus proches.
 export function geometrieLien(doc, lien, zoom) {
@@ -481,7 +496,7 @@ export function geometrieLien(doc, lien, zoom) {
   return { ...t, pointeDebut: pointe(t.debut, zoom, lien.weight), pointeFin: pointe(t.fin, zoom, lien.weight) };
 }
 
-// Les deux bouts d'un lien (`{ point, cote, boite }`), sa route, et `sansCote` : le lien n'a pas ses deux côtés.
+// Les deux bouts d'un lien (`{ point, cote, boite, ecart }`), sa route, et `sansCote` : le lien n'a pas ses deux côtés.
 export function boutsLien(doc, lien) {
   const de = doc.boxes.find((b) => b.id === lien.from);
   const vers = doc.boxes.find((b) => b.id === lien.to);
@@ -504,7 +519,8 @@ export function boutsLien(doc, lien) {
     const centreDe = fromSide === "center";
     const fixe = centreDe ? vers : de;
     const cote = centreDe ? toSide : fromSide;
-    const pointFixe = connecteurs(fixe)[cote];
+    const ecart = centreDe ? lien.toOffset : lien.fromOffset;
+    const pointFixe = pointAttache(fixe, cote, ecart);
     const boite = centreDe ? de : vers;
     let bout;
     if (route === "direct") {
@@ -513,12 +529,12 @@ export function boutsLien(doc, lien) {
       const proche = connecteurProche(boite, pointFixe);
       bout = { point: connecteurs(boite)[proche], cote: proche };
     }
-    const autre = { point: pointFixe, cote };
+    const autre = { point: pointFixe, cote, ecart };
     depart = centreDe ? bout : autre;
     arrivee = centreDe ? autre : bout;
   } else {
-    depart = { point: connecteurs(de)[fromSide], cote: fromSide };
-    arrivee = { point: connecteurs(vers)[toSide], cote: toSide };
+    depart = { point: pointAttache(de, fromSide, lien.fromOffset), cote: fromSide };
+    arrivee = { point: pointAttache(vers, toSide, lien.toOffset), cote: toSide, ecart: lien.toOffset };
   }
   depart.boite = de;
   arrivee.boite = vers;

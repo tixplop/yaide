@@ -94,7 +94,7 @@ fn def(nom: &str, description: &str, proprietes: Value, requis: &[&str]) -> DefO
 const DESCRIPTION_WHITEBOARD: &str = "Create or replace a whiteboard file (.jdiag), with its parent folders. The whiteboard is refused, and nothing written, if it is not valid. Required keys: version (1), model, boxes, links; arrows (free arrows) is optional. model is a short text that says the essentials of the diagram: one line per element, then one line per relation (name the boxes by their id if useful), with no position and no style; it is required and must be updated at every write, so that it matches the drawing. Box: id, x, y (top-left corner, integer pixels), width, height (integers), text (lines separated by \\n), spans (optional parts of the text with their own style). Link: id, from, to (box ids), text (optional label shown on the link, with spans and textSize). Free arrow: id, x1, y1 (start), x2, y2 (end), integers. Ids are unique across all objects: b<n> for boxes, l<n> for links, a<n> for arrows, n starting at 1. Optional keys and their allowed values, the first one being the default: ";
 const SELECTION_INVALIDE: &str = "selection must be a list of box and link ids.";
 const DESCRIPTION_LAYOUT: &str = "Lay out a whiteboard file (.jdiag) of the project in place, as Yaide writes it. Two modes. route_links keeps every box where it is and chooses, for each link, its fromSide, toSide and route (direct or orthogonal) so that links overlap, pass over boxes and cross as little as possible, in that order of priority; a link keeps its route unless it has a defect, and never becomes curved; nothing else changes (model, boxes, free arrows and the other link keys are kept). arrange_boxes moves the boxes (only their x and y) into layers, the usual layout of a flow diagram (direction from the links, 80 px between layers, 40 px between boxes of a layer, a pass-through place for links that skip layers), then routes the links as route_links does; it keeps sizes, texts, styles, ids, the order of the lists, free arrows and model. The result says how many boxes were arranged (arrange_boxes) and how many links were routed, then lists the layout warnings that remain and the block \"Link crossings and overlaps\" for the links that still cross or overlap (see whiteboard_write): that block is information, not an error. route_links helps reduce those crossings while the boxes stay in place; prefer arrange_boxes when the places of the boxes are free, or when crossings remain that route_links cannot undo. The optional selection is a list of box and link ids. With route_links, only the chosen links and the links with an end on a chosen box are routed. With arrange_boxes, only the chosen boxes move, laid out by the links between two chosen boxes, then the chosen links and the links with an end on a chosen box are routed; other boxes are not pushed and may be covered. Absent or empty selection: the whole whiteboard.";
-const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontally and valign vertically; the default valign is middle, except top for symbol shapes (database to sad); they apply to boxes only. A new box is 160x80 (circle 100x100, diamond 160x100, text 160x40). The shapes dot (16x16) and bar (120x8) have no text. A link may give fromSide and toSide together (top, right, bottom, left, center (the box center; the line stops at its border)). An orthogonal link whose fromSide and toSide are both one of top, right, bottom, left may have points, a list of [x, y] corners it goes through, in order, in straight segments from its start connector to its end connector (a curved link whose fromSide and toSide are both one of those may have a single point, through which its middle passes); whiteboard_layout sets them to go around boxes, and they must be removed from a link when only one of its boxes is moved. A span is {start, end, bold, italic, underline, strike, color}: start and end are positions in characters (not bytes), end excluded, spans must not overlap, and a link label needs a text before its spans. Lists go from the lowest object to the highest. To change a whiteboard, read it with whiteboard_read, then write it whole. The result of whiteboard_write lists layout warnings (estimated sizes; the file is written anyway): overlapping boxes, links over boxes, texts that overlap or overflow; fix them by moving or enlarging boxes or changing fromSide, toSide or route, then write again. After them, if some links cross or overlap, the result has a block \"Link crossings and overlaps\": information only, not errors, one line per pair of links with the boxes they join and where (crossing points, or overlap length and stretches); the file is written anyway. To fix crossing, overlapping or box-crossing links without moving any box, call whiteboard_layout with mode route_links; if they still cross and the boxes may move, call it with mode arrange_boxes.";
+const FIN_DESCRIPTION_WHITEBOARD: &str = ". align places the box text horizontally and valign vertically; the default valign is middle, except top for symbol shapes (database to sad); they apply to boxes only. A new box is 160x80 (circle 100x100, diamond 160x100, text 160x40). The shapes dot (16x16) and bar (120x8) have no text. A link may give fromSide and toSide together (top, right, bottom, left, center (the box center; the line stops at its border)). A link may also have fromOffset and toOffset, numbers of pixels between the middle of the fromSide or toSide side and the point where the link touches it, positive to the right (top and bottom sides) or downwards (left and right sides); absent or 0 is the middle, and they are ignored on center or without sides; whiteboard_layout sets them to spread the links of one side. An orthogonal link whose fromSide and toSide are both one of top, right, bottom, left may have points, a list of [x, y] corners it goes through, in order, in straight segments from its start connector to its end connector (a curved link whose fromSide and toSide are both one of those may have a single point, through which its middle passes); whiteboard_layout sets them to go around boxes, and they must be removed from a link when only one of its boxes is moved. A span is {start, end, bold, italic, underline, strike, color}: start and end are positions in characters (not bytes), end excluded, spans must not overlap, and a link label needs a text before its spans. Lists go from the lowest object to the highest. To change a whiteboard, read it with whiteboard_read, then write it whole. The result of whiteboard_write lists layout warnings (estimated sizes; the file is written anyway): overlapping boxes, links over boxes, texts that overlap or overflow; fix them by moving or enlarging boxes or changing fromSide, toSide or route, then write again. After them, if some links cross or overlap, the result has a block \"Link crossings and overlaps\": information only, not errors, one line per pair of links with the boxes they join and where (crossing points, or overlap length and stretches); the file is written anyway. To fix crossing, overlapping or box-crossing links without moving any box, call whiteboard_layout with mode route_links; if they still cross and the boxes may move, call it with mode arrange_boxes.";
 
 const DESCRIPTION_KANBAN: &str = "Create or replace a kanban file (.jkbn), with its parent folders. The kanban is refused, and nothing written, if it is not valid. Keys: version (1), numbering (optional text, the pattern of the card identifiers: {n} is replaced by the card number, T-{n} gives T-12, a pattern without {n} gets the number at the end; omit it or leave it empty for no numbering), columns (from left to right), lanes (swimlanes, from top to bottom; optional, omit it for no swimlanes) and cards. Column and swimlane: id, name. Card: id, number (optional integer >= 1, unique, never changes; when the kanban has a numbering, each card without number gets the greatest number plus 1, in the order of cards, on write), column (the id of its column), lane (the id of its swimlane; required if and only if the kanban has lanes), name, description (optional text, lines separated by \\n), color (optional, one of none | blue | green | yellow | orange | red | purple; none by default), complexity (optional, one of XS | S | M | L | XL | XXL; omit it for none), due (optional due date, YYYY-MM-DD, a day that exists in the calendar; omit it for none). Ids are unique across all objects: col<n> for columns, lane<n> for swimlanes, card<n> for cards, n starting at 1 (the smallest free integer). The order of the cards of a same cell (a column, or a column in a swimlane) is their order in cards, from top to bottom. To change a kanban, read it with kanban_read, then write it whole.";
 
@@ -263,6 +263,8 @@ fn schema_whiteboard() -> Value {
         json!({
             "fromSide": cote,
             "toSide": cote,
+            "fromOffset": {"type": "number", "description": "Distance in pixels from the middle of its side to where the link leaves the from box"},
+            "toOffset": {"type": "number", "description": "Distance in pixels from the middle of its side to where the link reaches the to box"},
             "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}},
             "text": {"type": "string"},
             "spans": spans,
@@ -2527,6 +2529,73 @@ mod tests {
         assert_eq!(points["items"]["items"]["type"], "number");
         assert!(w.description.contains("may have points"));
         assert!(w.description.contains("whiteboard_layout sets them"));
+    }
+
+    #[tokio::test]
+    async fn REQ132_AC20_ecarts_des_bouts_ecrits_relus_ignores_et_refuses() {
+        let d = dossier("wb20");
+        let c = ctx(&d);
+        let ligne = "{\"id\": \"l1\", \"from\": \"b1\", \"to\": \"b2\", \"fromSide\": \"right\", \"toSide\": \"left\", \"fromOffset\": -160, \"route\": \"orthogonal\"}";
+        let fichier = format!(
+            "{{\n  \"version\": 1,\n  \"boxes\": [\n    {{\"id\": \"b1\", \"x\": 0, \"y\": 0, \"width\": 160, \"height\": 400, \"text\": \"\"}},\n    {{\"id\": \"b2\", \"x\": 320, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"\"}}\n  ],\n  \"links\": [\n    {ligne}\n  ]\n}}\n"
+        );
+        let r = ecrire_wb(&c, "p.jdiag", &fichier).await;
+        assert!(!r.echec, "{r:?}");
+        assert_eq!(
+            fs::read_to_string(d.join("p.jdiag")).unwrap(),
+            avec_m(&fichier)
+        );
+        let r = lancer_outil(&c, "whiteboard_read", json!({"path": "p.jdiag"})).await;
+        assert_eq!(r, ok(avec_m(&fichier)));
+        for (de, vers) in [
+            ("\"fromOffset\": -160", "\"fromOffset\": 0"),
+            ("\"fromSide\": \"right\"", "\"fromSide\": \"center\""),
+            (", \"fromSide\": \"right\", \"toSide\": \"left\"", ""),
+        ] {
+            let r = ecrire_wb(&c, "i.jdiag", &fichier.replace(de, vers)).await;
+            assert!(!r.echec, "{r:?}");
+            let ecrit = fs::read_to_string(d.join("i.jdiag")).unwrap();
+            assert!(!ecrit.contains("fromOffset"), "{vers} : {ecrit}");
+        }
+        for (cle, mauvais) in [
+            ("fromOffset", "\"fromOffset\": \"3\""),
+            ("toOffset", "\"toOffset\": null"),
+        ] {
+            let mauvais = fichier.replace("\"fromOffset\": -160", mauvais);
+            let attendu = format!("links[0]: {cle} must be a number.");
+            let r = ecrire_wb(&c, "m.jdiag", &mauvais).await;
+            assert!(r.echec && r.contenu.starts_with(&attendu), "{r:?}");
+            assert!(!d.join("m.jdiag").exists());
+            fs::write(d.join("n.jdiag"), &mauvais).unwrap();
+            let r = lancer_outil(&c, "whiteboard_read", json!({"path": "n.jdiag"})).await;
+            assert!(r.echec && r.contenu.contains(&attendu), "{r:?}");
+        }
+        // Le schéma donne et décrit les deux clés.
+        let defs = definitions();
+        let w = defs.iter().find(|o| o.nom == "whiteboard_write").unwrap();
+        for cle in ["fromOffset", "toOffset"] {
+            let p = &w.schema["properties"]["whiteboard"]["properties"]["links"]["items"]
+                ["properties"][cle];
+            assert_eq!(p["type"], "number", "{cle}");
+            let texte = p["description"].as_str().unwrap_or("");
+            assert!(texte.contains("middle of its side"), "{texte}");
+        }
+        let phrase = w
+            .description
+            .split("A link may also have fromOffset")
+            .nth(1);
+        let phrase = phrase
+            .unwrap_or("")
+            .split(" An orthogonal link")
+            .next()
+            .unwrap();
+        for dit in [
+            "positive to the right",
+            "downwards",
+            "whiteboard_layout sets them",
+        ] {
+            assert!(phrase.contains(dit), "{dit} : {phrase}");
+        }
     }
 
     #[tokio::test]

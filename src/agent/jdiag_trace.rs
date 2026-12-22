@@ -184,6 +184,26 @@ fn profondeur_bord(b: &Boite, cote: &str, e: f64) -> f64 {
     }
 }
 
+/// Point d'attache d'un bout : le côté `cote` de `b`, à `ecart` px de son milieu (vers la droite ou le bas,
+/// REQ-135, DEC-185), sur le bord de la forme. L'écart s'arrête à la moitié du côté ; sans écart, le milieu du côté
+/// (`connecteur`).
+fn point_attache(b: &Boite, cote: &str, ecart: f64) -> Point {
+    if ecart == 0.0 {
+        return connecteur(b, cote);
+    }
+    let horizontal = cote == "left" || cote == "right";
+    let moitie = if horizontal { b.h } else { b.w } / 2.0;
+    let e = ecart.min(moitie).max(-moitie);
+    let (cx, cy) = centre(b);
+    let n = normale(cote);
+    let profondeur = profondeur_bord(b, cote, e);
+    if horizontal {
+        (cx + n.0 * profondeur, cy + e)
+    } else {
+        (cx + e, cy + n.1 * profondeur)
+    }
+}
+
 /// Deux marches de bout : une seule droite sur la ligne du départ, l'arrivée glisse sur son côté jusqu'au bord de
 /// la forme, si elle reste à moins d'un quart du côté de son milieu. `None` si la fusion n'a pas lieu.
 fn glisser_arrivee(points: &[Point], depart: BoutBoite, arrivee: BoutBoite) -> Option<Vec<Point>> {
@@ -376,6 +396,8 @@ pub fn trace(boites: &[Value], liens: &[Value], lien: &Value) -> Vec<(f64, f64)>
             .filter(|s| !s.is_empty())
     };
     let (from_side, to_side) = (cote("fromSide"), cote("toSide"));
+    let ecart = |c: &str| lien.get(c).and_then(Value::as_f64).unwrap_or(0.0);
+    let (ecart_de, ecart_vers) = (ecart("fromOffset"), ecart("toOffset"));
     let sans_cote = matches!(
         (from_side, to_side),
         (Some("center"), Some("center")) | (None, _) | (_, None)
@@ -398,12 +420,12 @@ pub fn trace(boites: &[Value], liens: &[Value], lien: &Value) -> Vec<(f64, f64)>
         let (fs, ts) = (from_side.unwrap_or("left"), to_side.unwrap_or("left"));
         if fs == "center" || ts == "center" {
             let centre_de = fs == "center";
-            let (fixe, boite_c, cote_fixe) = if centre_de {
-                (&vers, &de, nom(ts))
+            let (fixe, boite_c, cote_fixe, ecart_fixe) = if centre_de {
+                (&vers, &de, nom(ts), ecart_vers)
             } else {
-                (&de, &vers, nom(fs))
+                (&de, &vers, nom(fs), ecart_de)
             };
-            let point_fixe = connecteur(fixe, cote_fixe);
+            let point_fixe = point_attache(fixe, cote_fixe, ecart_fixe);
             let bout: Bout = if route == "direct" {
                 let (cx, cy) = centre(boite_c);
                 (
@@ -422,8 +444,8 @@ pub fn trace(boites: &[Value], liens: &[Value], lien: &Value) -> Vec<(f64, f64)>
             }
         } else {
             (
-                (connecteur(&de, nom(fs)), Some(nom(fs))),
-                (connecteur(&vers, nom(ts)), Some(nom(ts))),
+                (point_attache(&de, nom(fs), ecart_de), Some(nom(fs))),
+                (point_attache(&vers, nom(ts), ecart_vers), Some(nom(ts))),
             )
         }
     };
@@ -470,7 +492,8 @@ pub fn trace(boites: &[Value], liens: &[Value], lien: &Value) -> Vec<(f64, f64)>
             fusionner(
                 simplifier(points_coudes(a, b, n1, n2)),
                 depart.1.map(|c| (&de, c)),
-                arrivee.1.map(|c| (&vers, c)),
+                // Une arrivée écartée du milieu reste au point choisi : elle ne glisse pas (DEC-185).
+                arrivee.1.filter(|_| ecart_vers == 0.0).map(|c| (&vers, c)),
             )
         } else {
             vec![a, b]
@@ -563,30 +586,43 @@ mod tests {
         proche(t[0], (16.0, 8.0), "milieu du côté droit");
     }
 
+    /// Les cas communs de `jdiag_traces.json` dont le nom contient `nom`.
+    fn cas_communs(nom: &str) -> Vec<Value> {
+        let mut cas: Vec<Value> = serde_json::from_str(include_str!("jdiag_traces.json")).unwrap();
+        cas.retain(|c| c["nom"].as_str().unwrap().contains(nom));
+        cas
+    }
+
+    /// Un cas commun : le tracé est celui que le cas donne (ses points, ou les bouts de sa courbe). Rend ce tracé.
+    fn meme_trace(c: &Value) -> Vec<Point> {
+        let nom = c["nom"].as_str().unwrap();
+        let liens = c["links"].as_array().unwrap();
+        let lien = liens.iter().find(|l| l["id"] == c["lien"]).unwrap();
+        let t = trace(c["boxes"].as_array().unwrap(), liens, lien);
+        if let Some(attendu) = c.get("points") {
+            let attendu = attendu.as_array().unwrap();
+            assert_eq!(t.len(), attendu.len(), "{nom}");
+            for (p, q) in t.iter().zip(attendu) {
+                proche(*p, paire(q), nom);
+            }
+        } else {
+            assert_eq!(t.len(), 201, "{nom}");
+            proche(t[0], paire(&c["courbe"][0]), nom);
+            proche(t[200], paire(&c["courbe"][3]), nom);
+        }
+        t
+    }
+
     #[test]
     fn req148_ac2_ac3_cas_communs_avec_le_javascript() {
-        let cas: Vec<Value> = serde_json::from_str(include_str!("jdiag_traces.json")).unwrap();
+        let cas = cas_communs("");
         assert!(cas.len() >= 20);
         for c in &cas {
             let nom = c["nom"].as_str().unwrap();
-            let boites = c["boxes"].as_array().unwrap();
-            let liens = c["links"].as_array().unwrap();
-            let lien = liens.iter().find(|l| l["id"] == c["lien"]).unwrap();
-            let t = trace(boites, liens, lien);
-            if let Some(attendu) = c.get("points") {
-                let attendu = attendu.as_array().unwrap();
-                assert_eq!(t.len(), attendu.len(), "{nom}");
-                for (p, q) in t.iter().zip(attendu) {
-                    proche(*p, paire(q), nom);
-                }
-            } else {
-                let [p0, p1, p2, p3] = c["courbe"].as_array().unwrap().as_slice() else {
-                    panic!("{nom} : quatre points attendus");
-                };
-                let (p0, p1, p2, p3) = (paire(p0), paire(p1), paire(p2), paire(p3));
-                assert_eq!(t.len(), 201, "{nom}");
-                proche(t[0], p0, nom);
-                proche(t[200], p3, nom);
+            let t = meme_trace(c);
+            if c.get("points").is_none() {
+                // Le milieu du paramètre d'une courbe, d'après ses quatre points.
+                let [p0, p1, p2, p3] = [0, 1, 2, 3].map(|i| paire(&c["courbe"][i]));
                 proche(
                     t[100],
                     (
@@ -667,21 +703,10 @@ mod tests {
 
     #[test]
     fn req245_ac3_les_cas_communs_de_la_fusion_sont_dans_jdiag_traces_json() {
-        let cas: Vec<Value> = serde_json::from_str(include_str!("jdiag_traces.json")).unwrap();
-        let fusion: Vec<&Value> = cas
-            .iter()
-            .filter(|c| c["nom"].as_str().unwrap().contains("REQ-245"))
-            .collect();
+        let fusion = cas_communs("REQ-245");
         assert_eq!(fusion.len(), 4);
-        for c in fusion {
-            let liens = c["links"].as_array().unwrap();
-            let lien = liens.iter().find(|l| l["id"] == c["lien"]).unwrap();
-            let t = trace(c["boxes"].as_array().unwrap(), liens, lien);
-            let attendu = c["points"].as_array().unwrap();
-            assert_eq!(t.len(), attendu.len(), "{c}");
-            for (p, q) in t.iter().zip(attendu) {
-                proche(*p, paire(q), c["nom"].as_str().unwrap());
-            }
+        for c in &fusion {
+            meme_trace(c);
         }
     }
 
@@ -744,6 +769,15 @@ mod tests {
             t,
             [(160.0, 40.0), (280.0, 40.0), (280.0, 46.0), (400.0, 46.0)]
         );
+    }
+
+    #[test]
+    fn req135_ac11_bout_ecarte_du_milieu_cas_communs_avec_le_javascript() {
+        let ecartes = cas_communs("REQ-135");
+        assert_eq!(ecartes.len(), 14);
+        for c in &ecartes {
+            meme_trace(c);
+        }
     }
 
     #[test]

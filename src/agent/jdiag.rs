@@ -308,6 +308,12 @@ fn identifiant(o: &Objet) -> &str {
     o[0].1.as_str().unwrap_or("")
 }
 
+/// Un nombre, écrit sans `.0` quand il est entier ; `None` sinon.
+fn nombre(v: &Value) -> Option<Value> {
+    let f = v.as_f64()?;
+    Some(entier(v).map_or_else(|| json!(f), |i| json!(i)))
+}
+
 /// Points de passage d'un lien (REQ-132, DEC-147) : `Err` si `points` n'est pas une liste de paires de
 /// nombres ; `Ok(None)` si le lien ne les garde pas (ni coudé ni courbe à un point, pas deux côtés parmi les quatre, vide).
 fn points_gardes(v: &Value, route: &str) -> Result<Option<Value>, ()> {
@@ -319,11 +325,10 @@ fn points_gardes(v: &Value, route: &str) -> Result<Option<Value>, ()> {
         let [x, y] = p.as_array().ok_or(())?.as_slice() else {
             return Err(());
         };
-        let nombre = |n: &Value| {
-            let f = n.as_f64().ok_or(())?;
-            Ok::<Value, ()>(entier(n).map_or_else(|| json!(f), |i| json!(i)))
-        };
-        paires.push(Value::Array(vec![nombre(x)?, nombre(y)?]));
+        paires.push(Value::Array(vec![
+            nombre(x).ok_or(())?,
+            nombre(y).ok_or(())?,
+        ]));
     }
     let quatre = |c| matches!(cote(v, c), Some("top" | "right" | "bottom" | "left"));
     let gardes = quatre("fromSide")
@@ -452,6 +457,17 @@ fn ecrire(brut: &Value, avec_images: bool) -> Result<(String, [usize; 3]), Strin
             };
             o.insert(3, ("fromSide".into(), json!(de)));
             o.insert(4, ("toSide".into(), json!(vers)));
+        }
+        // Les écarts des bouts (DEC-185), après `toSide` : gardés pour un bout sur l'un des quatre côtés, hors 0.
+        let mut rang = 5;
+        for (cle, cote) in [("fromOffset", de), ("toOffset", vers)] {
+            let Some(brut) = v.get(cle) else { continue };
+            let ecart =
+                nombre(brut).ok_or_else(|| format!("links[{i}]: {cle} must be a number."))?;
+            if ecart != json!(0) && cote.is_some_and(|c| c != "center") {
+                o.insert(rang, (cle.into(), ecart));
+                rang += 1;
+            }
         }
         let route = o
             .iter()
@@ -714,6 +730,56 @@ mod tests {
         }
         let (texte, _) = en_texte(&lien(json!({"points": [[80.0, -56.5]]}))).unwrap();
         assert!(texte.contains("[[80, -56.5]]"), "{texte}");
+    }
+
+    #[test]
+    fn req132_ac20_ecarts_des_bouts_ecrits_gardes_ou_ignores_et_refuses() {
+        let lien = |extra: Value| {
+            let mut l = json!({"id": "l1", "from": "b1", "to": "b2", "fromSide": "right", "toSide": "left", "route": "orthogonal"});
+            for (c, v) in extra.as_object().unwrap() {
+                l[c] = v.clone();
+            }
+            json!({"version": 1, "boxes": [
+                {"id": "b1", "x": 0, "y": 0, "width": 160, "height": 400, "text": ""},
+                {"id": "b2", "x": 320, "y": 0, "width": 160, "height": 80, "text": ""}],
+                "links": [l]})
+        };
+        let (texte, _) = en_texte(&lien(json!({"fromOffset": -160}))).unwrap();
+        assert!(
+            texte
+                .contains("\"toSide\": \"left\", \"fromOffset\": -160, \"route\": \"orthogonal\"}"),
+            "{texte}"
+        );
+        assert_eq!(relire(&texte).unwrap(), texte);
+        let (texte, _) = en_texte(&lien(json!({"fromOffset": -160.0, "toOffset": 12.5}))).unwrap();
+        assert!(
+            texte.contains("\"fromOffset\": -160, \"toOffset\": 12.5, \"route\""),
+            "{texte}"
+        );
+        assert_eq!(relire(&texte).unwrap(), texte);
+        let (texte, _) = en_texte(&lien(json!({"toOffset": 20}))).unwrap();
+        assert!(
+            texte.contains("\"toSide\": \"left\", \"toOffset\": 20, "),
+            "{texte}"
+        );
+        for extra in [
+            json!({"fromOffset": 0, "toOffset": 0.0}),
+            json!({"fromSide": "center", "fromOffset": 5}),
+            json!({"toSide": "center", "toOffset": 5}),
+        ] {
+            let (texte, _) = en_texte(&lien(extra)).unwrap();
+            assert!(!texte.contains("Offset"), "{texte}");
+        }
+        let mut sans = lien(json!({"fromOffset": -160}));
+        sans["links"][0].as_object_mut().unwrap().remove("fromSide");
+        sans["links"][0].as_object_mut().unwrap().remove("toSide");
+        assert!(!en_texte(&sans).unwrap().0.contains("Offset"));
+        for (cle, mauvais) in [("fromOffset", json!("3")), ("toOffset", json!(null))] {
+            let mut extra = json!({});
+            extra[cle] = mauvais;
+            let e = en_texte(&lien(extra)).unwrap_err();
+            assert_eq!(e, format!("links[0]: {cle} must be a number."));
+        }
     }
 
     // Mêmes cas que « REQ132_AC19 » de `web/src/jdiag.test.js`.

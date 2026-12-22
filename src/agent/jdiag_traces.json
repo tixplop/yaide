@@ -1851,5 +1851,695 @@
    194.9092412346599,
    458.9887335198995
   ]
+ },
+ {
+  "nom": "départ écarté, coudé : une seule droite (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 400,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "fromOffset": -160,
+    "route": "orthogonal"
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    160,
+    40
+   ],
+   [
+    320,
+    40
+   ]
+  ],
+  "milieu": [
+   240,
+   40
+  ]
+ },
+ {
+  "nom": "départ écarté, droit (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 400,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "fromOffset": -160
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    160,
+    40
+   ],
+   [
+    320,
+    40
+   ]
+  ],
+  "milieu": [
+   240,
+   40
+  ]
+ },
+ {
+  "nom": "départ écarté, courbe (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 400,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "fromOffset": -160,
+    "route": "curved"
+   }
+  ],
+  "lien": "l1",
+  "courbe": [
+   [
+    160,
+    40
+   ],
+   [
+    240,
+    40
+   ],
+   [
+    240,
+    40
+   ],
+   [
+    320,
+    40
+   ]
+  ],
+  "milieu": [
+   240,
+   40
+  ]
+ },
+ {
+  "nom": "écart sur un cercle : au bord (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": "",
+    "shape": "ellipse"
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 20,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "fromOffset": 20
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    149.28,
+    60
+   ],
+   [
+    320,
+    60
+   ]
+  ],
+  "milieu": [
+   234.64,
+   60
+  ]
+ },
+ {
+  "nom": "écart plus long que la moitié du côté : au bout du côté (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 400,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 360,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "fromOffset": 900
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    160,
+    400
+   ],
+   [
+    320,
+    400
+   ]
+  ],
+  "milieu": [
+   240,
+   400
+  ]
+ },
+ {
+  "nom": "écarts en haut (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "top",
+    "toSide": "top",
+    "fromOffset": 40,
+    "toOffset": -30
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    120,
+    0
+   ],
+   [
+    370,
+    0
+   ]
+  ],
+  "milieu": [
+   245,
+   0
+  ]
+ },
+ {
+  "nom": "écarts en bas (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "bottom",
+    "toSide": "bottom",
+    "fromOffset": -40,
+    "toOffset": 30
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    40,
+    80
+   ],
+   [
+    430,
+    80
+   ]
+  ],
+  "milieu": [
+   235,
+   80
+  ]
+ },
+ {
+  "nom": "écarts à gauche au départ, à droite à l'arrivée (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "left",
+    "toSide": "right",
+    "fromOffset": 20,
+    "toOffset": -20
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    0,
+    60
+   ],
+   [
+    480,
+    20
+   ]
+  ],
+  "milieu": [
+   240,
+   40
+  ]
+ },
+ {
+  "nom": "écarts à droite au départ, à gauche à l'arrivée (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "fromOffset": -20,
+    "toOffset": 20
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    160,
+    20
+   ],
+   [
+    320,
+    60
+   ]
+  ],
+  "milieu": [
+   240,
+   40
+  ]
+ },
+ {
+  "nom": "écart sur un losange : au bord (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": "",
+    "shape": "diamond"
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 20,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "fromOffset": 20
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    120,
+    60
+   ],
+   [
+    320,
+    60
+   ]
+  ],
+  "milieu": [
+   220,
+   60
+  ]
+ },
+ {
+  "nom": "départ écarté, arrivée au centre (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 400,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 160,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "center",
+    "fromOffset": -160
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    160,
+    40
+   ],
+   [
+    340,
+    160
+   ]
+  ],
+  "milieu": [
+   250,
+   100
+  ]
+ },
+ {
+  "nom": "départ au centre, arrivée écartée, coudé (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 320,
+    "y": 0,
+    "width": 160,
+    "height": 400,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "center",
+    "toSide": "left",
+    "toOffset": -160,
+    "route": "orthogonal"
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    160,
+    40
+   ],
+   [
+    320,
+    40
+   ]
+  ],
+  "milieu": [
+   240,
+   40
+  ]
+ },
+ {
+  "nom": "coudé à points avec des écarts (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 480,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "top",
+    "toSide": "top",
+    "fromOffset": 40,
+    "toOffset": -30,
+    "route": "orthogonal",
+    "points": [
+     [
+      120,
+      -56
+     ],
+     [
+      530,
+      -56
+     ]
+    ]
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    120,
+    0
+   ],
+   [
+    120,
+    -56
+   ],
+   [
+    530,
+    -56
+   ],
+   [
+    530,
+    0
+   ]
+  ],
+  "milieu": [
+   325,
+   -56
+  ]
+ },
+ {
+  "nom": "arrivée écartée : elle ne glisse pas, la marche reste (REQ-135)",
+  "boxes": [
+   {
+    "id": "a",
+    "x": 0,
+    "y": 0,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   },
+   {
+    "id": "b",
+    "x": 400,
+    "y": 6,
+    "width": 160,
+    "height": 80,
+    "text": ""
+   }
+  ],
+  "links": [
+   {
+    "id": "l1",
+    "from": "a",
+    "to": "b",
+    "fromSide": "right",
+    "toSide": "left",
+    "toOffset": 4,
+    "route": "orthogonal"
+   }
+  ],
+  "lien": "l1",
+  "points": [
+   [
+    160,
+    40
+   ],
+   [
+    280,
+    40
+   ],
+   [
+    280,
+    50
+   ],
+   [
+    400,
+    50
+   ]
+  ],
+  "milieu": [
+   280,
+   45
+  ]
  }
 ]
