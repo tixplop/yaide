@@ -116,6 +116,12 @@ fn connecteur_proche(b: &Boite, p: Point) -> &'static str {
         .unwrap_or("top")
 }
 
+/// Le côté de la boîte `b` que touche un bout placé en `p`, sur l'un de ses connecteurs : celui d'un lien coudé ou
+/// courbe sans côtés écrits.
+pub(crate) fn cote_touche(b: &Value, p: Point) -> Option<&'static str> {
+    Some(connecteur_proche(&boite(b)?, p))
+}
+
 fn cotes_proches(a: &Boite, b: &Boite) -> (&'static str, &'static str) {
     let mut meilleur: Option<(&str, &str, f64)> = None;
     for de in COTES {

@@ -42,7 +42,7 @@ pub(crate) fn contient(a: Rect, b: Rect) -> bool {
     a.0 <= b.0 && a.1 <= b.1 && a.0 + a.2 >= b.0 + b.2 && a.1 + a.3 >= b.1 + b.3
 }
 
-fn chevauche(a: Rect, b: Rect) -> bool {
+pub(crate) fn chevauche(a: Rect, b: Rect) -> bool {
     a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
 }
 
@@ -123,7 +123,8 @@ pub(crate) enum Relation {
 }
 
 /// Un tracé découpé en morceaux de 16 segments, chacun avec son rectangle englobant (x min, y min, x max, y max).
-struct Morceaux {
+#[derive(Clone)]
+pub(crate) struct Morceaux {
     segments: Vec<(Point, Point)>,
     rects: Vec<[f64; 4]>,
     boites: Vec<(usize, [f64; 4])>,
@@ -134,7 +135,7 @@ fn proche(r: [f64; 4], s: [f64; 4], marge: f64) -> bool {
 }
 
 impl Morceaux {
-    fn new(p: &[Point]) -> Morceaux {
+    pub(crate) fn new(p: &[Point]) -> Morceaux {
         let segments = segments(p);
         let rects: Vec<[f64; 4]> = segments
             .iter()
@@ -183,14 +184,14 @@ impl Morceaux {
         mut f: impl FnMut(&(Point, Point), &(Point, Point)) -> bool,
     ) -> bool {
         for (debut, r) in &self.boites {
-            let proches: Vec<usize> = autre
-                .boites
-                .iter()
-                .filter(|(_, s)| proche(*r, *s, marge))
-                .map(|(d, _)| *d)
-                .collect();
+            if !autre.boites.iter().any(|(_, s)| proche(*r, *s, marge)) {
+                continue;
+            }
             for i in *debut..self.fin(*debut) {
-                for d in &proches {
+                for (d, s) in &autre.boites {
+                    if !proche(self.rects[i], *s, marge) {
+                        continue;
+                    }
                     for j in *d..autre.fin(*d) {
                         if proche(self.rects[i], autre.rects[j], marge)
                             && f(&self.segments[i], &autre.segments[j])
@@ -222,13 +223,16 @@ fn relation_morceaux(a: &[Point], b: &[Point], ma: &Morceaux, mb: &Morceaux) -> 
     croise.then_some(Relation::Croise)
 }
 
-/// Défauts de deux tracés (`a` avant `b` dans la liste) : (traits superposés, liens trop près, croisements).
-pub(crate) fn defauts_paire(a: &[Point], b: &[Point]) -> (usize, usize, usize) {
-    let (ma, mb) = (Morceaux::new(a), Morceaux::new(b));
-    match relation_morceaux(a, b, &ma, &mb) {
+/// Défauts de deux tracés (`a` avant `b` dans la liste), chacun avec ses morceaux : (traits superposés, liens
+/// trop près, croisements).
+pub(crate) fn defauts_paire(
+    (a, ma): (&[Point], &Morceaux),
+    (b, mb): (&[Point], &Morceaux),
+) -> (usize, usize, usize) {
+    match relation_morceaux(a, b, ma, mb) {
         Some(Relation::Superpose(_)) => (1, 0, 0),
-        Some(Relation::Croise) => (0, usize::from(liens_proches(&ma, &mb)), 1),
-        None => (0, usize::from(liens_proches(&ma, &mb)), 0),
+        Some(Relation::Croise) => (0, usize::from(liens_proches(ma, mb)), 1),
+        None => (0, usize::from(liens_proches(ma, mb)), 0),
     }
 }
 
@@ -372,6 +376,15 @@ fn distance_segment_rect(p: Point, q: Point, r: Rect) -> f64 {
     d
 }
 
+/// Le rectangle englobant du segment `p`-`q` est-il à `marge` au plus de `r` ? Sinon le segment en est plus
+/// loin : un test rapide avant les calculs de distance.
+fn segment_a_portee(p: Point, q: Point, r: Rect, marge: f64) -> bool {
+    p.0.min(q.0) <= r.0 + r.2 + marge
+        && p.0.max(q.0) >= r.0 - marge
+        && p.1.min(q.1) <= r.1 + r.3 + marge
+        && p.1.max(q.1) >= r.1 - marge
+}
+
 /// Le tracé longe-t-il un bord de la boîte `i` (plus de 2 px en commun) ? Les deux boîtes du lien comptent ;
 /// pas celles qui en contiennent une (un cadre).
 pub(crate) fn lien_longe_boite(
@@ -393,6 +406,7 @@ pub(crate) fn lien_longe_boite(
     ];
     let total: f64 = trace
         .windows(2)
+        .filter(|w| segment_a_portee(w[0], w[1], r, 1.0))
         .flat_map(|w| (0..4).map(move |k| (w[0], w[1], k)))
         .map(|(p, q, k)| commun((p, q), (coins[k], coins[(k + 1) % 4])))
         .sum();
@@ -418,9 +432,10 @@ pub(crate) fn lien_trop_pres_boite(
     if contient(rects[i], a) || contient(rects[i], b) {
         return false;
     }
-    trace
-        .windows(2)
-        .any(|w| distance_segment_rect(w[0], w[1], rects[i]) < MARGE_BOITE)
+    trace.windows(2).any(|w| {
+        segment_a_portee(w[0], w[1], rects[i], MARGE_BOITE)
+            && distance_segment_rect(w[0], w[1], rects[i]) < MARGE_BOITE
+    })
 }
 
 /// Deux tracés ont-ils des segments parallèles à moins de `MARGE_BOITE` (et à plus de 0,02 px) l'un de
@@ -471,6 +486,25 @@ fn lignes(texte: &str, n: usize) -> usize {
     total
 }
 
+/// Rectangle estimé du texte d'un lien, au milieu de son tracé `t` ; `None` sans texte.
+pub(crate) fn rect_texte(lien: &Value, t: &[Point]) -> Option<Rect> {
+    let s = texte(lien, "text");
+    if s.is_empty() || t.len() < 2 {
+        return None;
+    }
+    let (police, interligne) = taille(lien);
+    let large =
+        s.split('\n').map(|x| x.chars().count()).max().unwrap_or(0) as f64 * 0.6 * police + 8.0;
+    let haut = s.split('\n').count() as f64 * interligne + 4.0;
+    let c = milieu(t);
+    Some((c.0 - large / 2.0, c.1 - haut / 2.0, large, haut))
+}
+
+/// Le texte `r` d'un lien passe-t-il sur la boîte `b` ? Pas sur une boîte qui le contient tout entier.
+pub(crate) fn texte_couvre_boite(r: Rect, b: Rect) -> bool {
+    chevauche(r, b) && !contient(b, r)
+}
+
 /// Avertissements de mise en page du whiteboard (valide, tel qu'écrit), une ligne `- …` chacun, au plus 50 puis
 /// `- and <n> more.`.
 pub fn avertissements(whiteboard: &Value) -> Vec<String> {
@@ -516,24 +550,12 @@ pub fn avertissements(whiteboard: &Value) -> Vec<String> {
     let textes: Vec<Option<Rect>> = liens
         .iter()
         .zip(&traces)
-        .map(|(l, t)| {
-            let s = texte(l, "text");
-            if s.is_empty() || t.len() < 2 {
-                return None;
-            }
-            let (police, interligne) = taille(l);
-            let large =
-                s.split('\n').map(|x| x.chars().count()).max().unwrap_or(0) as f64 * 0.6 * police
-                    + 8.0;
-            let haut = s.split('\n').count() as f64 * interligne + 4.0;
-            let c = milieu(t);
-            Some((c.0 - large / 2.0, c.1 - haut / 2.0, large, haut))
-        })
+        .map(|(l, t)| rect_texte(l, t))
         .collect();
     for (i, l) in liens.iter().enumerate() {
         let Some(r) = textes[i] else { continue };
         for (j, b) in boites.iter().enumerate() {
-            if chevauche(r, rects[j]) && !contient(rects[j], r) {
+            if texte_couvre_boite(r, rects[j]) {
                 m.push(format!("- Text of link {} overlaps box {}.", id(l), id(b)));
             }
         }

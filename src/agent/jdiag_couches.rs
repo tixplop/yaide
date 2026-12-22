@@ -687,13 +687,13 @@ mod tests {
         }
     }
 
-    /// Aucun lien ne passe sur une boîte, ni à moins de 16 px d'une boîte qu'il ne relie pas ; les tracés
-    /// coudés partent et arrivent sur le contour de leurs boîtes.
-    fn liens_loin_des_boites(w: &Value) {
+    /// Aucun lien ne passe sur une boîte ; les tracés coudés partent et arrivent sur le contour de leurs boîtes.
+    /// Rend le whiteboard réorganisé.
+    fn liens_hors_des_boites(w: &Value) -> Value {
         let (r, _, _) = reorganiser(w);
         assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
-        assert_eq!(liens_trop_pres_d_une_boite(&r), 0, "{r}");
         bouts_des_coudes(&r);
+        r
     }
 
     #[test]
@@ -707,10 +707,12 @@ mod tests {
             vec![l("l1", "A", "B")],
         );
         for w in [derriere, signale(), boucle(), arbre_pose()] {
-            liens_loin_des_boites(&w);
+            let r = liens_hors_des_boites(&w);
+            assert_eq!(liens_trop_pres_d_une_boite(&r), 0, "{r}");
         }
+        // Au hasard, un lien peut frôler une boîte pour éviter un croisement (REQ-242).
         for w in trente_au_hasard() {
-            liens_loin_des_boites(&w);
+            liens_hors_des_boites(&w);
         }
     }
 
