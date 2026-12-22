@@ -29,6 +29,55 @@ const texteDuPdf = (pdf) => [...pdf.matchAll(/<([0-9a-f]+)>/g)].map((m) => Buffe
 // Le SVG `data:` d'une image de l'aperçu, en texte.
 const svgDe = (img) => img.evaluate((i) => decodeURIComponent(i.src.replace(/^data:image\/svg\+xml;charset=utf-8,/, "")));
 
+// La définition passée à pdfmake est gardée dans `window.definitionPdf`.
+const espionnerPdf = (page) =>
+  page.addInitScript(() => {
+    let reel;
+    Object.defineProperty(window, "yaidePdf", {
+      configurable: true,
+      get: () => reel,
+      set: (v) => {
+        reel = { ...v, produire: (definition, nom) => ((window.definitionPdf = definition), v.produire(definition, nom)) };
+      },
+    });
+  });
+
+// « Exporter en PDF » par la palette de commandes ; rend le chemin du fichier téléchargé.
+async function exporterPdf(page, dossier) {
+  await page.keyboard.press("Control+p");
+  await page.keyboard.type(">pdf");
+  await expect(page.getByRole("option")).toHaveText(["Exporter en PDF"]);
+  await page.keyboard.press("Enter");
+  const [telechargement] = await Promise.all([page.waitForEvent("download"), page.getByRole("dialog", { name: "Exporter en PDF" }).getByRole("button", { name: "Exporter" }).click()]);
+  const fichier = path.join(process.env.TMPDIR ?? dossier, `notes-${Date.now()}.pdf`);
+  await telechargement.saveAs(fichier);
+  return fichier;
+}
+
+// Les images de la définition du PDF, avec la taille naturelle de leur PNG.
+const imagesDuPdf = (page) =>
+  page.evaluate(async () => {
+    const r = [];
+    const vus = new Set();
+    const parcourir = (n) => {
+      if (!n || typeof n !== "object" || vus.has(n)) return;
+      vus.add(n);
+      if (Array.isArray(n)) return n.forEach(parcourir);
+      if (n.image) return r.push({ largeur: n.width, hauteur: n.height, image: n.image });
+      Object.values(n).forEach(parcourir);
+    };
+    parcourir(window.definitionPdf.content);
+    // Taille naturelle du PNG de chaque image, pour vérifier les proportions.
+    return Promise.all(
+      r.map(async ({ largeur, hauteur, image }) => {
+        const img = new Image();
+        img.src = image;
+        await img.decode();
+        return { largeur, hauteur, image, naturelle: [img.naturalWidth, img.naturalHeight] };
+      }),
+    );
+  });
+
 test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_REQ266_AC8_parcours_P141_whiteboard_dans_le_markdown_et_le_pdf", async ({ page }) => {
   const dossier = depotExemple();
   const ecrire = (nom, texte) => {
@@ -58,16 +107,7 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_REQ266_AC8_
     const dialogues = [];
     page.on("request", (r) => new URL(r.url()).origin !== yaide.origine && !r.url().startsWith("data:") && autres.push(r.url()));
     page.on("dialog", (d) => dialogues.push(d.message()));
-    await page.addInitScript(() => {
-      let reel;
-      Object.defineProperty(window, "yaidePdf", {
-        configurable: true,
-        get: () => reel,
-        set: (v) => {
-          reel = { ...v, produire: (definition, nom) => ((window.definitionPdf = definition), v.produire(definition, nom)) };
-        },
-      });
-    });
+    await espionnerPdf(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -239,39 +279,13 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_REQ266_AC8_
     await expect(page.getByRole("tab", { name: /^pdf\.jdiag/ })).toHaveAttribute("data-modifie", "true");
     await ouvrirPourEcrire(page, "notes.md");
     await expect(page.getByRole("textbox", { name: "Éditeur notes.md" })).toBeFocused();
-    await page.keyboard.press("Control+p");
-    await page.keyboard.type(">pdf");
-    await expect(page.getByRole("option")).toHaveText(["Exporter en PDF"]);
-    await page.keyboard.press("Enter");
-    const [telechargement] = await Promise.all([page.waitForEvent("download"), page.getByRole("dialog", { name: "Exporter en PDF" }).getByRole("button", { name: "Exporter" }).click()]);
-    const fichier = path.join(process.env.TMPDIR ?? dossier, `notes-${Date.now()}.pdf`);
-    await telechargement.saveAs(fichier);
+    const fichier = await exporterPdf(page, dossier);
     const pdf = fs.readFileSync(fichier).toString("latin1");
     expect(pdf.startsWith("%PDF")).toBe(true);
     expect(pdf.match(/\/SMask \d+ 0 R/g)).toHaveLength(8); // REQ-261 : le kanban de deux colonnes (AC-261-7) et celui de huit colonnes ; REQ-266 : deux classeurs
     expect(pdf).toContain("300 0 0 -150 56.692913 ");
     expect(pdf).toContain("120 0 0 -120 56.692913 ");
-    const images = await page.evaluate(async () => {
-      const r = [];
-      const vus = new Set();
-      const parcourir = (n) => {
-        if (!n || typeof n !== "object" || vus.has(n)) return;
-        vus.add(n);
-        if (Array.isArray(n)) return n.forEach(parcourir);
-        if (n.image) return r.push({ largeur: n.width, hauteur: n.height, image: n.image });
-        Object.values(n).forEach(parcourir);
-      };
-      parcourir(window.definitionPdf.content);
-      // Taille naturelle du PNG de chaque image, pour vérifier les proportions.
-      return Promise.all(
-        r.map(async ({ largeur, hauteur, image }) => {
-          const img = new Image();
-          img.src = image;
-          await img.decode();
-          return { largeur, hauteur, naturelle: [img.naturalWidth, img.naturalHeight] };
-        }),
-      );
-    });
+    const images = await imagesDuPdf(page);
     expect(images).toHaveLength(8);
     expect([images[0].largeur, images[0].hauteur]).toEqual([300, 150]);
     expect(images[2].largeur).toBe(120);
@@ -394,6 +408,49 @@ test("REQ179_AC17_REQ261_AC15_parcours_P247_options_de_placement_du_kanban_et_du
     expect(page.context().pages().length).toBe(pages);
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => document.activeElement?.closest(".ya-image-md-rangee, .ya-image-md") === null)).toBe(true);
+    expect(autres).toEqual([]);
+  } finally {
+    await yaide.arreter();
+  }
+});
+
+test("REQ293_AC10_une_image_du_whiteboard_se_voit_dans_l_apercu_et_le_pdf_sans_requete_exterieure", async ({ page }) => {
+  const dossier = depotExemple();
+  const source = `data:image/png;base64,${logo(20, [255, 0, 0]).toString("base64")}`;
+  fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
+  fs.writeFileSync(path.join(dossier, "docs", "plan.jdiag"), jdiag([boite("i1", 0, 0, "", { width: 100, height: 100, shape: "image", image: source }), boite("b1", 200, 0, "Fin")]));
+  fs.writeFileSync(path.join(dossier, "docs", "guide.md"), "![[plan.jdiag]]\n");
+  const yaide = await lancerYaide({ dossier });
+  try {
+    const autres = [];
+    page.on("request", (r) => new URL(r.url()).origin !== yaide.origine && !r.url().startsWith("data:") && autres.push(r.url()));
+    await espionnerPdf(page);
+    await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+    await ligne(page, "docs").click();
+    await ouvrirPourEcrire(page, "guide.md");
+    // Le pixel du dessin au centre de l'image (marge de 16 px autour des objets), et la largeur de ce dessin.
+    const pixel = (src) =>
+      page.evaluate(async (s) => {
+        const img = new Image();
+        img.src = s;
+        await img.decode();
+        const toile = document.createElement("canvas");
+        toile.width = img.naturalWidth;
+        toile.height = img.naturalHeight;
+        const contexte = toile.getContext("2d");
+        contexte.drawImage(img, 0, 0);
+        const echelle = img.naturalWidth / 392;
+        return [...contexte.getImageData(66 * echelle, 66 * echelle, 1, 1).data];
+      }, src);
+    await page.getByRole("button", { name: "Aperçu", exact: true }).click();
+    const dessin = page.locator('.zone-code-apercu:visible img[alt="plan.jdiag"]');
+    await expect.poll(() => dessin.evaluate((i) => i.naturalWidth)).toBe(392);
+    expect(await pixel(await dessin.getAttribute("src"))).toEqual([255, 0, 0, 255]);
+    await page.getByRole("button", { name: "Aperçu", exact: true }).click();
+    await exporterPdf(page, dossier);
+    const images = await imagesDuPdf(page);
+    expect(images).toHaveLength(1);
+    expect(await pixel(images[0].image)).toEqual([255, 0, 0, 255]);
     expect(autres).toEqual([]);
   } finally {
     await yaide.arreter();

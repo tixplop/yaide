@@ -86,3 +86,16 @@ test("REQ179_AC1_le_cadre_contient_une_fleche_libre_routee", () => {
   expect(x1).toBeLessThan(x0); // la courbe sort à gauche des deux bouts
   expect(x1 + w1).toBeGreaterThan(x0 + w0); // et à droite
 });
+
+test("REQ293_AC10_le_dessin_montre_l_image_a_sa_place_sans_anneau_ni_poignee", () => {
+  const source = "data:image/png;base64,iVBORw0KGgo=";
+  const d = dessinerWhiteboard(ecrireJdiag({ version: 1, boxes: [boite("i1", 40, 20, "", { width: 200, height: 100, shape: "image", image: source })], links: [], arrows: [] }));
+  expect([d.largeur, d.hauteur]).toEqual([232, 132]);
+  const racine = new DOMParser().parseFromString(d.svg, "image/svg+xml").documentElement;
+  const images = racine.querySelectorAll("image");
+  expect(images).toHaveLength(1);
+  expect(["href", "x", "y", "width", "height", "preserveAspectRatio"].map((a) => images[0].getAttribute(a))).toEqual([source, "40", "20", "200", "100", "xMidYMid meet"]);
+  expect(images[0].getAttribute("style") ?? "").not.toMatch(/opacity:0|display:none|visibility/);
+  expect(d.svg).not.toContain("anneau");
+  expect(d.svg).not.toContain("poignee");
+});

@@ -1,7 +1,7 @@
-import { positionTexte } from "../jdiag.js";
+import { estImage, positionTexte } from "../jdiag.js";
 import { rendreTexte } from "./tableau-texte.js";
 import { icone } from "./icones.js";
-import { connecteursAffiches, decalageAnneau, epaisseur, estFormePleine, estSymbole, geometrieLien, milieuTrace, pointe, retraitPointes, tirets, trace, zoneTexte } from "./tableau-calculs.js";
+import { commeUnPoint, connecteursAffiches, decalageAnneau, epaisseur, estFormePleine, estSansTexte, estSymbole, geometrieLien, milieuTrace, pointe, retraitPointes, tirets, trace, zoneTexte } from "./tableau-calculs.js";
 
 // C-018 : le SVG d'une boîte, d'un lien, d'une flèche libre et des poignées. Fonctions sans état : le choix,
 // la saisie et les gestes restent dans `tableau.js`, qui passe ici ce qu'il faut pour dessiner.
@@ -24,7 +24,7 @@ function contour(b, marge = 0) {
   const h = b.height + 2 * marge;
   const forme = b.shape ?? "rectangle";
   if (forme === "ellipse" || forme === "dot") return svg("ellipse", { cx: x + w / 2, cy: y + h / 2, rx: w / 2, ry: h / 2 });
-  if (forme === "bar") return svg("rect", { x, y, width: w, height: h });
+  if (forme === "bar" || forme === "image") return svg("rect", { x, y, width: w, height: h });
   if (forme === "diamond") return svg("path", { d: `M ${x + w / 2} ${y} L ${x + w} ${y + h / 2} L ${x + w / 2} ${y + h} L ${x} ${y + h / 2} Z` });
   if (forme === "note") {
     const c = Math.min(16, Math.min(w, h) / 3);
@@ -34,12 +34,37 @@ function contour(b, marge = 0) {
   return svg("rect", { x, y, width: w, height: h, rx });
 }
 
+// Le `<image>` de la boîte `b` : le nœud gardé dans `images` tant que son contenu est le même, pour ne pas le décoder à chaque dessin.
+function noeudImage(b, images) {
+  let image = images?.get(b.id);
+  if (image?.getAttribute("href") !== b.image) {
+    image = svg("image", { href: b.image, preserveAspectRatio: "xMidYMid meet", "aria-hidden": "true" });
+    images?.set(b.id, image);
+  }
+  for (const k of ["x", "y", "width", "height"]) image.setAttribute(k, String(b[k]));
+  return image;
+}
+
+// Image (REQ-293) : la cible d'un lien, le rectangle transparent qui se prend partout, puis l'image ; ni couleur, ni trait, ni opacité.
+function dessinImage(g, b, zoom, images) {
+  const sur = contour(b, decalageAnneau(b, zoom));
+  sur.setAttribute("class", "surcouche");
+  const prise = contour(b);
+  prise.setAttribute("class", "forme");
+  g.append(sur, prise, noeudImage(b, images));
+  return g;
+}
+
 // `texte` : le nœud du texte (affiché ou en saisie), posé sur la zone inscrite de la forme.
-export function dessinBoite(b, { id, nom, classe, texte, zoom = 1 }) {
+export function dessinBoite(b, { id, nom, classe, texte, zoom = 1, images }) {
   const forme = b.shape ?? "rectangle";
   const symbole = estSymbole(b);
   const pleine = estFormePleine(b);
   const g = svg("g", { id, "data-id": b.id, role: "group", "aria-roledescription": "boîte", "aria-label": nom });
+  if (estImage(b)) {
+    g.setAttribute("class", `boite forme-image${classe}`);
+    return dessinImage(g, b, zoom, images);
+  }
   const weight = b.weight ?? "thin";
   const line = b.line ?? "solid";
   // La forme « Texte » n'a ni contour ni fond : ni épaisseur ni trait.
@@ -172,8 +197,8 @@ export function dessinRectangleSelection(r) {
 // Poignée de taille de la boîte choisie, au coin bas droit.
 export function poigneesBoite(b, z) {
   const g = svg("g", { class: "poignees", "aria-hidden": "true" });
-  // Forme pleine : la poignée est au coin de l'anneau, hors de la forme.
-  const d = estFormePleine(b) ? decalageAnneau(b, z) : 0;
+  // Forme pleine ou image : la poignée est au coin de l'anneau, hors de la forme.
+  const d = estSansTexte(b) ? decalageAnneau(b, z) : 0;
   const cx = b.x + b.width + d;
   const cy = b.y + b.height + d;
   svg("rect", { class: "prise", "data-poignee": "taille", x: cx - 8 / z, y: cy - 8 / z, width: 16 / z, height: 16 / z }, g);
@@ -196,8 +221,8 @@ export function dessinConnecteurs(boites, pleins, z) {
   for (const b of boites) {
     for (const [cote, p] of Object.entries(connecteursAffiches(b, z))) {
       const plein = pleins.some((q) => q.id === b.id && q.cote === cote);
-      // Une forme pleine se prend partout : la zone du connecteur s'arrête à son côté (14 px dehors sur 16 px de large).
-      const zone = estFormePleine(b) ? zonePleine(b, cote, p, z) : { x: p.x - 8 / z, y: p.y - 8 / z, width: 16 / z, height: 16 / z };
+      // Une forme pleine ou une petite image se prend partout : la zone du connecteur s'arrête à son côté (14 px dehors sur 16 px de large).
+      const zone = commeUnPoint(b, z) ? zonePleine(b, cote, p, z) : { x: p.x - 8 / z, y: p.y - 8 / z, width: 16 / z, height: 16 / z };
       svg("rect", { class: "prise", "data-connecteur": cote, "data-boite": b.id, ...zone }, g);
       svg("circle", { class: plein ? "connecteur plein" : "connecteur", cx: p.x, cy: p.y, r: (plein ? 5 : 4) / z }, g);
     }

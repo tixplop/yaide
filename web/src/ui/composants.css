@@ -1209,6 +1209,9 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-tableau .boite.forme-pleine.couleur-default { --boite-trait: var(--ink); }
 .ya-tableau .boite.forme-pleine .forme { fill: var(--boite-trait); stroke: var(--boite-trait); stroke-width: var(--e); }
 .ya-tableau .boite.forme-pleine.forme-pleine:is(.choisie, .saisie, .glissee, :hover) :is(.forme, .pli) { stroke: var(--boite-trait); stroke-width: var(--e); }
+/* Image (REQ-293) : ni fond ni contour, même choisie ou survolée ; le rectangle transparent se prend à sa place. */
+.ya-tableau .boite.forme-image .forme { fill: transparent; stroke: none; pointer-events: all; }
+.ya-tableau .boite.forme-image image { pointer-events: none; }
 .ya-tableau .anneaux { pointer-events: none; }
 .ya-tableau .anneaux .anneau { fill: none; stroke: var(--accent-fg); stroke-width: 2px; }
 .ya-tableau .boite.glissee .forme { cursor: grabbing; }
@@ -1267,6 +1270,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-tableau-surface.segment-horizontal, .ya-tableau-surface.segment-horizontal * { cursor: row-resize !important; }
 .ya-tableau-surface.segment-vertical, .ya-tableau-surface.segment-vertical * { cursor: col-resize !important; }
 .ya-tableau-surface.segment-courbe, .ya-tableau-surface.segment-courbe * { cursor: move !important; }
+.ya-tableau-surface.redimensionne, .ya-tableau-surface.redimensionne * { cursor: nwse-resize !important; }
 .ya-tableau-surface.crosshair { cursor: crosshair; }
 .ya-tableau-surface.crosshair .boite .forme { cursor: crosshair; }
 .ya-tableau-surface.tiree { cursor: grabbing; }

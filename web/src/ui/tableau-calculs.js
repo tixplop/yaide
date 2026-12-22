@@ -1,6 +1,6 @@
 // Calculs du whiteboard (C-018), sans DOM. Une vue est `{ x, y, zoom }` : (x, y) est le point du dessin
 // en haut à gauche de la surface, `zoom` un rapport (1 = 100 %). Une taille est `{ largeur, hauteur }` en px écran.
-import { FORMES_PLEINES, SYMBOLES } from "../jdiag.js";
+import { estImage, FORMES_PLEINES, SYMBOLES } from "../jdiag.js";
 
 export const ZOOM_MIN = 0.25;
 export const ZOOM_MAX = 4;
@@ -155,6 +155,10 @@ export function retraitPointes(ends, weight, zoom) {
 export const estSymbole = (boite) => SYMBOLES.some((s) => s.shape === boite.shape);
 // « Point » et « Barre » : formes pleines, sans texte (REQ-156).
 export const estFormePleine = (boite) => FORMES_PLEINES.some((s) => s.shape === boite.shape);
+// Formes pleines et images (REQ-293) : pas de texte ; choisies, un anneau autour d'elles.
+export const estSansTexte = (boite) => estFormePleine(boite) || estImage(boite);
+// Se prend comme « Point » et « Barre » au zoom courant : ces formes, et une image trop petite à l'écran pour les zones des connecteurs.
+export const commeUnPoint = (boite, zoom) => estFormePleine(boite) || (estImage(boite) && (boite.width * zoom < 40 || boite.height * zoom < 24));
 
 // Rectangle où le texte d'une boîte reste dans sa forme.
 export function zoneTexte(boite) {
@@ -183,15 +187,16 @@ export function connecteurs(boite) {
 // Écart, en px écran, du rond d'un connecteur de « Point » ou « Barre » au milieu de son côté (REQ-156).
 const ECART_ROND = 6;
 // Écart de l'anneau du choix au contour d'une forme pleine : demi-trait, 3 px de surface et la moitié des 2 px de l'anneau.
-export const decalageAnneau = (boite, zoom) => (epaisseur("boite", boite.weight) / 2 + 4) / zoom;
+// Une image n'a pas de trait, quelle que soit son épaisseur.
+export const decalageAnneau = (boite, zoom) => ((estImage(boite) ? 0 : epaisseur("boite", boite.weight) / 2) + 4) / zoom;
 
 // Les ronds des connecteurs d'une boîte au zoom courant : les quatre côtés, plus `center` si la boîte fait au moins 64 px de large
-// ou de haut à l'écran. « Point » et « Barre » : quatre ronds posés à 6 px hors du milieu de leur côté, jamais le centre ;
+// ou de haut à l'écran. « Point », « Barre » et une petite image : quatre ronds posés à 6 px hors du milieu de leur côté, jamais le centre ;
 // le lien, lui, s'attache toujours au milieu du côté (`connecteurs`). Seule fonction qui décide de cette liste
 // (affichage, cible, lâcher, poignées de bout).
 export function connecteursAffiches(boite, zoom) {
   const c = connecteurs(boite);
-  if (estFormePleine(boite)) {
+  if (commeUnPoint(boite, zoom)) {
     const e = ECART_ROND / zoom;
     for (const cote of COTES) c[cote] = { x: c[cote].x + NORMALES[cote].x * e, y: c[cote].y + NORMALES[cote].y * e };
     return c;

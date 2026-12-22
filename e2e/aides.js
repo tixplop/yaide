@@ -368,13 +368,14 @@ const morceau = (type, donnees) => {
   crc.writeUInt32BE(zlib.crc32(t));
   return Buffer.concat([tete, t, crc]);
 };
-/** PNG gris `n` × `n`, opaque. */
-export function logo(n) {
-  const brut = Buffer.alloc((n + 1) * n, 0x60);
-  for (let y = 0; y < n; y++) brut[y * (n + 1)] = 0;
+/** PNG `n` × `n`, opaque : gris, ou de la couleur `rvb`. */
+export function logo(n, rvb = null) {
+  const ligne = Buffer.from([0, ...Array.from({ length: n }, () => rvb ?? [0x60]).flat()]);
+  const brut = Buffer.concat(Array.from({ length: n }, () => ligne));
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(n, 0);
   ihdr.writeUInt32BE(n, 4);
   ihdr[8] = 8;
+  if (rvb) ihdr[9] = 2;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), morceau("IHDR", ihdr), morceau("IDAT", zlib.deflateSync(brut)), morceau("IEND", Buffer.alloc(0))]);
 }

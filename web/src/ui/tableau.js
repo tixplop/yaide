@@ -1,5 +1,5 @@
 import { disposerWhiteboard } from "../api.js";
-import { ecrireJdiag, FORMES_PLEINES, idLibre, lireJdiag, positionTexte, SYMBOLES, TAILLES } from "../jdiag.js";
+import { ecrireJdiag, estImage, FORMES_PLEINES, idLibre, lireJdiag, positionTexte, SYMBOLES, TAILLES } from "../jdiag.js";
 import { estMac } from "../references.js";
 import { indication } from "./indication.js";
 import { menu } from "./menu.js";
@@ -8,10 +8,11 @@ import { afficher, retirer } from "./toasts.js";
 import { depuisMermaid } from "../mermaid-jdiag.js";
 import { chargerMermaid } from "./diagramme.js";
 import { ajusterCourbe, ajusterSegment, finirAjustement, poigneesSegments, segmentTenu } from "./tableau-ajustement.js";
+import { redimensionner } from "./tableau-image.js";
 import { auPlan, coller, copier, rattacher, suivrePoints } from "./tableau-edition.js";
 import { boiteOutils } from "./tableau-outils.js";
 import { afficherPanneau, chercherTexte, marquerOccurrences, panneauRecherche, texteRemplacant, viderRecherche } from "./panneau-recherche.js";
-import { connecteurProcheAffiche, connecteursAffiches, centrerObjet, connecteurs, dansRectangle, decalageAnneau, estFormePleine, estSymbole, geometrieLien, milieuTrace, pointSurBord, cranVoisin, extremitesFleche, rectangleFleche, toutAfficher as calculerToutAfficher, voirObjet, zoomerAutour } from "./tableau-calculs.js";
+import { connecteurProcheAffiche, connecteursAffiches, centrerObjet, connecteurs, dansRectangle, decalageAnneau, estFormePleine, estSansTexte, estSymbole, geometrieLien, milieuTrace, pointSurBord, cranVoisin, extremitesFleche, rectangleFleche, toutAfficher as calculerToutAfficher, voirObjet, zoomerAutour } from "./tableau-calculs.js";
 import { basculer, colorer, decalages, etatTexte, inserer, lireTexte, pointA, rendreZone } from "./tableau-texte.js";
 import { anneauxPleines, dessinBoite, dessinConnecteurs, dessinFleche, dessinFormeProvisoire, dessinLien, dessinProvisoire, dessinRectangleSelection, poigneesBoite, poigneesFleche, poigneesLien, poigneesSegmentsDessin, svg } from "./tableau-dessin.js";
 
@@ -61,6 +62,7 @@ const memeSpans = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const avecTexte = (o, text, spans) => (spans.length > 0 || o.spans ? { ...o, text, spans } : { ...o, text });
 
 function nomBoite(boite) {
+  if (estImage(boite)) return "Image";
   const texte = boite.text.split("\n").map((l) => l.trim()).filter(Boolean).join(" ");
   const symbole = [...SYMBOLES, ...FORMES_PLEINES].find((s) => s.shape === boite.shape);
   if (symbole && estFormePleine(boite)) return symbole.nom;
@@ -85,6 +87,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
   let editeur = null;
   let surface = null;
   let dessin = null;
+  const images = new Map(); // le nœud `<image>` de chaque boîte image, gardé d'un dessin à l'autre
   let geste = null; // glisser en cours : { type, id, pointerId, x0, y0, origine, actif, ... }
   let provisoire = null; // flèche en cours de tracé : { de, x, y }
   let cible = null;
@@ -204,6 +207,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     editeur = null;
     saisie = null;
     if (doc === null) {
+      images.clear();
       fermer(false);
       element.setAttribute("role", "region");
       element.setAttribute("aria-label", nomCourant);
@@ -265,7 +269,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       rendreZone(texte, b.text, b.spans);
       marquer(texte, b);
     }
-    return dessinBoite(b, { id: idElement(b.id), nom: nomBoite(b), classe, texte, zoom: vueCourante.zoom });
+    return dessinBoite(b, { id: idElement(b.id), nom: nomBoite(b), classe, texte, zoom: vueCourante.zoom, images });
   }
 
   function groupeLien(l, z) {
@@ -313,7 +317,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       return Math.hypot(dx, dy) <= PROCHE / z;
     });
     const choisie = unique() ? boite(unique()) : null;
-    const decalage = choisie && estFormePleine(choisie) ? decalageAnneau(choisie, z) : 0;
+    const decalage = choisie && estSansTexte(choisie) ? decalageAnneau(choisie, z) : 0;
     const surTaille = choisie && Math.max(Math.abs(pointeur.x - (choisie.x + choisie.width + decalage)), Math.abs(pointeur.y - (choisie.y + choisie.height + decalage))) <= 8 / z;
     const lien = lienChoisi();
     const surBout = lien && boutsLien(lien).some((p) => Math.max(Math.abs(pointeur.x - p.x), Math.abs(pointeur.y - p.y)) <= 8 / z);
@@ -358,6 +362,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     const sel = avaitFocus ? selectionSaisie() : null;
     dessin.replaceChildren();
     for (const b of doc.boxes) dessin.append(groupeBoite(b));
+    for (const id of images.keys()) if (!doc.boxes.some((b) => b.id === id && estImage(b))) images.delete(id);
     for (const l of doc.links) if (!(geste?.actif && geste.type === "boutLien" && geste.id === l.id)) dessin.append(groupeLien(l, z));
     for (const f of doc.arrows ?? []) dessin.append(dessinFleche(f, z, { id: idElement(f.id), classe: choisis.includes(f.id) ? " choisie" : "" }));
     const b = unique() && !saisie ? boite(unique()) : null;
@@ -366,8 +371,8 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     couche = svg("g");
     dessin.append(couche);
     dessinerConnecteurs();
-    const pleines = choisis.filter((id) => boite(id) && estFormePleine(boite(id))).map(boite);
-    if (pleines.length > 0 && !saisie) dessin.append(anneauxPleines(pleines, z));
+    const annelees = choisis.filter((id) => boite(id) && estSansTexte(boite(id))).map(boite);
+    if (annelees.length > 0 && !saisie) dessin.append(anneauxPleines(annelees, z));
     if (b) dessin.append(poigneesBoite(b, z));
     if (libre) dessin.append(poigneesFleche(libre, z));
     if (lien && geste?.actif && geste.type === "segment") {
@@ -548,7 +553,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     aller(e.shiftKey ? -1 : 1);
   }
 
-  const sorte = (o) => (boite(o.id) ? (o.shape === "text" || estSymbole(o) ? "texte" : estFormePleine(o) ? "forme" : "boite") : estLien(o.id) ? "lien" : "trait");
+  const sorte = (o) => (boite(o.id) ? (estImage(o) ? "image" : o.shape === "text" || estSymbole(o) ? "texte" : estFormePleine(o) ? "forme" : "boite") : estLien(o.id) ? "lien" : "trait");
   const cibles = () => (saisie !== null ? [saisie] : choisis).map(objet).filter(Boolean);
   // Les choix de style d'une sorte d'objet qui diffèrent de leur valeur par défaut.
   function styleChoisi(s) {
@@ -585,7 +590,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
   }
 
   // Les boîtes visées par « Alignement du texte » et « Position verticale du texte » : la boîte en saisie, sinon les boîtes choisies.
-  const boitesVisees = () => cibles().filter((o) => boite(o.id) && !estFormePleine(o));
+  const boitesVisees = () => cibles().filter((o) => boite(o.id) && !estSansTexte(o));
   function positionOutils() {
     const bs = boitesVisees();
     if (bs.length === 0) return { actif: false };
@@ -648,7 +653,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
   // la sélection de la saisie si elle n'est pas vide, sinon tout le texte.
   function plages() {
     return cibles()
-      .filter((o) => (boite(o.id) && !estFormePleine(o)) || doc.links.some((l) => l.id === o.id))
+      .filter((o) => (boite(o.id) && !estSansTexte(o)) || doc.links.some((l) => l.id === o.id))
       .map((o) => {
         const { text, spans } = o.id === saisie ? lireTexte(editeur) : { text: o.text ?? "", spans: o.spans ?? [] };
         const sel = o.id === saisie ? selectionSaisie() : null;
@@ -750,8 +755,8 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
 
   function commencerSaisie(id) {
     finirSaisie();
-    // « Point » et « Barre » n'ont pas de texte : la boîte est seulement choisie.
-    if (boite(id) && estFormePleine(boite(id))) {
+    // « Point », « Barre » et une image n'ont pas de texte : la boîte est seulement choisie.
+    if (boite(id) && estSansTexte(boite(id))) {
       choisis = [id];
       dessiner();
       return;
@@ -1143,6 +1148,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       capturer(e);
       surface.focus({ preventScroll: true });
       geste = { ...base, type: "taille", id: b.id, origine: { width: b.width, height: b.height }, actif: true };
+      if (estImage(b)) surface.classList.add("redimensionne");
       return;
     }
     const connecteur = e.target.closest?.("[data-connecteur]");
@@ -1245,10 +1251,13 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       const p = pointDessin(e);
       geste.rect = { x: Math.min(geste.p0.x, p.x), y: Math.min(geste.p0.y, p.y), width: Math.abs(p.x - geste.p0.x), height: Math.abs(p.y - geste.p0.y) };
     } else if (geste.type === "taille") {
-      const [minL, minH] = tailleMin(boite(geste.id).shape);
-      const width = Math.max(minL, Math.round(geste.origine.width + dx / z));
-      const height = Math.max(minH, Math.round(geste.origine.height + dy / z));
-      appliquer({ ...doc, boxes: doc.boxes.map((b) => (b.id === geste.id ? { ...b, width, height } : b)) }, geste);
+      let cotes;
+      if (estImage(boite(geste.id))) cotes = redimensionner(geste.origine, dx / z, dy / z);
+      else {
+        const [minL, minH] = tailleMin(boite(geste.id).shape);
+        cotes = { width: Math.max(minL, Math.round(geste.origine.width + dx / z)), height: Math.max(minH, Math.round(geste.origine.height + dy / z)) };
+      }
+      appliquer({ ...doc, boxes: doc.boxes.map((b) => (b.id === geste.id ? { ...b, ...cotes } : b)) }, geste);
     } else if (geste.type === "bout") {
       const o = geste.origine;
       const [kx, ky] = geste.bout === "depart" ? ["x1", "y1"] : ["x2", "y2"];
@@ -1363,7 +1372,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     provisoire = null;
     formeProvisoire = null;
     cible = null;
-    surface?.classList.remove("tiree", "segment-horizontal", "segment-vertical", "segment-courbe");
+    surface?.classList.remove("tiree", "segment-horizontal", "segment-vertical", "segment-courbe", "redimensionne");
     // Un simple clic ne redessine pas : le dessin remplacé sous le pointeur ferait perdre le `click` à la boîte visée.
     if (actif) dessiner();
   }
@@ -1531,6 +1540,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     },
     detruire() {
       detruit = true;
+      images.clear();
       retirer(cause);
       menuOuvert?.fermer();
       observateur?.disconnect();
