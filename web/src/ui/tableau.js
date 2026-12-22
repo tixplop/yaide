@@ -12,7 +12,7 @@ import { lireImage, placerImage, redimensionner, REFUS_TAILLE, TAILLE_MAX, TYPES
 import { auPlan, coller, copier, rattacher, suivrePoints } from "./tableau-edition.js";
 import { boiteOutils } from "./tableau-outils.js";
 import { afficherPanneau, chercherTexte, marquerOccurrences, panneauRecherche, texteRemplacant, viderRecherche } from "./panneau-recherche.js";
-import { connecteurProcheAffiche, connecteursAffiches, centrerObjet, connecteurs, dansRectangle, decalageAnneau, estFormePleine, estSansTexte, estSymbole, geometrieLien, milieuTrace, pointSurBord, cranVoisin, extremitesFleche, rectangleFleche, toutAfficher as calculerToutAfficher, voirObjet, zoomerAutour } from "./tableau-calculs.js";
+import { connecteurProcheAffiche, connecteursAffiches, centrerObjet, connecteurs, contientPoint, dansRectangle, decalageAnneau, estFormePleine, estSansTexte, estSymbole, geometrieLien, milieuTrace, pointSurBord, cranVoisin, extremitesFleche, rectangleFleche, rectangleGroupe, toutAfficher as calculerToutAfficher, voirObjet, zoomerAutour } from "./tableau-calculs.js";
 import { basculer, colorer, decalages, etatTexte, inserer, lireTexte, pointA, rendreZone } from "./tableau-texte.js";
 import { anneauxPleines, dessinBoite, dessinConnecteurs, dessinFleche, dessinFormeProvisoire, dessinLien, dessinProvisoire, dessinRectangleSelection, poigneesBoite, poigneesFleche, poigneesLien, poigneesSegmentsDessin, svg } from "./tableau-dessin.js";
 
@@ -250,6 +250,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     surface.addEventListener("pointerleave", () => {
       pointeur = null;
       dessinerConnecteurs();
+      majPointeur();
     });
     surface.addEventListener("dblclick", surDoubleClic);
     surface.addEventListener("contextmenu", surMenuContextuel);
@@ -392,6 +393,19 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     if (avaitFocus) placerSelection(sel?.debut ?? null, sel?.fin);
     afficherOutils();
     afficherCompteur(occ);
+    majPointeur();
+  }
+
+  // Le point du dessin est-il dans le rectangle du groupe (outil « Choisir », hors saisie, au moins deux objets choisis) ?
+  function dansGroupe(p) {
+    if (choix.outil !== "choisir" || saisie !== null || choisis.length < 2) return false;
+    const r = rectangleGroupe(doc, choisis);
+    return r !== null && contientPoint(r, p.x, p.y);
+  }
+
+  // Le pointeur du déplacement dit le rectangle du groupe, qui n'est pas dessiné.
+  function majPointeur() {
+    surface.classList.toggle("sur-groupe", !geste && pointeur !== null && dansGroupe(pointeur));
   }
 
   // ---- Recherche dans les boîtes et les liens (REQ-161) ----
@@ -926,6 +940,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       e.stopPropagation();
       choix.outil = "choisir";
       afficherOutils();
+      majPointeur();
     } else if (e.key === "Enter" && estBoite) {
       e.preventDefault();
       commencerSaisie(unique());
@@ -1171,7 +1186,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
   }
 
   function boiteSous(p, sauf) {
-    return [...doc.boxes].reverse().find((b) => b.id !== sauf && p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height);
+    return [...doc.boxes].reverse().find((b) => b.id !== sauf && contientPoint(b, p.x, p.y));
   }
 
   function capturer(e) {
@@ -1250,6 +1265,10 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       geste = { ...base, type: TAILLES[choix.outil] ? "forme" : "fleche", p0: pointDessin(e) };
     } else if (choix.outil === "lien" && g?.classList.contains("boite")) {
       geste = { ...base, type: "lien", id: g.getAttribute("data-id") };
+    } else if (dansGroupe(pointDessin(e))) {
+      // Depuis un vide, un lien ou un objet non choisi du groupe : tout le groupe suit.
+      const id = choisis.find((x) => !estLien(x));
+      geste = { ...base, type: "corps", id, origines: origines(id) };
     } else if (!g || (choix.outil === "lien" && !g.classList.contains("boite"))) {
       geste = { ...base, type: "vue", origine: { x: vueCourante.x, y: vueCourante.y } };
     } else if (g.classList.contains("fleche")) {
@@ -1267,6 +1286,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     if (!geste) {
       pointeur = pointDessin(e);
       dessinerConnecteurs();
+      majPointeur();
       return;
     }
     if (e.pointerId !== geste.pointerId) return;
@@ -1280,6 +1300,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       finirSaisie();
       if (geste.type === "boite" || geste.type === "corps") {
         if (!choisis.includes(geste.id)) choisis = [geste.id];
+        if (choisis.length > 1) surface.classList.add("tire-groupe");
         surface.focus({ preventScroll: true });
       } else if (geste.type === "selection") surface.focus({ preventScroll: true });
       else if (geste.type === "vue") surface.classList.add("tiree");
@@ -1349,6 +1370,8 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
   function surRelache(e) {
     if (!geste || e.pointerId !== geste.pointerId) return;
     const fin = geste;
+    // Le pointeur n'est pas suivi pendant le glisser : sa place au lâcher.
+    pointeur = pointDessin(e);
     if (fin.type === "liaison" && cible && !doc.links.some((l) => l.from === fin.id && l.to === cible)) {
       const lien = { id: idLibre("l", doc), from: fin.id, to: cible, fromSide: fin.cote, toSide: connecteurProcheAffiche(boite(cible), pointDessin(e), vueCourante.zoom) };
       Object.assign(lien, styleChoisi("trait"));
@@ -1424,7 +1447,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     provisoire = null;
     formeProvisoire = null;
     cible = null;
-    surface?.classList.remove("tiree", "segment-horizontal", "segment-vertical", "segment-courbe", "redimensionne");
+    surface?.classList.remove("tiree", "segment-horizontal", "segment-vertical", "segment-courbe", "redimensionne", "tire-groupe");
     // Un simple clic ne redessine pas : le dessin remplacé sous le pointeur ferait perdre le `click` à la boîte visée.
     if (actif) dessiner();
   }
@@ -1471,6 +1494,8 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       changerVue(zoomerAutour(vueCourante, zoom, e.clientX - r.left, e.clientY - r.top));
     } else if (e.shiftKey) changerVue({ ...vueCourante, x: vueCourante.x + (e.deltaX || e.deltaY) / z });
     else changerVue({ ...vueCourante, x: vueCourante.x + e.deltaX / z, y: vueCourante.y + e.deltaY / z });
+    // La molette amène un autre point du dessin sous la souris.
+    pointeur = pointDessin(e);
     dessiner();
   }
 

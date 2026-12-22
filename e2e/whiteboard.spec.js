@@ -28,7 +28,7 @@ const glisser = async (page, de, vers) => {
   await page.mouse.up();
 };
 
-test("REQ127_AC1_REQ129_AC1_REQ130_AC1_AC13_REQ133_AC8_REQ134_AC1_AC7_REQ136_AC1_REQ128_AC2_REQ131_AC2_REQ137_AC1_AC2_AC4_REQ139_AC1_AC4_REQ142_AC1_AC4_REQ143_AC1_AC2_AC5_REQ145_AC1_AC3_REQ133_AC13_REQ147_AC1_AC9_REQ139_AC6_REQ146_AC4_AC5_AC9_REQ149_AC1_AC2_AC6_AC9_REQ150_AC1_AC4_REQ133_AC14_parcours_P096_P100_P101_P102_P103_P106_P109_P110_P111_P112_whiteboard", async ({ page }) => {
+test("REQ127_AC1_REQ129_AC1_REQ130_AC1_AC13_REQ133_AC8_REQ134_AC1_AC7_REQ136_AC1_REQ128_AC2_REQ131_AC2_REQ137_AC1_AC2_AC4_REQ139_AC1_AC4_REQ142_AC1_AC4_REQ143_AC1_AC2_AC5_REQ145_AC1_AC3_REQ133_AC13_REQ147_AC1_AC9_REQ139_AC6_REQ146_AC4_AC5_AC9_REQ149_AC1_AC2_AC6_AC9_REQ150_AC1_AC4_REQ133_AC14_REQ137_AC10_AC15_parcours_P096_P100_P101_P102_P103_P106_P109_P110_P111_P112_whiteboard", async ({ page }) => {
   const dossier = depotExemple();
   fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
   fs.writeFileSync(path.join(dossier, "docs/a.md"), "# A\n");
@@ -294,6 +294,42 @@ test("REQ127_AC1_REQ129_AC1_REQ130_AC1_AC13_REQ133_AC8_REQ134_AC1_AC7_REQ136_AC1
     }
     expect(Math.abs((await xDe(bDebut)) - xa - 200)).toBeLessThanOrEqual(4);
     expect(Math.abs((await xDe(bFin)) - xb - 200)).toBeLessThanOrEqual(4);
+
+    // P-265, étapes 2 à 5 (AC-137-15) : le groupe se prend dans le vide entre les deux boîtes.
+    const curseur = (p) => page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)).cursor, p);
+    const g1 = await bDebut.boundingBox();
+    const g2 = await bFin.boundingBox();
+    const [gauche, droite] = g1.x < g2.x ? [g1, g2] : [g2, g1];
+    expect(droite.x - gauche.x - gauche.width).toBeGreaterThan(20);
+    // Le lien de « Début » va vers « Autre » à ce stade : le groupe est fait des deux boîtes.
+    // En haut du rectangle, loin des connecteurs (milieux des côtés et centre).
+    const entre = { x: (gauche.x + gauche.width + droite.x) / 2, y: Math.max(g1.y, g2.y) + 6 };
+    await page.mouse.move(entre.x, entre.y);
+    expect(await curseur(entre)).toBe("move");
+    await page.mouse.down();
+    await page.mouse.move(entre.x, entre.y - 40, { steps: 5 });
+    expect(await curseur({ x: entre.x, y: entre.y - 40 })).toBe("grabbing");
+    await page.mouse.up();
+    proche((await bDebut.boundingBox()).y, g1.y - 40);
+    proche((await bFin.boundingBox()).y, g2.y - 40);
+    await expect(page.getByRole("status").filter({ hasText: "objets choisis" })).toHaveText("2 objets choisis");
+    // Hors du groupe, au-dessus : la flèche habituelle, et c'est la vue qui se déplace.
+    const dehors = { x: entre.x, y: Math.min(g1.y, g2.y) - 80 };
+    await page.mouse.move(dehors.x, dehors.y);
+    expect(await curseur(dehors)).toBe("default");
+    const haut = await bDebut.boundingBox();
+    const vueAvant = await surf2.locator("svg").first().getAttribute("viewBox");
+    await glisser(page, dehors, { x: dehors.x + 30, y: dehors.y });
+    expect(await surf2.locator("svg").first().getAttribute("viewBox")).not.toBe(vueAvant);
+    proche((await bDebut.boundingBox()).x, haut.x + 30);
+    await glisser(page, { x: dehors.x + 30, y: dehors.y }, dehors);
+    await expect(page.getByRole("status").filter({ hasText: "objets choisis" })).toHaveText("2 objets choisis");
+    await page.keyboard.press("Control+z");
+    proche((await bDebut.boundingBox()).y, g1.y);
+    proche((await bFin.boundingBox()).y, g2.y);
+    await page.mouse.click(entre.x, entre.y);
+    await expect(page.getByRole("status").filter({ hasText: "objets choisis" })).toHaveCount(0);
+    expect(await curseur(entre)).toBe("default");
     // Ctrl+A en saisie : le texte de la boîte reste sélectionnable.
     const cdb = await centre(bDebut);
     await page.mouse.dblclick(cdb.x, cdb.y);

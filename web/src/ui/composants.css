@@ -1147,6 +1147,8 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-tableau[hidden] { display: none; }
 .ya-tableau-surface { flex: 1; min-width: 0; min-height: 0; position: relative; outline: none; cursor: default; -webkit-user-select: none; user-select: none; }
 .ya-tableau-surface :is(.ya-tableau-texte, .ya-tableau-lien-texte)[contenteditable] { -webkit-user-select: text; user-select: text; }
+/* Rectangle du groupe (REQ-137) : avant l'attente, qui garde `progress` à spécificité égale ; un connecteur, plus précis, garde `crosshair`. */
+.ya-tableau-surface.sur-groupe, .ya-tableau-surface.sur-groupe * { cursor: move; }
 /* `.ya-attente` est aussi la pile verticale des attentes : la surface reste un bloc */
 .ya-tableau-surface.ya-attente { display: block; gap: 0; }
 .ya-tableau-surface.ya-attente, .ya-tableau-surface.ya-attente * { cursor: progress; }
@@ -1271,6 +1273,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-tableau-surface.segment-vertical, .ya-tableau-surface.segment-vertical * { cursor: col-resize !important; }
 .ya-tableau-surface.segment-courbe, .ya-tableau-surface.segment-courbe * { cursor: move !important; }
 .ya-tableau-surface.redimensionne, .ya-tableau-surface.redimensionne * { cursor: nwse-resize !important; }
+.ya-tableau-surface.tire-groupe, .ya-tableau-surface.tire-groupe * { cursor: grabbing !important; }
 .ya-tableau-surface.crosshair { cursor: crosshair; }
 .ya-tableau-surface.crosshair .boite .forme { cursor: crosshair; }
 .ya-tableau-surface.tiree { cursor: grabbing; }

@@ -253,3 +253,170 @@ test("REQ137_AC6_ctrl_c_et_v_en_saisie_ne_sont_pas_interceptes", () => {
   expect(touche("v", { ctrlKey: true }, zone).defaultPrevented).toBe(false);
   expect(touche("c", { ctrlKey: true }, zone).defaultPrevented).toBe(false);
 });
+
+// Le document d'AC-137-1 avec `ajout`, boîte non choisie placée derrière les autres (début de liste) ou devant.
+const avecBoite = (ajout, devant = false) => {
+  const d = DOC();
+  d.boxes = devant ? [...d.boxes, ajout] : [ajout, ...d.boxes];
+  return d;
+};
+const B4 = { id: "b4", x: 0, y: 0, width: 600, height: 300, text: "Fond" };
+const vueSvg = () => surface().querySelector("svg").getAttribute("viewBox");
+const positions = (d) => Object.fromEntries(d.boxes.map((b) => [b.id, [b.x, b.y]]));
+const clic = (cible) => cible.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+// Laisse passer le `click` ignoré après un rectangle de sélection.
+const apresSelection = () => new Promise((fin) => setTimeout(fin, 5));
+const survol = (x, y) => ptr(surface(), "pointermove", x, y);
+const pointeurs = () => ["sur-groupe", "tire-groupe", "crosshair", "tiree"].filter((c) => surface().classList.contains(c));
+
+test("REQ137_AC12_glisser_depuis_un_vide_ou_un_lien_du_groupe_deplace_tout_en_un_pas", () => {
+  for (const depart of [() => surface().querySelector("svg"), () => obj("l1").querySelector("path")]) {
+    document.body.innerHTML = "";
+    t?.detruire();
+    monter();
+    choisirTrois();
+    const vue = vueSvg();
+    const y = depart().tagName === "svg" ? 90 : 120;
+    glisser(depart(), [250, y], [350, y]);
+    expect(positions(dernier())).toEqual({ b1: [140, 80], b2: [400, 80], b3: [40, 400] });
+    expect(dernier().arrows).toEqual(DOC().arrows);
+    expect(dernier().links).toEqual(DOC().links);
+    expect(vueSvg()).toBe(vue);
+    expect(choisis()).toEqual(["b1", "b2", "l1"]);
+    touche("z", { ctrlKey: true });
+    expect(dernier()).toEqual(DOC());
+    const n = changements.length;
+    touche("z", { ctrlKey: true });
+    expect(changements).toHaveLength(n);
+  }
+});
+
+test("REQ137_AC13_un_objet_non_choisi_sous_le_groupe_ne_bouge_pas_hors_du_rectangle_il_se_choisit_seul", () => {
+  monter(avecBoite(B4));
+  choisirTrois();
+  glisser(obj("b4").querySelector("rect"), [250, 90], [350, 90]);
+  expect(positions(dernier())).toEqual({ b4: [0, 0], b1: [140, 80], b2: [400, 80], b3: [40, 400] });
+  expect(choisis()).toEqual(["b1", "b2", "l1"]);
+  glisser(obj("b4").querySelector("rect"), [550, 250], [580, 250]);
+  expect(choisis()).toEqual(["b4"]);
+  expect(positions(dernier())).toEqual({ b4: [30, 0], b1: [140, 80], b2: [400, 80], b3: [40, 400] });
+});
+
+test("REQ137_AC14_clic_dans_un_vide_du_groupe_annule_le_choix_hors_du_groupe_la_vue_bouge", async () => {
+  monter();
+  choisirTrois();
+  await apresSelection();
+  ptr(surface(), "pointerdown", 250, 90);
+  ptr(surface(), "pointerup", 250, 90);
+  clic(surface().querySelector("svg"));
+  expect(choisis()).toEqual([]);
+  expect(changements).toHaveLength(0);
+
+  choisirTrois();
+  let vue = vueSvg();
+  glisser(surface().querySelector("svg"), [250, 220], [250, 260]);
+  expect(vueSvg()).not.toBe(vue);
+  expect(choisis()).toEqual(["b1", "b2", "l1"]);
+  expect(changements).toHaveLength(0);
+
+  touche("Escape");
+  await apresSelection();
+  clic(obj("b1").querySelector("rect"));
+  vue = vueSvg();
+  expect(choisis()).toEqual(["b1"]);
+  glisser(surface().querySelector("svg"), [250, 90], [250, 130]);
+  expect(vueSvg()).not.toBe(vue);
+  expect(changements).toHaveLength(0);
+});
+
+test("REQ137_AC14_outil_rectangle_dans_le_rectangle_du_groupe_trace_une_forme", () => {
+  monter();
+  choisirTrois();
+  bt("Rectangle").click();
+  glisser(surface().querySelector("svg"), [250, 90], [350, 190]);
+  expect(dernier().boxes).toHaveLength(4);
+  expect(dernier().boxes.slice(0, 3)).toEqual(DOC().boxes);
+});
+
+test("REQ137_AC15_pointeur_du_groupe_selon_la_place_le_choix_et_l_outil_sans_cadre", async () => {
+  monter();
+  choisirTrois();
+  await apresSelection();
+  survol(250, 90);
+  expect(pointeurs()).toEqual(["sur-groupe"]);
+  survol(250, 120);
+  expect(pointeurs()).toEqual(["sur-groupe"]);
+  survol(250, 220);
+  expect(pointeurs()).toEqual([]);
+  survol(250, 90);
+  ptr(surface(), "pointerleave", 900, 90);
+  expect(pointeurs()).toEqual([]);
+
+  // Pointeur immobile : le clavier et l'outil changent le pointeur.
+  survol(250, 90);
+  touche("Escape");
+  expect(pointeurs()).toEqual([]);
+  touche("a", { ctrlKey: true });
+  expect(pointeurs()).toEqual(["sur-groupe"]);
+  bt("Sélection").click();
+  expect(pointeurs()).toEqual(["crosshair"]);
+  bt("Choisir").click();
+  survol(250, 90);
+  bt("Rectangle").click();
+  expect(pointeurs()).toEqual(["crosshair"]);
+  touche("Escape");
+  expect(pointeurs()).toEqual(["sur-groupe"]);
+  touche("Escape");
+  clic(obj("b1").querySelector("rect"));
+  expect(choisis()).toEqual(["b1"]);
+  expect(pointeurs()).toEqual([]);
+
+  // Glisser du groupe, depuis un vide puis depuis une boîte choisie.
+  choisirTrois();
+  for (const depart of [() => surface().querySelector("svg"), () => obj("b1").querySelector("rect")]) {
+    ptr(depart(), "pointerdown", 100, 90);
+    ptr(surface(), "pointermove", 130, 90);
+    expect(pointeurs()).toContain("tire-groupe");
+    expect(t.element.querySelector("g.provisoire, rect[width='420']")).toBeNull();
+    ptr(surface(), "pointerup", 130, 90);
+    expect(pointeurs()).toEqual(["sur-groupe"]);
+    expect(statut().textContent).toBe("3 objets choisis");
+  }
+});
+
+test("REQ137_AC15_pointeur_recalcule_au_lacher_et_a_la_molette", () => {
+  monter();
+  // Sans recalcul au lâcher, le dernier point survolé, dans le groupe, garderait le pointeur du déplacement.
+  survol(250, 90);
+  bt("Sélection").click();
+  glisser(surface(), [20, 60], [480, 180]);
+  expect(pointeurs()).toEqual([]);
+  survol(250, 90);
+  expect(pointeurs()).toEqual(["sur-groupe"]);
+  glisser(surface().querySelector("svg"), [600, 500], [600, 450]);
+  expect(pointeurs()).toEqual([]);
+  // La molette amène sous la souris immobile un point hors du groupe (250, 340), puis de nouveau dedans.
+  const molette = (deltaY) => surface().dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: 250, clientY: 40, deltaY }));
+  molette(0);
+  expect(pointeurs()).toEqual(["sur-groupe"]);
+  molette(200);
+  expect(pointeurs()).toEqual([]);
+});
+
+test("REQ137_AC15_objet_non_choisi_dans_le_groupe_move_et_connecteur_crosshair_regles_de_style", () => {
+  monter();
+  choisirTrois();
+  // Posée après le choix : le rectangle de sélection l'aurait choisie.
+  t.definirDocument(avecBoite({ id: "b5", x: 218, y: 88, width: 64, height: 64, text: "" }, true));
+  expect(choisis()).toEqual(["b1", "b2", "l1"]);
+  survol(235, 100);
+  expect(pointeurs()).toEqual(["sur-groupe"]);
+  survol(250, 88);
+  expect(t.element.querySelector('.connecteurs [data-boite="b5"][data-connecteur="top"]')).not.toBeNull();
+  const regle = css.indexOf(".ya-tableau-surface.sur-groupe, .ya-tableau-surface.sur-groupe * { cursor: move; }");
+  expect(regle).toBeGreaterThan(-1);
+  // À spécificité égale, l'attente, écrite après, garde `progress` ; le connecteur, plus spécifique, garde `crosshair`.
+  expect(css.indexOf(".ya-tableau-surface.ya-attente *")).toBeGreaterThan(regle);
+  expect(css).toMatch(/\.ya-tableau \.connecteurs \.prise \{[^}]*cursor: crosshair/);
+  expect(css).toContain(".ya-tableau-surface.tire-groupe, .ya-tableau-surface.tire-groupe * { cursor: grabbing !important; }");
+});

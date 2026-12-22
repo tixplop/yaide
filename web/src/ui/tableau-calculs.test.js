@@ -17,6 +17,7 @@ import {
   pointSortie,
   pointSurBord,
   rectangleFleche,
+  rectangleGroupe,
   toutAfficher,
   trace,
   voirObjet,
@@ -90,6 +91,13 @@ describe("tableau-calculs", () => {
     expect(Math.abs(gauche - droite)).toBeLessThan(1e-6);
     expect(Math.abs(haut - bas)).toBeLessThan(1e-6);
     expect(toutAfficher([boite(0, 0), boite(100000, 0)], taille).zoom).toBe(0.25);
+  });
+
+  test("REQ137_AC12 : rectangle du groupe des boîtes et flèches libres choisies, sans les liens", () => {
+    const doc = { boxes: [{ id: "b1", ...boite(40, 80) }, { id: "b2", ...boite(300, 80) }], links: [{ id: "l1", from: "b1", to: "b2" }], arrows: [{ id: "a1", x1: 300, y1: 300, x2: 10, y2: 20 }] };
+    expect(rectangleGroupe(doc, ["b1", "b2", "l1"])).toEqual({ x: 40, y: 80, width: boite(300, 80).x + boite(300, 80).width - 40, height: boite(0, 0).height });
+    expect(rectangleGroupe(doc, ["b1", "a1"])).toEqual({ x: 10, y: 20, width: 290, height: 280 });
+    expect(rectangleGroupe(doc, ["l1", "absent"])).toBeNull();
   });
 
   test("REQ131 : un objet hors de la vue y revient à 24 px du bord", () => {

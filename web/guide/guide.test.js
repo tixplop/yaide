@@ -309,3 +309,11 @@ Les images sont enregistrées dans le whiteboard, qui ne peut pas dépasser 20 M
   expect(wb.indexOf("## Coller un diagramme mermaid")).toBeLessThan(wb.indexOf("## Coller une image"));
   expect(wb.indexOf("## Coller une image")).toBeLessThan(wb.indexOf("## Copier vers Klaxoon"));
 });
+
+test("REQ137_AC16_le_chapitre_des_whiteboards_dit_comment_deplacer_un_groupe", () => {
+  const texte = lire("09-whiteboards.md");
+  const section = (titre) => texte.split(`## ${titre}\n`)[1].split("\n## ")[0];
+  expect(section("Poser et déplacer des boîtes")).toContain("Glissez ensuite le groupe depuis n'importe quel point, même entre deux boîtes.");
+  expect(section("Poser et déplacer des boîtes")).toContain("- Glissez une boîte pour la déplacer, ou utilisez les flèches du clavier (10 px à la fois).\n- Pour déplacer plusieurs boîtes ensemble, cliquez sur « Sélection » et tracez un rectangle autour d'elles, ou appuyez sur Ctrl+A pour tout choisir.");
+  expect(section("Se déplacer, zoomer, annuler")).toContain("Glissez une partie vide, hors d'un groupe choisi, ou utilisez la molette, pour déplacer la vue.");
+});

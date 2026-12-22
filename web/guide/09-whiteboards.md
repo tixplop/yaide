@@ -13,6 +13,7 @@ Faites un clic droit sur un dossier de la vue « Fichiers », choisissez « Nouv
 - Double-cliquez sur une partie vide pour y poser une boîte, ou cliquez sur « Ajouter une boîte ».
 - Double-cliquez sur une boîte pour écrire son texte. Entrée va à la ligne, Échap termine.
 - Glissez une boîte pour la déplacer, ou utilisez les flèches du clavier (10 px à la fois).
+- Pour déplacer plusieurs boîtes ensemble, cliquez sur « Sélection » et tracez un rectangle autour d'elles, ou appuyez sur Ctrl+A pour tout choisir. Glissez ensuite le groupe depuis n'importe quel point, même entre deux boîtes.
 - Tirez la poignée du coin bas droit pour changer sa taille.
 - Suppr efface la boîte choisie et ses liens.
 
@@ -51,7 +52,7 @@ Les agents de Yaide lisent et écrivent les whiteboards avec les outils `whitebo
 
 ## Se déplacer, zoomer, annuler
 
-- Glissez une partie vide, ou utilisez la molette, pour déplacer la vue.
+- Glissez une partie vide, hors d'un groupe choisi, ou utilisez la molette, pour déplacer la vue.
 - Ctrl+molette zoome, de 25 % à 400 %. Les boutons « Zoom arrière », « Zoom avant » et « Tout afficher » font de même au clavier.
 - Ctrl+Z annule le dernier changement, Ctrl+Y le rétablit.
 - Ctrl+S enregistre le fichier.

@@ -69,20 +69,33 @@ export function zoomerAutour(vue, zoom, px, py) {
   return { x: dx - px / z, y: dy - py / z, zoom: z };
 }
 
+// Plus petit rectangle qui contient tous les `rects` (au moins un).
+function englobant(rects) {
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  return { x, y, width: Math.max(...rects.map((r) => r.x + r.width)) - x, height: Math.max(...rects.map((r) => r.y + r.height)) - y };
+}
+
+// Le point (x, y) est-il dans `rect`, bords compris ?
+export const contientPoint = (rect, x, y) => x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height;
+
+// Rectangle du groupe (REQ-137) : le plus petit qui contient les boîtes et les flèches libres de `ids` (un lien ne compte pas), ou `null`.
+export function rectangleGroupe(doc, ids) {
+  const rects = [...doc.boxes.filter((b) => ids.includes(b.id)), ...(doc.arrows ?? []).filter((f) => ids.includes(f.id)).map(rectangleFleche)];
+  return rects.length > 0 ? englobant(rects) : null;
+}
+
 // Vue qui montre toutes les boîtes, à 32 px du bord, centrées, de 25 à 100 %.
 export function toutAfficher(boites, taille) {
   if (boites.length === 0) return { x: 0, y: 0, zoom: 1 };
-  const x0 = Math.min(...boites.map((b) => b.x));
-  const y0 = Math.min(...boites.map((b) => b.y));
-  const x1 = Math.max(...boites.map((b) => b.x + b.width));
-  const y1 = Math.max(...boites.map((b) => b.y + b.height));
+  const { x, y, width, height } = englobant(boites);
   const zoom = Math.max(
     ZOOM_MIN,
-    Math.min(1, (taille.largeur - 2 * MARGE_TOUT) / (x1 - x0), (taille.hauteur - 2 * MARGE_TOUT) / (y1 - y0)),
+    Math.min(1, (taille.largeur - 2 * MARGE_TOUT) / width, (taille.hauteur - 2 * MARGE_TOUT) / height),
   );
   return {
-    x: (x0 + x1) / 2 - taille.largeur / 2 / zoom,
-    y: (y0 + y1) / 2 - taille.hauteur / 2 / zoom,
+    x: x + width / 2 - taille.largeur / 2 / zoom,
+    y: y + height / 2 - taille.hauteur / 2 / zoom,
     zoom,
   };
 }
@@ -556,7 +569,7 @@ export function rectangleFleche(fleche) {
 // Les `id` des objets entièrement dans `rect` ({ x, y, width, height }), dans l'ordre de Tab : les boîtes, les liens
 // dont les deux boîtes y sont, les flèches libres dont les deux bouts y sont.
 export function dansRectangle(doc, rect) {
-  const dedans = (x, y) => x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height;
+  const dedans = (x, y) => contientPoint(rect, x, y);
   const boites = doc.boxes.filter((b) => dedans(b.x, b.y) && dedans(b.x + b.width, b.y + b.height)).map((b) => b.id);
   const liens = doc.links.filter((l) => boites.includes(l.from) && boites.includes(l.to)).map((l) => l.id);
   const fleches = (doc.arrows ?? []).filter((f) => dedans(f.x1, f.y1) && dedans(f.x2, f.y2)).map((f) => f.id);
