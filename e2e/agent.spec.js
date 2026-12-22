@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, tailleStable, temoin, attendre, avancer, saisir, lacher, ouvrirPourEcrire } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, tailleStable, temoin, attendre, avancer, saisir, lacher, ouvrirPourEcrire, gardeContient } from "./aides.js";
 import { lancerFauxProvider, reponse, reponseFlux } from "./faux-provider.js";
 
 let yaide;
@@ -1878,15 +1878,17 @@ test("REQ221_AC1_AC8_AC10_parcours_181_un_agent_a_droite_puis_agent_2_dans_son_g
   await expect(groupes).toHaveCount(2);
   await expect(droite.getByRole("tab")).toHaveCount(2);
   await expect(ongletAgent(page, 2)).toHaveAttribute("aria-selected", "true");
-  // Rechargement : les deux groupes reviennent.
+  // Rechargement : les deux groupes reviennent, « Agent 2 » resté vide compris (AC-078-6), une fois la liste écrite.
+  await gardeContient(page, '"numero":2');
   await page.reload();
   await expect(groupes).toHaveCount(2);
-  await expect(groupes.nth(1).getByRole("tab", { name: "Agent", exact: true })).toBeVisible(); // une conversation vide n'est pas gardée
+  await expect(groupes.nth(1).getByRole("tab", { name: "Agent", exact: true })).toBeVisible();
+  await expect(ongletAgent(page, 2)).toHaveAttribute("aria-selected", "true");
   await expect(champMessage(page)).toBeFocused();
   await expect(groupes.nth(1).getByRole("tablist")).not.toHaveAttribute("data-courant", "false");
   await expect(groupes.nth(0).getByRole("tablist")).toHaveAttribute("data-courant", "false");
   // Un seul groupe, sans découpe, quand rien n'est ouvert.
-  for (const nom of ["Agent", "README.md"]) await page.getByRole("button", { name: `Fermer ${nom}`, exact: true }).click();
+  for (const nom of ["Agent", "Agent 2", "README.md"]) await page.getByRole("button", { name: `Fermer ${nom}`, exact: true }).click();
   await expect(groupes).toHaveCount(1);
   await expect(groupes.getByRole("tab")).toHaveCount(0);
   await rail(page, "Agent").click();
