@@ -60,6 +60,14 @@ Les agents de Yaide lisent et écrivent les whiteboards avec les outils `whitebo
 
 Copiez un diagramme mermaid, cliquez sur la surface, puis appuyez sur Ctrl+V : le whiteboard est recréé à partir du diagramme. Ctrl+Maj+V recrée le dessin seul et garde le modèle du whiteboard. Ctrl+Z rend le whiteboard d'avant.
 
+## Coller une image
+
+Copiez une image ou une capture d'écran, cliquez sur la surface, puis appuyez sur Ctrl+V, ou faites un clic droit et choisissez « Coller ». L'image se place au centre.
+
+Tirez le carré de son coin pour changer sa taille : ses proportions sont gardées. Reliez-la comme une boîte.
+
+Les images sont enregistrées dans le whiteboard, qui ne peut pas dépasser 5 Mo.
+
 ## Copier vers Klaxoon
 
 Sélectionnez des boîtes, faites un clic droit sur la surface et choisissez « Copier au format Klaxoon ». Collez ensuite dans Klaxoon.

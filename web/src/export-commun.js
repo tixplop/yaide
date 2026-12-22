@@ -3,6 +3,7 @@
 import { adresseApercu, jetonApercu, listerChemins } from "./api.js";
 import { resoudreImage, separerNom } from "./images-md.js";
 import { jetonsMarkdown } from "./ui/apercu.js";
+import { chargerImage, enAdresse } from "./ui/tableau-image.js";
 import { adresseDiagramme, chargerMermaid, dessinerTexte } from "./ui/diagramme.js";
 import { afficher, retirer } from "./ui/toasts.js";
 import { dessinerClasseurFichier, dessinerFichier, estClasseurMd, estDessin } from "./ui/dessin-md.js";
@@ -37,23 +38,6 @@ export function tokensDuTheme(theme) {
   };
   el.remove();
   return valeurs;
-}
-
-// La CSP de Yaide n'autorise les images que de la page et en `data:` : pas d'adresse `blob:`.
-const enAdresse = (blob) =>
-  new Promise((resolve) => {
-    const lecteur = new FileReader();
-    lecteur.onload = () => resolve(lecteur.result);
-    lecteur.readAsDataURL(blob);
-  });
-
-function chargerImage(adresse) {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = adresse;
-  });
 }
 
 // Image décodée → PNG `data:` ; `echelle` agrandit le dessin sans changer la taille annoncée.

@@ -177,3 +177,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-739 : Yaide demande une fois par projet si vous lui faites confiance avant de lancer un serveur de langage : un dépôt piégé n'agit plus seul.
 - T-743 : L'agent de Yaide attend votre accord avant de lancer une commande ; « Configuration » règle quand il le demande.
 - T-744 : La publication de Yaide est mieux protégée : un outil externe détourné ne peut plus changer seul le programme que vous installez.
+- T-747 : Collez une image dans un whiteboard par Ctrl+V ou par le clic droit, changez sa taille et reliez-la comme une boîte.

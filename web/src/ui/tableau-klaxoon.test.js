@@ -97,8 +97,7 @@ test("REQ155_AC1_clic_droit_ouvre_le_menu_de_yaide_et_choisit_l_objet_seul", () 
   expect(choisies()).toEqual(["b1"]);
   expect(document.querySelectorAll("[role=menu]").length).toBe(1);
   const items = document.querySelectorAll("[role=menuitem]");
-  expect(items.length).toBe(1);
-  expect(items[0].textContent).toBe("Copier au format Klaxoon");
+  expect([...items].map((i) => i.querySelector(".menu-libelle").textContent)).toEqual(["Copier au format Klaxoon", "Coller"]);
 });
 
 test("REQ155_AC2_AC3_copie_klaxoon_dans_l_evenement_copy_puis_collage_des_objets", async () => {
@@ -330,4 +329,28 @@ test("REQ155_AC10_refus_du_presse_papiers_rien_n_est_retenu", async () => {
   droit(obj("b2"));
   clic(commande());
   expect(texteToasts()).toBe(REFUS_COPIE);
+});
+
+test("REQ155_AC11_coller_est_toujours_active_bas_y_mene_et_montre_le_raccourci", () => {
+  monter();
+  const read = vi.fn(async () => []);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { read } });
+  touche("ContextMenu");
+  expect(document.activeElement).toBe(commande());
+  expect(commande().getAttribute("aria-disabled")).toBe("true");
+  touche("ArrowDown", {}, commande());
+  const coller_ = document.activeElement;
+  expect(coller_.querySelector(".menu-libelle").textContent).toBe("Coller");
+  expect(coller_.getAttribute("aria-disabled")).toBeNull();
+  const raccourci = coller_.querySelector(".menu-touche");
+  expect(raccourci.textContent).toBe("Ctrl+V");
+  expect(raccourci.getAttribute("aria-hidden")).toBe("true");
+  touche("Enter", {}, coller_);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(menuOuvert()).toBeNull();
+  expect(document.activeElement).toBe(surface());
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  touche("ContextMenu");
+  expect(document.querySelector(".menu-touche").textContent).toBe("Cmd+V");
+  delete navigator.clipboard;
 });

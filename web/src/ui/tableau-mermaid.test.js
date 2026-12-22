@@ -175,7 +175,8 @@ test("REQ154_AC10_le_message_reste_sans_geste_et_part_quand_le_fichier_devient_i
 
 test("REQ154_AC7_AC137_11_autre_texte_colle_la_copie_ou_rien_et_la_saisie_garde_son_paste", () => {
   monter();
-  // sans copie : rien (et pas de recréation)
+  // sans copie : rien (et pas de recréation) ; Ctrl+C sans rien de choisi vide la copie d'un autre test.
+  touche("c", { ctrlKey: true });
   coller("Bonjour");
   expect(changements).toHaveLength(0);
   touche("Tab");

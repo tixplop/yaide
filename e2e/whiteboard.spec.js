@@ -853,7 +853,7 @@ test("REQ156_AC8_parcours_P117", async ({ page }) => {
 
 // P-115 et P-116 : copier au format Klaxoon par le menu de la surface. P-115 étape 4 (collage dans Klaxoon) : essai de l'humain après livraison.
 // P-116 étape 3 (menu du navigateur pendant une saisie) et étape 4 (refus du presse-papiers) : prouvées en composant (AC-155-4, AC-155-10, tableau-klaxoon.test.js).
-test("REQ155_parcours_P115_P116_AC155_1_AC155_2_AC155_3_AC155_5_AC155_7_AC155_8", async ({ page }) => {
+test("REQ155_parcours_P115_P116_AC155_1_AC155_2_AC155_3_AC155_5_AC155_7_AC155_8_AC155_11", async ({ page }) => {
   const dossier = depotExemple();
   fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
   const plan = path.join(dossier, "docs/plan.jdiag");
@@ -890,9 +890,9 @@ test("REQ155_parcours_P115_P116_AC155_1_AC155_2_AC155_3_AC155_5_AC155_7_AC155_8"
     await page.mouse.click(pt.x, pt.y, { button: "right" });
     await expect(menu).toBeVisible();
     await expect(surface).toHaveAttribute("aria-activedescendant", /-b1$/);
-    await expect(menu.getByRole("menuitem")).toHaveCount(1);
+    await expect(menu.getByRole("menuitem")).toHaveCount(2);
     await expect(menu.locator('[role="separator"]')).toHaveCount(0);
-    await expect(commande).toHaveText("Copier au format Klaxoon");
+    await expect(menu.locator(".menu-libelle")).toHaveText(["Copier au format Klaxoon", "Coller"]);
     await expect(commande).toBeFocused();
     expect(await commande.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe("rgb(0, 95, 184)");
     expect(await menu.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe("rgb(255, 255, 255)");
@@ -1029,9 +1029,190 @@ test("REQ155_parcours_P115_P116_AC155_1_AC155_2_AC155_3_AC155_5_AC155_7_AC155_8"
     rm = await menu.boundingBox();
     proche(rm.x, rz.x + 12);
     proche(rm.y, rz.y + 12);
-    await page.keyboard.press("Escape");
+    // AC-155-11 : la première commande est désactivée ; Bas mène à « Coller », qui colle comme Ctrl+V (la copie de « Fin »).
+    await expect(commande).toBeFocused();
+    await expect(commande).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("ArrowDown");
+    const collerMenu = menu.getByRole("menuitem", { name: "Coller", exact: true });
+    await expect(collerMenu).toBeFocused();
+    await expect(collerMenu).not.toHaveAttribute("aria-disabled", /.*/);
+    await expect(collerMenu.locator('.menu-touche[aria-hidden="true"]')).toHaveText("Ctrl+V");
+    expect(await collerMenu.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe("rgb(0, 95, 184)");
+    await page.keyboard.press("Enter");
+    await expect(menu).toHaveCount(0);
+    await expect(surface).toBeFocused();
+    await expect(objet("boîte")).toHaveCount(3);
+    await page.keyboard.press("Control+z");
     await sansPoint();
     expect(fs.readFileSync(plan, "utf8")).toBe(avant);
+  } finally {
+    await yaide.arreter();
+  }
+});
+
+// P-263 puis P-264 : coller une image par Ctrl+V et par « Coller », la réduire, la relier ; les refus.
+test("REQ293_parcours_P263_P264_AC293_1_AC293_3_AC293_8_AC293_12_AC293_13_AC293_15", async ({ page }) => {
+  const dossier = depotExemple();
+  fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
+  const plan = path.join(dossier, "docs/plan.jdiag");
+  fs.writeFileSync(plan, '{\n  "version": 1,\n  "boxes": [\n    {"id": "b1", "x": 40, "y": 40, "width": 160, "height": 80, "text": "Fin"}\n  ],\n  "links": []\n}\n');
+  const yaide = await lancerYaide({ dossier });
+  try {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+    await ligne(page, "docs").click();
+    await ouvrirPourEcrire(page, "plan.jdiag");
+    const surface = page.getByRole("application", { name: "plan.jdiag" });
+    await expect(surface).toBeFocused();
+    const images = surface.getByRole("group", { name: "Image", exact: true });
+    const dessinImage = images.locator("image");
+    const statut = surface.locator("xpath=..").getByRole("status").filter({ hasText: "Image collée." });
+    const toasts = page.locator('.ya-toast[data-cause^="whiteboard:"]');
+    const enregistre = () => JSON.parse(fs.readFileSync(plan, "utf8")).boxes.filter((b) => b.shape === "image");
+    const copierImage = () => page.evaluate(async () => {
+      const c = new OffscreenCanvas(400, 200);
+      const g = c.getContext("2d");
+      g.fillStyle = "red";
+      g.fillRect(0, 0, 400, 200);
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": await c.convertToBlob() })]);
+    });
+    // Une image fabriquée dans la page, collée par un évènement `paste`. GIF : un pixel ; TIFF et « lourde » : des octets quelconques.
+    const collerFabriquee = (type, octets = 0) => surface.evaluate(async (s, [type, octets]) => {
+      let blob;
+      if (type === "image/gif") blob = new Blob([Uint8Array.from(atob("R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="), (c) => c.charCodeAt(0))], { type });
+      else if (octets > 0) blob = new Blob([new Uint8Array(octets)], { type });
+      else {
+        const c = new OffscreenCanvas(30, 20);
+        c.getContext("2d").fillRect(0, 0, 30, 20);
+        blob = await c.convertToBlob({ type });
+      }
+      const donnees = new DataTransfer();
+      donnees.items.add(new File([blob], "image", { type }));
+      s.dispatchEvent(new ClipboardEvent("paste", { clipboardData: donnees, bubbles: true, cancelable: true }));
+    }, [type, octets]);
+    const zoom = page.getByRole("status").filter({ hasText: "%" });
+    const zoomAvant = await zoom.textContent();
+
+    // P-263, AC-293-1, AC-293-13 : Ctrl+V pose l'image de 400 × 200 px au centre, choisie.
+    await copierImage();
+    await page.keyboard.press("Control+v");
+    await expect(images).toHaveCount(1);
+    await expect(statut).toHaveCount(1);
+    await expect(surface).toBeFocused();
+    await expect(toasts).toHaveCount(0);
+    expect(await zoom.textContent()).toBe(zoomAvant);
+    await expect(images).toHaveAttribute("aria-roledescription", "boîte");
+    expect(await surface.getAttribute("aria-activedescendant")).toBe(await images.getAttribute("id"));
+    const zone = await surface.boundingBox();
+    let r = await dessinImage.boundingBox();
+    proche(r.width, 400);
+    proche(r.height, 200);
+    proche(r.x + r.width / 2, zone.x + zone.width / 2);
+    proche(r.y + r.height / 2, zone.y + zone.height / 2);
+
+    // AC-293-12 : anneau à 3 px du bord (2 px d'épaisseur), poignée sur son coin, en sombre puis en clair, à 100 et 200 %.
+    await page.mouse.move(zone.x + 5, zone.y + 5);
+    const anneau = surface.locator(".anneau");
+    const style = () => anneau.evaluate((e) => [getComputedStyle(e).stroke, getComputedStyle(e).strokeWidth, getComputedStyle(e).fill]);
+    const verifierAnneau = async () => {
+      const i = await dessinImage.boundingBox();
+      const a = await anneau.boundingBox();
+      // Le rectangle mesuré compte le trait de 2 px : son bord intérieur est 2 px en dedans.
+      proche(a.x + 2, i.x - 3);
+      proche(a.y + 2, i.y - 3);
+      proche(a.width - 4, i.width + 6);
+      proche(a.height - 4, i.height + 6);
+      const p = await centre(surface.locator('.poignees [data-poignee="taille"]'));
+      proche(p.x, i.x + i.width + 4);
+      proche(p.y, i.y + i.height + 4);
+      await expect(surface.locator("[data-connecteur]")).toHaveCount(0);
+    };
+    expect(await style()).toEqual(["rgb(77, 170, 252)", "2px", "none"]);
+    await verifierAnneau();
+    await page.getByRole("button", { name: "Thème clair du whiteboard" }).click();
+    expect(await style()).toEqual(["rgb(0, 95, 184)", "2px", "none"]);
+    await surface.focus();
+    for (let i = 0; i < 8 && !(await zoom.textContent()).includes("200"); i++) await page.getByRole("button", { name: "Zoom avant" }).click();
+    await expect(zoom).toContainText("200");
+    await verifierAnneau();
+    for (let i = 0; i < 8 && (await zoom.textContent()) !== zoomAvant; i++) await page.getByRole("button", { name: "Zoom arrière" }).click();
+    await expect(zoom).toHaveText(zoomAvant);
+
+    // Réduire par le coin : curseur `nwse-resize`, coin haut gauche immobile.
+    r = await dessinImage.boundingBox();
+    const coin = await centre(surface.locator('.poignees [data-poignee="taille"]'));
+    await page.mouse.move(coin.x, coin.y);
+    await page.mouse.down();
+    await page.mouse.move(coin.x - 100, coin.y - 50, { steps: 4 });
+    expect(await surface.evaluate((e) => getComputedStyle(e).cursor)).toBe("nwse-resize");
+    await expect(surface.locator("[data-connecteur]")).toHaveCount(0);
+    await page.mouse.up();
+    let reduite = await dessinImage.boundingBox();
+    proche(reduite.x, r.x);
+    proche(reduite.y, r.y);
+    proche(reduite.width, 300);
+    proche(reduite.height, 150);
+
+    // La relier à « Fin » depuis son connecteur gauche.
+    await page.mouse.move(reduite.x + 1, reduite.y + reduite.height / 2);
+    const fin = await surface.getByRole("group", { name: "Fin", exact: true }).boundingBox();
+    await glisser(page, { x: reduite.x, y: reduite.y + reduite.height / 2 }, { x: fin.x + fin.width / 2, y: fin.y + fin.height - 4 });
+    await expect(surface.getByRole("group", { name: "De Image vers Fin" })).toHaveCount(1);
+
+    // AC-293-1 : enregistrer, fermer, rouvrir ; la même image à la même place.
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => enregistre().length).toBe(1);
+    const ecrite = enregistre()[0];
+    expect(ecrite).toMatchObject({ width: 300, height: 150 });
+    expect(ecrite.image).toMatch(/^data:image\/png;base64,/);
+    // La place dans le dessin : la vue d'un onglet rouvert n'est pas celle d'avant.
+    const place = () => dessinImage.evaluate((e) => ["x", "y", "width", "height"].map((a) => Number(e.getAttribute(a))));
+    expect(await place()).toEqual([ecrite.x, ecrite.y, 300, 150]);
+    await page.getByRole("button", { name: "Fermer plan.jdiag" }).click();
+    await expect(surface).toHaveCount(0);
+    await ouvrirPourEcrire(page, "plan.jdiag");
+    await expect(dessinImage).toHaveAttribute("href", ecrite.image);
+    expect(await place()).toEqual([ecrite.x, ecrite.y, 300, 150]);
+
+    // AC-293-1 : JPEG, GIF et WebP, décodés par le navigateur sous la CSP de Yaide.
+    await surface.focus();
+    for (const [n, type] of ["image/jpeg", "image/gif", "image/webp"].entries()) {
+      await collerFabriquee(type);
+      await expect(images).toHaveCount(n + 2);
+      await expect(images.nth(n + 1).locator("image")).toHaveAttribute("href", new RegExp(`^data:${type};base64,`));
+    }
+
+    // P-264, AC-293-3 : clic droit, « Coller », l'image du presse-papiers du système.
+    await copierImage();
+    const collerParLeMenu = async () => {
+      await page.mouse.click(zone.x + zone.width - 60, zone.y + 60, { button: "right" });
+      await page.getByRole("menuitem", { name: "Coller", exact: true }).click();
+    };
+    await collerParLeMenu();
+    await expect(images).toHaveCount(5);
+    await expect(statut).toHaveCount(1);
+    await expect(surface).toBeFocused();
+    await expect(toasts).toHaveCount(0);
+
+    // AC-293-8, AC-293-15 : permission refusée, photo trop lourde, format refusé.
+    const refus = async (message, essai) => {
+      await essai();
+      await expect(toasts).toHaveCount(1);
+      await expect(toasts).toContainText(message);
+      await expect(toasts).toHaveAttribute("role", "alert");
+      await expect(toasts.getByRole("button", { name: "Fermer" })).toHaveCount(1);
+      await expect(surface).toBeFocused();
+      await expect(images).toHaveCount(5);
+      await page.mouse.click(zone.x + zone.width - 60, zone.y + 60);
+      await expect(toasts).toHaveCount(0);
+    };
+    await page.evaluate(() => {
+      navigator.clipboard.read = () => Promise.reject(new DOMException("refus", "NotAllowedError"));
+    });
+    await refus("Collage impossible : le navigateur a refusé l'accès au presse-papiers. Utilisez Ctrl+V.", collerParLeMenu);
+    await refus("Image non collée : le whiteboard dépasserait 5 Mo.", () => collerFabriquee("image/png", 4 * 1024 * 1024));
+    await refus("Image non collée : ce format n'est pas pris en charge.", () => collerFabriquee("image/tiff", 16));
   } finally {
     await yaide.arreter();
   }

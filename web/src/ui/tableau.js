@@ -8,7 +8,7 @@ import { afficher, retirer } from "./toasts.js";
 import { depuisMermaid } from "../mermaid-jdiag.js";
 import { chargerMermaid } from "./diagramme.js";
 import { ajusterCourbe, ajusterSegment, finirAjustement, poigneesSegments, segmentTenu } from "./tableau-ajustement.js";
-import { redimensionner } from "./tableau-image.js";
+import { lireImage, placerImage, redimensionner, REFUS_TAILLE, TAILLE_MAX, TYPES } from "./tableau-image.js";
 import { auPlan, coller, copier, rattacher, suivrePoints } from "./tableau-edition.js";
 import { boiteOutils } from "./tableau-outils.js";
 import { afficherPanneau, chercherTexte, marquerOccurrences, panneauRecherche, texteRemplacant, viderRecherche } from "./panneau-recherche.js";
@@ -786,7 +786,9 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       } else if (type === "insertFromPaste" || type === "insertFromDrop") {
         e.preventDefault();
         const cible = e.getTargetRanges?.()[0];
-        insererDansSaisie(e.dataTransfer?.getData("text/plain") ?? e.data ?? "", cible ? decalages(editeur, cible) : null);
+        const texte = e.dataTransfer?.getData("text/plain") ?? e.data ?? "";
+        // Une image collée, sans texte, ne fait rien : la sélection reste (REQ-293).
+        if (texte !== "") insererDansSaisie(texte, cible ? decalages(editeur, cible) : null);
       }
     });
     // Le DOM de la saisie n'est jamais réécrit ici : l'annulation du navigateur en dépend.
@@ -956,6 +958,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
   }
 
   const effacerRefus = () => retirer(cause);
+  const signalerRefus = (texte) => afficher({ texte, variante: "erreur", cause });
 
   const pluriel = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
 
@@ -979,7 +982,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     }
     enAttente = null;
     if (!accepte || !attente.recu) {
-      afficher({ texte: "Copie au format Klaxoon impossible : le navigateur a refusé l'accès au presse-papiers. Réessayez.", variante: "erreur", cause });
+      signalerRefus("Copie au format Klaxoon impossible : le navigateur a refusé l'accès au presse-papiers. Réessayez.");
       return;
     }
     presse = attente.copie;
@@ -992,7 +995,10 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     surface.focus({ preventScroll: true });
     const m = menu({
       nom: "Actions sur la sélection",
-      groupes: [[{ libelle: "Copier au format Klaxoon", desactive: !choisis.some((id) => boite(id) !== undefined), surChoix: copierKlaxoon }]],
+      groupes: [[
+        { libelle: "Copier au format Klaxoon", desactive: !choisis.some((id) => boite(id) !== undefined), surChoix: copierKlaxoon },
+        { libelle: "Coller", touche: raccourciColler(), surChoix: collerPressePapiers },
+      ]],
       position,
       zone: element,
       surFermeture: () => {
@@ -1043,13 +1049,59 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     dessinSeul = 0;
     if (doc === null || saisie !== null) return;
     e.preventDefault();
-    collerTexte(e.clipboardData?.getData("text/plain") ?? "", seul);
+    // Texte et fichiers sont lus avant toute attente : `clipboardData` se vide après l'événement.
+    const image = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+    collerTexte(e.clipboardData?.getData("text/plain") ?? "", seul, image);
   }
 
-  function collerTexte(texte, seul) {
+  const raccourciColler = () => (estMac() ? "Cmd+V" : "Ctrl+V");
+
+  // Au retour d'une attente : l'onglet est fermé, le fichier illisible ou une saisie a commencé.
+  const perime = (zone) => detruit || doc === null || saisie !== null || zone !== surface;
+
+  // « Coller » du menu (REQ-293) : le presse-papiers du système est lu par le navigateur, puis collé comme par Ctrl+V.
+  async function collerPressePapiers() {
+    const zone = surface;
+    let texte = "";
+    let image;
+    try {
+      // Aucune attente avant `read()` : le navigateur exige un geste récent.
+      for (const element of await navigator.clipboard.read()) {
+        if (element.types.includes("text/plain")) texte ||= await (await element.getType("text/plain")).text();
+        // Une copie offre parfois l'image sous plusieurs types (SVG et PNG) : un type accepté d'abord, sinon le premier, pour le refus.
+        const type = element.types.find((t) => TYPES.includes(t)) ?? element.types.find((t) => t.startsWith("image/"));
+        if (type) image ??= await element.getType(type);
+      }
+    } catch {
+      if (!perime(zone)) signalerRefus(`Collage impossible : le navigateur a refusé l'accès au presse-papiers. Utilisez ${raccourciColler()}.`);
+      return;
+    }
+    if (!perime(zone)) collerTexte(texte, false, image);
+  }
+
+  // Une image du presse-papiers devient une boîte `image` au premier plan, choisie (REQ-293).
+  async function collerImage(blob) {
+    const zone = surface;
+    effacerRefus();
+    const lue = await lireImage(blob);
+    if (perime(zone)) return;
+    zone.focus({ preventScroll: true });
+    if (lue.refus) return signalerRefus(lue.refus);
+    const id = idLibre("b", doc);
+    const b = { id, ...placerImage(lue, vueCourante, taille()), text: "", shape: "image", image: lue.image };
+    const nouveau = { ...doc, boxes: [...doc.boxes, b] };
+    if (new TextEncoder().encode(ecrireJdiag(nouveau)).length > TAILLE_MAX) return signalerRefus(REFUS_TAILLE);
+    appliquer(nouveau);
+    choisis = [id];
+    dessiner();
+    annoncer("Image collée.");
+  }
+
+  // Un diagramme mermaid, sinon l'image (jamais par Ctrl+Maj+V), sinon les objets copiés.
+  function collerTexte(texte, seul, image) {
     if (doc === null || saisie !== null) return;
     const r = texte === dernierTexte ? null : depuisMermaid(texte);
-    if (r === null) return collerObjets();
+    if (r === null) return image && !seul ? collerImage(image) : collerObjets();
     effacerRefus();
     if (r.autre) return collerAutre(r.model, seul);
     if (r.refus) return refuser(r.refus);
@@ -1068,7 +1120,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
   }
 
   function refuser(texte) {
-    afficher({ texte: `Diagramme mermaid non collé : ${texte}`, variante: "erreur", cause });
+    signalerRefus(`Diagramme mermaid non collé : ${texte}`);
   }
 
   // Autre type de diagramme : mermaid le dessine, puis le dessin est traduit en boîtes, textes et flèches libres (REQ-154, DEC-107).
