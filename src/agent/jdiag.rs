@@ -70,6 +70,8 @@ pub fn style_boite() -> Style {
                 "sad",
                 "dot",
                 "bar",
+                // Reste la dernière : `est_symbole` compte par rang (REQ-293).
+                "image",
             ]),
         ),
         ("color", couleurs()),
@@ -235,6 +237,53 @@ fn spans(brut: Option<&Value>, texte: &str) -> Option<Vec<Value>> {
     )
 }
 
+/// L'image d'une boîte de forme `image` : une adresse `data:` en base64 (REQ-293, DEC-183).
+/// Même contrôle que `imageValide` de `web/src/jdiag.js`.
+fn image_valide(v: &str) -> bool {
+    let Some((sorte, donnees)) = v
+        .strip_prefix("data:image/")
+        .and_then(|r| r.split_once(";base64,"))
+    else {
+        return false;
+    };
+    let utiles = donnees.trim_end_matches('=');
+    ["png", "jpeg", "gif", "webp"].contains(&sorte)
+        && !donnees.is_empty()
+        && donnees.len() % 4 == 0
+        && donnees.len() - utiles.len() <= 2
+        && utiles
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/')
+}
+
+fn est_image(boite: &Value) -> bool {
+    boite["shape"] == "image"
+}
+
+/// `whiteboard_write` (REQ-144) : l'agent ne reçoit ni ne donne le contenu d'une image. Chaque
+/// boîte image reprend celle de la boîte image de même `id` du fichier déjà là, s'il est lisible.
+pub fn reprendre_images(whiteboard: &mut Value, ancien: Option<&str>) {
+    let ancien: Value = ancien
+        .and_then(|t| relire(t).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let Some(boites) = whiteboard.get_mut("boxes").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for boite in boites.iter_mut().filter(|b| est_image(b)) {
+        let image = ancien["boxes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|a| est_image(a) && a["id"] == boite["id"])
+            .map(|a| a["image"].clone());
+        if let Some(o) = boite.as_object_mut() {
+            o.remove("image");
+            o.extend(image.map(|i| ("image".to_string(), i)));
+        }
+    }
+}
+
 /// Une liste de parties, sur la ligne de son objet : `[{"start": 0, "end": 5, "bold": true}]`.
 fn ecrire_spans(parties: &Value) -> String {
     let objets: Vec<String> = parties
@@ -334,6 +383,12 @@ pub fn partie(nom: &str, objets: &[Objet]) -> String {
 /// Un whiteboard (valeur JSON) → texte du fichier, écrit comme Yaide l'écrit, et le nombre de
 /// boîtes, de liens et de flèches libres. Le refus dit l'objet et la clé en cause.
 pub fn en_texte(brut: &Value) -> Result<(String, [usize; 3]), String> {
+    ecrire(brut, true)
+}
+
+/// `en_texte`, avec ou sans la clé `image` des boîtes dans le résultat ; elle est contrôlée
+/// dans les deux cas.
+fn ecrire(brut: &Value, avec_images: bool) -> Result<(String, [usize; 3]), String> {
     if !brut.is_object() {
         return Err("The whiteboard must be an object.".into());
     }
@@ -370,6 +425,15 @@ pub fn en_texte(brut: &Value) -> Result<(String, [usize; 3]), String> {
             spans(v.get("spans"), &texte).ok_or_else(|| format!("boxes[{i}]: invalid spans."))?;
         if !parties.is_empty() {
             o.insert(6, ("spans".into(), Value::Array(parties)));
+        }
+        if est_image(v) {
+            let image = v["image"]
+                .as_str()
+                .filter(|i| image_valide(i))
+                .ok_or_else(|| format!("boxes[{i}]: missing or invalid image."))?;
+            if avec_images {
+                o.push(("image".into(), json!(image)));
+            }
         }
         verifier(&o)?;
         boites.push(o);
@@ -460,12 +524,21 @@ pub fn en_texte(brut: &Value) -> Result<(String, [usize; 3]), String> {
 
 /// Texte d'un fichier → texte tel que Yaide l'écrit. Un texte vide est le whiteboard vide.
 pub fn relire(texte: &str) -> Result<String, String> {
+    lire(texte, true)
+}
+
+/// `relire`, sans le contenu des images : ce que rend `whiteboard_read` (REQ-144).
+pub fn relire_sans_images(texte: &str) -> Result<String, String> {
+    lire(texte, false)
+}
+
+fn lire(texte: &str, avec_images: bool) -> Result<String, String> {
     if texte.trim().is_empty() {
         return en_texte(&json!({"version": 1, "boxes": [], "links": []})).map(|r| r.0);
     }
     let brut: Value =
         serde_json::from_str(texte).map_err(|_| "The file is not valid JSON.".to_string())?;
-    en_texte(&brut).map(|r| r.0)
+    ecrire(&brut, avec_images).map(|r| r.0)
 }
 
 /// Texte d'un fichier → le modèle seul, `None` s'il n'y en a pas. Le fichier doit être lisible.
@@ -641,5 +714,59 @@ mod tests {
         }
         let (texte, _) = en_texte(&lien(json!({"points": [[80.0, -56.5]]}))).unwrap();
         assert!(texte.contains("[[80, -56.5]]"), "{texte}");
+    }
+
+    // Mêmes cas que « REQ132_AC19 » de `web/src/jdiag.test.js`.
+    const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    fn image_j(extra: &str) -> String {
+        format!("{{\n  \"version\": 1,\n  \"boxes\": [\n    {{\"id\": \"b1\", \"x\": 40, \"y\": 80, \"width\": 60, \"height\": 30, \"text\": \"\"{extra}}},\n    {{\"id\": \"b2\", \"x\": 300, \"y\": 80, \"width\": 160, \"height\": 80, \"text\": \"Fin\"}}\n  ],\n  \"links\": [\n    {{\"id\": \"l1\", \"from\": \"b1\", \"to\": \"b2\"}}\n  ]\n}}\n")
+    }
+
+    #[test]
+    fn req132_ac19_image_reliee_relue_a_l_identique_ou_refusee() {
+        let grande = format!("data:image/png;base64,{}", "A".repeat(4 * 1024 * 1024));
+        for image in [
+            PNG,
+            "data:image/jpeg;base64,AAA=",
+            "data:image/gif;base64,AAAA",
+            "data:image/webp;base64,AA+/",
+            &grande,
+        ] {
+            let texte = image_j(&format!(", \"shape\": \"image\", \"image\": \"{image}\""));
+            assert!(relire(&texte).unwrap() == texte);
+        }
+        // La clé `image` s'écrit la dernière, et pour la seule forme "image".
+        let desordre = image_j(&format!(
+            ", \"image\": \"{PNG}\", \"color\": \"blue\", \"shape\": \"image\""
+        ));
+        assert_eq!(
+            relire(&desordre).unwrap(),
+            image_j(&format!(
+                ", \"shape\": \"image\", \"color\": \"blue\", \"image\": \"{PNG}\""
+            ))
+        );
+        let rectangle = image_j(&format!(", \"image\": \"{PNG}\""));
+        assert_eq!(relire(&rectangle).unwrap(), image_j(""));
+        for extra in [
+            "",
+            ", \"image\": 3",
+            ", \"image\": \"https://exemple.org/x.png\"",
+            ", \"image\": \"data:image/svg+xml;base64,PHN2Zy8+\"",
+            ", \"image\": \"data:image/png;base64,@@\"",
+            ", \"image\": \"data:image/png;base64,@@@@\"",
+            ", \"image\": \"data:image/png;base64,\"",
+            ", \"image\": \"data:image/png;base64,AAAAA\"",
+            ", \"image\": \"data:image/png;base64,A===\"",
+            ", \"image\": \"data:image/png;base64,AA=A\"",
+            ", \"image\": \" data:image/png;base64,AAAA\"",
+        ] {
+            let texte = image_j(&format!(", \"shape\": \"image\"{extra}"));
+            assert_eq!(
+                relire(&texte).unwrap_err(),
+                "boxes[0]: missing or invalid image.",
+                "{extra}"
+            );
+        }
     }
 }

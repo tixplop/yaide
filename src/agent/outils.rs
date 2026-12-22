@@ -134,9 +134,12 @@ fn valeurs_texte(style: &jdiag::Style) -> String {
         .join("; ")
 }
 
+/// Ce que les deux outils whiteboard disent des images (REQ-144).
+const REGLE_IMAGE: &str = "A box of shape image is a picture: its content is not returned by whiteboard_read, and whiteboard_write keeps the content of the file for the image box with the same id. You can move, resize, link or delete an existing image by keeping its id, but you cannot create one.";
+
 fn description_whiteboard_write() -> String {
     format!(
-        "{DESCRIPTION_WHITEBOARD}box {}; link and free arrow {}{FIN_DESCRIPTION_WHITEBOARD}",
+        "{DESCRIPTION_WHITEBOARD}box {}; link and free arrow {}{FIN_DESCRIPTION_WHITEBOARD} {REGLE_IMAGE}",
         valeurs_texte(&jdiag::style_boite()),
         valeurs_texte(&jdiag::style_trait())
     )
@@ -320,7 +323,7 @@ pub fn definitions() -> Vec<DefOutil> {
         ),
         def(
             "whiteboard_read",
-            "Read a whiteboard file (.jdiag) of the project and return it in the whiteboard format (see whiteboard_write), as Yaide writes it. An empty file is an empty whiteboard. To understand a diagram, first read its model alone with model_only: true; read the whole whiteboard to change it. The model may be older than a change made by hand in Yaide.",
+            &format!("Read a whiteboard file (.jdiag) of the project and return it in the whiteboard format (see whiteboard_write), as Yaide writes it. An empty file is an empty whiteboard. To understand a diagram, first read its model alone with model_only: true; read the whole whiteboard to change it. The model may be older than a change made by hand in Yaide. {REGLE_IMAGE}"),
             json!({"path": texte("Whiteboard path, relative to the project, ending with .jdiag"), "model_only": json!({"type": "boolean", "description": "true to return only the text model (default false: the whole whiteboard)"})}),
             &["path"],
         ),
@@ -743,14 +746,18 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
                 return Ok(ok(jdiag::modele_seul(&texte)?
                     .unwrap_or_else(|| format!("{chemin} has no model."))));
             }
-            jdiag::relire(&texte).map(ok)
+            jdiag::relire_sans_images(&texte).map(ok)
         }
         "whiteboard_write" => {
             let chemin = chemin_jdiag(a)?;
             if a["whiteboard"].is_null() {
                 return Err("Missing or invalid argument: whiteboard.".into());
             }
-            let (texte, [b, l, f]) = jdiag::en_texte(&a["whiteboard"])?;
+            let mut whiteboard = a["whiteboard"].clone();
+            // Un chemin refusé ne se lit pas ; son refus vient plus bas.
+            let ancien = fichiers::lire(projet, chemin).ok().map(|(t, _)| t);
+            jdiag::reprendre_images(&mut whiteboard, ancien.as_deref());
+            let (texte, [b, l, f]) = jdiag::en_texte(&whiteboard)?;
             if a["whiteboard"]["model"]
                 .as_str()
                 .is_none_or(|m| m.trim().is_empty())
@@ -1861,6 +1868,90 @@ mod tests {
         .await
     }
 
+    #[tokio::test]
+    async fn REQ144_AC9_image_non_rendue_reprise_du_fichier_et_jamais_creee() {
+        let d = dossier("wb144-9");
+        let c = ctx(&d);
+        let image = "data:image/png;base64,iVBORw0KGgo=";
+        let fichier = format!("{{\n  \"version\": 1,\n  \"model\": \"m\",\n  \"boxes\": [\n    {{\"id\": \"b1\", \"x\": 0, \"y\": 0, \"width\": 60, \"height\": 30, \"text\": \"\", \"shape\": \"image\", \"image\": \"{image}\"}},\n    {{\"id\": \"b2\", \"x\": 300, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"Fin\"}}\n  ],\n  \"links\": [\n    {{\"id\": \"l1\", \"from\": \"b1\", \"to\": \"b2\"}}\n  ]\n}}\n");
+        fs::write(d.join("plan.jdiag"), &fichier).unwrap();
+        let r = lancer_outil(&c, "whiteboard_read", json!({"path": "plan.jdiag"})).await;
+        assert!(!r.contenu.contains("base64"), "{}", r.contenu);
+        assert_eq!(
+            r,
+            ok(fichier.replace(&format!(", \"image\": \"{image}\""), ""))
+        );
+
+        // Le whiteboard lu, rendu tel quel, `b1` déplacée et agrandie.
+        let mut w: Value = serde_json::from_str(&r.contenu).unwrap();
+        w["boxes"][0]["x"] = json!(20);
+        w["boxes"][0]["width"] = json!(120);
+        w["boxes"][0]["height"] = json!(60);
+        let attendu = fichier.replace(
+            "\"x\": 0, \"y\": 0, \"width\": 60, \"height\": 30",
+            "\"x\": 20, \"y\": 0, \"width\": 120, \"height\": 60",
+        );
+        let ecrire = |chemin: &str, w: &Value| {
+            lancer_outil(
+                &c,
+                "whiteboard_write",
+                json!({"path": chemin, "whiteboard": w}),
+            )
+        };
+        let r = ecrire("plan.jdiag", &w).await;
+        assert_eq!(
+            r,
+            ok("Wrote plan.jdiag: 2 boxes, 1 links, 0 free arrows.".into())
+        );
+        assert_eq!(fs::read_to_string(d.join("plan.jdiag")).unwrap(), attendu);
+        // Une image donnée par l'agent est ignorée.
+        w["boxes"][0]["image"] = json!("data:image/png;base64,AAAA");
+        ecrire("plan.jdiag", &w).await;
+        assert_eq!(fs::read_to_string(d.join("plan.jdiag")).unwrap(), attendu);
+
+        let refus = echec("boxes[0]: missing or invalid image.");
+        assert_eq!(ecrire("absent.jdiag", &w).await, refus);
+        assert!(!d.join("absent.jdiag").exists());
+        // `b9` n'est pas dans le fichier ; `b2` y est, mais n'est pas une image.
+        for id in ["b9", "b2"] {
+            let mut autre = w.clone();
+            autre["boxes"] = json!([autre["boxes"][0]]);
+            autre["links"] = json!([]);
+            autre["boxes"][0]["id"] = json!(id);
+            assert_eq!(ecrire("plan.jdiag", &autre).await, refus, "{id}");
+            assert_eq!(fs::read_to_string(d.join("plan.jdiag")).unwrap(), attendu);
+        }
+
+        let r = lancer_outil(
+            &c,
+            "whiteboard_layout",
+            json!({"path": "plan.jdiag", "mode": "arrange_boxes"}),
+        )
+        .await;
+        assert!(!r.echec, "{}", r.contenu);
+        let apres = fs::read_to_string(d.join("plan.jdiag")).unwrap();
+        assert!(
+            apres.contains(&format!("\"image\": \"{image}\"")),
+            "{apres}"
+        );
+    }
+
+    #[test]
+    fn REQ144_AC9_schema_et_descriptions_des_images() {
+        let defs = definitions();
+        let de = |nom: &str| defs.iter().find(|d| d.nom == nom).unwrap();
+        let formes = &de("whiteboard_write").schema["properties"]["whiteboard"]["properties"]
+            ["boxes"]["items"]["properties"]["shape"]["enum"];
+        assert_eq!(formes.as_array().unwrap().last(), Some(&json!("image")));
+        for nom in ["whiteboard_read", "whiteboard_write"] {
+            assert!(de(nom).description.contains(REGLE_IMAGE), "{nom}");
+        }
+        assert!(REGLE_IMAGE.contains("content is not returned"));
+        assert!(REGLE_IMAGE.contains("move, resize, link or delete"));
+        assert!(REGLE_IMAGE.contains("keeping its id"));
+        assert!(REGLE_IMAGE.contains("cannot create one"));
+    }
+
     #[test]
     fn REQ144_AC1_definitions_des_outils_whiteboard() {
         let defs = definitions();
@@ -1889,12 +1980,12 @@ mod tests {
         assert!(ecriture.description.contains("top for symbol shapes"));
         assert_eq!(boite["shape"]["enum"][5], "text");
         let formes = boite["shape"]["enum"].as_array().unwrap();
-        assert_eq!(formes.len(), 33);
+        assert_eq!(formes.len(), 34);
         assert_eq!(formes[6], "database");
         assert_eq!(formes[25], "firewall");
         assert_eq!(
             formes[26..],
-            ["disk", "internet", "happy", "neutral", "sad", "dot", "bar"]
+            ["disk", "internet", "happy", "neutral", "sad", "dot", "bar", "image"]
         );
         assert!(ecriture.description.contains("(database to sad)"));
         assert!(ecriture

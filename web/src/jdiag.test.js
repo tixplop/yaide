@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ecrireJdiag, idLibre, lireJdiag, FORMES_PLEINES, normaliserSpans, positionTexte, SYMBOLES, TAILLES } from "./jdiag.js";
+import { ecrireJdiag, estImage, idLibre, lireJdiag, FORMES_PLEINES, normaliserSpans, positionTexte, SYMBOLES, TAILLES } from "./jdiag.js";
 
 const VIDE = '{\n  "version": 1,\n  "boxes": [],\n  "links": []\n}\n';
 const DEUX =
@@ -359,5 +359,40 @@ describe("REQ147_AC10 : texte de lien blanc", () => {
       expect(doc).not.toBeNull();
       expect(ecrireJdiag(doc)).toBe(VIDE);
     }
+  });
+
+  // Mêmes cas que `req132_ac19_…` de `jdiag.rs`.
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const imageJ = (extra) => `{\n  "version": 1,\n  "boxes": [\n    {"id": "b1", "x": 40, "y": 80, "width": 60, "height": 30, "text": ""${extra}},\n    {"id": "b2", "x": 300, "y": 80, "width": 160, "height": 80, "text": "Fin"}\n  ],\n  "links": [\n    {"id": "l1", "from": "b1", "to": "b2"}\n  ]\n}\n`;
+
+  test("REQ132_AC19 : une image reliée se relit et se réécrit à l'identique", () => {
+    for (const image of [PNG, "data:image/jpeg;base64,AAA=", "data:image/gif;base64,AAAA", "data:image/webp;base64,AA+/", `data:image/png;base64,${"A".repeat(4 * 1024 * 1024)}`]) {
+      const texte = imageJ(`, "shape": "image", "image": "${image}"`);
+      const doc = lireJdiag(texte);
+      expect(estImage(doc.boxes[0])).toBe(true);
+      expect(estImage(doc.boxes[1])).toBe(false);
+      expect(doc.boxes[0].image === image).toBe(true);
+      expect(ecrireJdiag(doc) === texte).toBe(true);
+    }
+    // La clé `image` s'écrit la dernière, et pour la seule forme "image".
+    const desordre = imageJ(`, "image": "${PNG}", "color": "blue", "shape": "image"`);
+    expect(ecrireJdiag(lireJdiag(desordre))).toBe(imageJ(`, "shape": "image", "color": "blue", "image": "${PNG}"`));
+    expect(ecrireJdiag(lireJdiag(imageJ(`, "image": "${PNG}"`)))).toBe(imageJ(""));
+  });
+
+  test.each([
+    [""],
+    [', "image": 3'],
+    [', "image": "https://exemple.org/x.png"'],
+    [', "image": "data:image/svg+xml;base64,PHN2Zy8+"'],
+    [', "image": "data:image/png;base64,@@"'],
+    [', "image": "data:image/png;base64,@@@@"'],
+    [', "image": "data:image/png;base64,"'],
+    [', "image": "data:image/png;base64,AAAAA"'],
+    [', "image": "data:image/png;base64,A==="'],
+    [', "image": "data:image/png;base64,AA=A"'],
+    [', "image": " data:image/png;base64,AAAA"'],
+  ])("REQ132_AC19 : image illisible %s", (extra) => {
+    expect(lireJdiag(imageJ(`, "shape": "image"${extra}`))).toBeNull();
   });
 });

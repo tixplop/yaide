@@ -1721,6 +1721,25 @@ fn REQ242_AC7_outil_whiteboard_layout_offert_sans_agent_avec_agents_et_au_sous_a
 }
 
 #[test]
+fn REQ144_AC9_schema_et_description_des_images_recus_par_le_provider() {
+    let (adresse, recues) = faux_provider(vec![rep_texte("a")]);
+    let s = lancer("ac144-9");
+    let p = configurer(&s, "openai", &adresse);
+    attendre_fin(&s, &message(&s, &p, "un"));
+    let chat = requetes_de_chat(&recues).pop().unwrap();
+    for nom in ["whiteboard_read", "whiteboard_write"] {
+        let o = outil_de(&chat, nom).unwrap_or_else(|| panic!("{nom} offert"));
+        let d = o["description"].as_str().unwrap();
+        assert!(d.contains("content is not returned"), "{nom}");
+        assert!(d.contains("cannot create one"), "{nom}");
+    }
+    let ecriture = outil_de(&chat, "whiteboard_write").unwrap();
+    let formes = &ecriture["parameters"]["properties"]["whiteboard"]["properties"]["boxes"]
+        ["items"]["properties"]["shape"]["enum"];
+    assert_eq!(formes.as_array().unwrap().last(), Some(&json!("image")));
+}
+
+#[test]
 fn REQ259_AC4_descriptions_des_outils_whiteboard_nomment_le_bloc_d_informations() {
     let (adresse, recues) = faux_provider(vec![rep_texte("a")]);
     let s = lancer("ac259-4");

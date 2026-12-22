@@ -1149,6 +1149,30 @@ fn REQ242_AC7_route_et_outil_rendent_le_meme_texte_et_tools_list_l_offre() {
 }
 
 #[test]
+fn REQ293_AC9_route_disposition_garde_une_image_de_3_mo() {
+    let s = nouvelle("ac293-9");
+    let image = format!("data:image/png;base64,{}", "A".repeat(3 * 1024 * 1024));
+    let mut texte = json!({"version": 1, "boxes": [
+        {"id": "b1", "x": 0, "y": 0, "width": 160, "height": 80, "text": "", "shape": "image", "image": image},
+        {"id": "b2", "x": 0, "y": 200, "width": 160, "height": 80, "text": "A"},
+        {"id": "b3", "x": 400, "y": 200, "width": 160, "height": 80, "text": "B"},
+    ], "links": [{"id": "l1", "from": "b2", "to": "b3"}]})
+    .to_string();
+    for (mode, compte) in [("liens", "liens"), ("boites", "boites")] {
+        let (code, v) = s.appel(
+            "POST",
+            "/api/whiteboard/disposition",
+            &json!({"texte": texte, "mode": mode}),
+        );
+        assert_eq!(code, 200, "{mode}");
+        assert!(v[compte].as_u64().unwrap() > 0, "{mode}");
+        texte = v["texte"].as_str().unwrap().to_string();
+        let rendu: Value = serde_json::from_str(&texte).unwrap();
+        assert!(rendu["boxes"][0]["image"] == image.as_str(), "{mode}");
+    }
+}
+
+#[test]
 fn REQ242_AC17_REQ243_AC11_route_disposition_limitee_a_la_selection() {
     let s = nouvelle("sel243");
     let boite = |id: &str, x: i64, y: i64| json!({"id": id, "x": x, "y": y, "width": 160, "height": 80, "text": id});

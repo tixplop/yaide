@@ -550,6 +550,10 @@ pub fn avertissements(whiteboard: &Value) -> Vec<String> {
 
     for (b, &(_, _, w, h)) in boites.iter().zip(&rects) {
         let forme = texte(b, "shape");
+        // Une image ne montre aucun texte, et l'agent n'en met pas (REQ-293).
+        if forme == "image" {
+            continue;
+        }
         if matches!(forme, "dot" | "bar") {
             if !texte(b, "text").is_empty() {
                 let nom = if forme == "dot" { "a dot" } else { "a bar" };
@@ -980,5 +984,22 @@ mod tests {
         assert!(pos("Boxes b1 and b2") < pos("passes over box b4"));
         assert!(pos("passes over box b4") < pos("Text of link l1"));
         assert!(pos("Text of link l1") < pos("Box b1: text"));
+    }
+
+    #[test]
+    fn REQ293_AC11_image_sans_avertissement_de_texte_mais_comptee_comme_boite() {
+        let image = |x: i64| json!({"id": "b1", "x": x, "y": 0, "width": 16, "height": 16, "text": "a\nb\nc\nd", "shape": "image", "image": "data:image/png;base64,AAAA"});
+        assert!(avertissements(&wb(vec![image(0)], vec![])).is_empty());
+        let r = avertissements(&wb(vec![image(0), b("b2", 8, 8, 160, 80)], vec![]));
+        assert_eq!(r, ["- Boxes b1 and b2 overlap."]);
+        let r = avertissements(&wb(
+            vec![
+                image(200),
+                b("b2", 0, -32, 160, 80),
+                b("b3", 400, -32, 160, 80),
+            ],
+            vec![l("l1", "b2", "b3")],
+        ));
+        assert_eq!(r, ["- Link l1 (b2 → b3) passes over box b1."]);
     }
 }

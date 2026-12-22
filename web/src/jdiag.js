@@ -45,7 +45,8 @@ export const FORMES_PLEINES = [
 // Taille par défaut (largeur, hauteur) de chaque forme (REQ-134, REQ-149).
 export const TAILLES = { rectangle: [160, 80], rounded: [160, 80], ellipse: [100, 100], diamond: [160, 100], note: [160, 80], text: [160, 40], ...Object.fromEntries(SYMBOLES.map((s) => [s.shape, [100, 100]])), dot: [16, 16], bar: [120, 8] };
 const STYLE_BOITE = {
-  shape: ["rectangle", "rounded", "ellipse", "diamond", "note", "text", ...SYMBOLES.map((s) => s.shape), ...FORMES_PLEINES.map((s) => s.shape)],
+  // `image` reste la dernière : une image collée, que la boîte à outils ne propose pas (REQ-293).
+  shape: ["rectangle", "rounded", "ellipse", "diamond", "note", "text", ...SYMBOLES.map((s) => s.shape), ...FORMES_PLEINES.map((s) => s.shape), "image"],
   color: COULEURS,
   line: TRAITS,
   weight: EPAISSEURS,
@@ -58,6 +59,19 @@ const STYLE_TRAIT = { route: ["direct", "orthogonal", "curved"], ends: ["end", "
 const STYLES_PARTIE = ["bold", "italic", "underline", "strike"];
 const TAILLES_TEXTE = STYLE_BOITE.textSize;
 const NOMS_SYMBOLES = new Set(SYMBOLES.map((s) => s.shape));
+
+// Une boîte de forme `image` porte son image dans la clé `image` (REQ-293, DEC-183).
+export const estImage = (boite) => boite.shape === "image";
+
+const PREFIXE_IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,/;
+
+// Même contrôle que `image_valide` de `jdiag.rs`. Sans groupe répété : il échoue sur plusieurs Mo.
+function imageValide(v) {
+  const prefixe = typeof v === "string" ? PREFIXE_IMAGE.exec(v) : null;
+  if (!prefixe) return false;
+  const donnees = v.slice(prefixe[0].length);
+  return donnees !== "" && donnees.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(donnees);
+}
 
 // Valeur par défaut d'une clé de style d'une boîte : la première, sauf `valign` d'un symbole (REQ-150).
 function defautBoite(objet, cle, valeurs) {
@@ -194,6 +208,10 @@ export function lireJdiag(texte) {
     if (!boite || ids.has(boite.id)) return null;
     boite.spans = normaliserSpans(boite.text, b.spans);
     if (!boite.spans) return null;
+    if (estImage(boite)) {
+      if (!imageValide(b.image)) return null;
+      boite.image = b.image;
+    }
     ids.add(boite.id);
     boxes.push(boite);
   }
@@ -266,6 +284,7 @@ function ligneBoite(o) {
   const b = spansEcrits(o);
   const cles = clesEcrites(b, CLES_BOITE, STYLE_BOITE, false, defautBoite);
   if (b.spans.length > 0) cles.splice(CLES_BOITE.length, 0, "spans");
+  if (estImage(b)) cles.push("image");
   return ligne(b, cles);
 }
 

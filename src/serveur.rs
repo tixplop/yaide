@@ -3541,7 +3541,11 @@ pub async fn servir(
         .route("/api/agent/mcp/serveurs", put(mcp_enregistrer))
         .route("/api/agent/mcp/serveurs/{nom}", delete(mcp_supprimer))
         .route("/api/connaissance", get(connaissance_etat))
-        .route("/api/whiteboard/disposition", post(whiteboard_disposition))
+        .route(
+            "/api/whiteboard/disposition",
+            // Le texte d'un whiteboard à images dépasse la limite par défaut de 2 Mo (REQ-293).
+            post(whiteboard_disposition).layer(DefaultBodyLimit::disable()),
+        )
         .route("/api/connaissance/config", put(connaissance_config))
         .route(
             "/api/connaissance/collections/{nom}",
