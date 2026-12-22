@@ -319,3 +319,17 @@ fn req058_ac17_refus_404_et_405() {
     assert_eq!(r.code, 405);
     let _ = &s.racine;
 }
+
+/// REQ-294 : la page dit « n'existe plus » sur 404, « ne peut pas être lu » sur le reste.
+#[test]
+fn req294_ac4_ac10_404_si_le_fichier_manque_403_s_il_ne_se_lit_pas() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = lancer("illisible");
+    let j = jeton(&s);
+    let image = s.projet.join("logo.png");
+    std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let lire = || requete(s.port, "GET", &format!("/apercu/{j}/logo.png"), "", b"").code;
+    assert_eq!(lire(), 403);
+    std::fs::remove_file(&image).unwrap();
+    assert_eq!(lire(), 404);
+}

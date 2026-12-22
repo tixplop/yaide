@@ -3,6 +3,7 @@ import { expect, test, vi } from "vitest";
 import { icone } from "./icones.js";
 import { infoBulle } from "./info-bulle.js";
 import { iconeDe, liste } from "./liste.js";
+import { evt, fauxTransfert } from "./aide-glisse.js";
 
 const css = readFileSync("web/src/ui/composants.css", "utf8").replace(/\/\*[^]*?\*\//g, "");
 const regle = (sel) => {
@@ -711,17 +712,6 @@ test("REQ049_AC3_clic_droit_menu_et_maj_f10_sur_une_ligne_hors_selection_ramenen
   }
 });
 
-// Glisser-déposer : jsdom n'a pas de dataTransfer, on en pose un faux.
-function fauxTransfert() {
-  return { donnees: {}, effectAllowed: "", dropEffect: "", setData(t, v) { this.donnees[t] = v; }, setDragImage: vi.fn() };
-}
-function evt(type, cible, extra = {}) {
-  const e = new Event(type, { bubbles: true, cancelable: true });
-  e.dataTransfer = extra.dt ?? fauxTransfert();
-  if ("relatedTarget" in extra) Object.defineProperty(e, "relatedTarget", { value: extra.relatedTarget });
-  cible.dispatchEvent(e);
-  return e;
-}
 const lignesDepot = [
   { id: "src", libelle: "src", enfants: true, ouvert: true },
   { id: "src/a.txt", libelle: "a.txt", niveau: 1 },
@@ -758,7 +748,7 @@ test("REQ050_AC14_AC17_draggable_type_unique_sans_text_plain", () => {
   expect(surBasculer).not.toHaveBeenCalled();
   const dt = fauxTransfert();
   evt("dragstart", ligne("b.txt"), { dt });
-  expect(dt.effectAllowed).toBe("move");
+  expect(dt.effectAllowed).toBe("copyMove");
   expect(Object.keys(dt.donnees)).toEqual(["application/x-yaide-lignes"]);
   expect(dt.setDragImage).toHaveBeenCalledTimes(1);
   expect(dt.setDragImage.mock.calls[0][1]).toBe(12);

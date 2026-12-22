@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { tableau } from "./tableau.js";
 import { lireImage, placerImage, redimensionner, REFUS_FORMAT, REFUS_TAILLE } from "./tableau-image.js";
 import { zoneToasts } from "./toasts.js";
+import { ptr, simulerDecodage } from "./aide-glisse.js";
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const image = (extra = {}) => ({ id: "i1", x: 100, y: 100, width: 400, height: 200, shape: "image", text: "", image: PNG, ...extra });
@@ -39,11 +40,6 @@ const dernier = () => changements.at(-1);
 const boite = (id = "i1") => dernier().boxes.find((b) => b.id === id);
 const clic = (el) => el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 const choisir = (id = "i1") => clic(obj(id).querySelector(".forme"));
-const ptr = (cible, type, x, y) => {
-  const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
-  Object.defineProperty(e, "pointerId", { value: 1 });
-  cible.dispatchEvent(e);
-};
 const glisser = (depuis, [x0, y0], [x1, y1]) => {
   ptr(depuis, "pointerdown", x0, y0);
   ptr(surface(), "pointermove", x1, y1);
@@ -240,21 +236,6 @@ test("REQ293_AC6_image_nommee_et_son_lien_aussi", () => {
   expect(obj("l1").getAttribute("aria-label")).toBe("De Image vers Fin");
 });
 
-// Le décodage du navigateur, absent de jsdom : `width` à 0, l'image ne se lit pas.
-function simulerDecodage(width = 400, height = 200) {
-  const decodees = [];
-  vi.stubGlobal("Image", class {
-    set src(adresse) {
-      decodees.push(adresse);
-      queueMicrotask(() => {
-        if (!width) return this.onerror();
-        Object.assign(this, { naturalWidth: width, naturalHeight: height });
-        this.onload();
-      });
-    }
-  });
-  return decodees;
-}
 const fichier = (type = "image/png", octets = 8) => new File([new Uint8Array(octets)], "capture", { type });
 const attendre = () => new Promise((r) => setTimeout(r, 0));
 const statut = () => t.element.querySelector("[role=status]");

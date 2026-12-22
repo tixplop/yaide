@@ -1,4 +1,4 @@
-// C-018 « Image » (REQ-293) : lecture d'une image collée, sa place dans la vue et sa taille par sa poignée.
+// C-018 « Image » (REQ-293, REQ-294) : lecture d'une image collée ou glissée, sa place dans la vue et sa taille par sa poignée.
 const COTE_MIN = 8;
 const MARGE = 24; // `--space-6` : autour d'une image réduite pour tenir dans la vue
 export const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -37,13 +37,13 @@ export async function lireImage(blob) {
   return { image, width: img.naturalWidth, height: img.naturalHeight };
 }
 
-// Au centre de la vue, à sa taille naturelle, réduite si besoin pour tenir dans la `zone` (à l'écran) avec sa marge : pixels entiers, 1 au moins.
-export function placerImage({ width, height }, vue, zone) {
+// Centrée sur `centre` (point du dessin), sinon au centre de la vue ; à sa taille naturelle, réduite si besoin pour tenir dans la `zone` (à l'écran) avec sa marge : pixels entiers, 1 au moins.
+export function placerImage({ width, height }, vue, zone, centre = { x: vue.x + zone.largeur / 2 / vue.zoom, y: vue.y + zone.hauteur / 2 / vue.zoom }) {
   const facteur = Math.min(1, (zone.largeur - 2 * MARGE) / vue.zoom / width, (zone.hauteur - 2 * MARGE) / vue.zoom / height);
   const [l, h] = [width, height].map((c) => Math.max(1, Math.round(c * facteur)));
   return {
-    x: Math.round(vue.x + zone.largeur / 2 / vue.zoom - l / 2),
-    y: Math.round(vue.y + zone.hauteur / 2 / vue.zoom - h / 2),
+    x: Math.round(centre.x - l / 2),
+    y: Math.round(centre.y - h / 2),
     width: l,
     height: h,
   };

@@ -1,4 +1,4 @@
-import { disposerWhiteboard } from "../api.js";
+import { disposerWhiteboard, lireOctets, TEXTE_COUPURE } from "../api.js";
 import { ecrireJdiag, estImage, FORMES_PLEINES, idLibre, lireJdiag, positionTexte, SYMBOLES, TAILLES } from "../jdiag.js";
 import { estMac } from "../references.js";
 import { indication } from "./indication.js";
@@ -8,6 +8,8 @@ import { afficher, retirer } from "./toasts.js";
 import { depuisMermaid } from "../mermaid-jdiag.js";
 import { chargerMermaid } from "./diagramme.js";
 import { ajusterCourbe, ajusterSegment, finirAjustement, poigneesSegments, segmentTenu } from "./tableau-ajustement.js";
+import { imageGlissee } from "./glisse-image.js";
+import { nomDe } from "../onglets-fichiers.js";
 import { lireImage, placerImage, redimensionner, REFUS_TAILLE, TAILLE_MAX, TYPES } from "./tableau-image.js";
 import { auPlan, coller, copier, rattacher, suivrePoints } from "./tableau-edition.js";
 import { boiteOutils } from "./tableau-outils.js";
@@ -200,6 +202,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     fond.replaceChildren();
     barre?.element.remove();
     menuOuvert?.fermer();
+    demarquer();
     surface = null;
     dessin = null;
     etat = null;
@@ -255,6 +258,12 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     surface.addEventListener("dblclick", surDoubleClic);
     surface.addEventListener("contextmenu", surMenuContextuel);
     surface.addEventListener("wheel", surMolette, { passive: false });
+    surface.addEventListener("dragenter", surImageGlissee);
+    surface.addEventListener("dragover", surImageGlissee);
+    surface.addEventListener("dragleave", (e) => {
+      if (!surface.contains(e.relatedTarget)) demarquer();
+    });
+    surface.addEventListener("drop", surDepotImage);
     dessin.addEventListener("click", surClic);
     dessiner();
   }
@@ -1094,6 +1103,57 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     if (!perime(zone)) collerTexte(texte, false, image);
   }
 
+  // L'image lue (`lireImage`) devient une boîte au premier plan, choisie, centrée sur `centre` ou sur la vue, en un pas d'historique.
+  function ajouterImage(lue, annonce, refusTaille, centre) {
+    const id = idLibre("b", doc);
+    const b = { id, ...placerImage(lue, vueCourante, taille(), centre), text: "", shape: "image", image: lue.image };
+    const nouveau = { ...doc, boxes: [...doc.boxes, b] };
+    if (new TextEncoder().encode(ecrireJdiag(nouveau)).length > TAILLE_MAX) return signalerRefus(refusTaille);
+    appliquer(nouveau);
+    choisis = [id];
+    dessiner();
+    annoncer(annonce);
+  }
+
+  // Une image de la vue Fichiers au-dessus de la surface (REQ-294) ; `dragend` de `document` retire la marque après Échap.
+  function surImageGlissee(e) {
+    if (imageGlissee() === null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    surface.dataset.depot = "";
+    document.addEventListener("dragend", demarquer);
+  }
+
+  function demarquer() {
+    surface?.removeAttribute("data-depot");
+    document.removeEventListener("dragend", demarquer);
+  }
+
+  function surDepotImage(e) {
+    const chemin = imageGlissee();
+    if (chemin === null) return;
+    e.preventDefault();
+    demarquer();
+    effacerRefus();
+    surface.focus({ preventScroll: true });
+    deposerImage(chemin, pointDessin(e));
+  }
+
+  async function deposerImage(chemin, centre) {
+    const zone = surface;
+    zone.classList.add("ya-attente");
+    const { blob, cause: echec } = await lireOctets(chemin);
+    const lue = blob && (await lireImage(blob));
+    zone.classList.remove("ya-attente");
+    if (perime(zone)) return;
+    const nom = nomDe(chemin);
+    const refusTaille = "Image non ajoutée : le whiteboard dépasserait 20 Mo.";
+    if (echec === "coupure") return signalerRefus(TEXTE_COUPURE);
+    if (echec) return signalerRefus(`Image non ajoutée : ${nom} ${echec === "disparu" ? "n'existe plus" : "ne peut pas être lu"}.`);
+    if (lue.refus) return signalerRefus(lue.refus === REFUS_TAILLE ? refusTaille : `Image non ajoutée : ${nom} n'est pas une image lisible.`);
+    ajouterImage(lue, "Image ajoutée.", refusTaille, centre);
+  }
+
   // Une image du presse-papiers devient une boîte `image` au premier plan, choisie (REQ-293).
   async function collerImage(blob) {
     const zone = surface;
@@ -1102,14 +1162,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     if (perime(zone)) return;
     zone.focus({ preventScroll: true });
     if (lue.refus) return signalerRefus(lue.refus);
-    const id = idLibre("b", doc);
-    const b = { id, ...placerImage(lue, vueCourante, taille()), text: "", shape: "image", image: lue.image };
-    const nouveau = { ...doc, boxes: [...doc.boxes, b] };
-    if (new TextEncoder().encode(ecrireJdiag(nouveau)).length > TAILLE_MAX) return signalerRefus(REFUS_TAILLE);
-    appliquer(nouveau);
-    choisis = [id];
-    dessiner();
-    annoncer("Image collée.");
+    ajouterImage(lue, "Image collée.", REFUS_TAILLE);
   }
 
   // Un diagramme mermaid, sinon l'image (jamais par Ctrl+Maj+V), sinon les objets copiés.
@@ -1619,6 +1672,7 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
       detruit = true;
       images.clear();
       retirer(cause);
+      demarquer();
       menuOuvert?.fermer();
       observateur?.disconnect();
       document.removeEventListener("selectionchange", surSelection);

@@ -1,6 +1,8 @@
 import { depuisBase64, enBase64 } from "./classeur-moteur.js";
 import { choisi } from "./worktree.js";
 
+export const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
+
 async function appeler(chemin, options) {
   try {
     return await fetch(chemin, { credentials: "same-origin", ...options });
@@ -816,7 +818,22 @@ export function oublierJetonApercu() {
 }
 
 export function adresseApercu(jeton, chemin) {
-  return `/apercu/${jeton}/` + String(chemin).split("/").map(encodeURIComponent).join("/");
+  // Les `../` de tête d'un fichier de worktree : écrits tels quels, le navigateur les efface de l'adresse.
+  const [, remontee, reste] = /^((?:\.\.\/)*)([^]*)$/.exec(String(chemin));
+  return `/apercu/${jeton}/` + remontee.replaceAll("../", "..%2F") + reste.split("/").map(encodeURIComponent).join("/");
+}
+
+/** Octets d'un fichier du projet, avec le type que le serveur tire de son extension : `{ blob }`, ou `{ cause }` : "disparu", "illisible" ou "coupure". */
+export async function lireOctets(chemin) {
+  const jeton = await jetonApercu();
+  const r = jeton && (await appeler(adresseApercu(jeton, chemin), { cache: "no-store" }));
+  if (!r) return { cause: "coupure" };
+  if (!r.ok) return { cause: r.status === 404 ? "disparu" : "illisible" };
+  try {
+    return { blob: await r.blob() };
+  } catch {
+    return { cause: "coupure" };
+  }
 }
 
 /** Base de connaissance : `{ config, erreur, collections, ajout }`, `{ cause, message }` ou `{ coupure: true }`. */

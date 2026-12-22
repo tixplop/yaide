@@ -6,6 +6,7 @@ import { avatar } from "./avatar.js";
 import { icone } from "./icones.js";
 import { fermerInfoBulleDans, infoBulle } from "./info-bulle.js";
 import { dessinerVoie } from "./graphe-git.js";
+import { imageGlissee, poserImageGlissee } from "./glisse-image.js";
 import { indication } from "./indication.js";
 
 const VARIANTES = ["plate", "arbre", "objets", "passages", "grille", "elements", "resume", "historique"];
@@ -1108,7 +1109,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
     const voulues = multiple && choisies.has(saisie) ? new Set(choisies) : new Set([saisie]);
     const lignesADeplacer = ids.filter((id) => voulues.has(id) && !ancetreDans(id, voulues));
     const dt = ev.dataTransfer;
-    dt.effectAllowed = "move";
+    dt.effectAllowed = "copyMove"; // `copy` : une image lâchée sur un whiteboard (REQ-294)
     dt.setData("application/x-yaide-lignes", JSON.stringify(lignesADeplacer));
     const image = document.createElement("div");
     image.className = "ya-glisse";
@@ -1133,6 +1134,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
     fermerInfoBulleDans(document.body);
     elements.get(saisie).focus();
     glisse = { lignes: lignesADeplacer, saisie, image, marque: AUCUNE };
+    poserImageGlissee(lignesADeplacer.length === 1 ? donnees.find((l) => l.id === lignesADeplacer[0]) : null);
     document.addEventListener("dragenter", survol, true);
     document.addEventListener("dragover", survol, true);
     document.addEventListener("drop", deposer, true);
@@ -1165,7 +1167,11 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
     }
   }
 
+  // Seule sortie de l'arbre : une image au-dessus d'un whiteboard, dont la surface traite l'événement (REQ-294).
+  const surWhiteboard = (ev) => imageGlissee() !== null && ev.target.closest?.(".ya-tableau-surface");
+
   function survol(ev) {
+    if (surWhiteboard(ev)) return retirerMarques();
     ev.stopPropagation();
     const v = viser(ev);
     if (!v) return retirerMarques();
@@ -1181,6 +1187,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
   }
 
   function deposer(ev) {
+    if (surWhiteboard(ev)) return retirerMarques();
     ev.stopPropagation();
     const v = viser(ev);
     if (!v) return;
@@ -1198,6 +1205,7 @@ export function liste({ variante = "plate", lignes, titre, groupes, selection, m
     document.removeEventListener("drop", deposer, true);
     glisse.image.remove();
     glisse = null;
+    poserImageGlissee(null);
   }
 
   if (surDepot) {

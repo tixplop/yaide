@@ -15,3 +15,6 @@ vi.restoreAllMocks = () => {
   vi.resetAllMocks();
   return r;
 };
+
+// Un worker `vmThreads` garde les modules d'un fichier de test au suivant, avec leur état et sans les `vi.mock` du suivant : chaque fichier repart de modules neufs.
+vi.resetModules();

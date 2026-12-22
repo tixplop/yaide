@@ -1147,6 +1147,8 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-tableau[hidden] { display: none; }
 .ya-tableau-surface { flex: 1; min-width: 0; min-height: 0; position: relative; outline: none; cursor: default; -webkit-user-select: none; user-select: none; }
 .ya-tableau-surface :is(.ya-tableau-texte, .ya-tableau-lien-texte)[contenteditable] { -webkit-user-select: text; user-select: text; }
+/* C-018 : cible d'une image glissée depuis la vue Fichiers (REQ-294), dans le thème du whiteboard. */
+.ya-tableau-surface[data-depot] { background: var(--accent-soft); outline: var(--trait-fort) solid var(--accent-fg); outline-offset: calc(-1 * var(--trait-fort)); }
 /* Rectangle du groupe (REQ-137) : avant l'attente, qui garde `progress` à spécificité égale ; un connecteur, plus précis, garde `crosshair`. */
 .ya-tableau-surface.sur-groupe, .ya-tableau-surface.sur-groupe * { cursor: move; }
 /* `.ya-attente` est aussi la pile verticale des attentes : la surface reste un bloc */

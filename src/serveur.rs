@@ -246,7 +246,13 @@ async fn servir_apercu(
     let rel = p.1;
     match sur_disque(&etat, move |racine| crate::apercu::charger(racine, &rel)).await {
         Ok((octets, genre)) => ([(header::CONTENT_TYPE, genre)], octets).into_response(),
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
+        // REQ-294 : la page distingue un fichier absent d'un fichier qui ne se lit pas.
+        Err(
+            fichiers::Erreur::Introuvable
+            | fichiers::Erreur::Interdit
+            | fichiers::Erreur::TropGros(_),
+        ) => StatusCode::NOT_FOUND.into_response(),
+        Err(_) => StatusCode::FORBIDDEN.into_response(),
     }
 }
 
