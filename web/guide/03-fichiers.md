@@ -32,6 +32,8 @@ Ctrl+clic ajoute une ligne à la sélection. Maj+clic choisit toutes les lignes 
 
 Glissez une ligne sur un dossier pour l'y déplacer. Dépliez d'abord le dossier visé : il ne s'ouvre pas tout seul. Yaide n'écrase jamais un fichier : si le nom est pris, le déplacement est refusé et il vous le dit.
 
+Glissée sur un whiteboard ouvert, une image y est ajoutée sans être déplacée : voir le chapitre « Les whiteboards ».
+
 ## Copier et coller
 
 Choisissez des lignes, puis cliquez sur « Copier » ou appuyez sur Ctrl+C. Choisissez un dossier, puis cliquez sur « Coller » ou appuyez sur Ctrl+V : Yaide crée la copie dans ce dossier, avec tout son contenu.

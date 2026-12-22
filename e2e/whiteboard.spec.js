@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, ouvrirPourEcrire, avancer } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, ouvrirPourEcrire, avancer, logo, saisir, survoler, lacher } from "./aides.js";
 import { lancerRelais } from "./relais.js";
 
 // P-096 : parcours d'un whiteboard dans le navigateur.
@@ -1279,6 +1279,146 @@ test("REQ293_parcours_P263_P264_AC293_1_AC293_3_AC293_8_AC293_12_AC293_13_AC293_
     await expect(images).toHaveCount(6);
     expect((await images.nth(5).locator("image").getAttribute("href")) === bruit).toBe(true);
     await expect(toasts).toHaveCount(0);
+  } finally {
+    await yaide.arreter();
+  }
+});
+
+test("REQ294_AC1_AC6_AC7_AC9_AC10_REQ050_AC1_parcours_P266_image_glissee_de_la_vue_fichiers", async ({ page }) => {
+  const dossier = depotExemple();
+  const ecrire = (nom, contenu) => {
+    fs.mkdirSync(path.dirname(path.join(dossier, nom)), { recursive: true });
+    fs.writeFileSync(path.join(dossier, nom), contenu);
+  };
+  ecrire("docs/plan.jdiag", '{\n  "version": 1,\n  "boxes": [\n    {"id": "b1", "x": 40, "y": 40, "width": 160, "height": 80, "text": "Fin"}\n  ],\n  "links": []\n}\n');
+  const png = logo(400, [0x20, 0x80, 0x60], 240);
+  ecrire("img/ecran-connexion.png", png);
+  ecrire("img/casse.png", "pas une image");
+  ecrire("a.txt", "a\n");
+  const plan = path.join(dossier, "docs/plan.jdiag");
+  const yaide = await lancerYaide({ dossier });
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+    await ligne(page, "docs").click();
+    await ouvrirPourEcrire(page, "plan.jdiag");
+    await ligne(page, "img").click();
+    // Lu une fois l'évènement traité (l'arbre l'arrête en route) : ce que le navigateur fera du survol.
+    await page.evaluate(() => window.addEventListener("dragover", (e) => setTimeout(() => (window.survol = [e.defaultPrevented, e.dataTransfer.dropEffect])), true));
+    const arbre = page.getByRole("tree", { name: "Fichiers" });
+    const choisies = () => arbre.locator('[aria-selected="true"]').allTextContents();
+    const surface = page.getByRole("application", { name: "plan.jdiag" });
+    const images = surface.getByRole("group", { name: "Image", exact: true });
+    const dessinImage = images.locator("image");
+    const marques = page.locator("[data-depot]");
+    const onglet = page.getByRole("tab", { name: /plan\.jdiag/ });
+    const toasts = page.locator(".ya-toast");
+    const zone = await surface.boundingBox();
+    // Un point décentré, loin de la boîte à outils (en bas à gauche).
+    const point = { x: Math.round(zone.x + 260), y: Math.round(zone.y + 180) };
+    const trainer = async (nom) => {
+      await saisir(page, ligne(page, nom));
+      await page.evaluate(() => (window.survol = null));
+      await survoler(page, surface);
+      await page.mouse.move(point.x, point.y, { steps: 4 });
+    };
+    const selection = await choisies();
+    const dessin = () => surface.locator("[data-id]").evaluateAll((es) => es.map((e) => e.outerHTML));
+    const avant = await dessin();
+    const zoom = page.getByRole("status").filter({ hasText: "%" });
+    const vue = async () => [await zoom.textContent(), await surface.getByRole("group", { name: "Fin", exact: true }).boundingBox()];
+    const vueAvant = await vue();
+
+    // AC-294-7 : contour et fond pendant le survol, en sombre puis en clair ; Échap n'ajoute rien.
+    const style = () => surface.evaluate((e) => {
+      const s = getComputedStyle(e);
+      return [s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset, s.backgroundColor];
+    });
+    for (const [theme, couleur, fond] of [["sombre", "rgb(77, 170, 252)", "rgba(0, 120, 212, 0.2)"], ["clair", "rgb(0, 95, 184)", "rgba(0, 95, 184, 0.12)"]]) {
+      if (theme === "clair") await page.getByRole("button", { name: "Thème clair du whiteboard" }).click();
+      await trainer("ecran-connexion.png");
+      await expect(surface).toHaveAttribute("data-depot", "");
+      await expect(marques).toHaveCount(1);
+      expect(await style()).toEqual(["solid", "2px", couleur, "-2px", fond]);
+      await expect.poll(() => page.evaluate(() => window.survol)).toEqual([true, "copy"]);
+      expect(await dessin()).toEqual(avant);
+      await page.keyboard.press("Escape");
+      await expect(marques).toHaveCount(0);
+      await lacher(page);
+      await expect(images).toHaveCount(0);
+      await expect(onglet).not.toHaveAttribute("data-modifie", "true");
+    }
+
+    // AC-294-1, AC-294-9 : lâchée, l'image est centrée sur le point, choisie, sans rien changer d'autre.
+    await trainer("ecran-connexion.png");
+    await lacher(page);
+    await expect(images).toHaveCount(1);
+    await expect(marques).toHaveCount(0);
+    const r = await dessinImage.boundingBox();
+    proche(r.width, 400);
+    proche(r.height, 240);
+    proche(r.x + r.width / 2, point.x);
+    proche(r.y + r.height / 2, point.y);
+    await expect(surface).toBeFocused();
+    await expect(surface.locator("xpath=..").getByRole("status").filter({ hasText: "Image ajoutée." })).toHaveCount(1);
+    expect(await surface.getAttribute("aria-activedescendant")).toBe(await images.getAttribute("id"));
+    await expect(surface.locator(".anneau")).toHaveCount(1);
+    await expect(onglet).toHaveAttribute("data-modifie", "true");
+    await expect(toasts).toHaveCount(0);
+    expect(await vue()).toEqual(vueAvant);
+    expect(await choisies()).toEqual(selection);
+    await expect(page.getByRole("tab", { name: /ecran-connexion\.png/ })).toHaveCount(0);
+
+    // AC-294-1 : annuler et rétablir, enregistrer, fermer, rouvrir ; le fichier du projet n'a pas changé.
+    await page.keyboard.press("Control+z");
+    await expect(images).toHaveCount(0);
+    await page.keyboard.press("Control+y");
+    await expect(images).toHaveCount(1);
+    const place = () => dessinImage.evaluate((e) => ["x", "y", "width", "height", "href"].map((a) => e.getAttribute(a)));
+    const posee = await place();
+    await page.keyboard.press("Control+s");
+    await expect(onglet).not.toHaveAttribute("data-modifie", "true");
+    const boites = JSON.parse(fs.readFileSync(plan, "utf8")).boxes;
+    expect(boites.map((b) => b.shape ?? b.id)).toEqual(["b1", "image"]);
+    await page.getByRole("button", { name: "Fermer plan.jdiag" }).click();
+    await expect(surface).toHaveCount(0);
+    await ouvrirPourEcrire(page, "plan.jdiag");
+    await expect(dessinImage).toHaveAttribute("href", `data:image/png;base64,${png.toString("base64")}`);
+    expect(await place()).toEqual(posee);
+    expect(fs.readFileSync(path.join(dossier, "img/ecran-connexion.png")).equals(png)).toBe(true);
+
+    // Un autre fichier : aucune marque, rien au lâcher.
+    await trainer("README.md");
+    await expect.poll(() => page.evaluate(() => window.survol?.[0])).toBe(false);
+    await expect(marques).toHaveCount(0);
+    await lacher(page);
+    await expect(images).toHaveCount(1);
+    await expect(toasts).toHaveCount(0);
+
+    // AC-294-10 : un contenu illisible est refusé par un toast, que retire un clic à vide.
+    await images.click({ position: { x: 60, y: 60 } });
+    await expect(surface.locator(".anneau")).toHaveCount(1);
+    await trainer("casse.png");
+    await lacher(page);
+    await expect(toasts).toHaveCount(1);
+    await expect(toasts.locator(".message-texte")).toHaveText("Image non ajoutée : casse.png n'est pas une image lisible.");
+    await expect(toasts).toHaveAttribute("role", "alert");
+    await expect(toasts.getByRole("button", { name: "Fermer" })).toHaveCount(1);
+    await expect(surface).toBeFocused();
+    await expect(images).toHaveCount(1);
+    await expect(surface.locator(".anneau")).toHaveCount(1);
+    await expect(onglet).not.toHaveAttribute("data-modifie", "true");
+    await page.mouse.click(zone.x + zone.width - 60, zone.y + 60);
+    await expect(toasts).toHaveCount(0);
+
+    // AC-294-6, AC-050-1 : l'arbre déplace toujours.
+    await saisir(page, ligne(page, "a.txt"));
+    await survoler(page, ligne(page, "src"));
+    await lacher(page);
+    await expect.poll(() => fs.existsSync(path.join(dossier, "src/a.txt"))).toBe(true);
+    expect(fs.existsSync(path.join(dossier, "a.txt"))).toBe(false);
+    await expect(ligne(page, "src")).toHaveAttribute("aria-expanded", "true");
+    await expect(ligne(page, "a.txt")).toHaveAttribute("aria-selected", "true");
   } finally {
     await yaide.arreter();
   }

@@ -310,6 +310,24 @@ test("REQ293_AC1_AC13_ctrl_v_pose_l_image_au_centre_choisie_et_s_annule", async 
   expect(boite("b1")).toMatchObject(CENTREE);
 });
 
+test("REQ293_AC18_le_fichier_copie_dans_l_explorateur_de_windows_se_colle_comme_une_image", async () => {
+  simulerDecodage();
+  monterPourColler();
+  expect(collerPar([new File([new Uint8Array(8)], "logo.png", { type: "image/png" })]).defaultPrevented).toBe(true);
+  await collee();
+  expect(changements).toHaveLength(1);
+  expect(dernier().boxes.map((b) => b.id)).toEqual(["b2", "b1"]);
+  expect(boite("b1")).toMatchObject(CENTREE);
+  expect(boite("b1").image).toMatch(/^data:image\/png;base64,/);
+  expect(obj("b1").classList.contains("choisie")).toBe(true);
+  expect(document.activeElement).toBe(surface());
+  expect(toasts()).toEqual([]);
+  touche("z", { ctrlKey: true });
+  expect(dernier().boxes.map((b) => b.id)).toEqual(["b2"]);
+  touche("y", { ctrlKey: true });
+  expect(boite("b1")).toMatchObject(CENTREE);
+});
+
 test("REQ293_AC3_coller_du_menu_colle_l_image_comme_ctrl_v", async () => {
   simulerDecodage();
   monterPourColler();

@@ -298,7 +298,9 @@ test("REQ293_AC17_le_guide_dit_comment_coller_une_image_apres_le_diagramme_merma
   const wb = lire(chapitre("Les whiteboards"));
   expect(wb).toContain(`## Coller une image
 
-Copiez une image ou une capture d'écran, cliquez sur la surface, puis appuyez sur Ctrl+V, ou faites un clic droit et choisissez « Coller ». L'image se place au centre.
+Copiez une image, une capture d'écran ou un fichier image de l'explorateur de Windows, cliquez sur la surface, puis appuyez sur Ctrl+V, ou faites un clic droit et choisissez « Coller ». L'image se place au centre.
+
+Vous pouvez aussi glisser une image (PNG, JPEG, GIF ou WebP) depuis la vue « Fichiers » jusque sur la surface : elle se place là où vous la lâchez. Son fichier ne bouge pas.
 
 Tirez le carré de son coin pour changer sa taille : ses proportions sont gardées. Reliez-la comme une boîte.
 
@@ -308,6 +310,14 @@ Les images sont enregistrées dans le whiteboard, qui ne peut pas dépasser 20 M
   expect(wb).not.toContain("5 Mo");
   expect(wb.indexOf("## Coller un diagramme mermaid")).toBeLessThan(wb.indexOf("## Coller une image"));
   expect(wb.indexOf("## Coller une image")).toBeLessThan(wb.indexOf("## Copier vers Klaxoon"));
+});
+
+test("REQ294_AC11_le_guide_dit_comment_glisser_une_image_sur_un_whiteboard", () => {
+  const section = (fichier, titre) => lire(fichier).split(`## ${titre}\n`)[1].split("\n## ")[0];
+  const coller = section("09-whiteboards.md", "Coller une image");
+  expect(coller).toContain("Vous pouvez aussi glisser une image (PNG, JPEG, GIF ou WebP) depuis la vue « Fichiers » jusque sur la surface : elle se place là où vous la lâchez. Son fichier ne bouge pas.");
+  expect(coller).toContain("un fichier image de l'explorateur de Windows");
+  expect(section("03-fichiers.md", "Déplacer par glisser-déposer").trim().endsWith("Glissée sur un whiteboard ouvert, une image y est ajoutée sans être déplacée : voir le chapitre « Les whiteboards ».")).toBe(true);
 });
 
 test("REQ137_AC16_le_chapitre_des_whiteboards_dit_comment_deplacer_un_groupe", () => {

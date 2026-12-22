@@ -63,7 +63,9 @@ Copiez un diagramme mermaid, cliquez sur la surface, puis appuyez sur Ctrl+V : l
 
 ## Coller une image
 
-Copiez une image ou une capture d'écran, cliquez sur la surface, puis appuyez sur Ctrl+V, ou faites un clic droit et choisissez « Coller ». L'image se place au centre.
+Copiez une image, une capture d'écran ou un fichier image de l'explorateur de Windows, cliquez sur la surface, puis appuyez sur Ctrl+V, ou faites un clic droit et choisissez « Coller ». L'image se place au centre.
+
+Vous pouvez aussi glisser une image (PNG, JPEG, GIF ou WebP) depuis la vue « Fichiers » jusque sur la surface : elle se place là où vous la lâchez. Son fichier ne bouge pas.
 
 Tirez le carré de son coin pour changer sa taille : ses proportions sont gardées. Reliez-la comme une boîte.
 
