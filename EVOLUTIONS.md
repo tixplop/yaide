@@ -178,3 +178,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-743 : L'agent de Yaide attend votre accord avant de lancer une commande ; « Configuration » règle quand il le demande.
 - T-744 : La publication de Yaide est mieux protégée : un outil externe détourné ne peut plus changer seul le programme que vous installez.
 - T-747 : Collez une image dans un whiteboard par Ctrl+V ou par le clic droit, changez sa taille et reliez-la comme une boîte.
+- T-748 : Un whiteboard peut peser jusqu'à 20 Mo, au lieu de 5 : vous pouvez y coller plus d'images.

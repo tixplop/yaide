@@ -66,7 +66,7 @@ Copiez une image ou une capture d'écran, cliquez sur la surface, puis appuyez s
 
 Tirez le carré de son coin pour changer sa taille : ses proportions sont gardées. Reliez-la comme une boîte.
 
-Les images sont enregistrées dans le whiteboard, qui ne peut pas dépasser 5 Mo.
+Les images sont enregistrées dans le whiteboard, qui ne peut pas dépasser 20 Mo.
 
 ## Copier vers Klaxoon
 

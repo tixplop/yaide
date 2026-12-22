@@ -249,6 +249,24 @@ fn req120_ac9_ac3_images_servies_avec_leur_type_et_leurs_octets() {
 }
 
 #[test]
+fn req008_ac13_un_whiteboard_est_servi_jusqu_a_20_mo() {
+    let s = lancer("wb-20mo");
+    let j = jeton(&s);
+    let mo20 = 20 * 1024 * 1024;
+    for nom in ["plan.jdiag", "PLAN.JDIAG"] {
+        let f = std::fs::File::create(s.projet.join(nom)).unwrap();
+        let lire = |taille: u64| {
+            f.set_len(taille).unwrap();
+            requete(s.port, "GET", &format!("/apercu/{j}/{nom}"), "", b"")
+        };
+        let r = lire(mo20);
+        assert_eq!(r.code, 200, "{nom}");
+        assert_eq!(r.corps.len() as u64, mo20, "{nom}");
+        assert_eq!(lire(mo20 + 1).code, 404, "{nom}");
+    }
+}
+
+#[test]
 fn req058_ac17_fichier_d_un_worktree() {
     let s = lancer("worktree");
     let j = jeton(&s);

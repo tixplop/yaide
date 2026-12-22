@@ -174,6 +174,20 @@ test("REQ027_fichier_binaire_ferme_le_dialogue_et_dit_pourquoi", async () => {
   v.detruire();
 });
 
+test("REQ008_AC5_ouverture_rapide_d_un_gros_whiteboard_dit_20_Mo", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url) => (url.startsWith("/api/chemins") ? json({ chemins: ["gros.jdiag"] }) : json({ cause: "trop-gros", message: "x" }, 413))),
+  );
+  const { entree, dire, v } = await ouvrir();
+  taper(entree, "gros");
+  touche(entree, "Enter");
+  await attendre();
+  await attendre();
+  expect(dire).toHaveBeenCalledWith({ texte: "gros.jdiag dépasse 20 Mo. Yaide ne l'ouvre pas.", variante: "alerte", fermable: true });
+  v.detruire();
+});
+
 test("REQ008_AC7_ouverture_transmet_le_geste_de_la_lecture", async () => {
   vi.stubGlobal("fetch", vi.fn(async (url) =>
     url.startsWith("/api/chemins")

@@ -13,6 +13,9 @@ export const estImage = (chemin) => new RegExp(`\\.(${EXTENSIONS_IMAGE})$`, "i")
 /** Vrai si `chemin` est un whiteboard (REQ-128), par son extension `.jdiag`, sans tenir compte de la casse. */
 export const estWhiteboard = (chemin) => /\.jdiag$/i.test(chemin);
 
+/** Refus d'ouvrir un fichier trop gros (REQ-008) : `nom` tel qu'il est montré. */
+export const refusTropGros = (nom) => `${nom} dépasse ${estWhiteboard(nom) ? 20 : 5} Mo. Yaide ne l'ouvre pas.`;
+
 /** Vrai si `chemin` est un kanban (REQ-210), par son extension `.jkbn`, sans tenir compte de la casse. */
 export const estKanban = (chemin) => /\.jkbn$/i.test(chemin);
 

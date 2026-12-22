@@ -3,7 +3,7 @@ import { decider, texteAttente } from "../brouillons.js";
 import { decisionDisque } from "../disque.js";
 import { formatable, formater as formaterTexte } from "../formatage.js";
 import { couper, feuilles, poserADroite, poserPart, retirerGroupe } from "../disposition.js";
-import { apresFermeture, cheminWorkflow, estClasseur, estImage, estKanban, estSous, estWhiteboard, garder, libelles, nomDe, plusPetitNumeroLibre, retrouver, suivreRenommage } from "../onglets-fichiers.js";
+import { apresFermeture, cheminWorkflow, estClasseur, estImage, estKanban, estSous, estWhiteboard, garder, libelles, nomDe, plusPetitNumeroLibre, refusTropGros, retrouver, suivreRenommage } from "../onglets-fichiers.js";
 import { bouton } from "../ui/bouton.js";
 import { dialogue } from "../ui/dialogue.js";
 import { indication } from "../ui/indication.js";
@@ -1610,7 +1610,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       invalide: lecture.message === "C'est un dossier." ? `${ecrit} est un dossier. Yaide ne l'ouvre pas.` : undefined,
       binaire: `${ecrit} est un fichier binaire. Yaide ne l'ouvre pas.`,
       "non-utf8": `${ecrit} est un fichier binaire. Yaide ne l'ouvre pas.`,
-      "trop-gros": `${ecrit} dépasse 5 Mo. Yaide ne l'ouvre pas.`,
+      "trop-gros": refusTropGros(ecrit),
       interdit: `${ecrit} est hors du projet et de ses worktrees. Yaide ne l'ouvre pas.`,
     };
     return refus[lecture.cause] ?? `Impossible d'ouvrir ${ecrit} : ${(lecture.message ?? "erreur").replace(/\.$/, "")}.`;

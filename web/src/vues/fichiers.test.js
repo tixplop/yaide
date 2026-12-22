@@ -2686,6 +2686,15 @@ test("REQ008_AC7_lecture_tardive_sans_onglet_actif_ouvre_quand_meme_le_fichier_e
   expect(document.activeElement).toBe(ligne(vue, "notes.bin"));
 });
 
+test("REQ008_AC5_clic_sur_un_gros_whiteboard_dit_20_Mo", async () => {
+  const disque = { "": [f("gros.jdiag")], "gros.jdiag": { status: 413, corps: { cause: "trop-gros", message: "x" } } };
+  const { vue, dire } = await monter(disque);
+  ligne(vue, "gros.jdiag").click();
+  await attendre();
+  await attendre();
+  expect(dire).toHaveBeenCalledWith({ texte: "gros.jdiag dépasse 20 Mo. Yaide ne l'ouvre pas.", variante: "alerte", fermable: true });
+});
+
 test("REQ008_AC10_lecture_tardive_apres_un_ctrl_clic_le_focus_reste_sur_la_ligne_du_ctrl_clic", async () => {
   let rendre;
   const disque = {

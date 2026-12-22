@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { apresFermeture, avecExtension, estSous, estWhiteboard, garder, libelles, plusPetitNumeroLibre, retrouver, suivreRenommage } from "./onglets-fichiers.js";
+import { apresFermeture, avecExtension, estSous, estWhiteboard, garder, libelles, plusPetitNumeroLibre, refusTropGros, retrouver, suivreRenommage } from "./onglets-fichiers.js";
 import { ecrire, lire } from "./stockage.js";
 
 vi.mock("./stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: vi.fn(async () => undefined) }));
@@ -80,4 +80,10 @@ test("REQ127_AC2_REQ209_AC2_extension_ajoutee_ou_gardee_casse_ignoree", () => {
   expect(avecExtension("docs/Plan.JDIAG", ".jdiag")).toBe("docs/Plan.JDIAG");
   expect(avecExtension("notes.v2", ".jkbn")).toBe("notes.v2.jkbn");
   expect(avecExtension("Taches.JKBN", ".jkbn")).toBe("Taches.JKBN");
+});
+
+test("REQ008_AC5_le_refus_d_un_gros_fichier_dit_20_Mo_pour_un_whiteboard_et_5_Mo_sinon", () => {
+  expect(refusTropGros("gros.log")).toBe("gros.log dépasse 5 Mo. Yaide ne l'ouvre pas.");
+  expect(refusTropGros("gros.jdiag")).toBe("gros.jdiag dépasse 20 Mo. Yaide ne l'ouvre pas.");
+  expect(refusTropGros("docs/GROS.JDIAG")).toBe("docs/GROS.JDIAG dépasse 20 Mo. Yaide ne l'ouvre pas.");
 });

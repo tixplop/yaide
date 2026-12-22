@@ -297,10 +297,10 @@ test("REQ293_AC2_place_au_centre_reduite_a_la_vue_jamais_agrandie", () => {
 test("REQ293_AC8_lire_une_image_refuse_le_format_puis_la_taille_puis_l_image_illisible", async () => {
   const decodees = simulerDecodage();
   for (const type of ["image/tiff", "image/svg+xml"]) expect(await lireImage(fichier(type, 4_000_000))).toEqual({ refus: REFUS_FORMAT });
-  // Le base64 de 3 932 160 octets fait juste 5 Mo ; un octet de plus le dépasse.
-  expect(await lireImage(fichier("image/png", 3_932_161))).toEqual({ refus: REFUS_TAILLE });
+  // Le base64 de 15 728 640 octets fait juste 20 Mo ; un octet de plus le dépasse.
+  expect(await lireImage(fichier("image/png", 15_728_641))).toEqual({ refus: REFUS_TAILLE });
   expect(decodees).toEqual([]);
-  expect(await lireImage(fichier("image/png", 3_932_160))).toMatchObject({ width: 400, height: 200 });
+  expect(await lireImage(fichier("image/png", 15_728_640))).toMatchObject({ width: 400, height: 200 });
   expect(await lireImage(fichier("image/webp", 3))).toEqual({ image: "data:image/webp;base64,AAAA", width: 400, height: 200 });
   simulerDecodage(0);
   expect(await lireImage(fichier())).toEqual({ refus: REFUS_FORMAT });
@@ -447,7 +447,7 @@ test("REQ293_AC4_le_collage_part_du_document_courant", async () => {
 });
 
 test("REQ293_AC8_AC15_chaque_refus_est_un_seul_toast_et_ne_change_rien", async () => {
-  const lourde = image({ image: `data:image/png;base64,${"A".repeat(5 * 1024 * 1024 - 600)}` });
+  const lourde = image({ image: `data:image/png;base64,${"A".repeat(20 * 1024 * 1024 - 600)}` });
   const cas = [
     { message: REFUS_TAILLE, doc: DOC([lourde]), essai: () => collerPar([fichier("image/png", 600)]) },
     { message: REFUS_FORMAT, doc: DOC([fin]), essai: () => collerPar([fichier("image/tiff")]) },

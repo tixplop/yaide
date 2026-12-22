@@ -294,7 +294,7 @@ test("REQ291_AC16_le_guide_et_le_readme_disent_quels_outils_demandent_pourquoi_o
     expect(puce, mot).toContain(mot);
 });
 
-test("REQ293_le_guide_dit_comment_coller_une_image_apres_le_diagramme_mermaid", () => {
+test("REQ293_AC17_le_guide_dit_comment_coller_une_image_apres_le_diagramme_mermaid", () => {
   const wb = lire(chapitre("Les whiteboards"));
   expect(wb).toContain(`## Coller une image
 
@@ -302,9 +302,10 @@ Copiez une image ou une capture d'écran, cliquez sur la surface, puis appuyez s
 
 Tirez le carré de son coin pour changer sa taille : ses proportions sont gardées. Reliez-la comme une boîte.
 
-Les images sont enregistrées dans le whiteboard, qui ne peut pas dépasser 5 Mo.
+Les images sont enregistrées dans le whiteboard, qui ne peut pas dépasser 20 Mo.
 
 `);
+  expect(wb).not.toContain("5 Mo");
   expect(wb.indexOf("## Coller un diagramme mermaid")).toBeLessThan(wb.indexOf("## Coller une image"));
   expect(wb.indexOf("## Coller une image")).toBeLessThan(wb.indexOf("## Copier vers Klaxoon"));
 });

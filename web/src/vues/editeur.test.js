@@ -1857,7 +1857,7 @@ test("REQ087_AC4_chemin_absolu_dans_un_worktree_ouvre_l_onglet_relatif_au_projet
   expect(choisi()).toBe("");
 });
 
-test("REQ087_AC5_AC11_chaque_refus_dit_son_texte_un_seul_message_focus_sur_le_lien", async () => {
+test("REQ087_AC5_AC11_REQ008_AC5_AC12_chaque_refus_dit_son_texte_un_seul_message_focus_sur_le_lien", async () => {
   const { e, dire } = monterAg({ chemin: PROJET });
   const retire = vi.fn();
   dire.mockImplementation(() => ({ remove: retire }));
@@ -1865,6 +1865,7 @@ test("REQ087_AC5_AC11_chaque_refus_dit_son_texte_un_seul_message_focus_sur_le_li
     "web/src": { cause: "invalide", message: "C'est un dossier." },
     "img/outil.dat": { cause: "binaire", message: "C'est un fichier binaire." },
     "logs/gros.log": { cause: "trop-gros", message: "Trop gros." },
+    "docs/gros.jdiag": { cause: "trop-gros", message: "Trop gros." },
     "../../../../etc/hosts": { cause: "interdit", message: "Ce chemin sort du projet." },
     "src/lourd.rs": { cause: "erreur", message: "Lecture impossible." },
     "../autre/x.rs": { cause: "interdit", message: "Ce chemin sort du projet." },
@@ -1876,6 +1877,7 @@ test("REQ087_AC5_AC11_chaque_refus_dit_son_texte_un_seul_message_focus_sur_le_li
     ["web/src", "web/src est un dossier. Yaide ne l'ouvre pas."],
     ["img/outil.dat", "img/outil.dat est un fichier binaire. Yaide ne l'ouvre pas."],
     ["logs/gros.log", "logs/gros.log dépasse 5 Mo. Yaide ne l'ouvre pas."],
+    ["docs/gros.jdiag", "docs/gros.jdiag dépasse 20 Mo. Yaide ne l'ouvre pas."],
     ["/etc/hosts", "/etc/hosts est hors du projet et de ses worktrees. Yaide ne l'ouvre pas."],
     ["src/lourd.rs", "Impossible d'ouvrir src/lourd.rs : Lecture impossible."],
     ["../autre/x.rs", "../autre/x.rs est hors du projet et de ses worktrees. Yaide ne l'ouvre pas."],

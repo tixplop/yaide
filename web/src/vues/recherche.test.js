@@ -81,11 +81,11 @@ test("REQ037_AC8_le_texte_du_fichier_n_est_jamais_du_html", async () => {
 const ref = (chemin, ligne, colonne, texte = "aide(1);", debut = 0, fin = 4) => ({ chemin, ligne, colonne, texte, debut, fin });
 const SIX = [ref("src/main.rs", 3, 13), ref("src/main.rs", 11, 14), ref("src/main.rs", 16, 24), ref("src/outils.rs", 2, 8), ref("tests/aide.rs", 1, 20), ref("tests/aide.rs", 5, 12)];
 
-function avecReferences(refs, identifiant = "aide") {
+function avecReferences(refs, identifiant = "aide", dire = vi.fn()) {
   const lecture = { ok: true, status: 200, text: async () => "contenu", headers: { get: () => "v1" }, json: async () => ({ resultats: [hit("a.rs", 1, "main()", 0, 4)], limite: false }) };
   vi.stubGlobal("fetch", vi.fn(async () => lecture));
   const surOuvrir = vi.fn();
-  const v = vueRecherche({ dire: vi.fn(), surOuvrir });
+  const v = vueRecherche({ dire, surOuvrir });
   document.body.append(v.corps);
   v.montrer(true);
   const editeur = document.createElement("textarea");
@@ -113,6 +113,18 @@ test("REQ227_AC1_AC4_titre_resume_groupes_lignes_et_clic_ouvre_a_la_ligne_et_a_l
   await attendre();
   await attendre();
   expect(surOuvrir).toHaveBeenCalledWith(expect.objectContaining({ chemin: "src/outils.rs", ligne: 2, colonne: 8 }));
+  v.detruire();
+});
+
+test("REQ008_AC5_clic_sur_un_resultat_d_un_gros_whiteboard_dit_20_Mo", async () => {
+  const dire = vi.fn();
+  const { v, fin } = avecReferences([ref("gros.jdiag", 1, 1)], "aide", dire);
+  await fin;
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 413, json: async () => ({ cause: "trop-gros", message: "x" }) })));
+  options(v)[0].click();
+  await attendre();
+  await attendre();
+  expect(dire).toHaveBeenCalledWith({ texte: "gros.jdiag dépasse 20 Mo. Yaide ne l'ouvre pas.", variante: "alerte", fermable: true });
   v.detruire();
 });
 

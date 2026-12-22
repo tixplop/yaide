@@ -435,7 +435,7 @@ fn echec_fichier(e: fichiers::Erreur, chemin: &str) -> Echec {
         Introuvable => format!("le fichier {chemin} n'existe pas"),
         Existe => format!("{chemin} existe déjà"),
         Binaire | NonUtf8 => format!("le fichier {chemin} n'est pas du texte"),
-        TropGros => format!("le fichier {chemin} est trop gros"),
+        TropGros(_) => format!("le fichier {chemin} est trop gros"),
         Conflit(_) => format!("le fichier {chemin} a changé"),
         Droits => format!("droits insuffisants sur {chemin}"),
         Invalide(m) => m.trim_end_matches('.').to_string(),

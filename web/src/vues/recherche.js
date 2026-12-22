@@ -1,4 +1,5 @@
 import { chercherTexte, lireFichier } from "../api.js";
+import { refusTropGros } from "../onglets-fichiers.js";
 import { champ } from "../ui/champ.js";
 import { indication } from "../ui/indication.js";
 import { iconeDe, liste, titreDeListe } from "../ui/liste.js";
@@ -147,7 +148,7 @@ export function vueRecherche({ dire, surOuvrir = () => {}, surLecture = () => {}
     }
     let texte;
     if (r.cause === "binaire" || r.cause === "non-utf8") texte = `${nom} est un fichier binaire. Yaide ne l'ouvre pas.`;
-    else if (r.cause === "trop-gros") texte = `${nom} dépasse 5 Mo. Yaide ne l'ouvre pas.`;
+    else if (r.cause === "trop-gros") texte = refusTropGros(nom);
     else if (r.coupure) texte = TEXTE_COUPURE;
     else texte = `Impossible d'ouvrir ${nom} : ${(r.message ?? "erreur").replace(/\.$/, "")}.`;
     dire({ texte, variante: "alerte", fermable: true });

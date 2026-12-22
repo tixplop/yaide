@@ -34,6 +34,13 @@ fn temporaire(parent: &Path, nom: &str) -> PathBuf {
 
 /// 5 × 1024 × 1024 octets.
 pub const TAILLE_MAX: u64 = 5 * 1024 * 1024;
+/// Limite propre aux whiteboards (REQ-008) : 20 × 1024 × 1024 octets.
+pub const TAILLE_MAX_WHITEBOARD: u64 = 20 * 1024 * 1024;
+
+/// Un whiteboard (REQ-128) : `.jdiag`, sans tenir compte de la casse.
+pub fn est_whiteboard(chemin: &str) -> bool {
+    chemin.to_lowercase().ends_with(".jdiag")
+}
 
 pub enum Erreur {
     /// Le chemin sort du projet.
@@ -42,7 +49,8 @@ pub enum Erreur {
     Existe,
     Binaire,
     NonUtf8,
-    TropGros,
+    /// Porte la limite dépassée, en octets.
+    TropGros(u64),
     /// Le disque a changé depuis la version de base ; porte la version du disque.
     Conflit(String),
     Droits,
@@ -185,6 +193,10 @@ pub fn lister(racine: &Path, rel: &str) -> Result<Vec<Entree>, Erreur> {
 
 /// Octets du fichier (5 Mo au plus) et version.
 pub fn lire_octets(racine: &Path, rel: &str) -> Result<(Vec<u8>, String), Erreur> {
+    lire_octets_bornes(racine, rel, TAILLE_MAX)
+}
+
+fn lire_octets_bornes(racine: &Path, rel: &str, max: u64) -> Result<(Vec<u8>, String), Erreur> {
     let (racine, rel) = aiguiller(racine, rel, &mut None)?;
     let (racine, rel) = (racine.as_path(), rel.as_str());
     let chemin = resoudre(racine, rel)?;
@@ -193,20 +205,29 @@ pub fn lire_octets(racine: &Path, rel: &str) -> Result<(Vec<u8>, String), Erreur
     if meta.is_dir() {
         return Err(Erreur::Invalide("C'est un dossier."));
     }
-    if meta.len() > TAILLE_MAX {
-        return Err(Erreur::TropGros);
+    if meta.len() > max {
+        return Err(Erreur::TropGros(max));
     }
     let mut octets = Vec::new();
-    f.take(TAILLE_MAX + 1).read_to_end(&mut octets)?;
-    if octets.len() as u64 > TAILLE_MAX {
-        return Err(Erreur::TropGros);
+    f.take(max + 1).read_to_end(&mut octets)?;
+    if octets.len() as u64 > max {
+        return Err(Erreur::TropGros(max));
     }
     Ok((octets, version_de(&meta)))
 }
 
-/// Contenu (UTF-8) et version.
+/// Contenu (UTF-8) et version, 5 Mo au plus.
 pub fn lire(racine: &Path, rel: &str) -> Result<(String, String), Erreur> {
-    let (octets, version) = lire_octets(racine, rel)?;
+    lire_texte(racine, rel, TAILLE_MAX)
+}
+
+/// Comme `lire`, à la limite des whiteboards.
+pub fn lire_whiteboard(racine: &Path, rel: &str) -> Result<(String, String), Erreur> {
+    lire_texte(racine, rel, TAILLE_MAX_WHITEBOARD)
+}
+
+fn lire_texte(racine: &Path, rel: &str, max: u64) -> Result<(String, String), Erreur> {
+    let (octets, version) = lire_octets_bornes(racine, rel, max)?;
     if octets.contains(&0) {
         return Err(Erreur::Binaire);
     }

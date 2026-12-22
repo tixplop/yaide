@@ -1,7 +1,7 @@
 import { nomDeSorte } from "../lsp.js";
 import { correspond } from "../raccourcis.js";
 import { listerChemins, lireFichier } from "../api.js";
-import { estClasseur, estImage } from "../onglets-fichiers.js";
+import { estClasseur, estImage, refusTropGros } from "../onglets-fichiers.js";
 import { champ } from "../ui/champ.js";
 import { commandesCode } from "./menu-code.js";
 import { dialogue } from "../ui/dialogue.js";
@@ -199,7 +199,7 @@ export function vueOuverture({ dire, surOuvrir = () => {}, surLecture = () => {}
       }
       let texte;
       if (r.cause === "binaire" || r.cause === "non-utf8") texte = `${nom} est un fichier binaire. Yaide ne l'ouvre pas.`;
-      else if (r.cause === "trop-gros") texte = `${nom} dépasse 5 Mo. Yaide ne l'ouvre pas.`;
+      else if (r.cause === "trop-gros") texte = refusTropGros(nom);
       else if (r.coupure) texte = TEXTE_COUPURE;
       else texte = `Impossible d'ouvrir ${nom} : ${(r.message ?? "erreur").replace(/\.$/, "")}.`;
       if (dlg) fermer();

@@ -2,9 +2,9 @@
 const COTE_MIN = 8;
 const MARGE = 24; // `--space-6` : autour d'une image réduite pour tenir dans la vue
 export const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-// Yaide n'ouvre pas un fichier de plus de 5 Mo (REQ-008).
-export const TAILLE_MAX = 5 * 1024 * 1024;
-export const REFUS_TAILLE = "Image non collée : le whiteboard dépasserait 5 Mo.";
+// Yaide n'ouvre pas un whiteboard de plus de 20 Mo (REQ-008).
+export const TAILLE_MAX = 20 * 1024 * 1024;
+export const REFUS_TAILLE = "Image non collée : le whiteboard dépasserait 20 Mo.";
 export const REFUS_FORMAT = "Image non collée : ce format n'est pas pris en charge.";
 
 // La CSP de Yaide n'autorise les images que de la page et en `data:` : pas d'adresse `blob:`. `null` si le blob ne se lit pas.

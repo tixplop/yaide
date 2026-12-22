@@ -74,6 +74,7 @@ fn inserer_script(page: &[u8]) -> Vec<u8> {
 }
 
 /// Octets et type du fichier `rel` du projet (worktrees compris) ; un dossier sert son `index.html`.
+/// Un whiteboard au-delà de sa limite n'est pas servi (REQ-008) ; les autres fichiers le sont sans limite.
 pub fn charger(racine: &Path, rel: &str) -> Result<(Vec<u8>, &'static str), Erreur> {
     let rel = rel.trim_end_matches('/');
     let (racine, rel) = fichiers::aiguiller(racine, rel, &mut None)?;
@@ -85,6 +86,10 @@ pub fn charger(racine: &Path, rel: &str) -> Result<(Vec<u8>, &'static str), Erre
             format!("{rel}/index.html")
         };
         chemin = fichiers::resoudre(&racine, &index)?;
+    }
+    let max = fichiers::TAILLE_MAX_WHITEBOARD;
+    if fichiers::est_whiteboard(&rel) && std::fs::metadata(&chemin)?.len() > max {
+        return Err(Erreur::TropGros(max));
     }
     let octets = std::fs::read(&chemin)?;
     let genre = type_de(&chemin);

@@ -866,10 +866,10 @@ fn erreur_fichier(e: fichiers::Erreur) -> Response {
             "Le texte n'est pas en UTF-8.".to_string(),
             None,
         ),
-        TropGros => (
+        TropGros(max) => (
             StatusCode::PAYLOAD_TOO_LARGE,
             "trop-gros",
-            "Le fichier dépasse 5 Mo.".to_string(),
+            format!("Le fichier dépasse {} Mo.", max / (1024 * 1024)),
             None,
         ),
         Conflit(v) => (
@@ -939,7 +939,15 @@ async fn liste_fichiers(State(etat): State<Partage>, Query(q): Requete) -> Respo
 
 async fn lire_fichier(State(etat): State<Partage>, Query(q): Requete) -> Response {
     let rel = param(&q, "chemin").to_string();
-    match sur_disque(&etat, move |p| fichiers::lire(p, &rel)).await {
+    match sur_disque(&etat, move |p| {
+        if fichiers::est_whiteboard(&rel) {
+            fichiers::lire_whiteboard(p, &rel)
+        } else {
+            fichiers::lire(p, &rel)
+        }
+    })
+    .await
+    {
         Ok((contenu, version)) => (
             [
                 (
@@ -981,7 +989,9 @@ async fn ecrire_fichier(State(etat): State<Partage>, Query(q): Requete, corps: B
 /// Réponse d'une erreur de classeur (REQ-262) ; la taille suit les erreurs des fichiers.
 fn erreur_classeur(e: classeur::Erreur) -> Response {
     let (code, cause, message) = match e {
-        classeur::Erreur::TropGros => return erreur_fichier(fichiers::Erreur::TropGros),
+        classeur::Erreur::TropGros => {
+            return erreur_fichier(fichiers::Erreur::TropGros(fichiers::TAILLE_MAX))
+        }
         classeur::Erreur::Illisible => (
             StatusCode::UNPROCESSABLE_ENTITY,
             "illisible",

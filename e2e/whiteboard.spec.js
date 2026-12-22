@@ -1051,7 +1051,7 @@ test("REQ155_parcours_P115_P116_AC155_1_AC155_2_AC155_3_AC155_5_AC155_7_AC155_8_
 });
 
 // P-263 puis P-264 : coller une image par Ctrl+V et par « Coller », la réduire, la relier ; les refus.
-test("REQ293_parcours_P263_P264_AC293_1_AC293_3_AC293_8_AC293_12_AC293_13_AC293_15", async ({ page }) => {
+test("REQ293_parcours_P263_P264_AC293_1_AC293_3_AC293_8_AC293_12_AC293_13_AC293_15_REQ008_AC11", async ({ page }) => {
   const dossier = depotExemple();
   fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
   const plan = path.join(dossier, "docs/plan.jdiag");
@@ -1077,19 +1077,34 @@ test("REQ293_parcours_P263_P264_AC293_1_AC293_3_AC293_8_AC293_12_AC293_13_AC293_
       g.fillRect(0, 0, 400, 200);
       await navigator.clipboard.write([new ClipboardItem({ "image/png": await c.convertToBlob() })]);
     });
-    // Une image fabriquée dans la page, collée par un évènement `paste`. GIF : un pixel ; TIFF et « lourde » : des octets quelconques.
+    // Une image fabriquée dans la page, collée par un évènement `paste`. GIF : un pixel ; TIFF et « lourde » : des octets quelconques ;
+    // « bruit » : un PNG de pixels au hasard, qui ne se compresse pas, dont l'adresse `data:` est rendue.
     const collerFabriquee = (type, octets = 0) => surface.evaluate(async (s, [type, octets]) => {
       let blob;
       if (type === "image/gif") blob = new Blob([Uint8Array.from(atob("R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="), (c) => c.charCodeAt(0))], { type });
-      else if (octets > 0) blob = new Blob([new Uint8Array(octets)], { type });
+      else if (type === "bruit") {
+        const c = new OffscreenCanvas(1200, 1200);
+        const g = c.getContext("2d");
+        const pixels = g.createImageData(1200, 1200);
+        for (let i = 0; i < pixels.data.length; i += 65536) crypto.getRandomValues(pixels.data.subarray(i, i + 65536));
+        for (let i = 3; i < pixels.data.length; i += 4) pixels.data[i] = 255;
+        g.putImageData(pixels, 0, 0);
+        blob = await c.convertToBlob();
+      } else if (octets > 0) blob = new Blob([new Uint8Array(octets)], { type });
       else {
         const c = new OffscreenCanvas(30, 20);
         c.getContext("2d").fillRect(0, 0, 30, 20);
         blob = await c.convertToBlob({ type });
       }
       const donnees = new DataTransfer();
-      donnees.items.add(new File([blob], "image", { type }));
+      donnees.items.add(new File([blob], "image", { type: blob.type }));
       s.dispatchEvent(new ClipboardEvent("paste", { clipboardData: donnees, bubbles: true, cancelable: true }));
+      if (type !== "bruit") return;
+      return new Promise((r) => {
+        const lecteur = new FileReader();
+        lecteur.onload = () => r(lecteur.result);
+        lecteur.readAsDataURL(blob);
+      });
     }, [type, octets]);
     const zoom = page.getByRole("status").filter({ hasText: "%" });
     const zoomAvant = await zoom.textContent();
@@ -1211,8 +1226,23 @@ test("REQ293_parcours_P263_P264_AC293_1_AC293_3_AC293_8_AC293_12_AC293_13_AC293_
       navigator.clipboard.read = () => Promise.reject(new DOMException("refus", "NotAllowedError"));
     });
     await refus("Collage impossible : le navigateur a refusé l'accès au presse-papiers. Utilisez Ctrl+V.", collerParLeMenu);
-    await refus("Image non collée : le whiteboard dépasserait 5 Mo.", () => collerFabriquee("image/png", 4 * 1024 * 1024));
+    await refus("Image non collée : le whiteboard dépasserait 20 Mo.", () => collerFabriquee("image/png", 16 * 1024 * 1024));
     await refus("Image non collée : ce format n'est pas pris en charge.", () => collerFabriquee("image/tiff", 16));
+
+    // AC-008-11 : une image de plus de 4 Mo fait passer le fichier au-delà de 5 Mo ; enregistré, fermé, rouvert, elle est là à l'octet près.
+    const bruit = await collerFabriquee("bruit");
+    expect(bruit.length).toBeGreaterThan(5 * 1024 * 1024);
+    await expect(images).toHaveCount(6);
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => enregistre().length).toBe(6);
+    // Comparaisons en booléen : un écart n'imprime pas des mégaoctets.
+    expect(enregistre()[5].image === bruit).toBe(true);
+    await page.getByRole("button", { name: "Fermer plan.jdiag" }).click();
+    await expect(surface).toHaveCount(0);
+    await ouvrirPourEcrire(page, "plan.jdiag");
+    await expect(images).toHaveCount(6);
+    expect((await images.nth(5).locator("image").getAttribute("href")) === bruit).toBe(true);
+    await expect(toasts).toHaveCount(0);
   } finally {
     await yaide.arreter();
   }

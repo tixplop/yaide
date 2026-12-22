@@ -677,7 +677,7 @@ pub(crate) fn requis<'a>(arguments: &'a Value, cle: &str) -> Result<&'a str, Str
 
 fn chemin_jdiag(arguments: &Value) -> Result<&str, String> {
     let chemin = requis(arguments, "path")?;
-    if !chemin.to_lowercase().ends_with(".jdiag") {
+    if !fichiers::est_whiteboard(chemin) {
         return Err("The path must end with .jdiag.".into());
     }
     Ok(chemin)
@@ -741,7 +741,7 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
         .map(ok),
         "whiteboard_read" => {
             let chemin = chemin_jdiag(a)?;
-            let (texte, _) = fichiers::lire(projet, chemin).map_err(phrase)?;
+            let (texte, _) = fichiers::lire_whiteboard(projet, chemin).map_err(phrase)?;
             if a["model_only"].as_bool() == Some(true) {
                 return Ok(ok(jdiag::modele_seul(&texte)?
                     .unwrap_or_else(|| format!("{chemin} has no model."))));
@@ -755,7 +755,9 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
             }
             let mut whiteboard = a["whiteboard"].clone();
             // Un chemin refusé ne se lit pas ; son refus vient plus bas.
-            let ancien = fichiers::lire(projet, chemin).ok().map(|(t, _)| t);
+            let ancien = fichiers::lire_whiteboard(projet, chemin)
+                .ok()
+                .map(|(t, _)| t);
             jdiag::reprendre_images(&mut whiteboard, ancien.as_deref());
             let (texte, [b, l, f]) = jdiag::en_texte(&whiteboard)?;
             if a["whiteboard"]["model"]
@@ -794,7 +796,7 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
                 .filter(|s: &std::collections::HashSet<String>| !s.is_empty()),
                 _ => return Err(SELECTION_INVALIDE.into()),
             };
-            let (texte, _) = fichiers::lire(projet, chemin).map_err(phrase)?;
+            let (texte, _) = fichiers::lire_whiteboard(projet, chemin).map_err(phrase)?;
             if let (Some(sel), Ok(w)) = (&selection, serde_json::from_str::<Value>(&texte)) {
                 let connu = ["boxes", "links"].iter().any(|k| {
                     w[k].as_array().is_some_and(|l| {
@@ -1398,7 +1400,7 @@ pub(crate) fn phrase(e: fichiers::Erreur) -> String {
         Introuvable => "File not found.".into(),
         Binaire => "The file is binary.".into(),
         NonUtf8 => "The file is not valid UTF-8 text.".into(),
-        TropGros => "The file is larger than 5 MB.".into(),
+        TropGros(max) => format!("The file is larger than {} MB.", max / (1024 * 1024)),
         Droits => "Permission denied.".into(),
         Existe | Conflit(_) => "The file changed meanwhile.".into(),
         Invalide(_) => "Invalid path, or a directory.".into(),
@@ -1866,6 +1868,41 @@ mod tests {
             json!({"path": chemin, "whiteboard": w}),
         )
         .await
+    }
+
+    #[tokio::test]
+    async fn REQ144_AC10_plus_de_5_mo_lu_reecrit_et_dispose_image_gardee() {
+        let d = dossier("wb144-10");
+        let c = ctx(&d);
+        let image = format!("data:image/png;base64,{}", "A".repeat(5 * 1024 * 1024));
+        let fichier = format!("{{\n  \"version\": 1,\n  \"model\": \"m\",\n  \"boxes\": [\n    {{\"id\": \"b1\", \"x\": 0, \"y\": 0, \"width\": 60, \"height\": 30, \"text\": \"\", \"shape\": \"image\", \"image\": \"{image}\"}},\n    {{\"id\": \"b2\", \"x\": 300, \"y\": 0, \"width\": 160, \"height\": 80, \"text\": \"Fin\"}}\n  ],\n  \"links\": [\n    {{\"id\": \"l1\", \"from\": \"b1\", \"to\": \"b2\"}}\n  ]\n}}\n");
+        fs::write(d.join("plan.jdiag"), &fichier).unwrap();
+        let chemin = json!({"path": "plan.jdiag"});
+        let r = lancer_outil(&c, "whiteboard_read", chemin.clone()).await;
+        assert!(!r.echec && !r.contenu.contains("base64"), "{}", r.echec);
+        let w: Value = serde_json::from_str(&r.contenu).unwrap();
+        let r = lancer_outil(
+            &c,
+            "whiteboard_write",
+            json!({"path": "plan.jdiag", "whiteboard": w}),
+        )
+        .await;
+        assert!(!r.echec, "{r:?}");
+        // `assert!` : un écart n'imprime pas 5 Mo.
+        assert!(fs::read_to_string(d.join("plan.jdiag")).unwrap() == fichier);
+        let r = lancer_outil(
+            &c,
+            "whiteboard_layout",
+            json!({"path": "plan.jdiag", "mode": "arrange_boxes"}),
+        )
+        .await;
+        assert!(!r.echec, "{r:?}");
+        assert!(fs::read_to_string(d.join("plan.jdiag"))
+            .unwrap()
+            .contains(&image));
+        // `read` garde la limite des autres fichiers.
+        let r = lancer_outil(&c, "read", chemin).await;
+        assert_eq!(r, echec("The file is larger than 5 MB."));
     }
 
     #[tokio::test]
@@ -2870,7 +2907,8 @@ mod tests {
     async fn REQ144_AC6_refus_de_chemin() {
         let d = dossier("wb6");
         fs::create_dir_all(d.join("dossier.jdiag")).unwrap();
-        fs::write(d.join("gros.jdiag"), vec![b' '; 5 * 1024 * 1024 + 1]).unwrap();
+        let gros = fs::File::create(d.join("gros.jdiag")).unwrap();
+        gros.set_len(20 * 1024 * 1024 + 1).unwrap();
         let c = ctx(&d);
         let w = json!({"version": 1, "model": "m", "boxes": [], "links": []});
         for nom in ["whiteboard_read", "whiteboard_write"] {
@@ -2887,8 +2925,16 @@ mod tests {
         assert!(!d.join("plan.json").exists());
         let r = lancer_outil(&c, "whiteboard_read", json!({"path": "absent.jdiag"})).await;
         assert_eq!(r, echec("File not found."));
-        let r = lancer_outil(&c, "whiteboard_read", json!({"path": "gros.jdiag"})).await;
-        assert_eq!(r, echec("The file is larger than 5 MB."));
+        for (nom, a) in [
+            ("whiteboard_read", json!({"path": "gros.jdiag"})),
+            (
+                "whiteboard_layout",
+                json!({"path": "gros.jdiag", "mode": "route_links"}),
+            ),
+        ] {
+            let r = lancer_outil(&c, nom, a).await;
+            assert_eq!(r, echec("The file is larger than 20 MB."), "{nom}");
+        }
         let r = lancer_outil(&c, "whiteboard_write", json!({"path": "sans.jdiag"})).await;
         assert_eq!(r, echec("Missing or invalid argument: whiteboard."));
         assert!(!d.join("sans.jdiag").exists());

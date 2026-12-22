@@ -184,7 +184,7 @@ test("REQ128_AC7_ni_apercu_ni_hybride_ni_formatage_et_pas_de_point_au_zoom", asy
   expect(onglet("plan.jdiag").dataset.modifie).toBeUndefined();
 });
 
-test("REQ128_AC3_brouillon_restaure_avec_son_point_puis_abandon_rend_le_disque", async () => {
+test("REQ128_AC3_AC10_brouillon_restaure_avec_son_point_puis_abandon_rend_le_disque", async () => {
   fauxServeur({ "plan.jdiag": TEXTE });
   const brouillon = ecrireJdiag({ ...DOC, boxes: [...DOC.boxes, { id: "b3", x: 3000, y: 2000, width: 160, height: 80, text: "Neuf" }] });
   lire.mockResolvedValueOnce({ liste: [{ groupe: "g1", chemin: "plan.jdiag", texte: brouillon, base: TEXTE, version: "1" }], actif: "plan.jdiag" });

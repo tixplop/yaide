@@ -479,6 +479,26 @@ fn req008_ac4_limite_5_mo() {
 }
 
 #[test]
+fn req008_ac11_limite_20_mo_des_whiteboards() {
+    let s = lancer("ac8-11");
+    let mo20 = 20 * 1024 * 1024;
+    for nom in ["plan.jdiag", "PLAN.JDIAG"] {
+        s.ecrire_disque(nom, &vec![b' '; mo20]);
+        let r = s.lire(nom);
+        assert_eq!(r.code, 200, "{nom}");
+        assert_eq!(r.corps.len(), mo20, "{nom}");
+        std::fs::File::create(s.projet.join(nom))
+            .unwrap()
+            .set_len(mo20 as u64 + 1)
+            .unwrap();
+        let g = s.lire(nom);
+        assert_eq!(g.code, 413, "{nom}");
+        assert!(g.corps.contains("\"cause\":\"trop-gros\""), "{}", g.corps);
+        assert!(g.corps.contains("Le fichier dépasse 20 Mo."), "{}", g.corps);
+    }
+}
+
+#[test]
 fn req009_ac1_creer_fichier_et_dossier() {
     let s = lancer("ac9-1");
     assert_eq!(s.creer("neuf.txt", "fichier").code, 201);

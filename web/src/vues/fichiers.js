@@ -6,7 +6,7 @@ import { indication } from "../ui/indication.js";
 import { liste } from "../ui/liste.js";
 import { menu } from "../ui/menu.js";
 import { message } from "../ui/message.js";
-import { avecExtension, estClasseur, estImage } from "../onglets-fichiers.js";
+import { avecExtension, estClasseur, estImage, refusTropGros } from "../onglets-fichiers.js";
 import { REFUS_LECTURE, lireElements } from "./explorateur.js";
 import { ecrireJdiag } from "../jdiag.js";
 import { ecrireJkbn } from "../jkbn.js";
@@ -387,7 +387,7 @@ export function vueFichiers({ dire, projet = "", lireEtat = async () => {}, estD
     }
     let texte;
     if (r.cause === "binaire" || r.cause === "non-utf8") texte = `${nom} est un fichier binaire. Yaide ne l'ouvre pas.`;
-    else if (r.cause === "trop-gros") texte = `${nom} dépasse 5 Mo. Yaide ne l'ouvre pas.`;
+    else if (r.cause === "trop-gros") texte = refusTropGros(nom);
     else if (r.coupure) texte = TEXTE_COUPURE;
     else texte = `Impossible d'ouvrir ${nom} : ${raisonDe(r)}.`;
     dire({ texte, variante: "alerte", fermable: true });
