@@ -24,7 +24,7 @@ use axum::Router;
 use std::collections::HashMap;
 use std::net::{SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
@@ -308,10 +308,21 @@ fn json_texte(s: &str) -> String {
     r
 }
 
+/// Empreinte de la page servie (REQ-297) : elle change quand un Yaide remplacé sert un autre code
+/// ou d'autres styles, et la page ouverte se recharge.
+fn empreinte_page() -> &'static str {
+    static EMPREINTE: OnceLock<String> = OnceLock::new();
+    EMPREINTE.get_or_init(|| {
+        let page = [MAIN_JS, MAIN_CSS, TOKENS_CSS, COMPOSANTS_CSS].concat();
+        auth::hex(ring::digest::digest(&ring::digest::SHA256, &page).as_ref())
+    })
+}
+
 async fn info(State(etat): State<Partage>) -> Response {
     let corps = format!(
-        "{{\"nom\":\"Yaide\",\"chemin\":{}}}",
-        json_texte(&etat.projet)
+        "{{\"nom\":\"Yaide\",\"chemin\":{},\"page\":\"{}\"}}",
+        json_texte(&etat.projet),
+        empreinte_page()
     );
     ([(header::CONTENT_TYPE, "application/json")], corps).into_response()
 }
@@ -380,8 +391,8 @@ async fn arreter_yaide(State(etat): State<Partage>) -> Response {
 }
 
 /// Sert de sonde : 204 si la session est valide (la garde a déjà répondu 401 sinon).
-async fn session() -> StatusCode {
-    StatusCode::NO_CONTENT
+async fn session() -> impl IntoResponse {
+    (StatusCode::NO_CONTENT, [("x-yaide-page", empreinte_page())])
 }
 
 /// Identifiant tiré au démarrage : change à chaque lancement de Yaide.

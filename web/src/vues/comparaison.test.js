@@ -304,3 +304,18 @@ test("REQ276_AC5_AC6_AC10_un_seul_onglet_change_de_nom_de_commit_porte_l_icone_e
   expect(ongletsCmp()).toHaveLength(0);
   expect(e.comparaisonOuverte()).toBeNull();
 });
+
+test("REQ297_AC4_une_comparaison_modifiee_non_sauvegardee_est_une_saisie_non_gardee", async () => {
+  serveur();
+  const { e } = monterEditeur();
+  await e.ouvrirComparaison(COMMIT.hash);
+  await attendre();
+  await attendre();
+  expect(e.saisieNonGardee()).toBe(false);
+  reprendre(boutonsReprise(document.body)[0]);
+  expect(e.saisieNonGardee()).toBe(true);
+  touche(document.body, "s", { ctrlKey: true });
+  await attendre();
+  await attendre();
+  expect(e.saisieNonGardee()).toBe(false);
+});

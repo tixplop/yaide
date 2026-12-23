@@ -182,6 +182,50 @@ fn req004_ac5_info_publique_nom_et_chemin() {
 }
 
 #[test]
+fn req297_ac1_ac2_info_et_session_donnent_l_empreinte_de_la_page_servie_la_meme_apres_relance() {
+    let page = [
+        include_bytes!("../web/dist/main.js").as_slice(),
+        include_bytes!("../web/dist/main.css"),
+        include_bytes!("../web/dist/tokens.css"),
+        include_bytes!("../web/dist/composants.css"),
+    ]
+    .concat();
+    let empreinte: String = ring::digest::digest(&ring::digest::SHA256, &page)
+        .as_ref()
+        .iter()
+        .map(|o| format!("{o:02x}"))
+        .collect();
+    let d = dossier("p297");
+    let cfg = d.join("cfg");
+    passwd(&cfg, "mdp\n");
+    for _ in 0..2 {
+        let s = lancer(&cfg, &d);
+        let info = requete(s.port, "GET", "/api/info", "", &[]);
+        assert!(
+            info.corps().contains(&format!("\"page\":\"{empreinte}\"")),
+            "{}",
+            info.corps()
+        );
+        let pose = connexion(s.port, "mdp").cookie();
+        let sonde = requete(
+            s.port,
+            "GET",
+            "/api/session",
+            "",
+            &[&format!("Cookie: {pose}")],
+        );
+        assert_eq!(sonde.code, 204);
+        assert!(
+            sonde
+                .entetes()
+                .contains(&format!("x-yaide-page: {empreinte}")),
+            "{}",
+            sonde.entetes()
+        );
+    }
+}
+
+#[test]
 fn req250_ac3_info_rend_le_meme_chemin_apres_relance_sur_le_meme_dossier() {
     let d = dossier("i3");
     let cfg = d.join("cfg");

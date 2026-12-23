@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, avancer } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, avancer, ouvrirPourEcrire } from "./aides.js";
 import { lancerRelais } from "./relais.js";
 
 // P-172 : créer un kanban depuis le menu de l'arborescence, le remplir et déplacer une carte.
@@ -586,6 +586,76 @@ test("REQ295_AC1_AC4_AC5_AC14_parcours_P268_kanban_ecrit_seul_fermeture_recharge
     await expect.poll(() => place("card3")).toEqual(["col3", "lane1"]);
     await expect(onglet).toBeVisible();
     await expect(enAttente).toHaveCount(0);
+  } finally {
+    relais.fermer();
+    await yaide.arreter();
+  }
+});
+
+// Yaide remplacé pendant une coupure (T-769) : le relais coupe, puis la sonde reçoit une autre empreinte de page.
+test("REQ297_AC1_AC3_yaide_remplace_pendant_une_coupure_la_page_se_recharge_une_fois_sans_rien_perdre", async ({ page }) => {
+  const dossier = depotExemple();
+  const fichier = path.join(dossier, "suivi.jkbn");
+  fs.writeFileSync(fichier, JSON.stringify({ version: 1, columns: [{ id: "col1", name: "À faire" }, { id: "col2", name: "Fait" }], cards: [{ id: "card1", name: "Tester", column: "col1" }] }, null, 2) + "\n");
+  const source = path.join(dossier, "src/main.rs");
+  const origine = fs.readFileSync(source, "utf8");
+  const yaide = await lancerYaide({ dossier });
+  const relais = await lancerRelais(yaide.port);
+  try {
+    await page.clock.install();
+    const dialogues = [];
+    page.on("dialog", (d) => (dialogues.push(d.type()), d.accept()));
+    await ouvrirYaide(page, relais.origine, "mdp", { shell: false });
+    await ligne(page, "src").click();
+    await ouvrirPourEcrire(page, "main.rs");
+    const code = page.getByRole("textbox", { name: "Éditeur main.rs" });
+    await expect(code).toBeFocused();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("// en cours");
+    const aSauvegarder = page.getByRole("tab", { name: /^main\.rs.*, non sauvegardé$/ });
+    await expect(aSauvegarder).toBeVisible();
+    await ligne(page, "suivi.jkbn").click();
+    const carte = (colonne) => page.getByRole("group", { name: colonne, exact: true }).getByRole("button", { name: "Tester", exact: true });
+    await expect(carte("À faire")).toBeVisible();
+
+    const bandeau = page.getByRole("alert").filter({ hasText: "Connexion perdue." });
+    relais.couper();
+    await avancer(page, () => expect(bandeau).toBeVisible({ timeout: 300 }));
+    await carte("À faire").focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect(carte("Fait")).toBeVisible();
+
+    // La route part dès la navigation : la page rechargée lit la vraie empreinte.
+    let navigations = 0;
+    await page.route("**/api/session", async (route) => {
+      try {
+        const reponse = await route.fetch();
+        await route.fulfill({ response: reponse, headers: { ...reponse.headers(), "x-yaide-page": "autre" } });
+      } catch {
+        await route.abort().catch(() => {}); // coupure encore là, ou route retirée entre-temps
+      }
+    });
+    page.on("framenavigated", (cadre) => {
+      if (cadre !== page.mainFrame()) return;
+      navigations += 1;
+      void page.unroute("**/api/session");
+    });
+    relais.retablir();
+    const recharge = page.waitForEvent("load");
+    await avancer(page, () => expect(navigations).toBe(1), { limite: 5000 });
+    await recharge;
+
+    await expect(aSauvegarder).toBeVisible();
+    await expect(page.getByRole("tab", { name: /^suivi\.jkbn/ })).toHaveAttribute("aria-selected", "true");
+    await expect(carte("Fait")).toBeVisible();
+    await expect.poll(() => JSON.parse(fs.readFileSync(fichier, "utf8")).cards[0].column).toBe("col2");
+    await page.getByRole("tab", { name: /^main\.rs/ }).click();
+    await expect(code).toContainText("// en cours");
+    expect(fs.readFileSync(source, "utf8")).toBe(origine);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(dialogues).toEqual([]);
+    await page.clock.fastForward(10000);
+    expect(navigations).toBe(1);
   } finally {
     relais.fermer();
     await yaide.arreter();

@@ -426,3 +426,7 @@ test("REQ296_AC9_le_chapitre_des_kanbans_dit_que_Ctrl_Z_annule_et_que_Ctrl_Y_ret
   expect(texte).not.toContain("Elle ne revient pas");
   expect(texte).not.toContain("Ctrl+Z n'agit pas");
 });
+
+test("REQ297_AC6_demarrer_et_se_connecter_dit_qu_une_page_restee_ouverte_se_recharge_seule", () => {
+  expect(lire("01-demarrer.md")).toContain("Une page restée ouverte se recharge alors toute seule, une fois votre saisie finie.");
+});

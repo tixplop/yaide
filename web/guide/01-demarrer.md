@@ -61,7 +61,7 @@ La barre d'état, en bas, dit à droite si le serveur répond (« Connecté » o
 
 Un clic sur la version ouvre le dialogue « Évolutions de Yaide » : une phrase par évolution, version par version, avec la version installée en tête.
 
-Quand une version plus récente existe, la barre d'état l'annonce avec un bouton « Mettre à jour ». Il installe la dernière version, sans redémarrer Yaide. Relancez Yaide ensuite pour l'utiliser.
+Quand une version plus récente existe, la barre d'état l'annonce avec un bouton « Mettre à jour ». Il installe la dernière version, sans redémarrer Yaide. Relancez Yaide ensuite pour l'utiliser. Une page restée ouverte se recharge alors toute seule, une fois votre saisie finie.
 
 Depuis un terminal, la commande est la même :
 

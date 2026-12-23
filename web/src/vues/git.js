@@ -567,6 +567,8 @@ export function vueGit({ dire, surBranche = () => {}, surDiff = () => {}, diffOu
     relire,
     /** Vrai si un état a été lu : le dossier est un dépôt. */
     estDepot: () => etat !== null,
+    /** Vrai si un message de commit tapé, pas encore validé, serait perdu par un rechargement (REQ-297). */
+    saisieNonGardee: () => Boolean(saisie().value.trim()),
     /** Met le focus dans « Message » ; le texte déjà écrit reste. */
     focuserMessage: () => saisie().focus(),
     /** Affiche ou cache le panneau ; l'afficher relit l'état. */

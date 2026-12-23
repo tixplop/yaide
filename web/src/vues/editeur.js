@@ -369,7 +369,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (!pret) return;
     clearTimeout(minuteur);
     minuteur = null;
-    ecrireGarde();
+    return ecrireGarde();
   }
 
   function ecrireGarde() {
@@ -384,7 +384,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     // Le diff et la comparaison ne sont jamais gardés : leur groupe garde son premier onglet à la place.
     const gardable = (g) => (actifDe(g) === DIFF || actifDe(g) === CMP ? (liste.find((x) => x.groupe === g.id)?.chemin ?? null) : actifDe(g));
     const avecActifs = (n) => (n.sens === undefined ? { id: n.id, actif: gardable(groupes.get(n.id)) } : { sens: n.sens, ...(n.part === undefined ? {} : { part: n.part }), a: avecActifs(n.a), b: avecActifs(n.b) });
-    garder(gardes, gardable(groupes.get(courant)), { arbre: avecActifs(arbre), courant });
+    return garder(gardes, gardable(groupes.get(courant)), { arbre: avecActifs(arbre), courant });
   }
 
   function direAttente() {
@@ -2923,6 +2923,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     workflowSupprime,
     ouvrirDiff,
     fermerDiff,
+    /** Écrit la garde des onglets tout de suite (REQ-297) ; rend faux si l'écriture a échoué alors qu'un texte n'est pas sauvegardé. */
+    garder: async () => (await garderDeSuite()) !== undefined || !liste.some((o) => o.modifie || o.envoye !== undefined), // `ecrire` rend `undefined` en cas d'échec
+    /** Vrai si un message non envoyé d'une conversation, ou la comparaison modifiée, serait perdu par un rechargement (REQ-297). */
+    saisieNonGardee: () => Boolean(cmp?.el.modifie()) || liste.some((o) => (o.conversationAgent || o.opencode) && o.zone.querySelector(".agent-saisie textarea, .session-saisie textarea")?.value.trim()),
     ouvrirComparaison,
     /** Hash du commit de l'onglet de comparaison ouvert, ou null (REQ-276). */
     comparaisonOuverte: () => cmp?.el.commit().hash ?? null,

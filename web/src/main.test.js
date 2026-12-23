@@ -14,8 +14,8 @@ const principale = vi.fn((options) => {
   return el;
 });
 
-vi.mock("./api.js", () => ({ info: async () => ({ chemin: "/p" }), sessionValide: async () => true, lireRaccourcis }));
-vi.mock("./vues/connexion.js", () => ({ vueConnexion: () => document.createElement("div") }));
+vi.mock("./api.js", () => ({ info: async () => ({ chemin: "/p", page: "a" }), sessionValide: async () => true, lireRaccourcis }));
+vi.mock("./vues/connexion.js", () => ({ vueConnexion: (o) => Object.assign(document.createElement("div"), { options: o }) }));
 vi.mock("./reglages-interface.js", () => ({ charger: async () => (ordre.push("interface"), { illisible: false }) }));
 vi.mock("./couleurs-markdown.js", () => ({ charger: async () => (ordre.push("couleurs"), { illisible: true }) }));
 vi.mock("./vues/principale.js", () => ({ vuePrincipale: (o) => principale(o) }));
@@ -47,4 +47,14 @@ test("REQ250_AC3_sans_couleur_dans_le_fichier_l_icone_a_le_fond_calcule_du_chemi
   expect(iconeALaVue[0]).toBe(attendu);
   expect(couleurCalculee("/p")).toBe(couleurCalculee("/p"));
   expect(couleurCalculee("/home/marie/code/boutique")).not.toBe(couleurCalculee("/home/marie/code/api-boutique"));
+});
+
+test("REQ297_AC5_apres_une_nouvelle_connexion_la_vue_principale_garde_l_empreinte_de_la_page_ouverte", async () => {
+  const app = document.getElementById("app");
+  const premiere = principale.mock.calls[0][0];
+  expect(premiere.pageServie).toEqual({ empreinte: "a" });
+  premiere.surExpiree();
+  await app.firstChild.options.surSucces();
+  expect(principale).toHaveBeenCalledTimes(2);
+  expect(principale.mock.calls[1][0].pageServie).toBe(premiere.pageServie);
 });

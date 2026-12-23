@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { ensureSyntaxTree } from "@codemirror/language";
+import { EditorView } from "@codemirror/view";
 import * as oc from "../opencode.js";
 import * as worktree from "../worktree.js";
 import { ecrire, lire } from "../stockage.js";
@@ -2616,3 +2617,208 @@ test("REQ250_AC11_symbole_de_la_barre_de_titre_a_la_couleur_calculee_ou_donnee_g
   expect(fond({ chemin: "/home/marie/code/boutique" })).toBe("#1f9391");
   expect(fond({ couleur: "#2e7d32" })).toBe("#2e7d32");
 });
+
+// ---- T-769 : la page se recharge quand Yaide a été remplacé (REQ-297) ----
+
+/** Sonde de session simulée par-dessus le faux serveur en place : `page` est l'empreinte que sert le serveur. */
+function sondePage() {
+  const s = { page: "a", coupe: false, statut: 204 };
+  const base = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn(async (url, opts) => {
+    if (url !== "/api/session") return base(url, opts);
+    if (s.coupe) throw new TypeError("réseau");
+    return { status: s.statut, headers: new Headers({ "x-yaide-page": s.page }) };
+  }));
+  return s;
+}
+const passer = (ms) => vi.advanceTimersByTimeAsync(ms);
+function monterPage(options = {}) {
+  const rechargerPage = vi.fn();
+  return { ...monter({ pageServie: { empreinte: "a" }, rechargerPage, ...options }), rechargerPage };
+}
+/** La page est remplacée pendant `saisie` : rien ne se passe ; `fin` la termine et la page se recharge en moins de 5 s. */
+async function attendLaFin(sonde, rechargerPage, fin) {
+  sonde.page = "b";
+  await passer(10000);
+  expect(rechargerPage).not.toHaveBeenCalled();
+  fin();
+  await passer(4999);
+  expect(rechargerPage).toHaveBeenCalledTimes(1);
+}
+
+test("REQ297_AC1_autre_page_au_retour_de_la_connexion_un_seul_rechargement_apres_la_garde_ecrite", () =>
+  avecHorloge(async () => {
+    simulerServeur();
+    const sonde = sondePage();
+    const { rechargerPage } = monterPage();
+    await passer(100);
+    sonde.coupe = true;
+    await passer(3000);
+    expect(rechargerPage).not.toHaveBeenCalled();
+    let ecrite;
+    vi.mocked(ecrire).mockClear();
+    vi.mocked(ecrire).mockImplementation((cle) => (cle === "onglets" ? new Promise((ok) => (ecrite = ok)) : Promise.resolve()));
+    try {
+      sonde.page = "b";
+      sonde.coupe = false;
+      await passer(4000);
+      expect(vi.mocked(ecrire).mock.calls.filter(([cle]) => cle === "onglets")).toHaveLength(1);
+      expect(rechargerPage).not.toHaveBeenCalled();
+      ecrite();
+      await passer(10000);
+      expect(rechargerPage).toHaveBeenCalledTimes(1);
+      expect(document.querySelector("dialog")).toBeNull();
+    } finally {
+      vi.mocked(ecrire).mockImplementation(async () => undefined);
+    }
+  }));
+
+test("REQ297_AC2_meme_page_apres_une_coupure_ou_une_relance_aucun_rechargement", () =>
+  avecHorloge(async () => {
+    simulerServeur();
+    const sonde = sondePage();
+    const { rechargerPage } = monterPage();
+    await passer(100);
+    sonde.coupe = true;
+    await passer(3000);
+    sonde.coupe = false;
+    await passer(10000);
+    expect(rechargerPage).not.toHaveBeenCalled();
+  }));
+
+test("REQ297_AC4_un_dialogue_ou_un_champ_de_saisie_fait_attendre_pas_l_editeur_de_code", () =>
+  avecHorloge(async () => {
+    simulerServeur();
+    const sonde = sondePage();
+    const { rechargerPage } = monterPage();
+    await passer(100);
+    paletteCommandes("");
+    await attendLaFin(sonde, rechargerPage, () => document.querySelector("dialog").remove());
+
+    // Un champ sur une ligne (nom de colonne, recherche), plusieurs lignes (texte d'une boîte) et modifiable (cellule), même dans l'éditeur.
+    for (const html of ["<input>", "<textarea></textarea>", '<div class="cm-content" contenteditable="true"><span tabindex="0" contenteditable="plaintext-only">c</span></div>']) {
+      const suite = monterPage();
+      suite.vue.insertAdjacentHTML("beforeend", `<div class="essai">${html}</div>`);
+      const champ = suite.vue.querySelector(".essai :is(input, textarea, [contenteditable=plaintext-only])");
+      champ.focus();
+      expect(document.activeElement).toBe(champ);
+      await attendLaFin(sonde, suite.rechargerPage, () => champ.blur());
+      suite.vue.detruire();
+      suite.vue.remove();
+    }
+  }));
+
+test("REQ297_AC4_le_focus_dans_l_editeur_de_code_n_empeche_pas_le_rechargement", () =>
+  avecHorloge(async () => {
+    simulerServeur();
+    const sonde = sondePage();
+    const { vue, rechargerPage } = monterPage();
+    await passer(100);
+    ligne(vue, "main.rs").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await passer(100);
+    expect(document.activeElement.matches(".cm-content")).toBe(true);
+    sonde.page = "b";
+    await passer(1600);
+    expect(rechargerPage).toHaveBeenCalledTimes(1);
+  }));
+
+test.each([
+  ["Agent", () => fauxServeur(), (vue) => boutonAgentDe(vue), ".agent-saisie textarea"],
+  ["opencode", () => simulerOpencode(), (vue) => boutonOcDe(vue), ".session-saisie textarea"],
+])("REQ297_AC4_un_message_non_envoye_dans_une_conversation_%s_fait_attendre", (_nom, serveur, bouton, selecteur) =>
+  avecHorloge(async () => {
+    serveur();
+    const sonde = sondePage();
+    const { vue, rechargerPage } = monterPage();
+    await passer(100);
+    bouton(vue).click();
+    await passer(100);
+    const champ = vue.querySelector(selecteur);
+    champ.value = "à envoyer";
+    champ.blur();
+    await attendLaFin(sonde, rechargerPage, () => {
+      champ.value = "";
+    });
+  }));
+
+test("REQ297_AC5_session_refusee_apres_le_remplacement_la_vue_suivante_recharge", () =>
+  avecHorloge(async () => {
+    simulerServeur();
+    const sonde = sondePage();
+    const pageServie = { empreinte: "a" };
+    const surExpiree = vi.fn();
+    const avant = monterPage({ pageServie, surExpiree });
+    await passer(100);
+    sonde.statut = 401;
+    sonde.page = "b";
+    await passer(3000);
+    expect(surExpiree).toHaveBeenCalledTimes(1);
+    expect(avant.rechargerPage).not.toHaveBeenCalled();
+    avant.vue.detruire();
+    avant.vue.remove();
+    sonde.statut = 204;
+    const apres = monterPage({ pageServie });
+    await passer(4999);
+    expect(apres.rechargerPage).toHaveBeenCalledTimes(1);
+  }));
+
+test("REQ297_AC4_un_message_de_commit_tape_fait_attendre", () =>
+  avecHorloge(async () => {
+    simulerServeur(ETAT_GIT([]));
+    const sonde = sondePage();
+    const { vue, rechargerPage } = monterPage();
+    await passer(100);
+    const champ = vue.querySelector("textarea[placeholder='Message (Ctrl+Entrée)']");
+    champ.value = "feat: à valider";
+    champ.blur();
+    await attendLaFin(sonde, rechargerPage, () => {
+      champ.value = "";
+    });
+  }));
+
+test("REQ297_AC1_une_garde_qui_rejette_est_retentee_a_la_sonde_suivante", () =>
+  avecHorloge(async () => {
+    simulerServeur();
+    const sonde = sondePage();
+    const { rechargerPage } = monterPage();
+    await passer(1000); // la garde qui suit la restauration des onglets est passée
+    let essais = 0;
+    vi.mocked(ecrire).mockImplementation(async (cle) => {
+      if (cle === "onglets" && ++essais === 1) throw new Error("écriture refusée");
+      return cle;
+    });
+    try {
+      sonde.page = "b";
+      await passer(600);
+      expect(essais).toBe(1);
+      expect(rechargerPage).not.toHaveBeenCalled();
+      await passer(1500);
+      expect(rechargerPage).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.mocked(ecrire).mockImplementation(async () => undefined);
+    }
+  }));
+
+test("REQ297_AC3_garde_non_ecrite_et_texte_non_sauvegarde_pas_de_rechargement", () =>
+  avecHorloge(async () => {
+    simulerServeur();
+    const sonde = sondePage();
+    const { vue, rechargerPage } = monterPage();
+    await passer(100);
+    ligne(vue, "main.rs").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await passer(100);
+    EditorView.findFromDOM(vue.querySelector(".cm-editor")).dispatch({ changes: { from: 0, insert: "x" } });
+    await passer(300);
+    // `ecrire` rend `undefined` : IndexedDB absente ou écriture en échec.
+    sonde.page = "b";
+    await passer(10000);
+    expect(rechargerPage).not.toHaveBeenCalled();
+    // Il rend la clé : la garde est écrite.
+    vi.mocked(ecrire).mockImplementation(async (cle) => cle);
+    try {
+      await passer(1500);
+      expect(rechargerPage).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.mocked(ecrire).mockImplementation(async () => undefined);
+    }
+  }));

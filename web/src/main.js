@@ -15,6 +15,8 @@ export function titre() {
 
 async function demarrer(app) {
   const projet = (await info()) ?? { chemin: "" };
+  // L'empreinte de la page ouverte vaut pour toutes les vues principales, jusqu'au rechargement (REQ-297).
+  const pageServie = { empreinte: projet.page };
   let courante = null;
   const montrer = (vue) => {
     courante?.detruire?.();
@@ -31,7 +33,7 @@ async function demarrer(app) {
     const [reglages, couleurs] = await Promise.all([charger(), chargerCouleurs(), chargerRaccourcis()]);
     const couleur = reglages.couleur ?? couleurCalculee(projet.chemin);
     poserIcone(couleur);
-    montrer(vuePrincipale({ chemin: projet.chemin, reglages, couleur, couleursIllisibles: couleurs.illisible, evolutions: { liste: evolutions, installee: versionLancee }, surDeconnexion: (fin) => connexion(false, fin), surExpiree: () => connexion(true) }));
+    montrer(vuePrincipale({ chemin: projet.chemin, reglages, couleur, pageServie, couleursIllisibles: couleurs.illisible, evolutions: { liste: evolutions, installee: versionLancee }, surDeconnexion: (fin) => connexion(false, fin), surExpiree: () => connexion(true) }));
   };
   window.addEventListener("focus", () => void chargerRaccourcis());
   if (await sessionValide()) principale();

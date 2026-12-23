@@ -57,9 +57,11 @@ function nomDuDossier(chemin) {
 }
 
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
+// Les champs où l'on tape : ce que le navigateur ne garde pas serait perdu par un rechargement (REQ-297).
+const CHAMP_DE_SAISIE = "textarea, input:not([type=checkbox], [type=radio], [type=button], [type=range], [type=color], [type=file]), [contenteditable]:not([contenteditable=false])";
 
 /** V-002. `surDeconnexion` est appelé une fois la session fermée, `surExpiree` si elle expire. */
-export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnexion, reglages = {}, couleursIllisibles = false, evolutions = { liste: [], installee: undefined }, couleur = couleurCalculee(chemin) }) {
+export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnexion, reglages = {}, couleursIllisibles = false, evolutions = { liste: [], installee: undefined }, couleur = couleurCalculee(chemin), pageServie, rechargerPage = () => location.reload() }) {
   const imposes = reglages.replis ?? {};
   // Une fonction désactivée n'est pas créée : ni vue, ni minuteur, ni requête.
   const avec = { recherche: true, git: true, shells: true, agents: true, claude: true, ...reglages.fonctions };
@@ -679,7 +681,27 @@ export function vuePrincipale({ chemin, surDeconnexion, surExpiree = surDeconnex
   document.addEventListener("keydown", surTouche);
 
   const arreterExports = typeof EventSource === "function" ? ecouterExports() : () => {};
+  /** Vrai si recharger la page perdrait quelque chose. Le texte de l'éditeur de code est gardé ; un shell envoie ce qu'on y tape. */
+  function saisieEnCours() {
+    const focus = document.activeElement;
+    if (document.querySelector("[role=dialog], dialog[open]")) return true;
+    if (focus?.matches(CHAMP_DE_SAISIE) && !focus.matches(".cm-content") && !focus.closest(".xterm")) return true;
+    return editeur.saisieNonGardee() || Boolean(git?.saisieNonGardee());
+  }
+  // Yaide a été remplacé (REQ-297) : la page se recharge une fois, après l'écriture de la garde ; sinon la sonde suivante réessaie.
+  let rechargement = false;
+  async function recharger() {
+    if (rechargement || saisieEnCours()) return;
+    rechargement = true;
+    const gardee = await editeur.garder().catch(() => false);
+    // Une saisie a pu commencer pendant l'écriture, ou la vue être remplacée (session expirée).
+    if (!gardee || detruite || saisieEnCours()) rechargement = false;
+    else rechargerPage();
+  }
+
   const arreter = surveiller({
+    pageServie,
+    surAutrePage: recharger,
     surEtat(nouvel) {
       if (nouvel === "expiree") return surExpiree();
       const retour = etat === "coupe";
