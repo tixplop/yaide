@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { initSync, Model } from "@ironcalc/wasm-xlsx";
-import { depotExemple, gardeContient, lancerYaide, nomLigne, ouvrirYaide } from "./aides.js";
+import { avancer, depotExemple, gardeContient, lancerYaide, nomLigne, ouvrirYaide } from "./aides.js";
 
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium seul (DEC-037)");
 
@@ -80,6 +80,7 @@ const onglet = (page, nom) => page.getByRole("tab", { name: nomLigne(nom) });
 // P-227 : ouvrir calc.xlsx, changer B2, enregistrer, puis ce qui arrive à l'onglet.
 test("REQ262_AC1_AC2_AC3_AC8_AC9_REQ263_AC8_REQ264_AC8_parcours_P227_ouvrir_modifier_enregistrer", async ({ page }) => {
   const dossier = depotClasseurs();
+  await page.clock.install();
   yaide = await lancerYaide({ dossier, intervalle: 300 });
   await page.setViewportSize({ width: 1280, height: 800 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
@@ -173,7 +174,7 @@ test("REQ262_AC1_AC2_AC3_AC8_AC9_REQ263_AC8_REQ264_AC8_parcours_P227_ouvrir_modi
     await expect(cellule(page, 2, 3)).toHaveText("3");
     // Fichier remplacé par un shell, onglet sans modification : la grille suit.
     fs.writeFileSync(fichier, classeurModifie(40));
-    await expect(cellule(page, 2, 2)).toHaveText("40", { timeout: 8000 });
+    await avancer(page, () => expect(cellule(page, 2, 2)).toHaveText("40", { timeout: 300 }), { limite: 5000 });
   });
   await test.step("REQ262_AC3_onglet_modifie_et_fichier_change_sur_le_disque_pose_la_question", async () => {
     await cellule(page, 2, 3).click();
@@ -181,7 +182,7 @@ test("REQ262_AC1_AC2_AC3_AC8_AC9_REQ263_AC8_REQ264_AC8_parcours_P227_ouvrir_modi
     await page.keyboard.press("Enter");
     await expect(onglet(page, "calc.xlsx")).toHaveAttribute("data-modifie", /./);
     fs.writeFileSync(fichier, classeurModifie(41));
-    await expect(page.getByText("calc.xlsx a changé sur le disque. Quelle version garder ?")).toBeVisible({ timeout: 8000 });
+    await avancer(page, () => expect(page.getByText("calc.xlsx a changé sur le disque. Quelle version garder ?")).toBeVisible({ timeout: 300 }));
     await page.getByRole("button", { name: "Prendre celle du disque" }).click();
     await expect(cellule(page, 2, 2)).toHaveText("41");
     await expect(onglet(page, "calc.xlsx")).not.toHaveAttribute("data-modifie", /./);

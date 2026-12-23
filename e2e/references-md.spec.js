@@ -41,10 +41,12 @@ test("REQ281_AC1_AC2_AC3_AC4_parcours_un_markdown_ouvert_suit_les_fichiers_de_se
   const yaide = await lancerYaide({ dossier, intervalle: 200 });
   try {
     let retard = false;
+    let liberer;
+    const porte = new Promise((r) => (liberer = r));
     const lectures = []; // lectures des fichiers cités : route de l'aperçu (kanban, whiteboard, image) et route des classeurs
     page.on("request", (r) => (r.url().includes("/apercu/") || r.url().includes("/api/classeur?")) && lectures.push(r.url()));
     await page.route("**/apercu/**/suivi.jkbn", async (route) => {
-      if (retard) await new Promise((r) => setTimeout(r, 2000));
+      if (retard) await porte;
       await route.continue();
     });
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -60,7 +62,7 @@ test("REQ281_AC1_AC2_AC3_AC4_parcours_un_markdown_ouvert_suit_les_fichiers_de_se
     const hybride = page.locator(".cm-content:visible");
     const zones = [apercu, hybride];
     const dessin = (zone, alt) => zone.locator(`img[alt="${alt}"]`);
-    const texteDe = (zone, alt) => svgDe(dessin(zone, alt)).then((s) => s.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "));
+    const texteDe = async (zone, alt) => (await dessin(zone, alt).count()) === 0 ? "" : svgDe(dessin(zone, alt)).then((s) => s.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "));
     for (const zone of zones) {
       await expect.poll(() => largeur(dessin(zone, "suivi.jkbn"))).toBeGreaterThan(0);
       for (const alt of ["plan.jdiag", "calc.xlsx", "v.svg"]) await expect.poll(() => largeur(dessin(zone, alt))).toBeGreaterThan(0);
@@ -155,9 +157,12 @@ test("REQ281_AC1_AC2_AC3_AC4_parcours_un_markdown_ouvert_suit_les_fichiers_de_se
     await lente; // la lecture, retardée de 2 s, est en cours
     for (const zone of zones) {
       await expect(dessin(zone, "suivi.jkbn")).toHaveCount(1);
-      expect(await texteDe(zone, "suivi.jkbn")).not.toContain("Lent");
+      const ancien = await texteDe(zone, "suivi.jkbn");
+      expect(ancien).toContain("Tester");
+      expect(ancien).not.toContain("Lent");
     }
     await expect(hybride).not.toContainText("![[suivi.jkbn]]");
+    liberer();
     await expect.poll(() => texteDe(apercu, "suivi.jkbn"), { timeout: 6000 }).toContain("Lent");
     await expect.poll(() => texteDe(hybride, "suivi.jkbn"), { timeout: 6000 }).toContain("Lent");
     retard = false;

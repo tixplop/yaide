@@ -1279,13 +1279,17 @@ fn REQ168_AC2_les_parties_changees_sont_nommees() {
         t.starts_with("Évènement : configuration de Yaide changée : providers, serveurs MCP.\n"),
         "{t}"
     );
-    assert_eq!(passer_sonde(&s, 2).len(), 1);
+    // Un évènement arrivé pendant un tour est ignoré (AC-164-4).
+    for c in hors_sonde(&s) {
+        attendre_fin(&s, c["id"].as_str().unwrap());
+    }
     std::fs::write(
         s.yaide().join("interface.json"),
         r#"{"fonctions":{"git":false}}"#,
     )
     .unwrap();
-    attendre_hors_sonde(&s, 2);
+    passer_sonde(&s, 2);
+    assert_eq!(attendre_hors_sonde(&s, 2).len(), 2);
     let t = texte_avec(&s, "changée : interface.");
     assert!(t.starts_with("Évènement : configuration de Yaide changée : interface.\n"));
 }

@@ -117,7 +117,7 @@ test("REQ072_parcours_36_tache_et_sous_agent", async ({ page }) => {
   const dossier = depotExemple();
   fs.writeFileSync(path.join(dossier, "src", "args.rs"), "fn parse_args() {}\n");
   fs.writeFileSync(path.join(dossier, "NOTES.md"), "ancien\n");
-  yaide = await lancerYaide({ dossier, opencode: fauxOpencode("sousagent") });
+  yaide = await lancerYaide({ dossier, opencode: fauxOpencode("sousagent", 2) });
   await page.setViewportSize({ width: 1280, height: 800 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await ligne(page, "src").click();

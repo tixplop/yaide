@@ -1766,44 +1766,38 @@ pub(crate) mod tests {
         assert_eq!(l3["route"], "curved");
         assert!(l3.get("points").is_none(), "{l3}");
         assert_eq!(liens_sur_une_boite(&r), 0);
-        // 50 whiteboards serrés : un lien droit ou courbe qui devient coudé avait plus de défauts avec son
-        // tracé et chacun des côtés ; aucun lien ne devient courbe.
-        let mut a = Alea(0x9E3779B97F4A7C15);
-        for _ in 0..50 {
-            let nb = 5 + a.suivant(26) as usize;
-            let nl = 5 + a.suivant(36) as usize;
-            let w = serre(&mut a, nb, nl);
-            let (r, _) = router(&w);
-            let tous = mesures(&r, trace_mesure);
-            for (k, lien) in w["links"].as_array().unwrap().iter().enumerate() {
-                let avant = lien.get("route").and_then(Value::as_str);
-                let apres = r["links"][k].get("route").and_then(Value::as_str);
-                assert!(apres != Some("curved") || avant == Some("curved"), "{lien}");
-                if avant == apres || apres != Some("orthogonal") {
-                    continue;
-                }
-                let obtenu = defauts_du_lien(&tous, k, &tous[k]);
-                for de in COTES {
-                    for vers in COTES {
-                        let mut essai = r["links"][k].clone();
-                        let e = essai.as_object_mut().unwrap();
-                        e.remove("points");
-                        e.remove("fromOffset");
-                        e.remove("toOffset");
-                        e.remove("route");
-                        if let Some(rt) = avant {
-                            e.insert("route".into(), json!(rt));
-                        }
-                        e.insert("fromSide".into(), json!(de));
-                        e.insert("toSide".into(), json!(vers));
-                        let defauts =
-                            defauts_du_lien(&tous, k, &mesure_lien(&r, &essai, trace_mesure));
-                        assert!(
-                            defauts > obtenu,
-                            "{lien} {de} {vers} {defauts:?} {obtenu:?} {}",
-                            r["links"][k]
-                        );
+    }
+
+    /// AC-242-19 : `w` au départ, `r` routé.
+    fn liens_devenus_coudes(w: &Value, r: &Value) {
+        let tous = mesures(r, trace_mesure);
+        for (k, lien) in w["links"].as_array().unwrap().iter().enumerate() {
+            let avant = lien.get("route").and_then(Value::as_str);
+            let apres = r["links"][k].get("route").and_then(Value::as_str);
+            assert!(apres != Some("curved") || avant == Some("curved"), "{lien}");
+            if avant == apres || apres != Some("orthogonal") {
+                continue;
+            }
+            let obtenu = defauts_du_lien(&tous, k, &tous[k]);
+            for de in COTES {
+                for vers in COTES {
+                    let mut essai = r["links"][k].clone();
+                    let e = essai.as_object_mut().unwrap();
+                    e.remove("points");
+                    e.remove("fromOffset");
+                    e.remove("toOffset");
+                    e.remove("route");
+                    if let Some(rt) = avant {
+                        e.insert("route".into(), json!(rt));
                     }
+                    e.insert("fromSide".into(), json!(de));
+                    e.insert("toSide".into(), json!(vers));
+                    let defauts = defauts_du_lien(&tous, k, &mesure_lien(r, &essai, trace_mesure));
+                    assert!(
+                        defauts > obtenu,
+                        "{lien} {de} {vers} {defauts:?} {obtenu:?} {}",
+                        r["links"][k]
+                    );
                 }
             }
         }
@@ -1996,7 +1990,7 @@ pub(crate) mod tests {
     /// Les mêmes 50 whiteboards (même graine) servent REQ-242 AC15, AC37 et AC40 et REQ-245 AC4 : chacun est tiré et routé
     /// une fois.
     #[test]
-    fn REQ242_AC15_AC37_AC40_REQ245_AC4_cinquante_whiteboards_serres_routes_une_fois() {
+    fn REQ242_AC15_AC19_AC37_AC40_REQ245_AC4_cinquante_whiteboards_serres_routes_une_fois() {
         let mut a = Alea(0x9E3779B97F4A7C15);
         let mut avec_points = 0;
         let (mut juges, mut a_ecarter) = (0, 0);
@@ -2039,6 +2033,7 @@ pub(crate) mod tests {
                 );
             }
             bouts_des_coudes(&r);
+            liens_devenus_coudes(&w, &r);
             assert_eq!(router(&r).0, r);
             let tous = mesures(&r, trace);
             for k in 0..tous.len() {

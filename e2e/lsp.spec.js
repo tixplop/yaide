@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { depotExemple, fauxTelechargement, lancerYaide, nomLigne, ouvrirPourEcrire, ouvrirYaide } from "./aides.js";
+import { deuxImages, depotExemple, fauxTelechargement, lancerYaide, nomLigne, ouvrirPourEcrire, ouvrirYaide } from "./aides.js";
 
 // P-184 : un faux rust-analyzer, installé depuis un faux serveur de téléchargement, souligne, complète, documente et signale (REQ-224, REQ-225).
 let yaide;
@@ -32,6 +32,19 @@ test("REQ224_AC3_REQ229_AC1_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcour
   fs.writeFileSync(path.join(dossier, "notes.md"), "foo bar baz\n\nDeuxième ligne\n");
   fs.writeFileSync(path.join(dossier, "src", "outils.rs"), "// outils\n\npub fn outils() {\n    let vide = 1;\n}\n");
   telechargement = await fauxTelechargement({ pause: 50, retenir: true });
+  await page.clock.install();
+  // Les demandes de survol envoyées au serveur de langage, puis celles qui ont leur réponse.
+  const survols = [];
+  const repondus = new Set();
+  page.on("websocket", (ws) => {
+    ws.on("framesent", ({ payload }) => String(payload).includes('"textDocument/hover"') && survols.push(JSON.parse(payload).id));
+    ws.on("framereceived", ({ payload }) => String(payload).includes('"result"') && repondus.add(JSON.parse(payload).id));
+  });
+  const survoler = async (cible) => {
+    await cible.hover();
+    await deuxImages(page);
+    await page.clock.fastForward(350);
+  };
   yaide = await lancerYaide({ dossier, lsp: false, env: telechargement.env });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
   await page.evaluate(() => {
@@ -85,23 +98,25 @@ test("REQ224_AC3_REQ229_AC1_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcour
   await expect(page.locator(".cm-lintRange-info, .cm-lintRange-hint")).toHaveCount(0);
 
   // Bulles des diagnostics (AC-225-1, AC-225-8) : `role="tooltip"`, sans prendre le focus ; rien sur l'information ni l'indication.
-  await erreur.hover();
+  await survoler(erreur);
   await expect(bulle(page)).toHaveText(/^Erreur : cannot find value `foo` in this scope/);
   await expect(editeur(page, "main.rs")).toBeFocused();
-  await avert.hover();
+  await survoler(avert);
   await expect(bulle(page)).toHaveText(/^Avertissement : unused variable: `bar`/);
   await expect(bulle(page)).toHaveCount(1);
-  await page.locator(".cm-line", { hasText: "baz" }).locator("span", { hasText: "baz" }).last().hover();
-  await page.waitForTimeout(600);
+  const dejaSurvoles = survols.length;
+  await survoler(page.locator(".cm-line", { hasText: "baz" }).locator("span", { hasText: "baz" }).last());
+  await expect.poll(() => survols.length > dejaSurvoles && repondus.has(survols.at(-1))).toBe(true);
+  await deuxImages(page); // une bulle serait affichée
   await expect(bulle(page)).toHaveCount(0);
 
   // Survol d'un identifiant (AC-225-3) : documentation rendue, rien ne s'exécute.
-  await erreur.hover();
+  await survoler(erreur);
   await expect(bulle(page)).toHaveCount(1);
   await expect(bulle(page).locator(".ya-bulle-partie")).toHaveCount(2);
   await expect(bulle(page).locator(".ya-bulle-diagnostic")).toHaveText(/^Erreur : cannot find value `foo`/);
   await expect(bulle(page).locator(".ya-bulle-doc")).toContainText("Point d'entrée");
-  await page.locator(".cm-line", { hasText: "fn main" }).getByText("main", { exact: true }).hover();
+  await survoler(page.locator(".cm-line", { hasText: "fn main" }).getByText("main", { exact: true }));
   await expect(bulle(page)).toContainText("Point d'entrée");
   await expect(bulle(page).locator("strong")).toHaveText("riche");
   await expect(bulle(page).locator("script, img")).toHaveCount(0);
@@ -135,7 +150,7 @@ test("REQ224_AC3_REQ229_AC1_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcour
   await expect(liste).toBeVisible();
   await expect(liste.getByRole("option")).toHaveText([/alpha/, /beta/]);
   await expect(code).toHaveAttribute("aria-activedescendant", /.+/);
-  await page.waitForTimeout(200); // CodeMirror ignore Entrée et Tab dans les 75 ms qui suivent l'ouverture de la liste
+  await page.clock.fastForward(200); // CodeMirror ignore Entrée et Tab dans les 75 ms qui suivent l'ouverture de la liste
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(liste).toHaveCount(0);
@@ -143,7 +158,7 @@ test("REQ224_AC3_REQ229_AC1_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcour
   await page.keyboard.press("Enter");
   await page.keyboard.press("Control+Space");
   await expect(liste).toBeVisible();
-  await page.waitForTimeout(200); // CodeMirror ignore Tab et Entrée dans les 75 ms qui suivent l'ouverture de la liste
+  await page.clock.fastForward(200); // CodeMirror ignore Tab et Entrée dans les 75 ms qui suivent l'ouverture de la liste
   await page.keyboard.press("Tab");
   await expect(liste).toHaveCount(0);
   await expect(page.locator(".cm-line").last()).toHaveText(/^alpha$/);
@@ -177,7 +192,8 @@ test("REQ224_AC3_REQ229_AC1_REQ225_AC1_AC2_AC3_AC4_AC7_AC8_AC9_AC10_AC11_parcour
   await expect(notes).toBeFocused();
   await expect(page.locator(".cm-lintRange")).toHaveCount(0);
   await page.keyboard.press("Control+Space");
-  await page.waitForTimeout(400);
+  await page.clock.fastForward(400);
+  await deuxImages(page);
   await expect(page.getByRole("listbox", { name: "Complétions" })).toHaveCount(0);
   await expect(page.locator(".cm-tooltip-autocomplete")).toHaveCount(0);
   const deuxieme = notes.getByText("Deuxième ligne");

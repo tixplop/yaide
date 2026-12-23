@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne } from "./aides.js";
+import { avancer, lancerYaide, ouvrirYaide, depotExemple, nomLigne } from "./aides.js";
 import { lancerFauxProvider } from "./faux-provider.js";
 
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium seul (DEC-037)");
@@ -36,6 +36,7 @@ test("REQ103_parcours_75_76_base_de_connaissance", async ({ page }) => {
   spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=t@example.org", "commit", "-q", "-m", "docs"], { cwd: dossier });
 
   const faux = await lancerFauxProvider([]);
+  await page.clock.install();
   const yaide = await lancerYaide({ dossier });
   try {
     await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
@@ -62,7 +63,7 @@ test("REQ103_parcours_75_76_base_de_connaissance", async ({ page }) => {
     await expect(ajout).toHaveCount(0);
     await expect(ligne(page, "docs")).toBeFocused();
     await expect(page.getByText("Ajout de docs/ à notes…")).toBeVisible();
-    await expect(page.getByText("Ajout à notes terminé : 4 fichiers ajoutés, 1 ignoré.")).toBeVisible({ timeout: 20000 });
+    await avancer(page, () => expect(page.getByText("Ajout à notes terminé : 4 fichiers ajoutés, 1 ignoré.")).toBeVisible({ timeout: 100 }), { pas: 1000, timeout: 20000 });
     await expect(ligne(page, "docs")).toBeFocused();
     expect(faux.embeddings.length).toBeGreaterThan(0);
 
@@ -124,7 +125,7 @@ test("REQ103_parcours_75_76_base_de_connaissance", async ({ page }) => {
     await taille.fill("1500");
     await page.keyboard.press("Enter");
     await expect(page.getByText("Ajout de 2 éléments à api-docs…")).toBeVisible();
-    await expect(page.getByText("Ajout à api-docs terminé : 2 fichiers ajoutés, 0 ignoré.")).toBeVisible({ timeout: 20000 });
+    await avancer(page, () => expect(page.getByText("Ajout à api-docs terminé : 2 fichiers ajoutés, 0 ignoré.")).toBeVisible({ timeout: 100 }), { pas: 1000, timeout: 20000 });
 
     // REQ-113 (AC-113-8, AC-113-10) : le découpage choisi est celui de la collection.
     await page.getByRole("button", { name: "Base de connaissance" }).click();
@@ -181,6 +182,7 @@ test("REQ103_parcours_75_76_base_de_connaissance", async ({ page }) => {
     await expect(ligne(page, "schema.png").locator(".liste-base")).toHaveCount(0);
     await faq.locator(".liste-base").hover();
     const bulle = page.getByRole("tooltip", { name: "Dans la base de connaissance : notes" });
+    await page.clock.fastForward(400);
     await expect(bulle).toBeVisible();
     const [mq, bb] = [await faq.locator(".liste-base").boundingBox(), await bulle.boundingBox()];
     expect(bb.y).toBeGreaterThan(mq.y);

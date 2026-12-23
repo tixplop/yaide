@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { initSync, Model } from "@ironcalc/wasm-xlsx";
-import { depotExemple, lancerYaide, nomLigne, ouvrirYaide } from "./aides.js";
+import { avancer, depotExemple, lancerYaide, nomLigne, ouvrirYaide } from "./aides.js";
 
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium seul (DEC-037)");
 
@@ -111,6 +111,8 @@ test("REQ273_AC1_AC2_AC4_AC6_parcours_P237_creer_un_graphique_depuis_un_classeur
 test("REQ274_AC2_AC3_parcours_P239_rafraichir_puis_modifier_un_graphique_depuis_Fichiers", async ({ page }) => {
   const dossier = depotExemple();
   fs.writeFileSync(path.join(dossier, "ventes.csv"), "mois,ventes\njan,10\nfév,20\nmar,15\n");
+  fs.mkdirSync(path.join(dossier, "g"));
+  await page.clock.install();
   yaide = await lancerYaide({ dossier, intervalle: 300 });
   await page.setViewportSize({ width: 1280, height: 800 });
   await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
@@ -138,7 +140,7 @@ test("REQ274_AC2_AC3_parcours_P239_rafraichir_puis_modifier_un_graphique_depuis_
     expect(apres).not.toBe(avant);
     expect((await lireReglages("g/v.svg")).parametres.series).toHaveLength(2);
     expect(apres).toContain(">2000</text>");
-    await expect(page.locator(".cm-content")).toContainText(">2000</text>", { timeout: 5000 });
+    await avancer(page, () => expect(page.locator(".cm-content")).toContainText(">2000</text>", { timeout: 300 }), { limite: 5000 });
   });
 
   await test.step("REQ274_AC3_modifier_type_et_fonction_redessine_g_v_svg_puis_g_w_svg_laisse_v_svg_tel_quel", async () => {

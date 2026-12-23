@@ -61,8 +61,10 @@ test("REQ261_AC1_AC2_AC3_AC4_AC5_AC6_AC9_AC10_AC11_parcours_P225_kanban_dans_l_a
       if (r.url().includes("/apercu/")) lectures++;
     });
     page.on("dialog", (d) => dialogues.push(d.message()));
+    let liberer;
+    const porte = new Promise((r) => (liberer = r));
     await page.route("**/apercu/**/lent.jkbn", async (route) => {
-      await new Promise((r) => setTimeout(r, 2000));
+      await porte;
       await route.continue();
     });
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -189,6 +191,7 @@ test("REQ261_AC1_AC2_AC3_AC4_AC5_AC6_AC9_AC10_AC11_parcours_P225_kanban_dans_l_a
     await expect(lent).toContainText("![[lent.jkbn]]");
     await expect(lent.locator("img.ya-image-md")).toHaveCount(0);
     await expect(lent).not.toContainText("Chargement");
+    liberer();
     const imgLent = lent.locator('img[alt="lent.jkbn"]');
     await expect(imgLent).toHaveCount(1, { timeout: 8000 });
     await expect(lent).not.toContainText("![[");

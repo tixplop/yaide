@@ -128,6 +128,11 @@ const passer350 = async () => {
 };
 /** Attend que le fichier du faux serveur ait ce texte : moins de 1 s (délai de `waitFor`). */
 const ecrit = (chemin, texte) => vi.waitFor(() => expect(serveur.fichiers[chemin]).toBe(texte));
+/** Comme `ecrit`, horloge simulée posée avant le geste (elle le reste) : le fichier a ce texte après 350 ms. */
+const ecritHorloge = async (chemin, texte) => {
+  await vi.advanceTimersByTimeAsync(350);
+  expect(serveur.fichiers[chemin]).toBe(texte);
+};
 const sansPoint = (nom) => {
   expect(onglet(nom).dataset.modifie).toBeUndefined();
   expect(onglet(nom).getAttribute("aria-label") ?? "").not.toContain("non sauvegardé");
@@ -594,10 +599,12 @@ test("REQ154_AC8_collage_mermaid_enregistre_defait_a_l_octet_pres_et_refait_avec
     { id: "b2", x: 40, y: 230, width: 160, height: 80, text: "B" },
   ]);
   expect(colle.links).toEqual([{ id: "l1", from: "b1", to: "b2" }]);
+  vi.useFakeTimers();
   ctrl(surface(), "z");
-  await ecrit("plan.jdiag", AVEC_MODELE);
+  await ecritHorloge("plan.jdiag", AVEC_MODELE);
   ctrl(surface(), "y");
-  await ecrit("plan.jdiag", texte);
+  await ecritHorloge("plan.jdiag", texte);
+  vi.useRealTimers();
 });
 
 test("REQ208_AC2_whiteboard_renomme_garde_son_title", async () => {
@@ -700,6 +707,7 @@ test("REQ242_AC6_AC10_routage_attente_un_pas_rien_a_changer_saisie_finie", async
   expect(bouton("Router les liens de la sélection").getAttribute("aria-disabled")).toBe("true");
   expect(bouton("Réorganiser les boîtes choisies").getAttribute("aria-disabled")).toBe("true");
   expect(surface().classList.contains("ya-attente")).toBe(true);
+  vi.useFakeTimers();
   rendre(reponse(routeAttendu, 1));
   await vi.waitFor(() => expect(surface().classList.contains("ya-attente")).toBe(false));
   expect(bouton("Router les liens de la sélection").getAttribute("aria-disabled")).toBeNull();
@@ -708,7 +716,7 @@ test("REQ242_AC6_AC10_routage_attente_un_pas_rien_a_changer_saisie_finie", async
   expect(document.activeElement).toBe(bouton("Router les liens de la sélection"));
   expect(zoomAffiche()).toBe(zoomAvant);
   expect(zone().querySelector("[data-id$=b1]").classList.contains("choisie")).toBe(true);
-  await ecrit("plan.jdiag", routeAttendu); // le texte rendu s'écrit tout seul
+  await ecritHorloge("plan.jdiag", routeAttendu); // le texte rendu s'écrit tout seul
   // Relancé : texte identique -> « Rien à changer ».
   fauxDisposition(async () => reponse(routeAttendu, 1));
   bouton("Router les liens de la sélection").click();
@@ -716,9 +724,10 @@ test("REQ242_AC6_AC10_routage_attente_un_pas_rien_a_changer_saisie_finie", async
   expect(toast().getAttribute("role")).toBe("status");
   // Ctrl+Z : un seul pas, le whiteboard d'avant le routage ; Ctrl+Y le rend de nouveau.
   ctrl(surface(), "z");
-  await ecrit("plan.jdiag", texteAvant);
+  await ecritHorloge("plan.jdiag", texteAvant);
   ctrl(surface(), "y");
-  await ecrit("plan.jdiag", routeAttendu);
+  await ecritHorloge("plan.jdiag", routeAttendu);
+  vi.useRealTimers();
 });
 
 // Trois boîtes : b1 -> b2 (lien l1) ; b3 seule.

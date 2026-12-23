@@ -23,8 +23,8 @@ const dans = async (texte, cadre) => {
 const glisser = async (page, de, vers) => {
   await page.mouse.move(de.x, de.y);
   await page.mouse.down();
-  await page.mouse.move((de.x + vers.x) / 2, (de.y + vers.y) / 2, { steps: 5 });
-  await page.mouse.move(vers.x, vers.y, { steps: 5 });
+  await page.mouse.move((de.x + vers.x) / 2, (de.y + vers.y) / 2, { steps: 2 });
+  await page.mouse.move(vers.x, vers.y, { steps: 2 });
   await page.mouse.up();
 };
 
