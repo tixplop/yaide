@@ -350,7 +350,7 @@ fn distance_point_segment(p: Point, a: Point, b: Point) -> f64 {
 }
 
 /// Distance exacte du segment `p`-`q` au rectangle plein (0 s'il le touche ou l'entre).
-fn distance_segment_rect(p: Point, q: Point, r: Rect) -> f64 {
+pub(crate) fn distance_segment_rect(p: Point, q: Point, r: Rect) -> f64 {
     let dedans = |m: Point| m.0 >= r.0 && m.0 <= r.0 + r.2 && m.1 >= r.1 && m.1 <= r.1 + r.3;
     if dedans(p) || dedans(q) || segment_dans(p, q, r) {
         return 0.0;

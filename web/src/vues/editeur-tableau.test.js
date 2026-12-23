@@ -1432,3 +1432,47 @@ test("REQ295_AC12_ecriture_refusee_l_onglet_reste_actif_avec_point_et_message_pu
   expect(onglet("plan.jdiag").getAttribute("aria-selected")).toBe("true");
   expect(dialogueOuvert()).toBeNull();
 });
+
+test("REQ242_AC38_fleche_epaisse_routee_dernier_coude_degage_status_focus_vue_texte_au_milieu_un_seul_ctrl_z", async () => {
+  // Les objets d'AC-242-35, lien épais au texte « valide » ; la réponse est le texte que rend le serveur pour eux.
+  const boite = (id, x, y, height) => ({ id, x, y, width: 160, height, text: "" });
+  const lien = { id: "l1", from: "b1", to: "b2", fromSide: "bottom", toSide: "bottom", route: "orthogonal", weight: "thick", text: "valide" };
+  const doc = { version: 1, boxes: [boite("b1", 0, 0, 80), boite("b2", 480, 0, 80), boite("b3", 240, -400, 480)], links: [lien] };
+  const avant = ecrireJdiag(doc);
+  const route = ecrireJdiag({ ...doc, links: [{ ...lien, toSide: "left", points: [[80, 96], [444, 96], [444, 40]] }] });
+  fauxServeur({ "plan.jdiag": avant });
+  document.body.append(zoneToasts());
+  const { e } = monter();
+  await ouvrir(e, "plan.jdiag");
+  const trace = () => zone().querySelector("[data-id$=l1] .prise").getAttribute("d");
+  const milieuTexte = () => {
+    const cadre = zone().querySelector("[data-id$=l1] foreignObject");
+    return ["x", "y"].map((a) => Number(cadre.getAttribute(a)) + Number(cadre.getAttribute(a === "x" ? "width" : "height")) / 2);
+  };
+  const vue = () => surface().querySelector("svg").getAttribute("viewBox");
+  expect(trace()).toBe("M 80 80 L 80 96 L 560 96 L 560 80");
+  const vueAvant = vue();
+  const zoomAvant = zoomAffiche();
+  fauxDisposition(async () => reponse(route, 1));
+  bouton("Router les liens").focus();
+  bouton("Router les liens").click(); // Entrée sur un bouton : un clic
+  await vi.waitFor(() => expect(statutTableau()).toBe("1 lien routé."));
+  expect(toast()).toBeNull();
+  expect(document.activeElement).toBe(bouton("Router les liens"));
+  expect(zoomAffiche()).toBe(zoomAvant);
+  expect(vue()).toBe(vueAvant);
+  sansPoint("plan.jdiag");
+  // Le dernier coude (444, 40) est à 36 px de « b2 » ; « valide » est au milieu des 472 px du tracé.
+  expect(trace()).toBe("M 80 80 L 80 96 L 444 96 L 444 40 L 480 40");
+  expect(milieuTexte()).toEqual([300, 96]);
+  await ecrit("plan.jdiag", route);
+  // Relancé aussitôt : rien ne change.
+  bouton("Router les liens").click();
+  await vi.waitFor(() => expect(toast()?.querySelector(".message-texte")?.textContent).toContain("Rien à changer : les liens sont déjà au mieux."));
+  expect(toast().getAttribute("role")).toBe("status");
+  expect(serveur.fichiers["plan.jdiag"]).toBe(route);
+  // Ctrl+Z, un seul pas : le tracé d'avant.
+  ctrl(surface(), "z");
+  await ecrit("plan.jdiag", avant);
+  expect(trace()).toBe("M 80 80 L 80 96 L 560 96 L 560 80");
+});

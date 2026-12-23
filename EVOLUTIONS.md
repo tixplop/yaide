@@ -185,3 +185,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-756 : Un fichier markdown piégé ne peut plus figer la page quand vous ouvrez son aperçu.
 - T-760 : Un whiteboard ou un kanban s'enregistre tout seul à chaque changement, sans Ctrl+S, et supprimer une carte demande confirmation.
 - T-762 : Dans un whiteboard, le routage écarte aussi les liens posés sur l'image ou la boîte choisie, et il évite les flèches libres.
+- T-763 : Dans un whiteboard, « Router les liens » éloigne le dernier coude des boîtes : la pointe de la flèche se voit mieux.

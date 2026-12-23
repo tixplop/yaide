@@ -108,6 +108,18 @@ pub(crate) struct Detour {
     pub(crate) points: Vec<Point>,
 }
 
+/// La boîte `i` est-elle un cadre du lien de `de` vers `vers` (REQ-148) : elle contient une des boîtes du lien, ou
+/// c'est une boîte du lien qui contient l'autre.
+pub(crate) fn cadre(rects: &[Rect], i: usize, de: usize, vers: usize) -> bool {
+    if i == de {
+        contient(rects[de], rects[vers])
+    } else if i == vers {
+        contient(rects[vers], rects[de])
+    } else {
+        contient(rects[i], rects[de]) || contient(rects[i], rects[vers])
+    }
+}
+
 /// Les lignes de la grille communes à tous les liens d'un routage, et les boîtes.
 pub(crate) struct Grille {
     rects: Vec<Rect>,
@@ -293,12 +305,15 @@ impl Grille {
     /// Le détour du lien de la boîte `de` vers la boîte `vers` : côtés et écarts de départ et d'arrivée, points de
     /// passage. `attaches` : les points d'attache offerts au départ puis à l'arrivée ;
     /// `traces` : les tracés des autres liens. D'abord avec les boîtes élargies de 16 px, autour des deux boîtes
-    /// du lien puis partout, ensuite sans les élargir, puis aucun.
+    /// du lien puis partout, ensuite sans les élargir, puis aucun. `degagement` : au départ puis à l'arrivée, la
+    /// distance aux boîtes que demande le coude de bout (0 : aucune) ; sans chemin qui la donne, la même recherche
+    /// sans elle (DEC-188).
     pub(crate) fn detour(
         &self,
         de: usize,
         vers: usize,
         attaches: &[Vec<Attache>; 2],
+        degagement: [f64; 2],
         traces: &[&[Point]],
     ) -> Option<Detour> {
         if de == vers {
@@ -311,22 +326,15 @@ impl Grille {
             .map(|w| (pt(&w[0]), pt(&w[1])))
             .filter(|(a, b)| a != b)
             .collect();
-        [(SORTIE, true), (SORTIE, false), (0, false)]
+        let voulu = degagement.map(demi);
+        [Some(voulu), (voulu != [0; 2]).then_some([0; 2])]
             .into_iter()
-            .find_map(|(marge, autour)| self.chercher(de, vers, (marge, autour), attaches, &traits))
-    }
-
-    /// Une boîte est un cadre du lien (REQ-148) si elle contient une des boîtes du lien, ou si c'est une
-    /// boîte du lien qui contient l'autre : ce n'est pas un obstacle.
-    fn cadre(&self, i: usize, de: usize, vers: usize) -> bool {
-        let r = &self.rects;
-        if i == de {
-            contient(r[de], r[vers])
-        } else if i == vers {
-            contient(r[vers], r[de])
-        } else {
-            contient(r[i], r[de]) || contient(r[i], r[vers])
-        }
+            .flatten()
+            .find_map(|d| {
+                [(SORTIE, true), (SORTIE, false), (0, false)]
+                    .into_iter()
+                    .find_map(|essai| self.chercher(de, vers, essai, attaches, d, &traits))
+            })
     }
 
     fn chercher(
@@ -335,10 +343,11 @@ impl Grille {
         vers: usize,
         (marge, autour): (i64, bool),
         attaches: &[Vec<Attache>; 2],
+        degagement: [i64; 2],
         traits: &[Trait],
     ) -> Option<Detour> {
-        // Les lignes des points d'attache des deux boîtes et celles des traits voisins s'ajoutent à celles du
-        // routage.
+        // Les lignes des points d'attache des deux boîtes, celles des traits voisins et celles des dégagements
+        // s'ajoutent à celles du routage.
         let (mut xs, mut ys) = (self.xs.clone(), self.ys.clone());
         if marge == 0 {
             xs.retain(|x| self.etroits_x.binary_search(x).is_err());
@@ -369,6 +378,48 @@ impl Grille {
                 }
             }
         }
+        let obstacles: Vec<usize> = (0..self.boites.len())
+            .filter(|i| !cadre(&self.rects, *i, de, vers))
+            .collect();
+        // La distance, depuis le connecteur `c` du côté `cote`, du premier point de sa droite de sortie à `d` au moins de
+        // toutes les boîtes.
+        let premier_loin = |c: Pt, cote: usize, d: i64| {
+            let (dx, dy) = DIRS[cote];
+            // L'axe de la sortie dans une boîte (0 en x, 1 en y), son sens et les coordonnées de `c`.
+            let (axe, sens, depuis, travers) = if dx == 0 {
+                (1, dy, c.1, c.0)
+            } else {
+                (0, dx, c.0, c.1)
+            };
+            let mut long = d;
+            loop {
+                let ici = depuis + sens * long;
+                let gene = obstacles.iter().map(|i| self.boites[*i]).find(|b| {
+                    travers > b[1 - axe] - d
+                        && travers < b[3 - axe] + d
+                        && ici > b[axe] - d
+                        && ici < b[axe + 2] + d
+                });
+                let Some(b) = gene else {
+                    return long;
+                };
+                let apres = if sens > 0 { b[axe + 2] + d } else { b[axe] - d };
+                long = (apres - depuis) * sens;
+            }
+        };
+        // La ligne de ce point s'ajoute : le coude de bout s'y place.
+        for (rang, i) in [de, vers].into_iter().enumerate() {
+            let d = degagement[rang];
+            for &(cote, ecart) in attaches[rang].iter().filter(|_| d > 0) {
+                let c = connecteur(i, (cote, ecart));
+                let long = premier_loin(c, cote, d);
+                if cote % 2 == 0 {
+                    ys.push(c.1 + DIRS[cote].1 * long);
+                } else {
+                    xs.push(c.0 + DIRS[cote].0 * long);
+                }
+            }
+        }
         let voisin = |s: Trait| {
             [de, vers].iter().any(|i| {
                 let b = self.boites[*i];
@@ -389,9 +440,6 @@ impl Grille {
             ys.retain(|y| (a[1].min(b[1]) - FENETRE..=a[3].max(b[3]) + FENETRE).contains(y));
         }
         let (xs, ys) = (trier(xs), trier(ys));
-        let obstacles: Vec<usize> = (0..self.boites.len())
-            .filter(|i| !self.cadre(*i, de, vers))
-            .collect();
         let interdits = Interdits::new(&xs, &ys, obstacles.iter().map(|i| self.boites[*i]), marge);
         let libre = |p: (i64, i64), q: (i64, i64), propre: usize| {
             obstacles
@@ -399,13 +447,29 @@ impl Grille {
                 .filter(|i| **i != propre)
                 .all(|i| !touche(p, q, self.boites[*i], marge))
         };
-        // Les points d'attache dont le segment de sortie ou d'entrée est permis.
+        // Le point `p` est-il à `d` au moins de toutes les boîtes ?
+        let loin = |p: Pt, d: i64| {
+            obstacles.iter().all(|i| {
+                let b = self.boites[*i];
+                let dx = (b[0] - p.0).max(p.0 - b[2]).max(0);
+                let dy = (b[1] - p.1).max(p.1 - b[3]).max(0);
+                dx * dx + dy * dy >= d * d
+            })
+        };
+        // Les points d'attache dont le segment de sortie ou d'entrée est permis : de 16 px, ou, avec un dégagement,
+        // jusqu'au premier point assez loin de toutes les boîtes, par où passe tout chemin qui tourne assez loin.
         let bouts = |rang: usize, i: usize| -> Vec<Bout> {
             attaches[rang]
                 .iter()
                 .filter_map(|&(cote, ecart)| {
                     let c = connecteur(i, (cote, ecart));
-                    let e = (c.0 + DIRS[cote].0 * SORTIE, c.1 + DIRS[cote].1 * SORTIE);
+                    let d = degagement[rang];
+                    let long = if d == 0 {
+                        SORTIE
+                    } else {
+                        premier_loin(c, cote, d)
+                    };
+                    let e = (c.0 + DIRS[cote].0 * long, c.1 + DIRS[cote].1 * long);
                     let ij = (xs.binary_search(&e.0).ok()?, ys.binary_search(&e.1).ok()?);
                     libre(c, e, i).then_some(Bout {
                         cote,
@@ -422,13 +486,44 @@ impl Grille {
             return None;
         }
         let nx = xs.len();
-        let h = |i: usize, j: usize| {
-            arrivees
-                .iter()
-                .map(|a| (xs[i] - a.e.0).abs() + (ys[j] - a.e.1).abs())
-                .min()
-                .unwrap_or(0)
-                + SORTIE
+        let longueur = |b: &Bout| (b.e.0 - b.c.0).abs() + (b.e.1 - b.c.1).abs();
+        // Les virages interdits à chaque nœud trop près d'une boîte, sur la droite d'un point d'attache : au départ,
+        // quitter la direction `d` de la sortie (bit `d`) ; à l'arrivée, prendre la direction `d` de l'entrée (bit
+        // `4 + d`). Le premier et le dernier coude sont ainsi assez loin de toutes les boîtes.
+        let mut virages = vec![0u8; nx * ys.len()];
+        for (rang, bouts) in [&departs, &arrivees].into_iter().enumerate() {
+            let d = degagement[rang];
+            for b in bouts.iter().filter(|_| d > 0) {
+                let (dx, dy) = DIRS[b.cote];
+                let bit = if rang == 0 {
+                    b.cote
+                } else {
+                    4 + (b.cote + 2) % 4
+                };
+                // Les nœuds de la droite, depuis celui de la sortie ou de l'entrée.
+                let mut noeud = Some(b.ij);
+                while let Some((i, j)) = noeud.filter(|&(i, j)| i < nx && j < ys.len()) {
+                    if !loin((xs[i], ys[j]), d) {
+                        virages[j * nx + i] |= 1 << bit;
+                    }
+                    noeud = i
+                        .checked_add_signed(dx as isize)
+                        .zip(j.checked_add_signed(dy as isize));
+                }
+            }
+        }
+        // L'estimation de la distance restante, calculée une fois par nœud.
+        let mut estimations: Vec<i64> = vec![-1; nx * ys.len()];
+        let mut h = |i: usize, j: usize| {
+            let e = &mut estimations[j * nx + i];
+            if *e < 0 {
+                *e = arrivees
+                    .iter()
+                    .map(|a| (xs[i] - a.e.0).abs() + (ys[j] - a.e.1).abs() + longueur(a))
+                    .min()
+                    .unwrap_or(0);
+            }
+            *e
         };
         let penalites = Penalites::new(&xs, &ys, traits);
         // La pénalité d'une sortie ou d'une entrée.
@@ -438,7 +533,7 @@ impl Grille {
         let mut meilleur = Meilleurs::new(n_etats + arrivees.len());
         let mut tas: BinaryHeap<Reverse<u128>> = BinaryHeap::new();
         for d in &departs {
-            let ((i, j), g) = (d.ij, SORTIE + au_bout(d));
+            let ((i, j), g) = (d.ij, longueur(d) + au_bout(d));
             meilleur.insert(id(i, j, d.cote), (g, usize::MAX));
             tas.push(cle(g + h(i, j), h(i, j), id(i, j, d.cote)));
         }
@@ -466,7 +561,7 @@ impl Grille {
                     continue;
                 }
                 let coude = i64::from(d != (a.cote + 2) % 4) * COUDE;
-                let total = long + SORTIE + coude + au_bout(a);
+                let total = long + longueur(a) + coude + au_bout(a);
                 let fin = n_etats + rang;
                 if meilleur.get(&fin).is_none_or(|(m, _)| total < *m) {
                     meilleur.insert(fin, (total, etat));
@@ -481,7 +576,8 @@ impl Grille {
                     3 if i > 0 => (i - 1, j),
                     _ => continue,
                 };
-                if interdits.arete(i, j, i2, j2) {
+                let virage = nd != d && virages[noeud] & (1 << d | 1 << (4 + nd)) != 0;
+                if virage || interdits.arete(i, j, i2, j2) {
                     continue;
                 }
                 let pas = (xs[i2] - xs[i]).abs() + (ys[j2] - ys[j]).abs();
