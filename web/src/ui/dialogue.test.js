@@ -1064,26 +1064,23 @@ test("REQ256_listeElements_libelle_par_defaut_et_option", () => {
   expect(listeElements([{ nom: "a", chemin: "a" }], "Agents à supprimer").getAttribute("aria-label")).toBe("Agents à supprimer");
 });
 
-test("REQ213_AC10_question_de_suppression_chaque_reponse_ferme_puis_est_rendue_et_texte_facultatif", () => {
+test("REQ213_AC10_question_de_suppression_sans_texte_chaque_reponse_ferme_puis_est_rendue", () => {
   const surAnnuler = vi.fn();
   const surSupprimer = vi.fn();
   document.body.replaceChildren();
-  const ouvrir = (texte) => {
-    questionSuppression({ titre: "Supprimer ?", texte, surAnnuler, surSupprimer });
+  const ouvrir = () => {
+    questionSuppression({ titre: "Supprimer ?", surAnnuler, surSupprimer });
     return document.querySelector("dialog");
   };
-  const sans = ouvrir();
-  expect(sans.getAttribute("aria-describedby")).toBeNull();
-  expect(sans.querySelector("p")).toBeNull();
-  sans.dispatchEvent(new Event("cancel", { cancelable: true }));
+  const q = ouvrir();
+  expect(q.getAttribute("aria-describedby")).toBeNull();
+  expect(q.querySelector("p")).toBeNull();
+  q.dispatchEvent(new Event("cancel", { cancelable: true }));
   expect(surAnnuler).toHaveBeenCalledTimes(1);
-  expect(sans.isConnected).toBe(false);
-  // Le titre d'un nom long passe à la ligne ; la phrase n'a pas de marge à elle.
+  expect(q.isConnected).toBe(false);
+  // Le titre d'un nom long passe à la ligne.
   expect(regle(".dialogue-titre")).toContain("overflow-wrap: anywhere");
-  expect(regle(".ya-question-phrase")).toContain("margin: 0");
-  const avec = ouvrir("Définitif.");
-  expect(avec.querySelector("p").className).toBe("ya-question-phrase");
-  avec.querySelector(".ya-btn-danger").click();
+  ouvrir().querySelector(".ya-btn-danger").click();
   expect(surSupprimer).toHaveBeenCalledTimes(1);
   expect(surAnnuler).toHaveBeenCalledTimes(1);
   expect(document.querySelector("dialog")).toBeNull();

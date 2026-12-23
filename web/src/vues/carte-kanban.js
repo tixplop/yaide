@@ -85,7 +85,6 @@ export function ouvrirCarte({ carte = null, caseNom, surValider, surSupprimer, f
   supprimer?.addEventListener("click", () => {
     question = questionSuppression({
       titre: `Supprimer la carte « ${carte.name || "Sans nom"} » ?`,
-      texte: "Cette action est définitive.",
       surAnnuler: () => supprimer.focus(),
       surSupprimer: () => {
         dlg.fermer({ rendreFocus: false });

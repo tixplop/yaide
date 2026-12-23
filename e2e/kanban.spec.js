@@ -591,3 +591,154 @@ test("REQ295_AC1_AC4_AC5_AC14_parcours_P268_kanban_ecrit_seul_fermeture_recharge
     await yaide.arreter();
   }
 });
+
+// P-270 puis P-273 : supprimer « Relire » après s'être ravisé, puis la retrouver par Ctrl+Z.
+test("REQ296_AC1_AC4_AC8_AC10_REQ213_AC4_AC10_parcours_P270_P273_supprimer_une_carte_puis_annuler_et_retablir", async ({ page }) => {
+  const dossier = depotExemple();
+  fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
+  const fichier = path.join(dossier, "docs/suivi.jkbn");
+  const description = "Vérifier les liens.\nPuis relire le guide.";
+  fs.writeFileSync(
+    fichier,
+    JSON.stringify({
+      version: 1,
+      numbering: "T-{n}",
+      columns: [{ id: "col1", name: "À faire" }, { id: "col2", name: "En cours" }, { id: "col3", name: "Fait" }],
+      lanes: [{ id: "lane1", name: "Équipe A" }, { id: "lane2", name: "Équipe B" }],
+      cards: [
+        { id: "card1", number: 1, column: "col1", lane: "lane1", name: "Écrire la doc", color: "blue" },
+        { id: "card2", number: 2, column: "col3", lane: "lane2", name: "Relire", description },
+      ],
+    }, null, 2) + "\n",
+  );
+  const lu = () => JSON.parse(fs.readFileSync(fichier, "utf8"));
+  const colonne = (id) => expect.poll(() => lu().cards.find((c) => c.id === id)?.column);
+  const yaide = await lancerYaide({ dossier });
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+    await ligne(page, "docs").click();
+    await ligne(page, "suivi.jkbn").dblclick();
+    const zone = page.getByRole("region", { name: "Kanban suivi.jkbn" });
+    const annonce = zone.getByRole("status").last();
+    const onglet = page.getByRole("tab", { name: /^suivi\.jkbn(, nouveau)?$/ }); // sans « non sauvegardé » : pas de point
+    const caseDe = (nom) => page.getByRole("group", { name: nom, exact: true });
+    const relire = caseDe("Fait, Équipe B").getByRole("button", { name: "Relire", exact: true });
+    const ajouter = page.getByRole("button", { name: "Ajouter une carte dans Fait, Équipe B" });
+    const mode = page.getByRole("button", { name: "Mode Édition" });
+
+    // P-270 : la question n'a que son titre et ses deux boutons ; Échap la ferme seule.
+    await relire.dblclick();
+    const fiche = page.getByRole("dialog", { name: "Modifier la carte" });
+    const retirer = fiche.getByRole("button", { name: "Supprimer la carte" });
+    await retirer.click();
+    const question = page.getByRole("dialog", { name: "Supprimer la carte « Relire » ?" });
+    await expect(question).toHaveText("Supprimer la carte « Relire » ?AnnulerSupprimer");
+    await expect(question).toHaveAccessibleDescription("");
+    await expect(question.getByRole("button", { name: "Annuler" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(question).toHaveCount(0);
+    await expect(retirer).toBeFocused();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(relire).toHaveCount(0);
+    await expect(ajouter).toBeFocused();
+    await expect.poll(() => lu().cards.map((c) => c.id)).toEqual(["card1"]);
+    await expect(onglet).toBeVisible();
+
+    // P-273 étapes 1 et 2 : la carte revient avec son numéro et sa description, dans l'onglet et le fichier.
+    await page.keyboard.press("Control+z");
+    await expect(relire).toBeVisible();
+    await expect(relire.locator(".ya-kanban-identifiant")).toHaveText("T-2");
+    await expect(annonce).toHaveText("Modification annulée.");
+    await expect(ajouter).toBeFocused();
+    await expect.poll(() => lu().cards.find((c) => c.id === "card2")).toMatchObject({ number: 2, column: "col3", lane: "lane2", name: "Relire", description });
+    await page.keyboard.press("Control+y");
+    await expect(relire).toHaveCount(0);
+    await expect(annonce).toHaveText("Modification rétablie.");
+    await expect.poll(() => lu().cards.map((c) => c.id)).toEqual(["card1"]);
+    await page.keyboard.press("Control+z");
+    await expect(relire).toBeVisible();
+
+    // Étapes 3 et 4 : en Édition, une colonne ajoutée puis retirée ; ensuite, plus rien à annuler.
+    await mode.click();
+    await page.getByRole("button", { name: "Ajouter une colonne" }).click();
+    await expect(page.getByRole("textbox", { name: "Nom de la colonne 4" })).toBeFocused();
+    await page.keyboard.press("Control+z");
+    await expect(page.getByRole("textbox", { name: "Nom de la colonne 4" })).toHaveCount(0);
+    await expect(mode).toHaveAttribute("aria-pressed", "true");
+    await expect(zone).toBeFocused();
+    await page.keyboard.press("Control+z");
+    await expect(annonce).toHaveText("Rien à annuler.");
+    await mode.click();
+
+    // AC-296-1 : un glisser réel, annulé, rétabli puis annulé encore, après chaque écriture.
+    const doc = page.getByRole("button", { name: "Écrire la doc", exact: true });
+    const depart = caseDe("À faire, Équipe A").getByRole("button", { name: "Écrire la doc", exact: true });
+    const arrivee = caseDe("Fait, Équipe A").getByRole("button", { name: "Écrire la doc", exact: true });
+    await doc.dragTo(caseDe("Fait, Équipe A"));
+    await colonne("card1").toBe("col3");
+    await page.keyboard.press("Control+z");
+    await expect(depart).toBeVisible();
+    await colonne("card1").toBe("col1");
+    await page.keyboard.press("Control+y");
+    await expect(arrivee).toBeVisible();
+    await colonne("card1").toBe("col3");
+    await page.keyboard.press("Control+z");
+    await expect(depart).toBeVisible();
+    await colonne("card1").toBe("col1");
+
+    // AC-296-10 : Maj+Droite puis Ctrl+Z, la carte garde le focus ; « Mode Édition » le garde aussi.
+    await depart.focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("Control+z");
+    await expect(depart).toBeFocused();
+    await page.keyboard.press("Shift+ArrowRight");
+    await mode.click();
+    await expect(mode).toBeFocused();
+    await page.keyboard.press("Control+z");
+    await expect(depart).toBeVisible();
+    await expect(mode).toBeFocused();
+    await expect(mode).toHaveAttribute("aria-pressed", "true");
+
+    // AC-296-4 : pendant la frappe, Ctrl+Z défait le texte tapé, pas le déplacement d'avant ; le champ quitté, un seul pas.
+    await page.keyboard.press("Control+y");
+    const enCours = caseDe("En cours, Équipe A").getByRole("button", { name: "Écrire la doc", exact: true });
+    await expect(enCours).toBeVisible();
+    const nom = page.getByRole("textbox", { name: "Nom de la colonne 3" });
+    await nom.focus();
+    await page.keyboard.press("End");
+    await page.keyboard.type("s");
+    await expect(nom).toHaveValue("Faits");
+    await page.keyboard.press("Control+z");
+    await expect(nom).toHaveValue("Fait");
+    await expect(enCours).toBeVisible();
+    await nom.fill("Terminé");
+    await page.keyboard.press("Tab");
+    await expect.poll(() => lu().columns[2].name).toBe("Terminé");
+    await page.keyboard.press("Control+z");
+    await expect(nom).toHaveValue("Fait");
+    await expect(enCours).toBeVisible();
+    await expect.poll(() => lu().columns[2].name).toBe("Fait");
+
+    // AC-296-8 : sur un tableau plus large et plus haut que l'onglet, Ctrl+Z ne défile pas.
+    await mode.click();
+    await page.setViewportSize({ width: 800, height: 480 });
+    await zone.evaluate((e) => {
+      e.focus({ preventScroll: true });
+      e.scrollLeft = 120;
+      e.scrollTop = 10;
+    });
+    const defilement = () => zone.evaluate((e) => [e.scrollLeft, e.scrollTop]);
+    expect(await defilement()).toEqual([120, 10]);
+    await page.keyboard.press("Control+z"); // le déplacement, hors de la vue à gauche
+    await expect(depart).toBeAttached();
+    await expect(annonce).toHaveText("Modification annulée.");
+    expect(await defilement()).toEqual([120, 10]);
+    await expect(zone).toBeFocused();
+  } finally {
+    await yaide.arreter();
+  }
+});

@@ -4106,7 +4106,8 @@ test("REQ213_AC10_AC4_question_avant_de_supprimer_Echap_et_Annuler_gardent_la_fi
     const q = questionKb();
     expect(q.open).toBe(true);
     expect(document.getElementById(q.getAttribute("aria-labelledby")).textContent).toBe("Supprimer la carte « Relire » ?");
-    expect(document.getElementById(q.getAttribute("aria-describedby")).textContent).toBe("Cette action est définitive.");
+    expect(q.getAttribute("aria-describedby")).toBeNull();
+    expect(q.textContent).toBe("Supprimer la carte « Relire » ?AnnulerSupprimer"); // sans autre texte (REQ-296)
     expect([...q.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Annuler", "Supprimer"]);
     expect(q.querySelector(".ya-btn-danger").textContent).toBe("Supprimer");
     expect(document.activeElement).toBe(q.querySelector("button"));

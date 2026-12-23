@@ -414,3 +414,15 @@ test("REQ217_AC26_les_chapitres_configuration_et_connaissance_disent_six_command
   expect(base).toMatch(/Claude Code et opencode[^.]*consultent la base[^.]*branchés sur le serveur MCP de Yaide/);
   expect(base).toContain("« Les serveurs MCP »");
 });
+
+test("REQ296_AC9_le_chapitre_des_kanbans_dit_que_Ctrl_Z_annule_et_que_Ctrl_Y_retablit", () => {
+  const texte = lire(chapitre("Les kanbans"));
+  const titres = texte.split("\n").filter((l) => l.startsWith("## "));
+  expect(titres.indexOf("## Annuler un changement")).toBe(titres.indexOf("## Gérer les cartes") + 1);
+  expect(sectionDe(chapitre("Les kanbans"), "Annuler un changement").trim()).toBe(
+    "Cliquez sur le tableau, puis appuyez sur Ctrl+Z : le dernier changement est annulé, même la suppression d'une carte ou d'une colonne. Ctrl+Y le rétablit.\n\n" +
+      "Yaide garde les 100 derniers changements, dans les deux modes. Il les oublie quand vous fermez l'onglet, quand vous rechargez la page ou quand le tableau est repris du disque.",
+  );
+  expect(texte).not.toContain("Elle ne revient pas");
+  expect(texte).not.toContain("Ctrl+Z n'agit pas");
+});

@@ -167,27 +167,49 @@ test("REQ296_AC2_creer_modifier_supprimer_defaits_un_a_un_puis_refaits", async (
 test("REQ296_AC3_colonne_et_swimlane_supprimees_rendues_avec_leurs_cartes_et_colonne_ajoutee", async () => {
   const texte = KB(
     [["col1", "À faire"], ["col2", "Fait"]],
-    [["card1", "col1", "A", null, "lane1"], ["card2", "col1", "B", null, "lane1"]],
-    [["lane1", "Équipe A"]],
+    [["card1", "col1", "A", null, "lane1"], ["card2", "col2", "B", null, "lane1"], ["card3", "col1", "C", null, "lane2"]],
+    [["lane1", "Équipe A"], ["lane2", "Équipe B"]],
   );
   const { ecrits } = monter(texte);
   basculer();
-  for (const nom of ["Supprimer la colonne À faire", "Supprimer la swimlane Équipe A"]) {
+  const noms = () => champs().filter((i) => i.dataset.champNom).map((i) => i.value);
+  const cartes = () => Object.values(cases()).flat();
+  const DE_DEPART = ["À faire", "Fait", "Équipe A", "Équipe B"];
+  /** Clic sur la corbeille `nom`, puis sa question, dont le titre est `question`. */
+  const supprimer = async (nom, question) => {
     clic(nom);
-    bouton("Supprimer")?.click(); // la question de la colonne ; la seule swimlane part sans question
+    expect(document.querySelector("dialog h2").textContent).toBe(question);
+    bouton("Supprimer").click();
     await vi.waitFor(() => expect(boutonKb(nom)).toBeUndefined());
+  };
+  for (const [nom, question, restantes] of [
+    ["Supprimer la colonne À faire", "Supprimer la colonne « À faire » et ses 2 cartes ?", ["B"]],
+    ["Supprimer la swimlane Équipe A", "Supprimer la swimlane « Équipe A » et ses 2 cartes ?", ["C"]],
+  ]) {
+    await supprimer(nom, question);
+    expect(cartes()).toEqual(restantes);
     annuler();
-    expect(boutonKb(nom)).toBeDefined();
-    expect(champs().filter((i) => i.dataset.champNom).map((i) => i.value)).toEqual(["À faire", "Fait", "Équipe A"]);
-    expect(Object.values(cases()).flat()).toEqual(["A", "B"]);
+    expect(noms()).toEqual(DE_DEPART);
+    expect(cartes()).toEqual(["A", "B", "C"]);
     await ecrit(ecrits, texte);
   }
-  clic("Ajouter une colonne");
-  expect(champs().filter((i) => i.dataset.champNom)).toHaveLength(4);
+  // La dernière swimlane part sans question et garde les cartes ; annulée, elle les reprend.
+  await supprimer("Supprimer la swimlane Équipe B", "Supprimer la swimlane « Équipe B » et sa carte ?");
+  clic("Supprimer la swimlane Équipe A");
+  expect(document.querySelector("dialog")).toBeNull();
+  await vi.waitFor(() => expect(noms()).toEqual(["À faire", "Fait"]));
   annuler();
-  expect(champs().filter((i) => i.dataset.champNom)).toHaveLength(3);
+  expect(noms()).toEqual(["À faire", "Fait", "Équipe A"]);
+  expect(Object.keys(cases())).toEqual(["À faire, Équipe A", "Fait, Équipe A"]);
+  expect(cartes()).toEqual(["A", "B"]);
+  annuler();
+  await ecrit(ecrits, texte);
+  clic("Ajouter une colonne");
+  expect(noms()).toHaveLength(5);
+  annuler();
+  expect(noms()).toEqual(DE_DEPART);
   retablir();
-  expect(champs().filter((i) => i.dataset.champNom).map((i) => i.value)).toEqual(["À faire", "Fait", "Colonne 3", "Équipe A"]);
+  expect(noms()).toEqual(["À faire", "Fait", "Colonne 3", "Équipe A", "Équipe B"]);
 });
 
 test("REQ296_AC4_un_champ_donne_un_seul_pas_a_sa_sortie_et_le_texte_change_reste_au_navigateur", async () => {
@@ -317,7 +339,7 @@ test("REQ296_AC8_focus_garde_defilement_immobile_et_annonces_dans_les_deux_modes
   await dit("Modification annulée.");
   retablir();
   await dit("Modification rétablie.");
-  // Sans colonne, l'élément disparu rend le focus à la zone, qui répond encore.
+  // L'élément disparu rend le focus à la zone, qui répond encore.
   clic("Supprimer la colonne Fait");
   bouton("Supprimer").click();
   await vi.waitFor(() => expect(boutonKb("Supprimer la colonne Fait")).toBeUndefined());
@@ -327,6 +349,17 @@ test("REQ296_AC8_focus_garde_defilement_immobile_et_annonces_dans_les_deux_modes
   expect(actif()).toBe(sectionKb());
   annuler();
   expect(boutonKb("Supprimer la colonne Fait")).toBeDefined();
+  // Sans aucune colonne : l'annonce est dite aussi.
+  for (const nom of ["Supprimer la colonne Fait", "Supprimer la colonne À faire"]) {
+    clic(nom);
+    bouton("Supprimer")?.click(); // sans carte, la colonne part sans question
+    await vi.waitFor(() => expect(boutonKb(nom)).toBeUndefined());
+  }
+  annuler(sectionKb());
+  await dit("Modification annulée.");
+  retablir(sectionKb());
+  expect(champs().filter((i) => i.dataset.champNom)).toEqual([]);
+  await dit("Modification rétablie.");
 });
 
 test("REQ296_AC10_focus_apres_annulation_bouton_carte_mode_zone_et_rien_pendant_un_glisser", async () => {
@@ -380,8 +413,9 @@ test("REQ296_AC11_dans_un_champ_inchange_le_kanban_est_defait_et_le_focus_reste_
   taper(actif(), "Faits");
   const zone = [...sectionKb().querySelectorAll('[role="status"]')].at(-1);
   zone.textContent = "";
+  vi.useFakeTimers(); // une annonce serait écrite au tour suivant
   expect(annuler().valueOf()).toBe(true);
-  await new Promise((r) => setTimeout(r, 5));
+  await vi.advanceTimersByTimeAsync(5);
   expect(zone.textContent).toBe("");
   expect(Object.values(cases())).toEqual([["Écrire la doc"], ["Relire"]]);
 });

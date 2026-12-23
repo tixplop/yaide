@@ -188,3 +188,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-763 : Dans un whiteboard, « Router les liens » éloigne le dernier coude des boîtes : la pointe de la flèche se voit mieux.
 - T-765 : Le guide utilisateur est à jour : textes relus, captures refaites, et une section sur les processus lancés par Yaide.
 - T-766 : Dans un whiteboard, « Router les liens » éloigne encore plus le dernier coude de la flèche quand il y a la place.
+- T-768 : Dans un kanban, Ctrl+Z annule le dernier changement, même la suppression d'une carte, et Ctrl+Y le rétablit.

@@ -431,7 +431,6 @@ svg .icone-marque { fill: none; stroke: var(--bg-000); stroke-width: 2.2; }
 .ya-palette .liste-trouve { color: var(--accent-fg); font-weight: var(--graisse-forte); }
 .dialogue-titre { margin: 0 0 var(--space-4); overflow-wrap: anywhere; }
 /* Question avant de supprimer (REQ-213) : le titre, puis la phrase sans marge à elle. */
-.ya-question-phrase { margin: 0; }
 .ya-dialog-title { font-size: 14px; line-height: 20px; font-weight: var(--graisse-forte); }
 .dialogue-contenu { display: flex; flex-direction: column; gap: var(--space-2); }
 .dialogue-actions { display: flex; justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-3); }
