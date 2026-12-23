@@ -1580,13 +1580,10 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     const selection = saisie !== null ? [saisie] : [...choisis];
     finirSaisie();
     retirer(cause);
-    if (selection.length > 0) {
-      const dedans = (id) => selection.includes(id);
-      const aTraiter = boites ? doc.links.some((l) => dedans(l.from) && dedans(l.to)) : doc.links.some((l) => dedans(l.id) || dedans(l.from) || dedans(l.to));
-      if (!aTraiter) {
-        afficher({ texte: boites ? "Aucune boîte à réorganiser : choisissez des boîtes reliées entre elles." : "Aucun lien à router : choisissez un lien, ou une boîte qu'il relie.", variante: "info" });
-        return;
-      }
+    // « Router » part toujours au serveur : seul lui sait quels liens passent sur une boîte choisie (DEC-187).
+    if (boites && selection.length > 0 && !doc.links.some((l) => selection.includes(l.from) && selection.includes(l.to))) {
+      afficher({ texte: "Aucune boîte à réorganiser : choisissez des boîtes reliées entre elles.", variante: "info" });
+      return;
     }
     const envoye = ecrireJdiag(doc);
     const zone = surface;
@@ -1604,7 +1601,8 @@ export function tableau({ nom, document: documentInitial, vue, outils, theme, su
     const nouveau = lireJdiag(r.texte);
     if (nouveau === null) return refus(cause, "erreur", "le serveur de Yaide ne répond pas. Réessayez.");
     if (r.texte === envoye || ecrireJdiag(nouveau) === envoye) {
-      afficher({ texte: boites ? "Rien à changer : les boîtes sont déjà rangées." : "Rien à changer : les liens sont déjà au mieux.", variante: "info" });
+      const messageLiens = r.liens === 0 ? "Aucun lien à router : choisissez un lien, ou une boîte qu'il relie." : "Rien à changer : les liens sont déjà au mieux.";
+      afficher({ texte: boites ? "Rien à changer : les boîtes sont déjà rangées." : messageLiens, variante: "info" });
       return;
     }
     appliquer(nouveau, null, true);

@@ -724,14 +724,14 @@ test("REQ242_AC6_AC10_routage_attente_un_pas_rien_a_changer_saisie_finie", async
 // Trois boîtes : b1 -> b2 (lien l1) ; b3 seule.
 const TROIS = ecrireJdiag({ ...DOC, boxes: [...DOC.boxes, { id: "b3", x: 100, y: 400, width: 160, height: 80, text: "Seule" }] });
 
-test("REQ242_AC18_REQ243_AC12_selection_sans_rien_a_traiter_aucune_requete_toast_info_focus_garde_sinon_requete_avec_selection", async () => {
+test("REQ242_AC18_REQ243_AC12_selection_sans_rien_a_traiter_router_demande_au_serveur_reorganiser_non_toast_info_focus_garde", async () => {
   fauxServeur({ "plan.jdiag": TROIS });
   document.body.append(zoneToasts());
   const { e } = monter();
   await ouvrir(e, "plan.jdiag");
   const route3 = ecrireJdiag({ ...JSON.parse(TROIS), links: JSON.parse(ROUTE).links });
-  const appels = fauxDisposition(async () => reponse(route3, 1));
-  // b3 seule (aucun lien) : rien à router, rien à réorganiser.
+  const sansLien = fauxDisposition(async () => reponse(TROIS, 0));
+  // b3 seule (aucun lien) : seul le serveur sait qu'il n'y a rien à router ; rien à réorganiser, vu par la page.
   touche(surface(), "Tab"); // b1
   touche(surface(), "Tab"); // b2
   touche(surface(), "Tab"); // b3
@@ -739,12 +739,16 @@ test("REQ242_AC18_REQ243_AC12_selection_sans_rien_a_traiter_aucune_requete_toast
   bouton("Router les liens de la sélection").focus();
   bouton("Router les liens de la sélection").click();
   await vi.waitFor(() => expect(toast()?.querySelector(".message-texte")?.textContent).toContain("Aucun lien à router : choisissez un lien, ou une boîte qu'il relie."));
+  expect(sansLien).toEqual([{ texte: TROIS, mode: "liens", selection: ["b3"] }]);
+  expect(document.querySelectorAll(".ya-toast")).toHaveLength(1);
   expect(toast().getAttribute("role")).toBe("status");
   expect(document.activeElement).toBe(bouton("Router les liens de la sélection"));
   expect(surface().classList.contains("ya-attente")).toBe(false);
   expect(onglet("plan.jdiag").dataset.modifie).toBeUndefined();
   ctrl(surface(), "z"); // la commande sans effet n'a laissé aucun pas
   await vi.waitFor(() => expect(statutTableau()).toBe("Rien à annuler."));
+  expect(serveur.ecritures).toEqual([]);
+  const appels = fauxDisposition(async () => reponse(route3, 1));
   bouton("Réorganiser les boîtes choisies").focus();
   bouton("Réorganiser les boîtes choisies").click();
   await vi.waitFor(() => expect([...document.querySelectorAll(".ya-toast .message-texte")].map((x) => x.textContent).join("|")).toContain("Aucune boîte à réorganiser : choisissez des boîtes reliées entre elles."));
@@ -783,6 +787,40 @@ test("REQ242_AC18_REQ243_AC12_selection_sans_rien_a_traiter_aucune_requete_toast
   expect([cadrage(), zoomAffiche()]).toEqual([vue, zoom]);
   expect(bouton("Réorganiser les boîtes choisies")).not.toBeNull();
   await ecrit("plan.jdiag", route3);
+});
+
+test("REQ242_AC34_image_seule_choisie_routee_puis_rien_a_router_un_seul_ctrl_z", async () => {
+  const boite = (id, x, y, plus = {}) => ({ id, x, y, width: 160, height: 80, text: id, ...plus });
+  const doc = {
+    version: 1,
+    boxes: [boite("a", 40, 80), boite("b", 500, 80), boite("m", 260, 90, { width: 80, height: 40, shape: "image", text: "", image: "data:image/png;base64,iVBORw0KGgo=" }), boite("c", 40, 480), boite("d", 500, 480), boite("n", 260, 490, { width: 80, height: 40 })],
+    links: [{ id: "l1", from: "a", to: "b" }, { id: "l2", from: "c", to: "d" }],
+  };
+  const avant = ecrireJdiag(doc);
+  const route = ecrireJdiag({ ...doc, links: [{ ...doc.links[0], fromSide: "top", toSide: "top", route: "orthogonal" }, doc.links[1]] });
+  fauxServeur({ "plan.jdiag": avant });
+  document.body.append(zoneToasts());
+  const { e } = monter();
+  await ouvrir(e, "plan.jdiag");
+  const image = () => surface().querySelector("[data-id=m]");
+  for (let i = 0; i < doc.boxes.length && !image().classList.contains("choisie"); i++) touche(surface(), "Tab");
+  const appels = fauxDisposition(async () => reponse(route, 1));
+  const nom = "Router les liens de la sélection";
+  bouton(nom).focus();
+  bouton(nom).click();
+  await vi.waitFor(() => expect(statutTableau()).toBe("1 lien routé."));
+  expect(appels).toEqual([{ texte: avant, mode: "liens", selection: ["m"] }]);
+  expect(toast()).toBeNull();
+  await ecrit("plan.jdiag", route); // le texte rendu est appliqué : l1 routé, l2 et l'image à leur place
+  expect(image().classList.contains("choisie")).toBe(true);
+  expect(document.activeElement).toBe(bouton(nom));
+  const sansLien = fauxDisposition(async () => reponse(route, 0));
+  bouton(nom).click();
+  await vi.waitFor(() => expect(toast()?.querySelector(".message-texte")?.textContent).toContain("Aucun lien à router : choisissez un lien, ou une boîte qu'il relie."));
+  expect(sansLien).toEqual([{ texte: route, mode: "liens", selection: ["m"] }]);
+  expect(toast().getAttribute("role")).toBe("status");
+  ctrl(surface(), "z");
+  await ecrit("plan.jdiag", avant);
 });
 
 test("REQ242_AC10_saisie_en_cours_finie_au_lancement", async () => {

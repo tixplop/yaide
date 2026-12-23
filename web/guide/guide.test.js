@@ -206,9 +206,10 @@ test("REQ217_AC17_les_chapitres_whiteboards_et_kanbans_citent_le_routage_la_reor
   for (const mot of ["`kanban_read`", "`kanban_write`"]) expect(kb, mot).toContain(mot);
 });
 
-test("REQ242_AC28_le_chapitre_whiteboards_dit_la_repartition_des_liens_sans_promettre_aucun_croisement", () => {
+test("REQ242_AC28_le_chapitre_whiteboards_dit_les_images_les_fleches_libres_et_la_selection_sans_promettre_aucun_croisement", () => {
   const section = lire(chapitre("Les whiteboards")).split("## Ranger les liens et les boîtes\n")[1].split("\n## ")[0];
-  expect(section).toContain("« Router les liens » refait le tracé de tous les liens : ils évitent les boîtes, se répartissent le long de leurs côtés et se croisent le moins possible.");
+  expect(section).toContain("« Router les liens » refait le tracé de tous les liens : ils évitent les boîtes, les images et, si possible, les flèches libres. Ils se répartissent le long des côtés des boîtes et se croisent le moins possible.");
+  expect(section).toContain("Choisissez d'abord des boîtes ou une image : les boutons deviennent « Router les liens de la sélection » et « Réorganiser les boîtes choisies ». Ils n'agissent que sur elles, sur leurs liens et sur les liens qui passent dessus.");
   expect(section).not.toContain("ne se croisent plus");
 });
 
