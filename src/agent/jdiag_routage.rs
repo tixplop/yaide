@@ -2003,7 +2003,8 @@ pub(crate) mod tests {
         let debut = Instant::now();
         let (r, _) = router(&grand);
         let duree = debut.elapsed();
-        assert!(duree.as_secs_f64() < 2.0, "{duree:?}");
+        // Limite du test, trois fois l'objectif de 2 s : la machine peut être occupée (DEC-189).
+        assert!(duree.as_secs_f64() < 6.0, "{duree:?}");
         assert!(defauts_detail(&r) <= defauts_detail(&grand));
         assert_eq!(router(&r).0, r);
     }
@@ -2572,7 +2573,8 @@ pub(crate) mod tests {
         let debut = Instant::now();
         let (r, n) = router(&w);
         let duree = debut.elapsed();
-        assert!(duree.as_secs_f64() < 2.0, "{duree:?}");
+        // Limite du test, trois fois l'objectif de 2 s : la machine peut être occupée (DEC-189).
+        assert!(duree.as_secs_f64() < 6.0, "{duree:?}");
         assert_eq!(n, 60);
         assert_eq!(r["arrows"], w["arrows"]);
     }

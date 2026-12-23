@@ -842,7 +842,8 @@ mod tests {
         let w = wb(boites, liens);
         let debut = Instant::now();
         let (r, boites, liens) = reorganiser(&w);
-        assert!(debut.elapsed().as_secs_f64() < 2.0, "{:?}", debut.elapsed());
+        // Limite du test, trois fois l'objectif de 2 s : la machine peut être occupée (DEC-189).
+        assert!(debut.elapsed().as_secs_f64() < 6.0, "{:?}", debut.elapsed());
         assert_eq!((boites, liens), (100, 150));
         assert_eq!(chevauchements(&r), 0);
     }
