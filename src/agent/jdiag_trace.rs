@@ -137,7 +137,7 @@ fn cotes_proches(a: &Boite, b: &Boite) -> (&'static str, &'static str) {
     (m.0, m.1)
 }
 
-fn simplifier(points: Vec<Point>) -> Vec<Point> {
+pub(crate) fn simplifier(points: Vec<Point>) -> Vec<Point> {
     let mut sans: Vec<Point> = Vec::new();
     for p in points {
         if sans.last() != Some(&p) {

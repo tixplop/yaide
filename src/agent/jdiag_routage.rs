@@ -8,13 +8,19 @@ use super::jdiag_controle::{
     chevauche, defauts_paire, lien_longe_boite, lien_sur_boite, lien_trop_pres_boite, rect,
     rect_texte, texte_couvre_boite, Morceaux, Point, Rect, MARGE_BOITE,
 };
-use super::jdiag_detour::Grille;
+use super::jdiag_detour::{Attache, Detour, Grille};
 use super::jdiag_repartition::{limite, places, suivre, Bout};
-use super::jdiag_trace::{cote_touche, fusionner_marches, trace};
+use super::jdiag_trace::{cote_touche, fusionner_marches, simplifier, trace};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const PASSES: usize = 10;
+/// Jusqu'à ce nombre de liens dans le whiteboard, choisis ou non, les détours contournent aussi les autres liens
+/// et le routage est repris sur son résultat jusqu'à ne plus rien changer ; au-delà, ils ne contournent que les
+/// boîtes, pour que le calcul reste rapide (AC-242-29, DEC-185).
+const LIENS_DETOURS: usize = 60;
+/// Reprises d'un routage sur son résultat, au plus.
+const REPRISES: usize = 8;
 /// Chaque coude compte pour 50 px de plus dans la longueur (REQ-242).
 const COUDE: f64 = 50.0;
 
@@ -380,7 +386,26 @@ fn detour_sans_marche(t: &[Point], rects: &[Rect], de: usize, vers: usize) -> Op
     (sur == 0 && pres == 0).then(|| fusion[1..fusion.len() - 1].to_vec())
 }
 
+/// Les détours déjà cherchés d'un whiteboard, par leurs données : les reprises en redemandent beaucoup à
+/// l'identique, et la recherche est le plus gros du calcul.
+type Detours = HashMap<(usize, usize, Vec<u64>), Option<Detour>>;
+
+/// Les données d'un détour, hors des boîtes, qui ne bougent pas.
+fn cle_detour(attaches: &[Vec<Attache>; 2], autres: &[&[Point]]) -> Vec<u64> {
+    let mut cle = Vec::new();
+    for bout in attaches {
+        cle.push(bout.len() as u64);
+        cle.extend(bout.iter().flat_map(|a| [a.0 as u64, a.1.to_bits()]));
+    }
+    for t in autres {
+        cle.push(t.len() as u64);
+        cle.extend(t.iter().flat_map(|p| [p.0.to_bits(), p.1.to_bits()]));
+    }
+    cle
+}
+
 struct Calcul<'a> {
+    detours: &'a mut Detours,
     boites: &'a [Value],
     rects: Vec<Rect>,
     liens: Vec<Value>,
@@ -405,13 +430,21 @@ impl Calcul<'_> {
         Mesure::new(t, &self.liens[k], &self.rects, self.extremes[k])
     }
 
-    /// Le candidat du choix `c` pour le lien `k`, ses points sans marche ; `None` sans tracé.
+    /// Le candidat du choix `c` pour le lien `k`, ses points sans doublon ni marche ; `None` sans tracé.
     fn candidat(&mut self, k: usize, mut c: Choix) -> Option<Candidat> {
         let mut mesure = self.essayer(k, &c);
         if mesure.trace.len() < 2 {
             return None;
         }
         let (de, vers) = self.extremes[k];
+        // Des points qui ont suivi un bout peuvent se retrouver au même endroit ou alignés.
+        if c.tracer == Trace::Coude && !c.points.is_empty() {
+            let net = simplifier(mesure.trace.clone());
+            if net.len() > 2 && net.len() < mesure.trace.len() {
+                c.points = net[1..net.len() - 1].to_vec();
+                mesure = self.essayer(k, &c);
+            }
+        }
         let marches = (c.tracer == Trace::Coude)
             .then(|| detour_sans_marche(&mesure.trace, &self.rects, de, vers))
             .flatten();
@@ -432,6 +465,104 @@ impl Calcul<'_> {
             .filter(|(j, _)| *j != k)
             .map(|(j, autre)| (k < j, autre));
         mesurer(m, change, autres, borne)
+    }
+
+    /// Le lien `k` a-t-il un défaut avec une boîte ou avec un autre lien ?
+    fn gene(&self, k: usize) -> bool {
+        self.cout(k, &self.mesures[k], 0, None).is_some_and(|c| {
+            [SUR, SUPERPOSES, CROISEMENTS, PRES_BOITE, PRES_LIEN]
+                .iter()
+                .any(|i| c.comptes[*i] > 0)
+        })
+    }
+
+    /// Les points d'attache offerts au détour du lien `k` sur la boîte de départ (ou d'arrivée) : sur le côté
+    /// qu'il a, son écart ; sur les autres, le milieu, ou, si un autre lien y touche la boîte à moins de 16 px,
+    /// la place libre la plus proche de chaque côté du milieu.
+    fn attaches(&self, k: usize, arrivee: bool, c: &Choix) -> Vec<Attache> {
+        let (de, vers) = self.extremes[k];
+        let (x, y, w, h) = self.rects[if arrivee { vers } else { de }];
+        let ecrit = c.cotes.map(|c| if arrivee { c.1 } else { c.0 });
+        let bouts: Vec<Point> = (0..self.mesures.len())
+            .filter(|j| *j != k)
+            .flat_map(|j| {
+                let t = &self.mesures[j].trace;
+                [t.first(), t.last()]
+            })
+            .flatten()
+            .copied()
+            .collect();
+        let mut r = Vec::new();
+        for (s, cote) in COTES[..4].iter().enumerate() {
+            if ecrit == Some(*cote) {
+                let ecart = if arrivee { c.ecarts.1 } else { c.ecarts.0 };
+                r.push((s, ecart));
+                continue;
+            }
+            // Le milieu du côté, la coordonnée qu'il fixe et sa longueur.
+            let (milieu, fixe, longueur) = match s {
+                0 => (x + w / 2.0, y, w),
+                1 => (y + h / 2.0, x + w, h),
+                2 => (x + w / 2.0, y + h, w),
+                _ => (y + h / 2.0, x, h),
+            };
+            let pris: Vec<f64> = bouts
+                .iter()
+                .map(|p| if s % 2 == 0 { (p.0, p.1) } else { (p.1, p.0) })
+                .filter(|p| (p.1 - fixe).abs() < 0.5)
+                .map(|p| p.0 - milieu)
+                .collect();
+            let libre = |e: f64| pris.iter().all(|p| (p - e).abs() >= MARGE_BOITE);
+            if libre(0.0) {
+                r.push((s, 0.0));
+                continue;
+            }
+            for sens in [-1.0, 1.0] {
+                let place = (1..)
+                    .map(|n| sens * MARGE_BOITE * f64::from(n))
+                    .take_while(|e| e.abs() <= limite(longueur))
+                    .find(|e| libre(*e));
+                r.extend(place.map(|e| (s, e)));
+            }
+        }
+        r
+    }
+
+    /// Le détour du lien `k` parmi les tracés coudés ou droits des autres liens ; `actuel` reste appliqué.
+    /// Sans `entre_liens`, le détour ne contourne que les boîtes, depuis le milieu des côtés.
+    fn detour(
+        &mut self,
+        grille: &Grille,
+        k: usize,
+        actuel: &[Choix],
+        entre_liens: bool,
+    ) -> Option<Candidat> {
+        let attaches = [false, true].map(|arrivee| {
+            if entre_liens {
+                self.attaches(k, arrivee, &actuel[k])
+            } else {
+                (0..4).map(|s| (s, 0.0)).collect()
+            }
+        });
+        let autres: Vec<&[Point]> = (0..self.mesures.len())
+            .filter(|j| entre_liens && *j != k && actuel[*j].tracer != Trace::Courbe)
+            .map(|j| self.mesures[j].trace.as_slice())
+            .collect();
+        let (de, vers) = self.extremes[k];
+        let d = self
+            .detours
+            .entry((de, vers, cle_detour(&attaches, &autres)))
+            .or_insert_with(|| grille.detour(de, vers, &attaches, &autres))
+            .clone()?;
+        let choix = Choix {
+            tracer: Trace::Coude,
+            cotes: Some(d.cotes),
+            ecarts: d.ecarts,
+            points: d.points,
+        };
+        let candidat = self.candidat(k, choix);
+        appliquer(&mut self.liens[k], &actuel[k]);
+        candidat
     }
 
     /// Le coût de l'ensemble des liens `lot`, entre eux et avec les autres (chaque paire une fois).
@@ -703,6 +834,36 @@ pub(crate) fn liens_choisis(liens: &[Value], selection: Option<&HashSet<String>>
 /// Comme `router`, limité aux liens de la `selection` (REQ-242) : les autres liens gardent leur texte, mais
 /// leurs tracés comptent dans les mesures ; toutes les boîtes restent des obstacles.
 pub fn router_selection(whiteboard: &Value, selection: Option<&HashSet<String>>) -> (Value, usize) {
+    let entre_liens = whiteboard["links"]
+        .as_array()
+        .is_some_and(|l| l.len() <= LIENS_DETOURS);
+    let mut detours = Detours::new();
+    let (premier, n) = router_une_fois(whiteboard, selection, entre_liens, &mut detours);
+    if !entre_liens {
+        return (premier, n);
+    }
+    // Un second routage ne doit rien changer (AC-242-4) : le premier reprend son résultat jusqu'à en revoir un.
+    let mut vus = vec![premier];
+    for _ in 0..REPRISES {
+        let suite = router_une_fois(&vus[vus.len() - 1], selection, entre_liens, &mut detours).0;
+        if let Some(i) = vus.iter().position(|v| *v == suite) {
+            // Un résultat stable, ou un cycle : toujours le même de ses membres, d'où qu'on y entre.
+            vus.drain(..i);
+            let choisi = vus.into_iter().min_by_key(Value::to_string);
+            return (choisi.unwrap_or(suite), n);
+        }
+        vus.push(suite);
+    }
+    (vus.swap_remove(vus.len() - 1), n)
+}
+
+/// Un routage de la `selection` ; `entre_liens` : un lien gêné par un autre lien reçoit aussi un détour.
+fn router_une_fois(
+    whiteboard: &Value,
+    selection: Option<&HashSet<String>>,
+    entre_liens: bool,
+    detours: &mut Detours,
+) -> (Value, usize) {
     let vide = Vec::new();
     let boites = whiteboard["boxes"].as_array().unwrap_or(&vide);
     let mut liens = whiteboard["links"].as_array().unwrap_or(&vide).clone();
@@ -744,6 +905,7 @@ pub fn router_selection(whiteboard: &Value, selection: Option<&HashSet<String>>)
     let rects: Vec<Rect> = boites.iter().map(rect).collect();
     let au_depart = liens.clone();
     let mut calcul = Calcul {
+        detours,
         boites,
         rects,
         liens,
@@ -756,16 +918,8 @@ pub fn router_selection(whiteboard: &Value, selection: Option<&HashSet<String>>)
     let cout_depart = calcul.total(&calcul.choisi);
     let origine: Vec<Trace> = actuel.iter().map(|c| c.tracer).collect();
     // Les boîtes ne bougent pas : chaque candidat d'un lien est mesuré une fois. Le détour d'un lien dont aucun
-    // candidat habituel n'évite les boîtes s'y ajoute, calculé aussi une fois, avant les passes.
+    // candidat habituel n'évite les boîtes s'y ajoute, avant les passes.
     let grille = Grille::new(&calcul.rects);
-    let detour = |(de, vers): (usize, usize)| {
-        grille.detour(de, vers).map(|(cd, cv, points)| Choix {
-            tracer: Trace::Coude,
-            cotes: Some((cd, cv)),
-            ecarts: (0.0, 0.0),
-            points,
-        })
-    };
     let liens_a_router: Vec<usize> = (0..calcul.liens.len())
         .filter(|k| calcul.choisi[*k])
         .collect();
@@ -781,7 +935,7 @@ pub fn router_selection(whiteboard: &Value, selection: Option<&HashSet<String>>)
             .any(|c| c.mesure.sur == 0 && c.mesure.pres == 0)
         {
             detour_calcule[k] = true;
-            let c = detour(calcul.extremes[k]).and_then(|c| calcul.candidat(k, c));
+            let c = calcul.detour(&grille, k, &actuel, entre_liens);
             candidats[k].extend(c);
         }
         appliquer(&mut calcul.liens[k], &actuel[k]);
@@ -804,8 +958,8 @@ pub fn router_selection(whiteboard: &Value, selection: Option<&HashSet<String>>)
     // Les liens qui partent d'un même point se séparent avant de chercher un autre côté.
     calcul.repartir(&mut actuel);
     // Après les passes, les bouts sont répartis le long des côtés, et un lien qui a encore un défaut avec une
-    // boîte (les candidats habituels qui les évitent gênent d'autres liens) reçoit son détour s'il n'en a pas ;
-    // les passes reprennent.
+    // boîte ou un autre lien reçoit un détour entre les tracés de ce moment ; les passes reprennent, jusqu'à ce
+    // qu'aucun détour nouveau n'en sorte.
     let mut a_revoir = vec![true; calcul.liens.len()];
     for _ in 0..PASSES {
         for _ in 0..PASSES {
@@ -834,16 +988,25 @@ pub fn router_selection(whiteboard: &Value, selection: Option<&HashSet<String>>)
             a_revoir.fill(true);
         }
         for &k in &liens_a_router {
-            let m = &calcul.mesures[k];
-            if detour_calcule[k] || (m.sur == 0 && m.pres == 0) {
+            // Un détour en place se revoit aussi : ses voisins partis, un plus court peut s'offrir.
+            let a_calculer = if entre_liens {
+                !actuel[k].points.is_empty() || calcul.gene(k)
+            } else {
+                let m = &calcul.mesures[k];
+                !detour_calcule[k] && (m.sur > 0 || m.pres > 0)
+            };
+            if !a_calculer {
                 continue;
             }
             detour_calcule[k] = true;
-            let c = detour(calcul.extremes[k]).and_then(|c| calcul.candidat(k, c));
-            encore |= c.is_some();
-            a_revoir[k] |= c.is_some();
-            candidats[k].extend(c);
-            appliquer(&mut calcul.liens[k], &actuel[k]);
+            let Some(c) = calcul.detour(&grille, k, &actuel, entre_liens) else {
+                continue;
+            };
+            if candidats[k].iter().all(|d| d.choix != c.choix) {
+                candidats[k].push(c);
+                a_revoir[k] = true;
+                encore = true;
+            }
         }
         if !encore {
             break;
@@ -1622,6 +1785,33 @@ pub(crate) mod tests {
         let duree = debut.elapsed();
         assert!(duree.as_secs_f64() < 2.0, "{duree:?}");
         assert!(defauts_detail(&r) <= defauts_detail(&grand));
+        assert_eq!(router(&r).0, r);
+    }
+
+    #[test]
+    fn REQ242_AC4_route_deux_fois_un_whiteboard_qu_un_seul_passage_ne_stabilise_pas() {
+        // Le `rang`-ième tirage d'une graine, à 35 puis 26 liens : le premier demande plusieurs reprises, le
+        // second tourne en rond entre deux routages.
+        type Tirage = fn(&mut Alea, usize, usize) -> Value;
+        for (graine, tirage, rang, liens) in [
+            (0x36fbefaa6fb125e3, aleatoire as Tirage, 217, 35),
+            (0x9E3779B97F4A7C15, serre as Tirage, 283, 26),
+        ] {
+            let mut a = Alea(graine);
+            let mut w = Value::Null;
+            for k in 1..=rang {
+                let nb = 5 + a.suivant(26) as usize;
+                let nl = 5 + a.suivant(36) as usize;
+                // Les tirages d'avant ne servent qu'à avancer la graine : les construire suffit.
+                let courant = tirage(&mut a, nb, nl);
+                if k == rang {
+                    w = courant;
+                }
+            }
+            assert_eq!(w["links"].as_array().unwrap().len(), liens);
+            let (r, _) = router(&w);
+            assert_eq!(router(&r).0, r);
+        }
     }
 
     /// Les tracés de tous les liens de `w`.
@@ -1718,6 +1908,77 @@ pub(crate) mod tests {
         assert_eq!(r["links"][0]["fromOffset"], -160, "{r}");
         assert_eq!(r["links"][1], w["links"][1]);
         assert_eq!(r["links"][2], w["links"][2]);
+    }
+
+    /// Les objets d'AC-242-24 : « A » et six liens coudés vers six boîtes à sa droite.
+    fn six_liens_d_un_cote() -> (Vec<Value>, Vec<Value>) {
+        let mut boites = vec![b("A", 0, 0, 160, 80)];
+        let ys = [-300, -180, -60, 60, 180, 300];
+        boites.extend(
+            ys.iter()
+                .enumerate()
+                .map(|(i, y)| b(&format!("c{i}"), 400, *y, 160, 80)),
+        );
+        let cotes = json!({"route": "orthogonal", "fromSide": "right", "toSide": "left"});
+        let liens = (0..6)
+            .map(|i| l(&format!("l{i}"), "A", &format!("c{i}"), cotes.clone()))
+            .collect();
+        (boites, liens)
+    }
+
+    #[test]
+    fn REQ242_AC29_les_detours_evitent_les_autres_liens_jusqu_a_60_liens() {
+        let (mut boites, mut liens) = six_liens_d_un_cote();
+        for i in 0..54 {
+            let (de, vers) = (format!("g{i}"), format!("d{i}"));
+            boites.push(b(&de, 2000, 200 * i, 160, 80));
+            boites.push(b(&vers, 2400, 200 * i, 160, 80));
+            liens.push(l(&format!("m{i}"), &de, &vers, json!({})));
+        }
+        assert_eq!(liens.len(), 60);
+        let (r, _) = router(&wb(boites.clone(), liens.clone(), json!({})));
+        let six = &r["links"].as_array().unwrap()[..6];
+        let (_, superposes, _, croisements) = defauts(&r);
+        assert_eq!((superposes, croisements), (0, 0), "{six:?}");
+        assert!(six.iter().any(|l| l.get("points").is_some()), "{six:?}");
+        assert_eq!(router(&r).0, r);
+
+        boites.extend([
+            b("P", 2000, -1000, 160, 80),
+            b("Q", 2480, -1000, 160, 80),
+            b("O", 2240, -1040, 160, 240),
+        ]);
+        liens.push(l("l61", "P", "Q", json!({})));
+        let (r, _) = router(&wb(boites, liens, json!({})));
+        let liens = r["links"].as_array().unwrap();
+        let six = &liens[..6];
+        assert!(six.iter().all(|l| l.get("points").is_none()), "{six:?}");
+        assert!(six.iter().any(|l| l.get("fromOffset").is_some()), "{six:?}");
+        assert!(liens[60].get("points").is_some(), "{}", liens[60]);
+        // Aucun lien sur une boîte : le 61e contourne donc « O ».
+        assert_eq!(liens_sur_une_boite(&r), 0, "{}", liens[60]);
+        assert_eq!(router(&r).0, r);
+    }
+
+    #[test]
+    fn REQ242_AC24_six_liens_d_un_cote_se_separent_sans_croisement() {
+        let (boites, liens) = six_liens_d_un_cote();
+        let w = wb(boites, liens, json!({}));
+        let (r, _) = router(&w);
+        let (sur, superposes, _, croisements) = defauts(&r);
+        assert_eq!((superposes, croisements, sur), (0, 0, 0), "{r}");
+        assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
+        // Six départs sur le contour de « A », à 16 px au moins les uns des autres.
+        let departs: Vec<Point> = traces(&r).iter().map(|t| t[0]).collect();
+        for (i, p) in departs.iter().enumerate() {
+            let bord = (p.0 == 0.0 || p.0 == 160.0) && (0.0..=80.0).contains(&p.1)
+                || (p.1 == 0.0 || p.1 == 80.0) && (0.0..=160.0).contains(&p.0);
+            assert!(bord, "{departs:?}");
+            for q in &departs[i + 1..] {
+                assert!((p.0 - q.0).hypot(p.1 - q.1) >= 16.0, "{departs:?}");
+            }
+        }
+        assert_eq!(router(&r).0, r);
     }
 
     #[test]

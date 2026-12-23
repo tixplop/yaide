@@ -1,7 +1,8 @@
-//! Détour d'un lien coudé autour des boîtes par des points de passage (REQ-242, REQ-243, DEC-147) : le plus
-//! court chemin en segments horizontaux et verticaux d'une sortie de 16 px de la boîte de départ à une entrée
-//! de 16 px de la boîte d'arrivée, puis, à longueur égale, celui qui a le moins de coudes. Recherche A* sur
-//! une grille de lignes (bords des boîtes à 16 px, milieux des passages étroits, connecteurs des deux boîtes).
+//! Détour d'un lien coudé autour des boîtes par des points de passage (REQ-242, REQ-243, DEC-147, DEC-185) : le
+//! chemin en segments horizontaux et verticaux le moins coûteux d'une sortie de 16 px de la boîte de départ à une
+//! entrée de 16 px de la boîte d'arrivée. Coût : la longueur, 50 px par coude, et une pénalité pour chaque trait
+//! des autres liens suivi, croisé ou longé à moins de 16 px. Recherche A* sur une grille de lignes (bords des
+//! boîtes à 16 px, milieux des passages étroits, points d'attache des deux boîtes, traits voisins à 16 px).
 //! Les calculs se font en demi-pixels entiers : les points rendus sont des multiples de 0,5.
 
 use super::jdiag::COTES;
@@ -15,12 +16,23 @@ const DIRS: [(i64, i64); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 const SORTIE: i64 = 32;
 /// Un passage de moins de 32 px entre deux boîtes qui se font face a sa ligne au milieu.
 const PASSAGE_ETROIT: i64 = 64;
+/// Un coude compte pour 50 px de longueur.
+const COUDE: i64 = 100;
+/// Un trait à cette distance au plus de l'une des deux boîtes du lien a ses lignes dans la grille.
+const VOISINAGE: i64 = 64;
+/// La grille d'un détour ne dépasse pas les deux boîtes du lien de plus de cette distance.
+const FENETRE: i64 = 400;
+/// Pénalités : par demi-pixel commun avec un trait (en plus d'un croisement : un trait suivi, même peu, coûte le
+/// plus), par demi-pixel à moins de 16 px d'un trait, par croisement.
+const SUIT: i64 = 10;
+const LONGE: i64 = 2;
+const CROISE: i64 = 400;
 
 /// Le meilleur coût trouvé pour chaque état de la recherche, et son prédécesseur : un tableau de places
 /// (0 = état jamais vu) plutôt qu'une table de hachage, bien plus rapide.
 struct Meilleurs {
     places: Vec<u32>,
-    valeurs: Vec<(Cout, usize)>,
+    valeurs: Vec<(i64, usize)>,
 }
 
 impl Meilleurs {
@@ -31,14 +43,14 @@ impl Meilleurs {
         }
     }
 
-    fn get(&self, etat: &usize) -> Option<&(Cout, usize)> {
+    fn get(&self, etat: &usize) -> Option<&(i64, usize)> {
         match self.places[*etat] {
             0 => None,
             p => Some(&self.valeurs[p as usize - 1]),
         }
     }
 
-    fn insert(&mut self, etat: usize, v: (Cout, usize)) {
+    fn insert(&mut self, etat: usize, v: (i64, usize)) {
         match self.places[etat] {
             0 => {
                 self.valeurs.push(v);
@@ -50,30 +62,35 @@ impl Meilleurs {
 }
 
 impl Index<&usize> for Meilleurs {
-    type Output = (Cout, usize);
+    type Output = (i64, usize);
 
-    fn index(&self, etat: &usize) -> &(Cout, usize) {
+    fn index(&self, etat: &usize) -> &(i64, usize) {
         self.get(etat).expect("état vu")
     }
 }
 
-/// La clé de file d'un état, en un seul entier pour des comparaisons rapides : longueur estimée, coudes,
-/// longueur restante (à égalité, le plus avancé d'abord), état. Le plus petit sort d'abord.
-fn cle(f: i64, coudes: u32, reste: i64, etat: usize) -> Reverse<u128> {
-    Reverse(
-        ((f as u128) << 96)
-            | (u128::from(coudes & 0xFF_FFFF) << 72)
-            | ((reste as u128 & 0xFF_FFFF_FFFF) << 32)
-            | etat as u128,
-    )
+/// La clé de file d'un état, en un seul entier pour des comparaisons rapides : coût estimé, longueur restante
+/// (à égalité, le plus avancé d'abord), état. Le plus petit sort d'abord.
+fn cle(f: i64, reste: i64, etat: usize) -> Reverse<u128> {
+    Reverse(((f as u128) << 64) | ((reste as u128 & 0xFFFF_FFFF) << 32) | etat as u128)
 }
 
 type Pt = (i64, i64);
-/// Un côté d'une boîte : son connecteur, le point à 16 px, ses indices dans la grille ; absent si le segment
-/// de sortie ou d'entrée est interdit.
-type Bout = Option<(Pt, Pt, (usize, usize))>;
+/// Un point d'attache offert à un détour : le rang du côté dans `COTES` et l'écart au milieu de ce côté.
+pub(crate) type Attache = (usize, f64);
+
+/// Un point d'attache dont la sortie ou l'entrée est permise : son côté, son écart, son connecteur, le point à
+/// 16 px et ses indices dans la grille.
+struct Bout {
+    cote: usize,
+    ecart: f64,
+    c: Pt,
+    e: Pt,
+    ij: (usize, usize),
+}
+/// Un segment d'un autre lien.
+type Trait = (Pt, Pt);
 type Boite = [i64; 4]; // x0, y0, x1, y1
-type Cout = (i64, u32); // longueur, coudes
 
 fn demi(v: f64) -> i64 {
     (v * 2.0).round() as i64
@@ -81,6 +98,14 @@ fn demi(v: f64) -> i64 {
 
 fn boite(r: Rect) -> Boite {
     [demi(r.0), demi(r.1), demi(r.0 + r.2), demi(r.1 + r.3)]
+}
+
+/// Un détour trouvé : côtés et écarts des deux bouts, points de passage.
+#[derive(Clone)]
+pub(crate) struct Detour {
+    pub(crate) cotes: (&'static str, &'static str),
+    pub(crate) ecarts: (f64, f64),
+    pub(crate) points: Vec<Point>,
 }
 
 /// Les lignes de la grille communes à tous les liens d'un routage, et les boîtes.
@@ -92,6 +117,113 @@ pub(crate) struct Grille {
     /// Lignes à 16 px d'une boîte qui tombent dans un passage étroit : sans marge, seul le milieu du passage sert.
     etroits_x: Vec<i64>,
     etroits_y: Vec<i64>,
+}
+
+/// La pénalité du segment horizontal ou vertical `p`-`q` face au segment `s` d'un autre lien. Un croisement
+/// au bout bas ou gauche du segment ne compte pas, au bout haut ou droit oui : une seule fois le long d'un chemin.
+fn penalite(p: Pt, q: Pt, s: Trait) -> i64 {
+    let couche = p.1 == q.1;
+    let (a, b) = s;
+    // Les coordonnées le long du segment `p`-`q` et en travers.
+    let axes = |v: Pt| if couche { (v.0, v.1) } else { (v.1, v.0) };
+    let ((p0, t), (q0, _), (a0, a1), (b0, b1)) = (axes(p), axes(q), axes(a), axes(b));
+    let (bas, haut) = (p0.min(q0), p0.max(q0));
+    if a1 == b1 {
+        // Parallèles.
+        let commun = haut.min(a0.max(b0)) - bas.max(a0.min(b0));
+        match (t - a1).abs() {
+            _ if commun <= 0 => 0,
+            0 => CROISE + commun * SUIT,
+            d if d < SORTIE => commun * LONGE,
+            _ => 0,
+        }
+    } else if a0 == b0 {
+        // Perpendiculaires.
+        let croise = bas < a0 && a0 <= haut && a1.min(b1) < t && t < a1.max(b1);
+        i64::from(croise) * CROISE
+    } else {
+        // Un trait en biais : seuls les croisements comptent.
+        if t <= a1.min(b1) || t >= a1.max(b1) {
+            return 0;
+        }
+        let x = a0 as f64 + (b0 - a0) as f64 * (t - a1) as f64 / (b1 - a1) as f64;
+        i64::from((bas as f64) < x && x <= haut as f64) * CROISE
+    }
+}
+
+/// Les pénalités des arêtes de la grille, rangées comme celles d'`Interdits`.
+struct Penalites {
+    nx: usize,
+    horizontales: Vec<i64>,
+    verticales: Vec<i64>,
+}
+
+impl Penalites {
+    fn new(xs: &[i64], ys: &[i64], traits: &[Trait]) -> Penalites {
+        let (nx, ny) = (xs.len(), ys.len());
+        let mut r = Penalites {
+            nx,
+            horizontales: vec![0; nx.saturating_sub(1) * ny],
+            verticales: vec![0; nx * ny.saturating_sub(1)],
+        };
+        // Les nœuds de `v` de `bas` à `haut`.
+        let entre = |v: &[i64], bas: i64, haut: i64| {
+            v.partition_point(|&x| x < bas)..v.partition_point(|&x| x <= haut)
+        };
+        // Les arêtes de `v` qui peuvent toucher l'étendue de `bas` à `haut`.
+        let aretes = |v: &[i64], bas: i64, haut: i64| {
+            let n = entre(v, bas, haut);
+            n.start.saturating_sub(1)..n.end.min(v.len() - 1)
+        };
+        for &s @ (a, b) in traits {
+            let (x0, x1) = (a.0.min(b.0), a.0.max(b.0));
+            let (y0, y1) = (a.1.min(b.1), a.1.max(b.1));
+            if x0 != x1 && y0 != y1 {
+                // Un trait en biais : une arête par ligne traversée, là où il la coupe.
+                let en = |u: i64, (u0, v0): Pt, (u1, v1): Pt| {
+                    v0 as f64 + (v1 - v0) as f64 * (u - u0) as f64 / (u1 - u0) as f64
+                };
+                for j in entre(ys, y0, y1) {
+                    let x = en(ys[j], (a.1, a.0), (b.1, b.0));
+                    let i = xs.partition_point(|&v| (v as f64) < x);
+                    if i > 0 && i < nx {
+                        r.horizontales[j * (nx - 1) + i - 1] +=
+                            penalite((xs[i - 1], ys[j]), (xs[i], ys[j]), s);
+                    }
+                }
+                for i in entre(xs, x0, x1) {
+                    let y = en(xs[i], a, b);
+                    let j = ys.partition_point(|&v| (v as f64) < y);
+                    if j > 0 && j < ny {
+                        r.verticales[(j - 1) * nx + i] +=
+                            penalite((xs[i], ys[j - 1]), (xs[i], ys[j]), s);
+                    }
+                }
+                continue;
+            }
+            for j in entre(ys, y0 - SORTIE, y1 + SORTIE) {
+                for i in aretes(xs, x0 - SORTIE, x1 + SORTIE) {
+                    r.horizontales[j * (nx - 1) + i] +=
+                        penalite((xs[i], ys[j]), (xs[i + 1], ys[j]), s);
+                }
+            }
+            for i in entre(xs, x0 - SORTIE, x1 + SORTIE) {
+                for j in aretes(ys, y0 - SORTIE, y1 + SORTIE) {
+                    r.verticales[j * nx + i] += penalite((xs[i], ys[j]), (xs[i], ys[j + 1]), s);
+                }
+            }
+        }
+        r
+    }
+
+    /// La pénalité de l'arête entre deux nœuds voisins.
+    fn arete(&self, i: usize, j: usize, i2: usize, j2: usize) -> i64 {
+        if j == j2 {
+            self.horizontales[j * (self.nx - 1) + i.min(i2)]
+        } else {
+            self.verticales[j.min(j2) * self.nx + i]
+        }
+    }
 }
 
 /// Les obstacles d'une recherche : leurs cases de grille interdites.
@@ -158,19 +290,30 @@ impl Grille {
         }
     }
 
-    /// Le détour du lien de la boîte `de` vers la boîte `vers` : côtés de départ et d'arrivée, points de passage.
-    /// D'abord avec les boîtes élargies de 16 px, puis sans, puis aucun détour.
+    /// Le détour du lien de la boîte `de` vers la boîte `vers` : côtés et écarts de départ et d'arrivée, points de
+    /// passage. `attaches` : les points d'attache offerts au départ puis à l'arrivée ;
+    /// `traces` : les tracés des autres liens. D'abord avec les boîtes élargies de 16 px, autour des deux boîtes
+    /// du lien puis partout, ensuite sans les élargir, puis aucun.
     pub(crate) fn detour(
         &self,
         de: usize,
         vers: usize,
-    ) -> Option<(&'static str, &'static str, Vec<Point>)> {
+        attaches: &[Vec<Attache>; 2],
+        traces: &[&[Point]],
+    ) -> Option<Detour> {
         if de == vers {
             return None;
         }
-        [SORTIE, 0]
+        let pt = |p: &Point| (demi(p.0), demi(p.1));
+        let traits: Vec<Trait> = traces
+            .iter()
+            .flat_map(|t| t.windows(2))
+            .map(|w| (pt(&w[0]), pt(&w[1])))
+            .filter(|(a, b)| a != b)
+            .collect();
+        [(SORTIE, true), (SORTIE, false), (0, false)]
             .into_iter()
-            .find_map(|marge| self.chercher(de, vers, marge))
+            .find_map(|(marge, autour)| self.chercher(de, vers, (marge, autour), attaches, &traits))
     }
 
     /// Une boîte est un cadre du lien (REQ-148) si elle contient une des boîtes du lien, ou si c'est une
@@ -190,18 +333,60 @@ impl Grille {
         &self,
         de: usize,
         vers: usize,
-        marge: i64,
-    ) -> Option<(&'static str, &'static str, Vec<Point>)> {
-        // Les lignes des connecteurs des deux boîtes s'ajoutent à celles du routage.
+        (marge, autour): (i64, bool),
+        attaches: &[Vec<Attache>; 2],
+        traits: &[Trait],
+    ) -> Option<Detour> {
+        // Les lignes des points d'attache des deux boîtes et celles des traits voisins s'ajoutent à celles du
+        // routage.
         let (mut xs, mut ys) = (self.xs.clone(), self.ys.clone());
         if marge == 0 {
             xs.retain(|x| self.etroits_x.binary_search(x).is_err());
             ys.retain(|y| self.etroits_y.binary_search(y).is_err());
         }
-        for i in [de, vers] {
+        // Le connecteur d'un point d'attache : celui de son côté, déplacé de son écart le long du côté.
+        let connecteur = |i: usize, (cote, ecart): Attache| -> Pt {
             let b = self.boites[i];
-            xs.extend([(b[0] + b[2]) / 2, b[0] - SORTIE, b[2] + SORTIE]);
-            ys.extend([(b[1] + b[3]) / 2, b[1] - SORTIE, b[3] + SORTIE]);
+            let (cx, cy) = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
+            let e = demi(ecart);
+            [
+                (cx + e, b[1]),
+                (b[2], cy + e),
+                (cx + e, b[3]),
+                (b[0], cy + e),
+            ][cote]
+        };
+        for (rang, i) in [de, vers].into_iter().enumerate() {
+            let b = self.boites[i];
+            xs.extend([b[0] - SORTIE, b[2] + SORTIE]);
+            ys.extend([b[1] - SORTIE, b[3] + SORTIE]);
+            for a in &attaches[rang] {
+                let c = connecteur(i, *a);
+                if a.0 % 2 == 0 {
+                    xs.push(c.0);
+                } else {
+                    ys.push(c.1);
+                }
+            }
+        }
+        let voisin = |s: Trait| {
+            [de, vers].iter().any(|i| {
+                let b = self.boites[*i];
+                touche(s.0, s.1, b, VOISINAGE)
+            })
+        };
+        for &(a, b) in traits.iter().filter(|s| voisin(**s)) {
+            if a.0 == b.0 {
+                xs.extend([a.0 - SORTIE, a.0 + SORTIE]);
+            } else if a.1 == b.1 {
+                ys.extend([a.1 - SORTIE, a.1 + SORTIE]);
+            }
+        }
+        // La recherche reste d'abord autour des deux boîtes, ce qui borne le calcul.
+        if autour {
+            let (a, b) = (self.boites[de], self.boites[vers]);
+            xs.retain(|x| (a[0].min(b[0]) - FENETRE..=a[2].max(b[2]) + FENETRE).contains(x));
+            ys.retain(|y| (a[1].min(b[1]) - FENETRE..=a[3].max(b[3]) + FENETRE).contains(y));
         }
         let (xs, ys) = (trier(xs), trier(ys));
         let obstacles: Vec<usize> = (0..self.boites.len())
@@ -214,54 +399,52 @@ impl Grille {
                 .filter(|i| **i != propre)
                 .all(|i| !touche(p, q, self.boites[*i], marge))
         };
-        // Pour chaque côté : connecteur, point à 16 px, indices dans la grille ; None si le segment de sortie
-        // ou d'entrée est interdit.
-        let bout = |i: usize| -> [Bout; 4] {
-            let b = self.boites[i];
-            let (cx, cy) = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2);
-            let conn = [(cx, b[1]), (b[2], cy), (cx, b[3]), (b[0], cy)];
-            std::array::from_fn(|s| {
-                let c = conn[s];
-                let e = (c.0 + DIRS[s].0 * SORTIE, c.1 + DIRS[s].1 * SORTIE);
-                let (ix, iy) = (xs.binary_search(&e.0).ok()?, ys.binary_search(&e.1).ok()?);
-                libre(c, e, i).then_some((c, e, (ix, iy)))
-            })
+        // Les points d'attache dont le segment de sortie ou d'entrée est permis.
+        let bouts = |rang: usize, i: usize| -> Vec<Bout> {
+            attaches[rang]
+                .iter()
+                .filter_map(|&(cote, ecart)| {
+                    let c = connecteur(i, (cote, ecart));
+                    let e = (c.0 + DIRS[cote].0 * SORTIE, c.1 + DIRS[cote].1 * SORTIE);
+                    let ij = (xs.binary_search(&e.0).ok()?, ys.binary_search(&e.1).ok()?);
+                    libre(c, e, i).then_some(Bout {
+                        cote,
+                        ecart,
+                        c,
+                        e,
+                        ij,
+                    })
+                })
+                .collect()
         };
-        let (departs, arrivees) = (bout(de), bout(vers));
-        let cibles: Vec<(usize, Pt, (usize, usize))> = arrivees
-            .iter()
-            .enumerate()
-            .filter_map(|(t, a)| a.map(|(_, e, ij)| (t, e, ij)))
-            .collect();
-        if cibles.is_empty() {
+        let (departs, arrivees) = (bouts(0, de), bouts(1, vers));
+        if arrivees.is_empty() {
             return None;
         }
         let nx = xs.len();
         let h = |i: usize, j: usize| {
-            cibles
+            arrivees
                 .iter()
-                .map(|(_, e, _)| (xs[i] - e.0).abs() + (ys[j] - e.1).abs())
+                .map(|a| (xs[i] - a.e.0).abs() + (ys[j] - a.e.1).abs())
                 .min()
                 .unwrap_or(0)
                 + SORTIE
         };
+        let penalites = Penalites::new(&xs, &ys, traits);
+        // La pénalité d'une sortie ou d'une entrée.
+        let au_bout = |b: &Bout| traits.iter().map(|s| penalite(b.c, b.e, *s)).sum::<i64>();
         let id = |i: usize, j: usize, d: usize| (j * nx + i) * 4 + d;
         let n_etats = nx * ys.len() * 4;
-        let mut meilleur = Meilleurs::new(n_etats + 4);
+        let mut meilleur = Meilleurs::new(n_etats + arrivees.len());
         let mut tas: BinaryHeap<Reverse<u128>> = BinaryHeap::new();
-        for (s, d) in departs.iter().enumerate() {
-            if let Some((_, _, (i, j))) = d {
-                meilleur.insert(id(*i, *j, s), ((SORTIE, 0), usize::MAX));
-                tas.push(cle(SORTIE + h(*i, *j), 0, h(*i, *j), id(*i, *j, s)));
-            }
+        for d in &departs {
+            let ((i, j), g) = (d.ij, SORTIE + au_bout(d));
+            meilleur.insert(id(i, j, d.cote), (g, usize::MAX));
+            tas.push(cle(g + h(i, j), h(i, j), id(i, j, d.cote)));
         }
         while let Some(Reverse(k)) = tas.pop() {
-            let (f, coudes, etat) = (
-                (k >> 96) as i64,
-                (k >> 72) as u32 & 0xFF_FFFF,
-                k as u32 as usize,
-            );
-            let ((long, c), _) = meilleur[&etat];
+            let (f, etat) = ((k >> 64) as i64, k as u32 as usize);
+            let (long, _) = meilleur[&etat];
             if etat >= n_etats {
                 return Some(self.chemin(
                     &meilleur,
@@ -274,18 +457,20 @@ impl Grille {
             }
             let (d, noeud) = (etat % 4, etat / 4);
             let (i, j) = (noeud % nx, noeud / nx);
-            if (long + h(i, j), c) != (f, coudes) {
+            if long + h(i, j) != f {
                 continue; // une entrée périmée
             }
-            if let Some((t, _, _)) = cibles.iter().find(|(_, _, ij)| *ij == (i, j)) {
-                // Arrivée : on entre dans la boîte, en continuant tout droit ou en tournant ; jamais en reculant.
-                if d != *t {
-                    let total = (long + SORTIE, c + u32::from(d != (t + 2) % 4));
-                    let fin = n_etats + t;
-                    if meilleur.get(&fin).is_none_or(|(m, _)| total < *m) {
-                        meilleur.insert(fin, (total, etat));
-                        tas.push(cle(total.0, total.1, 0, fin));
-                    }
+            // Arrivée : on entre dans la boîte, en continuant tout droit ou en tournant ; jamais en reculant.
+            for (rang, a) in arrivees.iter().enumerate() {
+                if a.ij != (i, j) || d == a.cote {
+                    continue;
+                }
+                let coude = i64::from(d != (a.cote + 2) % 4) * COUDE;
+                let total = long + SORTIE + coude + au_bout(a);
+                let fin = n_etats + rang;
+                if meilleur.get(&fin).is_none_or(|(m, _)| total < *m) {
+                    meilleur.insert(fin, (total, etat));
+                    tas.push(cle(total, 0, fin));
                 }
             }
             for nd in [d, (d + 1) % 4, (d + 3) % 4] {
@@ -300,19 +485,19 @@ impl Grille {
                     continue;
                 }
                 let pas = (xs[i2] - xs[i]).abs() + (ys[j2] - ys[j]).abs();
-                let g = (long + pas, c + u32::from(nd != d));
+                let g = long + pas + i64::from(nd != d) * COUDE + penalites.arete(i, j, i2, j2);
                 let suivant = id(i2, j2, nd);
                 if meilleur.get(&suivant).is_none_or(|(m, _)| g < *m) {
                     meilleur.insert(suivant, (g, etat));
                     let reste = h(i2, j2);
-                    tas.push(cle(g.0 + reste, g.1, reste, suivant));
+                    tas.push(cle(g + reste, reste, suivant));
                 }
             }
         }
         None
     }
 
-    /// Les côtés et les points de passage du chemin qui finit à l'état `fin`.
+    /// Les côtés, les écarts et les points de passage du chemin qui finit à l'état `fin`.
     fn chemin(
         &self,
         meilleur: &Meilleurs,
@@ -320,10 +505,10 @@ impl Grille {
         xs: &[i64],
         ys: &[i64],
         n_etats: usize,
-        (departs, arrivees): (&[Bout; 4], &[Bout; 4]),
-    ) -> (&'static str, &'static str, Vec<Point>) {
+        (departs, arrivees): (&[Bout], &[Bout]),
+    ) -> Detour {
         let nx = xs.len();
-        let cote_vers = fin - n_etats;
+        let arrivee = &arrivees[fin - n_etats];
         let mut etats = Vec::new();
         let mut e = meilleur[&fin].1;
         while e != usize::MAX {
@@ -331,13 +516,17 @@ impl Grille {
             e = meilleur[&e].1;
         }
         etats.reverse();
-        let cote_de = etats[0] % 4;
-        let mut ligne: Vec<(i64, i64)> = vec![departs[cote_de].unwrap().0];
+        let premier = (etats[0] / 4 % nx, etats[0] / 4 / nx);
+        let depart = departs
+            .iter()
+            .find(|d| d.cote == etats[0] % 4 && d.ij == premier)
+            .expect("départ de la recherche");
+        let mut ligne: Vec<(i64, i64)> = vec![depart.c];
         ligne.extend(etats.iter().map(|e| {
             let noeud = e / 4;
             (xs[noeud % nx], ys[noeud / nx])
         }));
-        ligne.push(arrivees[cote_vers].unwrap().0);
+        ligne.push(arrivee.c);
         // Sans les points alignés : il ne reste que les coins.
         let mut coins: Vec<(i64, i64)> = Vec::new();
         for (k, p) in ligne.iter().enumerate() {
@@ -361,7 +550,11 @@ impl Grille {
                 .map(|n| (xs[n % nx] as f64 / 2.0, ys[n / nx] as f64 / 2.0))
                 .collect();
         }
-        (COTES[cote_de], COTES[cote_vers], points)
+        Detour {
+            cotes: (COTES[depart.cote], COTES[arrivee.cote]),
+            ecarts: (depart.ecart, arrivee.ecart),
+            points,
+        }
     }
 }
 
