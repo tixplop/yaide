@@ -4,7 +4,7 @@ Un whiteboard est une surface libre, sans bord, où vous posez des boîtes de te
 
 ## Créer et ouvrir un whiteboard
 
-Faites un clic droit sur un dossier de la vue « Fichiers », choisissez « Nouveau… » puis « Nouveau whiteboard ». Tapez le chemin, sans l'extension si vous voulez : `.jdiag` s'ajoute. Le whiteboard s'ouvre dans un onglet. Pour ouvrir un whiteboard existant, double-cliquez sur son fichier.
+Faites un clic droit sur un dossier de la vue « Fichiers », choisissez « Nouveau… » puis « Nouveau whiteboard ». Tapez le chemin, sans l'extension si vous voulez : `.jdiag` s'ajoute. Le whiteboard s'ouvre dans un onglet. Pour ouvrir un whiteboard existant, cliquez sur son fichier.
 
 ![Un whiteboard : trois boîtes de couleurs différentes reliées par des liens, dont un porte le texte « validé ».](images/whiteboard-surface.png)
 
@@ -14,6 +14,7 @@ Faites un clic droit sur un dossier de la vue « Fichiers », choisissez « Nouv
 - Double-cliquez sur une boîte pour écrire son texte. Entrée va à la ligne, Échap termine.
 - Glissez une boîte pour la déplacer, ou utilisez les flèches du clavier (10 px à la fois).
 - Pour déplacer plusieurs boîtes ensemble, cliquez sur « Sélection » et tracez un rectangle autour d'elles, ou appuyez sur Ctrl+A pour tout choisir. Glissez ensuite le groupe depuis n'importe quel point, même entre deux boîtes.
+- Appuyez sur Ctrl+C pour copier les objets choisis, puis sur Ctrl+V pour les coller, ici ou dans un autre whiteboard.
 - Tirez la poignée du coin bas droit pour changer sa taille.
 - Suppr efface la boîte choisie et ses liens.
 
@@ -34,7 +35,7 @@ Un outil de forme pose cette forme d'un clic sur la surface, ou la trace d'un gl
 
 ## Les symboles
 
-Cliquez sur « Symboles » dans la boîte à outils : un dialogue montre les symboles, comme « Base de données », « Serveur », « Nuage » ou « Personne ». Choisissez-en un, puis cliquez sur la surface pour le poser.
+Cliquez sur « Symboles » dans la boîte à outils : un dialogue montre les symboles, comme « Base de données », « Serveur », « Nuage » ou « Personne ». Choisissez-en un, puis cliquez sur la surface pour le poser. À la fin de la grille, « Point » (un petit disque plein) et « Barre » (une barre pleine) se posent de la même façon, sans texte.
 
 ![Le dialogue « Symboles » : la grille des symboles, chacun avec son dessin et son nom.](images/whiteboard-symboles.png)
 

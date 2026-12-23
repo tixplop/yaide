@@ -48,4 +48,4 @@ Cliquez sur le chemin d'un passage : le fichier s'ouvre à la première ligne du
 
 ## Utiliser la base avec l'agent
 
-L'agent de Yaide a deux outils : `knowledge_list` liste les collections, `knowledge_search` les interroge. Il les appelle seul quand la base est configurée. Pour lui désigner une collection, tapez `#` dans votre message : la liste des collections s'ouvre, choisissez-en une. Claude Code et opencode n'utilisent pas la base.
+L'agent de Yaide a deux outils : `knowledge_list` liste les collections, `knowledge_search` les interroge. Il les appelle seul quand la base est configurée. Pour lui désigner une collection, tapez `#` dans votre message : la liste des collections s'ouvre, choisissez-en une. Claude Code et opencode, eux, consultent la base seulement quand ils sont branchés sur le serveur MCP de Yaide : voir le chapitre « Les serveurs MCP ».

@@ -9,16 +9,16 @@ L'écran de Yaide range tout ce dont vous avez besoin en zones : repérez-les, r
 - En haut, la barre de titre : le nom du projet, qui ouvre la recherche rapide, et les boutons « Guide utilisateur », « Replier le panneau », « Replier les shells », « Thème clair », « Déconnexion » et « Arrêter Yaide ».
 - À gauche, le rail, puis le panneau.
 - Au centre, l'éditeur. Les shells sont dessous.
-- À droite, un second rail avec les boutons de l'agent.
+- À droite, un second rail avec les boutons de l'agent, de Claude et d'opencode, puis, en bas, « Workflows », « Base de connaissance » et « Serveurs MCP ».
 - En bas, la barre d'état.
 
 ## Le rail et le panneau
 
-Le rail à gauche choisit ce que le panneau montre : « Fichiers », « Recherche » ou « Git ».
+Le rail à gauche choisit ce que le panneau montre : « Fichiers », « Recherche », « Git » ou « Problèmes ».
 
 ![Le rail et le panneau « Fichiers » avec l'arborescence du projet.](images/rail-et-panneau.png)
 
-Cliquez sur une icône du rail pour changer de vue. Quand le focus est sur le rail, les touches F, R et G choisissent « Fichiers », « Recherche » et « Git ».
+Cliquez sur une icône du rail pour changer de vue. Quand le focus est sur le rail, les touches F, R, G et P choisissent « Fichiers », « Recherche », « Git » et « Problèmes ».
 
 ## Replier et agrandir
 
@@ -46,7 +46,7 @@ Tapez `>` pour lister les commandes de Yaide au lieu des fichiers.
 
 ## Lire la barre d'état
 
-La barre d'état, en bas, montre la branche git, la position du curseur, le langage du fichier, « Connecté » ou « Déconnecté », et la version de Yaide.
+La barre d'état, en bas, montre les boutons « Logs » et « Processus », la branche git, la position du curseur, le langage du fichier, « Connecté » ou « Déconnecté », et la version de Yaide.
 
 ## Les messages
 
@@ -58,4 +58,4 @@ Yaide dit ce qui se passe dans de petites fenêtres en bas à droite, au-dessus 
 
 ## Quand la connexion est perdue
 
-Si le serveur ne répond plus, un message orange « Connexion perdue. » s'affiche et la barre d'état dit « Déconnecté ». Vos modifications restent gardées dans le navigateur. Pour sauvegarder un fichier, appuyez sur Ctrl+S : la sauvegarde part au retour de la connexion, et le message disparaît. Un whiteboard ou un kanban n'a pas besoin de Ctrl+S : il part tout seul au retour.
+Si le serveur ne répond plus, un message d'alerte « Connexion perdue. Modifications gardées. » s'affiche et la barre d'état dit « Déconnecté ». Vos modifications restent gardées dans le navigateur. Pour sauvegarder un fichier, appuyez sur Ctrl+S : la sauvegarde part au retour de la connexion, et le message disparaît. Un whiteboard ou un kanban n'a pas besoin de Ctrl+S : il part tout seul au retour.

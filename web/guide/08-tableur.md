@@ -6,7 +6,7 @@ Un fichier `.csv` s'ouvre comme une grille de cellules que vous modifiez sur pla
 
 ## Ouvrir un fichier CSV
 
-Double-cliquez sur un fichier `.csv` dans la vue « Fichiers ». Le bouton « Mode hybride », à droite des onglets, est enfoncé : le tableur est affiché. La première rangée sert d'en-tête. Yaide reconnaît le séparateur tout seul : le point-virgule des fichiers de tableurs français, sinon la virgule.
+Cliquez sur un fichier `.csv` dans la vue « Fichiers ». Le bouton « Mode hybride », à droite des onglets, est enfoncé : le tableur est affiché. La première rangée sert d'en-tête. Yaide reconnaît le séparateur tout seul : le point-virgule des fichiers de tableurs français, sinon la virgule.
 
 ![Le tableur d'un fichier CSV : une grille de trois colonnes, « nom », « ville » et « montant », dont la première rangée est l'en-tête.](images/tableur-grille.png)
 
@@ -39,11 +39,11 @@ Le bouton « Thème clair du tableur », à droite des onglets, passe tous les t
 
 ## Les classeurs Excel et OpenOffice
 
-Un fichier `.xlsx` (Excel) ou `.ods` (OpenOffice, LibreOffice) s'ouvre en double-cliquant dessus dans la vue « Fichiers », ou avec Ctrl+P, dans un onglet à lui, avec sa première feuille. Les onglets en bas de la grille sont les feuilles : cliquez sur l'un d'eux pour changer de feuille, sur « + » pour en ajouter une.
+Un fichier `.xlsx` (Excel) ou `.ods` (OpenOffice, LibreOffice) s'ouvre d'un clic dans la vue « Fichiers », ou avec Ctrl+P, dans un onglet à lui, avec sa première feuille. Les onglets en bas de la grille sont les feuilles : cliquez sur l'un d'eux pour changer de feuille, sur « + » pour en ajouter une.
 
 ![Un classeur ouvert dans son onglet : la barre « Mise en forme des cellules », la barre de formule, la grille de la feuille « Stats » et les onglets des feuilles « Stats » et « Notes ».](images/classeur-grille.png)
 
-Cliquez sur une cellule et tapez : Entrée valide. La barre de formule montre ce que la cellule contient. Une formule commence par `=` et utilise les fonctions d'Excel et de LibreOffice : `=SUM(B2:B3)`, `=IF(A1>2,"grand","petit")` ; une cellule d'une autre feuille s'écrit `Notes!A1`. Le résultat est recalculé à chaque frappe. Les changements restent dans l'onglet jusqu'à Ctrl+S : le fichier n'est écrit qu'à ce moment.
+Cliquez sur une cellule et tapez : Entrée valide. La barre de formule montre ce que la cellule contient. Une formule commence par `=` et utilise les fonctions d'Excel et de LibreOffice : `=SUM(B2:B3)`, `=IF(A1>2,"grand","petit")` ; une cellule d'une autre feuille s'écrit `Notes!A1`. Le résultat est recalculé dès que vous validez une saisie. Les changements restent dans l'onglet jusqu'à Ctrl+S : le fichier n'est écrit qu'à ce moment.
 
 La barre « Mise en forme des cellules » règle la police, la taille, le gras, l'italique, le souligné, le barré, les couleurs, les bordures, les alignements, le renvoi à la ligne et le format des nombres. La grille reste sur fond blanc, même en thème sombre, pour que les couleurs du fichier restent celles que les autres tableurs montrent.
 
@@ -55,7 +55,9 @@ Faites un clic droit sur une ligne de la vue « Fichiers », ou dans sa partie v
 
 ### Copier et coller des cellules
 
-Choisissez des cellules, puis appuyez sur Ctrl+C. Placez-vous sur une cellule et appuyez sur Ctrl+V : les valeurs, les formules et la mise en forme arrivent à partir de cette cellule. Cela marche d'un classeur à un autre, et avec les autres tableurs (Excel, LibreOffice). Une ligne en tirets marque les cellules copiées.
+Choisissez des cellules, puis appuyez sur Ctrl+C. Placez-vous sur une cellule et appuyez sur Ctrl+V : les valeurs, les formules et la mise en forme arrivent à partir de cette cellule. Cela marche d'un classeur à un autre. Avec les autres tableurs (Excel, LibreOffice), seules les valeurs passent, sans la mise en forme. Une ligne en tirets marque les cellules copiées.
+
+Choisissez une plage plus grande que la copie avant Ctrl+V : la copie s'y répète, et les formules s'ajustent à chaque place. Un texte venu d'un autre programme ne se répète pas.
 
 ### Changer la taille des colonnes et des lignes
 
@@ -71,7 +73,7 @@ Un graphique est une image `.svg` ou `.png` que Yaide dessine lui-même, sans au
 
 ### Créer un graphique
 
-Dans la grille d'un fichier CSV ou d'un classeur, choisissez des cellules, faites un clic droit sur l'une d'elles, puis cliquez sur « Créer un graphique… ». Le dialogue « Créer un graphique » s'ouvre, déjà rempli d'après votre choix.
+Dans un classeur, choisissez des cellules. Dans un fichier CSV, le graphique reprend tout le fichier. Faites un clic droit sur une cellule, puis cliquez sur « Créer un graphique… ». Le dialogue « Créer un graphique » s'ouvre, déjà rempli d'après votre choix.
 
 ![Le dialogue « Créer un graphique » : le type, le titre, les catégories, une série, le format et le fichier à créer.](images/graphique-dialogue.png)
 
@@ -85,7 +87,7 @@ Yaide garde les réglages dans l'image. Faites un clic droit sur elle dans la vu
 
 Vous n'avez pas besoin de rafraîchir : quand un fichier cité par une plage change, quel que soit celui qui le change, le dessin est refait seul, en quelques secondes, sans message. Pour un classeur ou un CSV ouvert avec des modifications non enregistrées, le graphique suit le fichier enregistré : faites Ctrl+S.
 
-Si les fichiers cités n'existent plus, Yaide retire les réglages et le dit : l'image reste, mais c'est une image simple, sans les deux commandes du menu.
+Si un fichier cité n'existe plus, Yaide retire les réglages quand vous ouvrez le menu de l'image, et le dit : l'image reste, mais c'est une image simple, sans les deux commandes du menu.
 
 ### Les graphiques des agents
 

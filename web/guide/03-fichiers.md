@@ -6,7 +6,7 @@ Le panneau « Fichiers » montre l'arborescence de votre projet. Servez-vous-en 
 
 ## Ouvrir le panneau
 
-Cliquez sur « Fichiers » dans le rail, à gauche. Double-cliquez sur un fichier pour l'ouvrir dans l'éditeur. Cliquez sur un dossier, ou sur son chevron, pour le déplier ou le replier.
+Cliquez sur « Fichiers » dans le rail, à gauche. Cliquez sur un fichier pour l'ouvrir dans l'éditeur : le focus reste sur sa ligne. Appuyez sur Entrée pour l'ouvrir et placer le curseur dans l'éditeur. Cliquez sur un dossier, ou sur son chevron, pour le déplier ou le replier.
 
 Le dossier `.git/` n'est pas affiché. L'arborescence se relit toute seule : un fichier créé dans un shell apparaît en quelques secondes. Dans un dépôt git, la couleur d'un fichier dit son état (modifié, ajouté, non suivi).
 
@@ -20,7 +20,7 @@ Les boutons à droite du nom du projet agissent sur la ligne choisie :
 
 ## Le menu d'une ligne
 
-Faites un clic droit sur une ligne pour ouvrir son menu : « Nouveau… » (fichier, dossier, whiteboard, kanban ou « Nouveau classeur »), « Copier », « Coller », « Renommer », « Supprimer », « Indexer » et « Commit ». « Indexer » ajoute le fichier à l'index git. « Commit » vous mène au panneau « Git ». Un clic droit dans la partie vide de l'arbre agit sur le projet entier.
+Faites un clic droit sur une ligne pour ouvrir son menu : « Nouveau… » (fichier, dossier, whiteboard, kanban ou « Nouveau classeur »), « Copier », « Coller », « Renommer », « Supprimer », « Indexer », « Commit », « Ajouter à la base de connaissance… », « Mettre à jour dans la base de connaissance » et « Soumettre à un agent… ». Les trois derniers n'existent que si les agents sont activés. Sur l'image d'un graphique, le menu ajoute « Rafraîchir le graphique » et « Modifier le graphique… ». « Indexer » ajoute le fichier à l'index git. « Commit » vous mène au panneau « Git ». Ces deux commandes demandent un dépôt git. Un clic droit dans la partie vide de l'arbre agit sur le projet entier.
 
 ![Le menu d'une ligne de l'arborescence, avec « Nouveau… », « Copier », « Coller », « Renommer » et « Supprimer ».](images/menu-arbre.png)
 
@@ -41,7 +41,7 @@ Choisissez des lignes, puis cliquez sur « Copier » ou appuyez sur Ctrl+C. Choi
 Cela marche aussi avec l'explorateur de votre bureau :
 
 - Copiez des fichiers dans l'explorateur, puis appuyez sur Ctrl+V sur une ligne de l'arborescence. Les fichiers et les dossiers arrivent dans le projet. Pour coller à la racine du projet, cliquez dans la partie vide sous les fichiers, puis appuyez sur Ctrl+V.
-- Dans Yaide, copiez des lignes, puis collez-les dans l'explorateur de Windows.
+- Dans Yaide, copiez des lignes, puis collez-les dans l'explorateur de Windows. Cela demande que Yaide tourne sous WSL.
 
 Une jauge de la barre d'état montre l'avancée d'un collage venu de l'explorateur ; elle disparaît à la fin.
 

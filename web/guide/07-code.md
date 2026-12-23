@@ -13,7 +13,7 @@ Yaide choisit le serveur d'après l'extension du fichier :
 - Python : pyright ;
 - Go : gopls.
 
-Un fichier markdown, un tableur CSV, un whiteboard ou un kanban n'a pas de serveur. Un seul serveur sert tous les onglets d'un même projet.
+Un fichier markdown, un tableur CSV, un whiteboard ou un kanban n'a pas de serveur. Pour chaque langage, un seul serveur sert tous les onglets d'un même projet.
 
 Un serveur de langage peut exécuter du code du projet. Yaide vous demande donc votre accord, une fois par projet, à l'ouverture du premier fichier de code. Cliquez sur « Faire confiance » si vous connaissez l'origine du projet. Sinon, cliquez sur « Pas maintenant » : vous pouvez lire, modifier et enregistrer vos fichiers, mais sans erreurs soulignées, ni complétion, ni « Aller à la définition ». Les outils `lsp_*` des agents ne marchent pas non plus. Pour revoir la question, rechargez la page.
 
@@ -25,7 +25,7 @@ Une erreur est soulignée d'un trait ondulé rouge, un avertissement d'un trait 
 
 ![Un fichier Rust : le mot `foo` souligné d'un trait ondulé rouge et, au-dessus, la bulle « Erreur : cannot find value `foo` in this scope ».](images/code-survol.png)
 
-Le bouton « Problèmes » du rail de gauche, ou la touche P quand le rail a le focus, ouvre la liste de tous les problèmes du projet, groupés par fichier, avec leur ligne et leur colonne. Le rail en donne le nombre. Cliquez sur un problème, ou appuyez sur Entrée, pour aller à sa place.
+Le bouton « Problèmes » du rail de gauche, ou la touche P quand le rail a le focus, ouvre la liste des problèmes que les serveurs de langage signalent, groupés par fichier, avec leur ligne et leur colonne. Le rail en donne le nombre. Cliquez sur un problème, ou appuyez sur Entrée, pour aller à sa place.
 
 ![Le panneau « Problèmes » : les erreurs et les avertissements du projet, groupés par fichier.](images/code-problemes.png)
 

@@ -12,7 +12,7 @@ En mode « Édition », vous préparez le tableau :
 
 - « Ajouter une colonne » ajoute une colonne à droite. Son nom est un champ : tapez le vôtre. Le titre d'une colonne s'affiche avec une majuscule : « à faire » devient « À faire ». Le fichier garde le nom tel qu'il est écrit.
 - « Ajouter une swimlane » ajoute un rang en bas, qui traverse toutes les colonnes. Les cartes déjà là passent dans la première swimlane. Les swimlanes sont posées sur un fond teinté, et les colonnes sont séparées par un trait fin.
-- Chaque colonne et chaque swimlane a un bouton pour la supprimer. Si elle a des cartes, Yaide demande d'abord confirmation.
+- Chaque colonne et chaque swimlane a un bouton pour la supprimer. Si cela doit effacer des cartes, Yaide demande d'abord confirmation. Supprimer la dernière swimlane garde les cartes.
 
 ![Un kanban en mode « Utilisation » : le bouton « Mode Édition » à droite des onglets, trois colonnes, « À faire », « En cours » et « Fait », deux swimlanes sur leur fond teinté et leurs cartes numérotées « T-1 », « T-2 » et « T-3 », certaines colorées, dont une avec son échéance et sa complexité.](images/kanban-tableau.png)
 

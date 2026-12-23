@@ -1,6 +1,6 @@
 # L'agent de Yaide
 
-L'agent est un assistant qui lit, écrit et modifie les fichiers de votre projet, et lance des commandes, à votre demande. Il passe par le modèle de langage du provider que vous choisissez : Yaide n'envoie rien tant que vous n'avez pas écrit un message.
+L'agent est un assistant qui lit, écrit et modifie les fichiers de votre projet, et lance des commandes, à votre demande. Il passe par le modèle de langage du provider que vous choisissez. Yaide ne lui envoie rien sans que vous l'ayez demandé : par un message, des fichiers soumis, un déclencheur, un workflow ou la base de connaissance.
 
 ## Choisir un provider
 

@@ -345,3 +345,65 @@ test("REQ295_AC15_le_guide_dit_que_les_whiteboards_et_les_kanbans_s_enregistrent
   expect(whiteboards).not.toContain("Ctrl+S enregistre le fichier.");
   expect(kanbans).not.toContain("jusqu'à Ctrl+S");
 });
+
+/** Le texte de la section `## titre` d'un chapitre, jusqu'à la section suivante. */
+const sectionDe = (fichier, titre) => lire(fichier).split(`\n## ${titre}\n`)[1].split("\n## ")[0];
+
+test("REQ217_AC22_le_chapitre_des_shells_a_une_section_Voir_les_processus", () => {
+  const titres = lire("11-shells.md").split("\n").filter((l) => l.startsWith("## "));
+  expect(titres.indexOf("## Voir les processus")).toBe(titres.indexOf("## Les shells restent là") + 1);
+  const section = sectionDe("11-shells.md", "Voir les processus");
+  expect(section).toMatch(/bouton « Processus » de la barre d'état ouvre un onglet/);
+  expect(section).toMatch(/liste les programmes lancés par Yaide/);
+  for (const colonne of ["« PID »", "« Commande »", "« Mémoire »", "« CPU »"]) expect(section, colonne).toContain(colonne);
+  expect(section).toMatch(/« Arrêter le processus » arrête la ligne choisie, sans confirmation/);
+  expect(section).toMatch(/info-bulle du bouton[^.]*CPU et la mémoire de Yaide lui-même/);
+});
+
+test("REQ217_AC23_le_chapitre_de_l_ecran_cite_Problemes_la_touche_P_les_Logs_et_les_Processus", () => {
+  const rail = sectionDe("02-ecran.md", "Le rail et le panneau");
+  expect(rail).toMatch(/Le rail à gauche choisit[^.]*« Problèmes »/);
+  expect(rail).toMatch(/les touches F, R, G et P choisissent[^.]*« Problèmes »/);
+  const barre = sectionDe("02-ecran.md", "Lire la barre d'état");
+  for (const mot of ["« Logs »", "« Processus »"]) expect(barre, mot).toContain(mot);
+});
+
+test("REQ217_AC24_un_clic_ouvre_un_fichier_et_le_chapitre_de_l_editeur_dit_ses_commandes_20_Mo_et_mmd", () => {
+  for (const { f, texte } of tousLesChapitres()) expect(texte, f).not.toMatch(/double-cli(quez|quant) (sur (un|son) fichier|dessus)/i);
+  const fichiersChapitre = sectionDe("03-fichiers.md", "Ouvrir le panneau");
+  expect(fichiersChapitre).toContain("Cliquez sur un fichier pour l'ouvrir dans l'éditeur");
+  expect(fichiersChapitre).toMatch(/Entrée[^.]*curseur dans l'éditeur/);
+  const ouvrir = sectionDe("04-editeur.md", "Ouvrir un fichier");
+  expect(ouvrir).toMatch(/Cliquez sur un fichier de l'arborescence/);
+  expect(ouvrir).toMatch(/Entrée[^.]*curseur dans l'éditeur/);
+  expect(ouvrir).toMatch(/plus de 5 Mo[^.]*whiteboard[^.]*jusqu'à 20 Mo/);
+  expect(ouvrir).toMatch(/`\.mmd`[^.]*diagramme[^.]*« Aperçu »/);
+  const exporter = sectionDe("04-editeur.md", "Formater et exporter");
+  expect(exporter).toContain("Trois concernent le fichier actif");
+  expect(exporter.split("\n").filter((l) => l.startsWith("- « "))).toHaveLength(3);
+});
+
+test("REQ217_AC25_les_chapitres_disent_les_options_d_image_la_copie_repetee_Point_Barre_et_la_copie_d_objets", () => {
+  const images5 = sectionDe("05-markdown.md", "Les images et les whiteboards");
+  expect(images5).toContain("`![[logo.png:w=320px;align=center]]`");
+  expect(images5).toMatch(/taille et la place d'une image, d'un whiteboard ou d'un kanban/);
+  for (const mot of ["`w`", "`h`", "`align`", "`left`", "`center`", "`right`"]) expect(images5, mot).toContain(mot);
+  expect(images5).toMatch(/largeur[^.]*en %/);
+  expect(images5).toMatch(/classeur[^.]*`:`[^.]*feuille/);
+  const cellules = lire("08-tableur.md").split("\n### Copier et coller des cellules\n")[1].split("\n### ")[0];
+  expect(cellules).toMatch(/plage plus grande[^.]*s'y répète[^.]*formules s'ajustent/);
+  expect(sectionDe("09-whiteboards.md", "Les symboles")).toMatch(/« Point »[^.]*« Barre »/);
+  expect(sectionDe("09-whiteboards.md", "Poser et déplacer des boîtes")).toMatch(/Ctrl\+C[^.]*copier les objets choisis[^.]*Ctrl\+V[^.]*coller/);
+});
+
+test("REQ217_AC26_les_chapitres_configuration_et_connaissance_disent_six_commandes_la_case_MCP_et_la_base", () => {
+  const dialogue = sectionDe("19-configuration.md", "Le dialogue « Configuration »");
+  expect(dialogue).toMatch(/Six commandes de Yaide sont proposées :[^.]*« Raccourcis clavier »/);
+  const interfaceSection = dialogue.split("La section « Couleurs markdown »")[0];
+  expect(interfaceSection).toContain("Elle règle quatre choses");
+  expect(interfaceSection).toMatch(/« Brancher Claude et opencode lancés par Yaide »[^.]*outils de Yaide/);
+  const base = sectionDe("16-connaissance.md", "Utiliser la base avec l'agent");
+  expect(base).not.toContain("n'utilisent pas la base");
+  expect(base).toMatch(/Claude Code et opencode[^.]*consultent la base[^.]*branchés sur le serveur MCP de Yaide/);
+  expect(base).toContain("« Les serveurs MCP »");
+});

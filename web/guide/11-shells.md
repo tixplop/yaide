@@ -12,7 +12,7 @@ Cliquez sur « Nouveau shell » : un onglet « shell 1 » s'ouvre et le focus va
 
 ![La zone des shells : les onglets « shell 1 » et « shell 2 », et le terminal de « shell 2 » après une commande.](images/shell-zone.png)
 
-Pour fermer un shell, tapez `exit`, ou cliquez sur « Fermer le shell », ou sur la croix de son onglet. Yaide demande confirmation : fermer un shell arrête ses programmes, sans retour possible. Quand le dernier shell est fermé, la zone des shells disparaît.
+Pour fermer un shell, tapez `exit`, ou cliquez sur « Fermer le shell », ou sur la croix de son onglet. Avec le bouton ou la croix, Yaide demande confirmation : fermer un shell arrête ses programmes, sans retour possible. Quand le dernier shell est fermé, la zone des shells disparaît, sauf si l'onglet « Logs » ou « Processus » est ouvert.
 
 ## Travailler dans un shell
 
@@ -30,7 +30,7 @@ Glissez un onglet dans la barre pour changer l'ordre des shells.
 
 ## Réduire un shell
 
-Cliquez sur « Réduire le shell » pour mettre de côté le shell actif sans l'arrêter : son programme continue de tourner. Quand plus aucun shell n'est visible, la zone disparaît et l'éditeur prend toute la hauteur.
+Cliquez sur « Réduire le shell » pour mettre de côté le shell actif sans l'arrêter : son programme continue de tourner. Quand plus aucun onglet n'est visible dans la zone des shells, elle disparaît et l'éditeur prend toute la hauteur.
 
 ![Le menu « Shells réduits », qui liste « shell 2 » à côté du bouton.](images/shell-reduits.png)
 
@@ -43,3 +43,11 @@ Fermez le navigateur : vos shells continuent de tourner sur le serveur. Revenez 
 Quand vous arrêtez Yaide, ses shells sont arrêtés avec lui. Au prochain lancement, un message dit « Yaide a été arrêté. 2 shells ont été fermés. », et reste jusqu'au clic sur « Fermer ».
 
 Pour lancer un shell avec des variables d'environnement, voir le chapitre « Configuration et environnements ».
+
+## Voir les processus
+
+Le bouton « Processus » de la barre d'état ouvre un onglet dans la zone des shells. Il liste les programmes lancés par Yaide : les shells et ce qu'ils lancent, les sessions Claude et les serveurs. Le tableau a quatre colonnes : « PID », « Commande », « Mémoire » et « CPU ». Il se relit toutes les 2 secondes.
+
+Cliquez sur une ligne pour la choisir. Le bouton « Arrêter le processus » arrête la ligne choisie, sans confirmation.
+
+Au survol, l'info-bulle du bouton « Processus » donne le CPU et la mémoire de Yaide lui-même.

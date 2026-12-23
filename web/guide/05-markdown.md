@@ -36,6 +36,13 @@ Dans l'aperçu, cliquez sur un lien pour le suivre. En mode hybride, un clic pla
 
 Écrivez `![[logo.png]]` pour afficher l'image `logo.png` du projet. Écrivez `![[plan.jdiag]]` pour afficher un whiteboard, `![[calc.xlsx]]` pour afficher les cellules d'un classeur (voir le chapitre « Tableurs et graphiques »). Yaide cherche d'abord à côté du document, puis dans tout le projet. Comme les images, les whiteboards et les classeurs, un kanban s'affiche par sa balise : `![[suivi.jkbn]]`. Le document ouvert se redessine quand ces fichiers changent sur le disque, sans perdre votre place ni votre texte. Le PDF exporté contient les images, les whiteboards, les kanbans et les classeurs.
 
+Pour régler la taille et la place d'une image, d'un whiteboard ou d'un kanban, ajoutez des options après un `:`, par exemple `![[logo.png:w=320px;align=center]]`. Séparez-les par `;`.
+
+- `w` donne la largeur et `h` la hauteur. La largeur peut aussi s'écrire en %, comme `w=50%`.
+- `align` vaut `left`, `center` ou `right` : l'image est alors seule sur sa rangée.
+
+Pour un classeur, ces options ne valent pas : le `:` choisit la feuille.
+
 ## Les diagrammes mermaid
 
 Un bloc de code de langage `mermaid` s'affiche comme le diagramme qu'il décrit, dans l'aperçu et en mode hybride. Écrivez le langage `mermaid` après les trois accents graves qui ouvrent le bloc, comme sur GitHub. Placez le curseur dans le bloc pour le modifier.
