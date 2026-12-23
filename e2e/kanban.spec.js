@@ -72,7 +72,7 @@ test("REQ209_AC1_REQ213_AC5_parcours_P172_nouveau_kanban_colonnes_swimlanes_cart
     await page.mouse.up();
     await expect(page.locator('[role=group][aria-label="Fait, Équipe B"]').getByRole("button", { name: /^(Écrire la doc|Relire)$/ })).toHaveText(["Écrire la doc", "Relire"]);
     await page.keyboard.press("Control+s");
-    await expect.poll(() => JSON.parse(fs.readFileSync(fichier, "utf8")).cards.find((c) => c.id === "card1").lane).toBe("lane2");
+    await expect.poll(() => JSON.parse(fs.readFileSync(fichier, "utf8")).cards.find((c) => c.id === "card1")?.lane).toBe("lane2"); // `?.` : `expect.poll` ne réessaie pas une exception, et la sauvegarde automatique peut être en retard
     const doc2 = JSON.parse(fs.readFileSync(fichier, "utf8"));
     expect(doc2.columns.map((c) => c.name)).toEqual(["À faire", "Fait"]);
     expect(doc2.lanes.map((l) => l.name)).toEqual(["Équipe A", "Équipe B"]);
