@@ -1,7 +1,8 @@
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { lancerYaide, ouvrirYaide, depotExemple, nomLigne } from "./aides.js";
+import { lancerYaide, ouvrirYaide, depotExemple, nomLigne, avancer } from "./aides.js";
+import { lancerRelais } from "./relais.js";
 
 // P-172 : créer un kanban depuis le menu de l'arborescence, le remplir et déplacer une carte.
 const ligne = (page, nom) => page.getByRole("tree", { name: "Fichiers" }).getByRole("treeitem", { name: nomLigne(nom) });
@@ -489,6 +490,104 @@ test("REQ222_AC2_AC7_AC9_REQ218_AC10_AC11_REQ222_AC8_parcours_P183_modele_tape_i
     expect((await rect(doc)).w).toBe(avantDoc.w);
     expect((await rect(doc)).h).toBe(apresDoc.h);
   } finally {
+    await yaide.arreter();
+  }
+});
+
+// P-268 : avancer un kanban sans jamais taper Ctrl+S, puis pendant une coupure.
+test("REQ295_AC1_AC4_AC5_AC14_parcours_P268_kanban_ecrit_seul_fermeture_rechargement_et_coupure", async ({ page }) => {
+  const dossier = depotExemple();
+  fs.mkdirSync(path.join(dossier, "docs"), { recursive: true });
+  const carte = (id, number, column, lane, name) => ({ id, number, column, lane, name });
+  const fichier = path.join(dossier, "docs/suivi.jkbn");
+  fs.writeFileSync(
+    fichier,
+    JSON.stringify({
+      version: 1,
+      numbering: "T-{n}",
+      columns: [{ id: "col1", name: "À faire" }, { id: "col2", name: "En cours" }, { id: "col3", name: "Fait" }],
+      lanes: [{ id: "lane1", name: "Équipe A" }, { id: "lane2", name: "Équipe B" }],
+      cards: [carte("card1", 1, "col1", "lane1", "Écrire la doc"), carte("card2", 2, "col3", "lane2", "Relire"), carte("card3", 3, "col1", "lane1", "Tester")],
+    }, null, 2) + "\n",
+  );
+  const place = (id) => {
+    const c = JSON.parse(fs.readFileSync(fichier, "utf8")).cards.find((x) => x.id === id);
+    return [c.column, c.lane];
+  };
+  const yaide = await lancerYaide({ dossier });
+  const relais = await lancerRelais(yaide.port);
+  try {
+    await page.clock.install();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const dialogues = []; // dialogues natifs du navigateur (`beforeunload`)
+    page.on("dialog", (d) => (dialogues.push(d.type()), d.accept()));
+    await ouvrirYaide(page, relais.origine, "mdp", { shell: false });
+    await ligne(page, "docs").click();
+    await ligne(page, "suivi.jkbn").click();
+
+    // Le fichier n'est pas suivi par git : « nouveau » suit le nom ; « non sauvegardé » (le point) finit le nom.
+    const onglet = page.getByRole("tab", { name: /^suivi\.jkbn(, nouveau)?$/ });
+    const enAttente = page.getByRole("tab", { name: /^suivi\.jkbn(, nouveau)?, non sauvegardé$/ });
+    const croix = page.getByRole("button", { name: "Fermer suivi.jkbn" });
+    const dans = (colonne, equipe, nom) => page.getByRole("group", { name: `${colonne}, ${equipe}`, exact: true }).getByRole("button", { name: nom, exact: true });
+    const messages = page.locator(".ya-toast").filter({ hasText: /\S/ });
+
+    // Étape 1 : le glisser s'écrit en moins de 1 s, sans point ni message, la carte garde le focus.
+    await page.getByRole("button", { name: "Tester", exact: true }).dragTo(page.getByRole("group", { name: "En cours, Équipe A", exact: true }));
+    await expect.poll(() => place("card3"), { timeout: 1000 }).toEqual(["col2", "lane1"]);
+    await expect(dans("En cours", "Équipe A", "Tester")).toBeFocused();
+    await expect(onglet).toBeVisible();
+    await expect(messages).toHaveCount(0);
+
+    // Étape 2 : un changement puis la croix aussitôt : aucun dialogue, le fichier l'a ; réouvert, le tableau est à jour.
+    await dans("À faire", "Équipe A", "Écrire la doc").focus();
+    await page.keyboard.press("Shift+ArrowDown");
+    await croix.click();
+    await expect(page.getByRole("tab", { name: /suivi\.jkbn/ })).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect.poll(() => place("card1")).toEqual(["col1", "lane2"]);
+    await ligne(page, "suivi.jkbn").click();
+    await expect(dans("En cours", "Équipe A", "Tester")).toBeVisible();
+    await expect(dans("À faire", "Équipe B", "Écrire la doc")).toBeVisible();
+
+    // Entre les étapes 2 et 3 : une carte déplacée puis la page rechargée aussitôt.
+    await dans("À faire", "Équipe B", "Écrire la doc").focus();
+    await page.keyboard.press("Shift+ArrowUp");
+    await page.reload();
+    await expect(dans("À faire", "Équipe A", "Écrire la doc")).toBeVisible();
+    await expect.poll(() => place("card1")).toEqual(["col1", "lane1"]);
+    await expect(onglet).toBeVisible();
+    await expect(page.getByText("a changé sur le disque")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(dialogues).toEqual([]);
+
+    // Étape 3 : coupure, puis Maj+Droite : point sur l'onglet, bandeau, focus gardé, rien sur le disque.
+    const bandeau = page.getByRole("alert").filter({ hasText: "Connexion perdue." });
+    relais.couper();
+    await avancer(page, () => expect(bandeau).toBeVisible({ timeout: 300 }));
+    await dans("En cours", "Équipe A", "Tester").focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await expect(enAttente).toBeVisible();
+    await expect(bandeau).toContainText("Connexion perdue. Modifications gardées. suivi.jkbn sera sauvegardé au retour.");
+    await expect(dans("Fait", "Équipe A", "Tester")).toBeFocused();
+    await expect(page.getByText("Sauvegarde impossible")).toHaveCount(0);
+    expect(place("card3")).toEqual(["col2", "lane1"]);
+
+    // Étape 4 : fermer demande confirmation ; « Annuler » garde l'onglet.
+    await croix.click();
+    const question = page.getByRole("dialog", { name: "Sauvegarder suivi.jkbn ?" });
+    await question.getByRole("button", { name: "Annuler" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(enAttente).toBeVisible();
+
+    // Étape 5 : la connexion revient : le fichier s'écrit seul, le bandeau et le point partent.
+    relais.retablir();
+    await avancer(page, () => expect(bandeau).toHaveCount(0, { timeout: 300 }));
+    await expect.poll(() => place("card3")).toEqual(["col3", "lane1"]);
+    await expect(onglet).toBeVisible();
+    await expect(enAttente).toHaveCount(0);
+  } finally {
+    relais.fermer();
     await yaide.arreter();
   }
 });

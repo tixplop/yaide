@@ -333,3 +333,14 @@ test("REQ137_AC16_le_chapitre_des_whiteboards_dit_comment_deplacer_un_groupe", (
   expect(section("Poser et déplacer des boîtes")).toContain("- Glissez une boîte pour la déplacer, ou utilisez les flèches du clavier (10 px à la fois).\n- Pour déplacer plusieurs boîtes ensemble, cliquez sur « Sélection » et tracez un rectangle autour d'elles, ou appuyez sur Ctrl+A pour tout choisir.");
   expect(section("Se déplacer, zoomer, annuler")).toContain("Glissez une partie vide, hors d'un groupe choisi, ou utilisez la molette, pour déplacer la vue.");
 });
+
+test("REQ295_AC15_le_guide_dit_que_les_whiteboards_et_les_kanbans_s_enregistrent_tout_seuls", () => {
+  const phrase = "Chaque changement s'enregistre tout seul dans le fichier : pas besoin de Ctrl+S.";
+  const whiteboards = lire(chapitre("Les whiteboards"));
+  const kanbans = lire(chapitre("Les kanbans"));
+  expect(whiteboards).toContain(phrase);
+  expect(kanbans).toContain(phrase);
+  expect(lire(chapitre("L'éditeur et ses onglets"))).toContain("Un whiteboard ou un kanban s'enregistre tout seul à chaque changement.");
+  expect(whiteboards).not.toContain("Ctrl+S enregistre le fichier.");
+  expect(kanbans).not.toContain("jusqu'à Ctrl+S");
+});

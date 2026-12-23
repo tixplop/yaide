@@ -22,13 +22,13 @@ Passez en mode « Utilisation ». Dans chaque colonne, cliquez sur « Ajouter un
 
 ![Le dialogue « Nouvelle carte » : les champs « Nom », « Description », « Couleur », « Complexité » et « Échéance », puis les boutons « Annuler » et « Créer ».](images/kanban-nouvelle-carte.png)
 
-- Double-cliquez sur une carte, ou appuyez sur Entrée quand elle a le focus, pour la modifier. « Valider » enregistre le changement, « Supprimer la carte » la retire, après confirmation : cette action est définitive.
+- Double-cliquez sur une carte, ou appuyez sur Entrée quand elle a le focus, pour la modifier. « Valider » enregistre le changement, « Supprimer la carte » demande confirmation, puis retire la carte. Elle ne revient pas : Ctrl+Z n'agit pas dans un kanban.
 - « Complexité » donne la taille de la carte : « Aucune », « XS », « S », « M », « L », « XL » ou « XXL ». « Échéance » est une date : choisissez-la dans le champ, ou cliquez sur « Vider l'échéance » pour la retirer.
 - Sur la carte, la ligne du bas montre l'échéance, puis la complexité à sa droite, dans le coin. Une carte sans l'une ni l'autre n'a pas cette ligne.
 - Glissez une carte vers une autre colonne, ou vers une autre place de sa colonne.
 - Au clavier, Maj+Haut et Maj+Bas montent et descendent la carte. Maj+Gauche et Maj+Droite la mettent à la fin de la colonne voisine.
 
-Les changements restent dans l'onglet, avec son point de modification, jusqu'à Ctrl+S. Fermez l'onglet sans enregistrer : le fichier reste comme avant.
+Chaque changement s'enregistre tout seul dans le fichier : pas besoin de Ctrl+S.
 
 ## Numéroter les cartes
 

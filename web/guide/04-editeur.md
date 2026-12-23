@@ -17,6 +17,8 @@ Double-cliquez sur un fichier de l'arborescence, ou appuyez sur Ctrl+P et tapez 
 
 Appuyez sur Ctrl+S. Un point sur l'onglet dit que le fichier a des modifications non sauvegardées. Fermez un onglet modifié : Yaide demande « Sauvegarder », « Abandonner » ou « Annuler ».
 
+Un whiteboard ou un kanban s'enregistre tout seul à chaque changement. Un point sur son onglet dit que Yaide n'a pas encore pu l'écrire : la connexion est perdue, l'écriture est refusée ou une question attend votre réponse.
+
 Même sans sauvegarder, Yaide garde votre texte dans le navigateur moins d'une seconde après la frappe. Si vous rechargez la page, vous le retrouvez.
 
 ## Quand le fichier change sur le disque

@@ -58,4 +58,4 @@ Yaide dit ce qui se passe dans de petites fenêtres en bas à droite, au-dessus 
 
 ## Quand la connexion est perdue
 
-Si le serveur ne répond plus, un message orange « Connexion perdue. » s'affiche et la barre d'état dit « Déconnecté ». Vos modifications restent gardées dans le navigateur. Pour sauvegarder un fichier, appuyez sur Ctrl+S : la sauvegarde part au retour de la connexion, et le message disparaît.
+Si le serveur ne répond plus, un message orange « Connexion perdue. » s'affiche et la barre d'état dit « Déconnecté ». Vos modifications restent gardées dans le navigateur. Pour sauvegarder un fichier, appuyez sur Ctrl+S : la sauvegarde part au retour de la connexion, et le message disparaît. Un whiteboard ou un kanban n'a pas besoin de Ctrl+S : il part tout seul au retour.

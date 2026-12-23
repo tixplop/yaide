@@ -55,7 +55,7 @@ Les agents de Yaide lisent et écrivent les whiteboards avec les outils `whitebo
 - Glissez une partie vide, hors d'un groupe choisi, ou utilisez la molette, pour déplacer la vue.
 - Ctrl+molette zoome, de 25 % à 400 %. Les boutons « Zoom arrière », « Zoom avant » et « Tout afficher » font de même au clavier.
 - Ctrl+Z annule le dernier changement, Ctrl+Y le rétablit.
-- Ctrl+S enregistre le fichier.
+- Chaque changement s'enregistre tout seul dans le fichier : pas besoin de Ctrl+S.
 
 ## Coller un diagramme mermaid
 
