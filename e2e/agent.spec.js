@@ -740,6 +740,8 @@ test("REQ078_AC19_le_fil_garde_sa_position_apres_un_autre_onglet", async ({ page
   await champMessage(page).fill("Long");
   await page.keyboard.press("Enter");
   await patienter(page, () => expect(fil(page)).toContainText("Paragraphe 60.", { timeout: 300 }));
+  // Le texte arrive avant la fin du tour, et Entrée n'envoie rien pendant un tour.
+  await patienter(page, () => expect(arreter(page)).toBeHidden({ timeout: 300 }));
   const haut = () => fil(page).evaluate((f) => f.scrollTop);
   const bas = () => fil(page).evaluate((f) => f.scrollHeight - f.scrollTop - f.clientHeight);
   await expect.poll(bas).toBeLessThanOrEqual(2);
@@ -759,6 +761,7 @@ test("REQ078_AC19_le_fil_garde_sa_position_apres_un_autre_onglet", async ({ page
   });
   await champMessage(page).fill("Suite");
   await page.keyboard.press("Enter");
+  await expect(arreter(page)).toBeVisible(); // le message est parti, son tour est retenu
   await expect.poll(bas).toBeLessThanOrEqual(1);
   await ouvrirPourEcrire(page, "args.rs");
   await expect(ongletAgent(page, 1)).toHaveAttribute("aria-selected", "false");
