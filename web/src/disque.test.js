@@ -30,3 +30,10 @@ test("REQ017_AC5_une_lecture_sans_reponse_ou_refusee_ne_change_rien", () => {
   expect(decisionDisque(ouvert(true), { coupure: true })).toBe("rien");
   expect(decisionDisque(ouvert(true), { cause: "binaire", message: "x" })).toBe("rien");
 });
+test("REQ295_AC5_le_texte_envoye_retrouve_sur_le_disque_est_adopte_sans_question", () => {
+  const envoye = { ...ouvert(true), envoye: "envoyé" };
+  expect(decisionDisque(envoye, lu("envoyé"))).toBe("adopter");
+  expect(decisionDisque({ ...envoye, modifie: false }, lu("envoyé"))).toBe("adopter");
+  expect(decisionDisque(envoye, lu("autre"))).toBe("demander");
+  expect(decisionDisque(ouvert(true), lu("envoyé"))).toBe("demander");
+});

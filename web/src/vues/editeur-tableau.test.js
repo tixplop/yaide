@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { lire } from "../stockage.js";
+import { ecrire, lire } from "../stockage.js";
 import { ecrireJdiag } from "../jdiag.js";
 import { themeWhiteboard } from "../ui/theme.js";
 import { vueEditeur } from "./editeur.js";
@@ -53,11 +53,12 @@ function fauxServeur(fichiers) {
       serveur.departs.push(Date.now());
       await serveur.lenteur?.();
       if (serveur.coupe) throw new TypeError("coupé");
-      if (serveur.refus) return { ok: false, status: 403, json: async () => ({ cause: "interdit", message: "Écriture refusée." }) };
+      if (serveur.refus === true || serveur.refus === chemin) return { ok: false, status: 403, json: async () => ({ cause: "interdit", message: "Écriture refusée." }) };
       const base = u.searchParams.get("version");
       if (base && chemin in serveur.versions && base !== serveur.versions[chemin]) return { ok: false, status: 409, json: async () => ({ cause: "conflit", message: "Conflit." }) };
       serveur.fichiers[chemin] = init.body;
       serveur.versions[chemin] = String(Number(serveur.versions[chemin] ?? "0") + 1);
+      if (serveur.perdue) throw new TypeError("réponse perdue");
       return { ok: true, status: 200, json: async () => ({ version: serveur.versions[chemin] }) };
     }
     if (!(chemin in serveur.fichiers)) return { ok: false, status: 404, json: async () => ({ cause: "introuvable", message: "Introuvable." }) };
@@ -1176,4 +1177,220 @@ test("REQ295_AC3_une_ecriture_automatique_ne_recharge_pas_un_apercu_html_ouvert"
   await ecrit("plan.jdiag", DEPLACE);
   await attendre();
   expect(cadreHtml().getAttribute("src")).toBe("about:blank");
+});
+
+// ---- REQ-295 : fermer l'onglet ou recharger la page sans rien perdre ----
+
+const croix = (nom) => onglet(nom).closest(".onglet-cellule").querySelector(".onglet-fermer").click();
+const fermerTous = (nom) => {
+  onglet(nom).closest(".onglet-cellule").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 10, clientY: 20 }));
+  [...document.querySelectorAll("[role=menuitem]")].find((c) => c.textContent === "Fermer tous les onglets").click();
+};
+const dialogueOuvert = () => document.querySelector("dialog[open]");
+/** La liste gardée la plus récente ; `garde()` : son premier onglet. */
+const garde = () => vi.mocked(ecrire).mock.calls.at(-1)?.[1].liste[0];
+
+test("REQ295_AC4_changement_puis_fermeture_immediate_croix_ou_fermer_tous_sans_dialogue_le_fichier_a_le_changement", async () => {
+  fauxServeur({ "plan.jdiag": TEXTE, "b.jdiag": TEXTE });
+  const { e } = monter();
+  await ouvrir(e, "plan.jdiag");
+  descendre(1);
+  await vi.waitFor(() => sansPoint("plan.jdiag"));
+  await attendre();
+  vi.useFakeTimers();
+  touche(surface(), "ArrowDown"); // attend les 300 ms après le premier départ
+  croix("plan.jdiag");
+  expect(dialogueOuvert()).toBeNull();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(serveur.ecritures).toHaveLength(2); // fermer n'attend pas les 300 ms
+  vi.useRealTimers();
+  await vi.waitFor(() => expect(nomsOnglets()).toEqual([]));
+  expect(serveur.fichiers["plan.jdiag"]).toBe(enY(120));
+  await ouvrir(e, "plan.jdiag");
+  await ouvrir(e, "b.jdiag");
+  deplacerBoite();
+  fermerTous("b.jdiag");
+  expect(dialogueOuvert()).toBeNull();
+  await vi.waitFor(() => expect(nomsOnglets()).toEqual([]));
+  expect(serveur.fichiers["b.jdiag"]).toBe(DEPLACE);
+});
+
+test("REQ295_AC4_REQ128_AC3_page_rechargee_aussitot_l_onglet_revient_avec_le_changement_sans_question_ni_point", async () => {
+  fauxServeur({ "plan.jdiag": TEXTE });
+  const { e } = monter();
+  await e.restaurer();
+  await ouvrir(e, "plan.jdiag");
+  retenirEcritures(); // l'écriture n'arrive jamais : la page est rechargée avant
+  descendre(1);
+  expect(garde().texte).toBe(DEPLACE); // gardé sans attendre
+  touche(surface(), "ArrowDown");
+  // Retour au texte envoyé, écriture toujours en cours : la garde le suit.
+  touche(surface(), "ArrowUp");
+  expect(garde().texte).toBe(DEPLACE);
+  touche(surface(), "ArrowDown");
+  expect(garde()).toMatchObject({ texte: enY(120), base: TEXTE, envoye: DEPLACE });
+  const liste = structuredClone(vi.mocked(ecrire).mock.calls.at(-1)[1]);
+  e.detruire();
+  editeurs = [];
+  document.body.replaceChildren();
+  fauxServeur({ "plan.jdiag": TEXTE });
+  lire.mockResolvedValueOnce(liste);
+  const retour = monter().e;
+  await retour.restaurer();
+  await ecrit("plan.jdiag", enY(120));
+  expect(posB1()).toBe(120);
+  expect(document.body.textContent).not.toContain("a changé sur le disque");
+  await vi.waitFor(() => sansPoint("plan.jdiag"));
+  croix("plan.jdiag");
+  await vi.waitFor(() => expect(nomsOnglets()).toEqual([]));
+  expect(dialogueOuvert()).toBeNull();
+  await ouvrir(retour, "plan.jdiag");
+  expect(posB1()).toBe(120);
+});
+
+test("REQ295_AC4_rechargement_l_envoi_arrive_sur_le_disque_est_reconnu_un_autre_contenu_pose_la_question", async () => {
+  const revenir = async (disque, envoye, texte = enY(120)) => {
+    fauxServeur({ "plan.jdiag": disque });
+    serveur.versions["plan.jdiag"] = "2";
+    lire.mockResolvedValueOnce({ liste: [{ groupe: "g1", chemin: "plan.jdiag", texte, base: TEXTE, version: "1", envoye }], actif: "plan.jdiag" });
+    const { e } = monter();
+    await e.restaurer();
+  };
+  const oublier = () => {
+    for (const e of editeurs.splice(0)) e.detruire();
+    document.body.replaceChildren();
+  };
+  // Le disque a le texte envoyé : le texte plus récent s'écrit, sans question.
+  await revenir(DEPLACE, DEPLACE);
+  await ecrit("plan.jdiag", enY(120));
+  expect(document.body.textContent).not.toContain(QUESTION);
+  await vi.waitFor(() => sansPoint("plan.jdiag"));
+  oublier();
+  // Texte redevenu celui d'avant l'envoi : il s'écrit aussi.
+  await revenir(DEPLACE, DEPLACE, TEXTE);
+  await ecrit("plan.jdiag", TEXTE);
+  expect(document.body.textContent).not.toContain(QUESTION);
+  oublier();
+  // Sans le texte envoyé, ou avec un contenu venu d'ailleurs : la question, rien n'est écrit.
+  for (const [disque, envoye] of [[DEPLACE, undefined], [enY(300), DEPLACE]]) {
+    await revenir(disque, envoye);
+    expect(document.body.textContent).toContain(QUESTION);
+    expect(serveur.fichiers["plan.jdiag"]).toBe(disque);
+    oublier();
+  }
+});
+
+test("REQ295_AC5_reponse_perdue_le_texte_envoye_est_reconnu_au_retour_sans_question", async () => {
+  fauxServeur({ "plan.jdiag": TEXTE });
+  const surAttente = vi.fn();
+  const { e } = monter({ surAttente });
+  await ouvrir(e, "plan.jdiag");
+  serveur.perdue = true;
+  descendre(1);
+  await vi.waitFor(() => expect(surAttente).toHaveBeenLastCalledWith("plan.jdiag sera sauvegardé au retour."));
+  e.definirEtat("coupe");
+  touche(surface(), "ArrowDown");
+  expect(serveur.fichiers["plan.jdiag"]).toBe(DEPLACE);
+  serveur.perdue = false;
+  e.definirEtat("connecte");
+  await ecrit("plan.jdiag", enY(120));
+  await vi.waitFor(() => sansPoint("plan.jdiag"));
+  expect(document.body.textContent).not.toContain(QUESTION);
+});
+
+test("REQ295_AC5_fermeture_pendant_la_coupure_le_dialogue_et_coupure_pendant_la_fermeture_l_onglet_reste", async () => {
+  fauxServeur({ "plan.jdiag": TEXTE, "a.txt": "x" });
+  const surAttente = vi.fn();
+  const { e } = monter({ surAttente });
+  await ouvrir(e, "plan.jdiag");
+  await ouvrir(e, "a.txt");
+  onglet("plan.jdiag").click();
+  const lacher = retenirEcritures();
+  serveur.coupe = true;
+  descendre(1);
+  onglet("a.txt").click();
+  croix("plan.jdiag");
+  lacher();
+  await vi.waitFor(() => expect(surAttente).toHaveBeenLastCalledWith("plan.jdiag sera sauvegardé au retour."));
+  await vi.waitFor(() => expect(onglet("plan.jdiag").getAttribute("aria-selected")).toBe("true"));
+  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  expect(dialogueOuvert()).toBeNull();
+  e.definirEtat("coupe");
+  croix("plan.jdiag");
+  expect(dialogueOuvert().textContent).toContain("Sauvegarder plan.jdiag ?");
+});
+
+test("REQ295_AC5_reponse_perdue_puis_texte_annule_la_fermeture_pendant_la_coupure_demande_encore", async () => {
+  fauxServeur({ "plan.jdiag": TEXTE });
+  const { e } = monter();
+  await ouvrir(e, "plan.jdiag");
+  serveur.perdue = true;
+  descendre(1);
+  await vi.waitFor(() => expect(onglet("plan.jdiag").dataset.modifie).toBe("true"));
+  e.definirEtat("coupe");
+  touche(surface(), "ArrowUp");
+  croix("plan.jdiag");
+  expect(dialogueOuvert().textContent).toContain("Sauvegarder plan.jdiag ?");
+});
+
+test("REQ295_AC12_serveur_lent_la_croix_attend_la_fin_sans_dialogue_ni_point_second_clic_sans_effet", async () => {
+  const { e, dire } = monterAvecToasts();
+  await ouvrir(e, "plan.jdiag");
+  const lacher = retenirEcritures();
+  descendre(1);
+  croix("plan.jdiag");
+  const enAttente = () => {
+    expect(nomsOnglets()).toEqual(["plan.jdiag"]);
+    sansPoint("plan.jdiag");
+    expect(dialogueOuvert()).toBeNull();
+    expect(dire).not.toHaveBeenCalled();
+  };
+  await attendre();
+  enAttente();
+  croix("plan.jdiag");
+  await attendre();
+  enAttente();
+  expect(serveur.ecritures).toHaveLength(1);
+  lacher();
+  await vi.waitFor(() => expect(nomsOnglets()).toEqual([]));
+  expect(serveur.fichiers["plan.jdiag"]).toBe(DEPLACE);
+});
+
+test("REQ295_AC12_ecriture_refusee_l_onglet_reste_actif_avec_point_et_message_puis_dialogue_et_la_serie_s_arrete", async () => {
+  fauxServeur({ "a.jdiag": TEXTE, "plan.jdiag": TEXTE, "c.jdiag": TEXTE });
+  document.body.append(zoneToasts());
+  const { e } = monter({ dire: vi.fn(afficher) });
+  for (const c of ["a.jdiag", "plan.jdiag", "c.jdiag"]) await ouvrir(e, c);
+  serveur.refus = "plan.jdiag";
+  let lacher = retenirEcritures();
+  onglet("plan.jdiag").click();
+  descendre(1);
+  onglet("a.jdiag").click();
+  croix("plan.jdiag");
+  lacher();
+  await vi.waitFor(() => expect(messages()).toEqual([expect.stringContaining(REFUS)]));
+  await vi.waitFor(() => expect(onglet("plan.jdiag").getAttribute("aria-selected")).toBe("true"));
+  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  expect(dialogueOuvert()).toBeNull();
+  croix("plan.jdiag");
+  expect(dialogueOuvert().textContent).toContain("Sauvegarder plan.jdiag ?");
+  [...dialogueOuvert().querySelectorAll("button")].find((b) => b.textContent === "Annuler").click();
+  // Série : trois onglets aux écritures en cours, le deuxième est refusé.
+  serveur.refus = false;
+  ctrlS();
+  await vi.waitFor(() => sansPoint("plan.jdiag"));
+  serveur.refus = "plan.jdiag";
+  lacher = retenirEcritures();
+  for (const c of ["a.jdiag", "plan.jdiag", "c.jdiag"]) {
+    onglet(c).click();
+    deplacerBoite();
+  }
+  await vi.waitFor(() => expect(serveur.ecritures.length).toBeGreaterThanOrEqual(5));
+  fermerTous("c.jdiag");
+  lacher();
+  await vi.waitFor(() => expect(onglet("plan.jdiag").dataset.modifie).toBe("true"));
+  await attendre();
+  expect(nomsOnglets()).toEqual(["plan.jdiag", "c.jdiag"]);
+  expect(onglet("plan.jdiag").getAttribute("aria-selected")).toBe("true");
+  expect(dialogueOuvert()).toBeNull();
 });

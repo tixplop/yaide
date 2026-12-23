@@ -129,6 +129,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   const ecritSeul = (o) => Boolean((o.whiteboard || o.kanban) && !o.zone.illisible());
   /** Le point de l'onglet : texte différent du disque ; pour un onglet automatique, seulement si l'écriture n'a pas pu se faire. */
   const pasEcrit = (o) => o.modifie && (!ecritSeul(o) || Boolean(o.question || o.refus || attente.has(o)));
+  /** Un onglet automatique dont le texte n'est pas encore sur le disque, écriture en cours comprise. */
+  const aEcrire = (o) => ecritSeul(o) && (o.modifie || Boolean(o.ecriture));
+  /** Le texte `t` diffère du disque, ou de ce qu'une réponse perdue y a peut-être écrit (`o.envoye`). */
+  const resteAEcrire = (o, t) => t !== o.disque || (o.envoye !== undefined && !o.ecriture && t !== o.envoye);
   /** Refait la barre si le point affiché (`o.point`) n'est plus le bon. */
   const majPoint = (o) => {
     if (pasEcrit(o) !== Boolean(o.point)) afficher();
@@ -354,7 +358,17 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     }
     if (o.image) return { groupe: o.groupe, chemin: o.chemin };
     if (o.workflow) return { groupe: o.groupe, chemin: o.chemin, workflow: o.fichier, texte: o.modifie ? o.zone.contenu() : undefined, base: o.modifie ? o.disque : undefined };
-    return { groupe: o.groupe, chemin: o.chemin, apercu: o.apercu, hybride: o.hybride, texte: o.modifie ? o.zone.contenu() : undefined, base: o.modifie ? o.disque : undefined, version: o.modifie ? o.version : undefined, attente: attente.has(o) };
+    // Un texte envoyé sans réponse est gardé, même redevenu celui du disque : le disque peut déjà avoir l'envoi.
+    const aGarder = o.modifie || o.envoye !== undefined;
+    return { groupe: o.groupe, chemin: o.chemin, apercu: o.apercu, hybride: o.hybride, texte: aGarder ? o.zone.contenu() : undefined, base: aGarder ? o.disque : undefined, version: aGarder ? o.version : undefined, envoye: o.envoye, attente: attente.has(o) };
+  }
+
+  /** Écrit la garde sans attendre : une écriture lancée quand la page part n'aboutit pas (changements d'un onglet automatique). */
+  function garderDeSuite() {
+    if (!pret) return;
+    clearTimeout(minuteur);
+    minuteur = null;
+    ecrireGarde();
   }
 
   function ecrireGarde() {
@@ -724,13 +738,17 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   function creer({ chemin, contenu, version, texte, elements = false, apercu = false, hybride = false }) {
     const o = { chemin, groupe: courant, disque: contenu, version, apercu, hybride, modifie: false };
     const surChangement = (t) => {
-      const bascule = (t !== o.disque) !== o.modifie;
-      o.modifie = t !== o.disque;
-      garderListe();
+      const modifie = resteAEcrire(o, t);
+      const bascule = modifie !== o.modifie;
+      o.modifie = modifie;
       if (ecritSeul(o)) {
         majPoint(o);
         changer(o);
-      } else if (bascule) afficher();
+        garderDeSuite();
+        return;
+      }
+      garderListe();
+      if (bascule) afficher();
     };
     if (/\.csv$/i.test(chemin)) {
       // Message « Tableur indisponible » (REQ-157) : présent vide dès l'ouverture, son texte n'est posé que s'il change.
@@ -1431,9 +1449,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     o.modifie = o.zone.contenu() !== texte;
     o.erreurWf = null;
     afficher();
-    clearTimeout(minuteur);
-    minuteur = null;
-    if (pret) ecrireGarde();
+    garderDeSuite();
     return null;
   }
 
@@ -1963,8 +1979,14 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   const lire = (chemin) => (estClasseur(chemin) ? lireClasseurTexte(chemin) : lireFichier(chemin));
 
   async function ecrire(o, texte) {
+    const avant = o.envoye;
+    if (ecritSeul(o)) {
+      o.envoye = texte;
+      garderDeSuite();
+    }
     o.ecriture = (o.classeur ? ecrireClasseurTexte : ecrireFichier)(o.chemin, texte, o.version);
     const r = await o.ecriture;
+    if (r.cause) o.envoye = avant; // refusé : rien n'est écrit, un envoi sans réponse d'avant reste
     // La version de base change avant la fin de l'écriture : une sauvegarde qui attendait part avec la bonne.
     if (!r.cause && !r.coupure) changerBase(o, texte, r.version);
     o.ecriture = null;
@@ -1998,7 +2020,10 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       }
     }
     if (detruit) return "";
-    if (r.coupure) return TEXTE_COUPURE;
+    if (r.coupure) {
+      o.modifie = resteAEcrire(o, o.zone.contenu());
+      return TEXTE_COUPURE;
+    }
     if (r.cause) {
       o.refus = true;
       majPoint(o);
@@ -2015,9 +2040,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     o.alerte = null;
     if (aRedessiner) afficher();
     // Écrite tout de suite : un rechargement dans les 200 ms ne doit pas retrouver la garde d'avant la sauvegarde.
-    clearTimeout(minuteur);
-    minuteur = null;
-    if (pret) ecrireGarde();
+    garderDeSuite();
     // Une écriture automatique ne recharge pas les aperçus HTML (jusqu'à trois par seconde) ; le dessin cité par un document est relu au prochain
     // passage du suivi (REQ-281), même sans passage d'avant : il a pu être lu avant la fin de l'écriture.
     if (ecritSeul(o)) versionsCitees.set(o.chemin, "");
@@ -2030,6 +2053,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   function changerBase(o, contenu, version) {
     o.disque = contenu;
     o.version = version;
+    o.envoye = undefined;
     o.rev = (o.rev ?? 0) + 1;
   }
 
@@ -2084,6 +2108,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     if (decision === "adopter") {
       changerBase(o, lecture.contenu, lecture.version);
       effacerAvis(o);
+      if (ecritSeul(o)) o.modifie = o.zone.contenu() !== o.disque; // le texte adopté peut être un envoi d'avant : la suite reste à écrire
     } else if (decision === "recharger") {
       changerBase(o, lecture.contenu, lecture.version);
       effacerAvis(o);
@@ -2200,23 +2225,52 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
 
   /**
    * Une seule boucle par onglet : écrit tant que le texte diffère du disque (ou que le fichier a été supprimé),
-   * `INTERVALLE_ECRITURE` au moins après le départ précédent. S'arrête sur une question ou un échec.
-   * `forcer` : la première écriture part même sans différence.
+   * `INTERVALLE_ECRITURE` au moins après le départ précédent, sans attendre si l'onglet se ferme (`o.presse`).
+   * S'arrête sur une question ou un échec. `forcer` : la première écriture part même sans différence.
+   * `o.boucle` est tenue jusqu'à la fin de la boucle.
    */
   async function ecrireSeul(o, forcer = false) {
     if (o.boucle) return;
-    o.boucle = true;
+    let finir;
+    o.boucle = new Promise((fin) => (finir = fin));
     while (!detruit && liste.includes(o) && !o.question && (forcer || o.supprime || o.zone.contenu() !== o.disque)) {
       const reste = (o.depart ?? -Infinity) + INTERVALLE_ECRITURE - Date.now();
-      if (reste > 0) {
-        await new Promise((suite) => setTimeout(suite, reste));
+      if (reste > 0 && !o.presse) {
+        await new Promise((suite) => {
+          o.reveiller = suite;
+          setTimeout(suite, reste);
+        });
         continue;
       }
       forcer = false;
       o.depart = Date.now();
       if (await sauvegarderEtDire(o, true)) break;
     }
-    o.boucle = false;
+    o.boucle = null;
+    finir();
+  }
+
+  /** Ferme un onglet automatique à la fin de son écriture (AC-295-12) ; un refus, une coupure ou une question le gardent, actif. */
+  async function ecrirePuisFermer(o) {
+    o.presse = true;
+    o.reveiller?.();
+    while (o.ecriture) await o.ecriture; // un Ctrl+S parti hors de la boucle
+    ecrireSeul(o);
+    await o.boucle;
+    o.presse = false;
+    o.fermeture = null;
+    if (detruit) return "annulé";
+    if (!liste.includes(o)) return "fermé";
+    if (!o.question && !o.refus && !attente.has(o) && !o.supprime && o.zone.contenu() === o.disque) {
+      retirer(o.chemin);
+      return "fermé";
+    }
+    if (o.question) montrerQuestion(o);
+    else {
+      activer(o.chemin);
+      afficher();
+    }
+    return "annulé";
   }
 
   /** Lance les Ctrl+S en attente. */
@@ -2479,10 +2533,13 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       refuserArret();
       return Promise.resolve("annulé");
     }
+    if (o.fermeture) return o.fermeture;
     if (o.question) {
       montrerQuestion(o);
       return Promise.resolve("annulé");
     }
+    // Automatique et rien à dire : pas de dialogue. Un fichier supprimé qui attend un nouveau changement garde le sien.
+    if (aEcrire(o) && !pasEcrit(o) && (!o.supprime || o.boucle || o.ecriture)) return (o.fermeture = ecrirePuisFermer(o));
     if (!o.modifie) {
       retirer(chemin);
       return Promise.resolve("fermé");
@@ -2519,13 +2576,15 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   /** Ferme `ids` : d'abord les onglets sans modification, sans question ; puis chaque onglet modifié, un dialogue à la fois. */
   async function fermerSerie(ids, vise) {
     const groupeVise = item(vise)?.groupe;
+    // Leur écriture est en cours au début de la série : un refus arrivé avant leur tour l'arrête aussi, sans dialogue (AC-295-12).
+    const enEcriture = new Set(ids.map(trouver).filter((o) => o && aEcrire(o) && !pasEcrit(o)));
     let refus = false;
     for (const id of ids) {
       if (id === DIFF) fermerDiff();
       else if (id === CMP) {
         if (cmp && !cmp.el.modifie()) fermerComparaison();
       } else if (trouver(id)?.claude && coupe) refus = true;
-      else if (trouver(id) && !trouver(id).modifie && !trouver(id).question) retirer(id);
+      else if (trouver(id) && !trouver(id).modifie && !trouver(id).question && !aEcrire(trouver(id))) retirer(id);
     }
     if (refus) refuserArret();
     let arret = null;
@@ -2535,7 +2594,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       if (id === CMP && !cmp) continue;
       activer(id);
       afficher();
-      if ((await fermerOnglet(id, true)) !== "fermé") {
+      if ((enEcriture.has(o) && (o.refus || attente.has(o))) || (await fermerOnglet(id, true)) !== "fermé") {
         arret = id;
         break;
       }
@@ -2725,6 +2784,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
         // Un brouillon garde sa version de base : si le disque a changé pendant l'absence, la question est posée.
         const brouillon = typeof g.texte === "string" && typeof g.base === "string" && typeof g.version === "string" && g.texte !== r.contenu;
         o = creer({ chemin: g.chemin, contenu: brouillon ? g.base : r.contenu, version: brouillon ? g.version : r.version, texte: g.texte, elements: r.elements, apercu, hybride });
+        if (brouillon && typeof g.envoye === "string") o.envoye = g.envoye;
       } else if (decision === "recreer") o = creer({ chemin: g.chemin, contenu: "", texte: g.texte, apercu, hybride });
       if (o) aVerifier.push([o, r]);
       if (o && g.attente) attente.add(o);

@@ -249,12 +249,30 @@ test("REQ127_AC1_REQ129_AC1_REQ130_AC1_AC13_REQ133_AC8_REQ134_AC1_AC7_REQ136_AC1
         if (f) window.__fonds.push(getComputedStyle(f).backgroundColor);
       }).observe(document, { childList: true, subtree: true });
     });
+    // AC-295-4, AC-128-3 : trois changements de suite puis rechargement immédiat, rien n'est perdu.
+    const yB1 = () => JSON.parse(fs.readFileSync(fichier, "utf8")).boxes[0].y;
+    const y0 = yB1();
+    await surface.focus();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Tab");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
     await page.reload();
     await expect(page.getByRole("application", { name: "plan.jdiag" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Thème clair du whiteboard" })).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(yB1).toBe(y0 + 30);
+    await expect(surface.locator('[data-id="b1"] rect.forme')).toHaveAttribute("y", String(y0 + 30));
+    await expect(page.getByRole("tab", { name: /^plan\.jdiag/ })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /^plan\.jdiag.*, non sauvegardé/ })).toHaveCount(0);
+    await expect(page.getByText("a changé sur le disque")).toHaveCount(0);
     const fonds = await page.evaluate(() => window.__fonds);
     expect(fonds.length).toBeGreaterThan(0);
     expect(new Set(fonds)).toEqual(new Set([clair200]));
+    // Les trois changements défaits, la suite du parcours part du même dessin.
+    await surface.focus();
+    await page.keyboard.press("Tab");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowUp");
+    await expect.poll(yB1).toBe(y0);
+    await page.keyboard.press("Escape");
 
     // AC-129-14, AC-137-10 : glisser réels de suite, sans sélection de texte native qui annule le geste.
     const surf2 = page.getByRole("application", { name: "plan.jdiag" });

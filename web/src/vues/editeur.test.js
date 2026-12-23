@@ -3781,6 +3781,40 @@ test("REQ211_AC3_brouillon_garde_et_rendu_au_rechargement_avec_son_point", async
   await vi.waitFor(() => expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined());
 });
 
+test("REQ295_AC4_REQ211_AC3_carte_deplacee_puis_fermeture_ou_rechargement_immediats_rien_n_est_perdu", async () => {
+  const { ecrire } = await import("../stockage.js");
+  const fichiers = { "suivi.jkbn": { contenu: SUIVI, version: "1" } };
+  const ecrits = serveurKb(fichiers);
+  const colonneDe = (texte) => JSON.parse(texte).cards.find((c) => c.id === "card1").column;
+  const deplacer = () => toucheKb(boutonKb("Écrire la doc"), { key: "ArrowRight", shiftKey: true });
+  const { e } = monter();
+  await e.restaurer();
+  ouvrirKb(e, "suivi.jkbn", SUIVI);
+  deplacer();
+  croix("suivi.jkbn").click();
+  expect(dialogueOuvert()).toBeNull();
+  await vi.waitFor(() => expect(nomsOnglets()).toEqual([]));
+  expect(colonneDe(fichiers["suivi.jkbn"].contenu)).toBe("col2");
+  ouvrirKb(e, "suivi.jkbn", fichiers["suivi.jkbn"].contenu, fichiers["suivi.jkbn"].version);
+  expect(dialogueOuvert()).toBeNull();
+  expect(sectionKb().querySelectorAll('[role=group][aria-label="Fait"] .ya-kanban-carte')).toHaveLength(2);
+  // Page rechargée aussitôt : la garde écrite dans le geste rend la carte, sans point.
+  ecrire.mockClear();
+  toucheKb(boutonKb("Écrire la doc"), { key: "ArrowLeft", shiftKey: true });
+  const valeur = structuredClone(ecrire.mock.calls.filter(([c]) => c === "onglets").at(-1)[1]);
+  expect(colonneDe(valeur.liste[0].texte)).toBe("col1");
+  await vi.waitFor(() => expect(ecrits).toHaveLength(2));
+  e.detruire();
+  document.body.replaceChildren();
+  gardes(valeur.liste, valeur.actif);
+  const { e: e2 } = monter();
+  await e2.restaurer();
+  await vi.waitFor(() => expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined());
+  expect(sectionKb().querySelectorAll('[role=group][aria-label="À faire"] .ya-kanban-carte')).toHaveLength(1);
+  expect(colonneDe(fichiers["suivi.jkbn"].contenu)).toBe("col1");
+  expect(document.body.textContent).not.toContain("a changé sur le disque");
+});
+
 test("REQ209_AC5_kanban_cree_par_Nouveau_kanban_a_le_focus_sur_Ajouter_une_colonne_Entree_cree_Colonne_1_selectionnee", () => {
   const { e } = monter();
   e.ouvrir({ chemin: "suivi.jkbn", contenu: '{\n  "version": 1,\n  "columns": [],\n  "cards": []\n}\n', version: "1", nouveau: true });
