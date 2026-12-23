@@ -206,6 +206,12 @@ test("REQ217_AC17_les_chapitres_whiteboards_et_kanbans_citent_le_routage_la_reor
   for (const mot of ["`kanban_read`", "`kanban_write`"]) expect(kb, mot).toContain(mot);
 });
 
+test("REQ242_AC28_le_chapitre_whiteboards_dit_la_repartition_des_liens_sans_promettre_aucun_croisement", () => {
+  const section = lire(chapitre("Les whiteboards")).split("## Ranger les liens et les boîtes\n")[1].split("\n## ")[0];
+  expect(section).toContain("« Router les liens » refait le tracé de tous les liens : ils évitent les boîtes, se répartissent le long de leurs côtés et se croisent le moins possible.");
+  expect(section).not.toContain("ne se croisent plus");
+});
+
 test("REQ217_AC18_les_chapitres_shells_et_claude_opencode_citent_theme_clair_touches_image_et_commandes_hors_du_PATH", () => {
   const sh = lire(chapitre("Les shells"));
   expect(sh).toContain("« Thème clair des shells »");

@@ -60,7 +60,8 @@ export function coller(doc, copie, n) {
 }
 
 // Rattache le départ (`bout` = "depart") ou l'arrivée (`"arrivee"`) du lien `idLien` au côté `cote` de la boîte `idBoite`.
-// Le lien garde son `id`, son style et le côté de l'autre bout ; sans côté, l'autre bout prend celui dont le milieu est le
+// Le bout déplacé revient au milieu de son côté, même sur le même côté de la même boîte (REQ-135). Le lien garde son `id`, son
+// style, le côté et l'écart de l'autre bout ; sans côté, l'autre bout prend celui dont le milieu est le
 // plus proche du connecteur atteint. Rend le même document s'il n'y a rien à changer, ou si c'est refusé : boîte de l'autre
 // bout, ou lien qui existe déjà dans ce sens.
 export function rattacher(doc, idLien, bout, idBoite, cote) {
@@ -78,12 +79,15 @@ export function rattacher(doc, idLien, bout, idBoite, cote) {
   const coteAutre = lien.fromSide && lien.toSide ? (depart ? lien.toSide : lien.fromSide) : connecteurProche(autre, connecteursAffiches(boite, Infinity)[cote]);
   const fromSide = depart ? cote : coteAutre;
   const toSide = depart ? coteAutre : cote;
-  if (from === lien.from && to === lien.to && fromSide === lien.fromSide && toSide === lien.toSide) return doc;
-  return { ...doc, links: doc.links.map((l) => (l.id === idLien ? { ...l, from, to, fromSide, toSide } : l)) };
+  const ecart = depart ? "fromOffset" : "toOffset";
+  if (from === lien.from && to === lien.to && fromSide === lien.fromSide && toSide === lien.toSide && lien[ecart] === undefined) return doc;
+  const rattache = { ...lien, from, to, fromSide, toSide };
+  delete rattache[ecart];
+  return { ...doc, links: doc.links.map((l) => (l.id === idLien ? rattache : l)) };
 }
 
 // Points de passage des liens (REQ-135, DEC-147) : dans `apres`, un lien dont les points n'ont pas changé les garde, décalés,
-// si ses deux boîtes ont bougé du même vecteur sans changer de taille et que ses bouts, côtés et tracé sont les mêmes ;
+// si ses deux boîtes ont bougé du même vecteur sans changer de taille et que ses bouts, côtés, écarts et tracé sont les mêmes ;
 // il les garde tels quels si rien n'a bougé ; sinon il les perd. Rend `apres` lui-même s'il n'y a rien à ajuster.
 export function suivrePoints(avant, apres) {
   if (!avant || !apres || avant === apres || !apres.links.some((l) => l.points)) return apres;
@@ -92,7 +96,7 @@ export function suivrePoints(avant, apres) {
   const links = apres.links.map((l) => {
     const ancien = avant.links.find((a) => a.id === l.id);
     if (!l.points || !ancien || JSON.stringify(ancien.points) !== JSON.stringify(l.points)) return l;
-    const memes = ["from", "to", "fromSide", "toSide", "route"].every((k) => ancien[k] === l[k]);
+    const memes = ["from", "to", "fromSide", "toSide", "fromOffset", "toOffset", "route"].every((k) => ancien[k] === l[k]);
     const [a1, a2, n1, n2] = [boite(avant, ancien.from), boite(avant, ancien.to), boite(apres, l.from), boite(apres, l.to)];
     if (memes && a1 && a2 && n1 && n2 && n1.width === a1.width && n1.height === a1.height && n2.width === a2.width && n2.height === a2.height) {
       const [dx, dy] = [n1.x - a1.x, n1.y - a1.y];

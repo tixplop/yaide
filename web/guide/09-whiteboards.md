@@ -42,7 +42,7 @@ Cliquez sur « Symboles » dans la boîte à outils : un dialogue montre les sym
 
 Deux boutons, à droite des onglets, rangent le whiteboard ouvert.
 
-- « Router les liens » refait le tracé de tous les liens pour qu'ils évitent les boîtes et ne se croisent plus. « Réorganiser les boîtes » replace les boîtes pour que le schéma se lise mieux.
+- « Router les liens » refait le tracé de tous les liens : ils évitent les boîtes, se répartissent le long de leurs côtés et se croisent le moins possible. « Réorganiser les boîtes » replace les boîtes pour que le schéma se lise mieux.
 - Choisissez d'abord des boîtes : les boutons deviennent « Router les liens de la sélection » et « Réorganiser les boîtes choisies », et ne touchent qu'à elles.
 - Ctrl+Z défait un routage ou une réorganisation en un seul pas, Ctrl+Y le rétablit.
 

@@ -127,7 +127,7 @@ test("REQ142_AC5_pas_de_poignee_a_plusieurs_objets_outil_cercle_et_poignee_sur_c
   expect(changements).toHaveLength(1);
 });
 
-test("REQ142_AC5_poignee_posee_sur_un_connecteur_passe_devant_lui", () => {
+test("REQ142_AC5_AC8_poignee_posee_sur_un_connecteur_passe_devant_lui", () => {
   monter();
   choisirLien();
   ptr(surface(), "pointermove", 400, 140);
@@ -140,7 +140,7 @@ test("REQ142_AC5_poignee_posee_sur_un_connecteur_passe_devant_lui", () => {
   expect(dernier().links).toHaveLength(1);
 });
 
-test("REQ142_AC6_ronds_masques_provisoire_surlignage_et_rien_sur_la_boite_de_l_autre_bout", () => {
+test("REQ142_AC6_AC8_ronds_masques_provisoire_surlignage_et_rien_sur_la_boite_de_l_autre_bout", () => {
   monter();
   choisirLien();
   const g = t.element.querySelector(".poignees");
@@ -148,6 +148,9 @@ test("REQ142_AC6_ronds_masques_provisoire_surlignage_et_rien_sur_la_boite_de_l_a
   expect(g.querySelectorAll(".bout")).toHaveLength(2);
   expect(css).toMatch(/\.poignees \.bout \{ fill: var\(--accent-fg\)/);
   expect(css).toMatch(/\.prise\[data-poignee="arrivee"\] \{ cursor: crosshair/);
+  // Lien provisoire : 1,5 px `--accent-fg`, en tirets 4 / 4.
+  expect(css).toMatch(/:where\(\.lien, \.fleche\) \{ --e: 1\.5px;/);
+  expect(css).toMatch(/\.fleche\.provisoire \.trait \{ stroke: var\(--accent-fg\); stroke-dasharray: 4 4; \}/);
   const arrivee = poignee("arrivee");
   ptr(arrivee, "pointerdown", 400, 140);
   ptr(surface(), "pointermove", 300, 200);
@@ -208,4 +211,83 @@ test("REQ135_AC9_detour_dessine_en_un_seul_path_par_les_points_sans_rond_ni_poig
   const fo = g.querySelector("foreignObject");
   expect(Number(fo.getAttribute("x")) + Number(fo.getAttribute("width")) / 2).toBe(320);
   expect(Number(fo.getAttribute("y")) + Number(fo.getAttribute("height")) / 2).toBe(-56);
+});
+
+// Objets d'AC-132-20 : le départ de `l1` est écarté du milieu du côté droit de `b1`.
+const ECART = (plus) => ({
+  version: 1,
+  boxes: [
+    { id: "b1", x: 0, y: 0, width: 160, height: 400, text: "" },
+    { id: "b2", x: 320, y: 0, width: 160, height: 80, text: "" },
+  ],
+  links: [{ id: "l1", from: "b1", to: "b2", fromSide: "right", toSide: "left", fromOffset: -160, route: "orthogonal", ...plus }],
+});
+const traitLien = () => [...obj("l1").querySelectorAll("path")].find((p) => p.getAttribute("class") !== "prise").getAttribute("d");
+const centrePoignee = () => [...t.element.querySelectorAll(".poignees .bout")].map((c) => [Number(c.getAttribute("cx")), Number(c.getAttribute("cy"))])[0];
+const annuler = () => surface().dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+
+test("REQ135_AC12_poignee_au_point_ecarte_ecart_garde_quand_b2_bouge_retire_au_connecteur_du_haut", () => {
+  monter(ECART());
+  choisirLien();
+  expect(centrePoignee()).toEqual([160, 40]);
+  glisser(obj("b2").querySelector(".forme"), [400, 40], [400, 80]);
+  expect(dernier().boxes[1].y).toBe(40);
+  expect(dernier().links[0].fromOffset).toBe(-160);
+  choisirLien();
+  glisser(poignee("depart"), [160, 40], [80, 2]);
+  expect(dernier().links[0]).toMatchObject({ fromSide: "top" });
+  expect(dernier().links[0].fromOffset).toBeUndefined();
+  expect(traitLien()).toMatch(/^M 80 0 /);
+  annuler();
+  expect(dernier().links[0]).toMatchObject({ fromSide: "right", fromOffset: -160 });
+  expect(traitLien()).toMatch(/^M 160 40 /);
+});
+
+test("REQ135_AC13_poignee_au_point_ecarte_connecteurs_au_milieu_au_repos_et_rien_de_dessine_sans_choix", () => {
+  monter(ECART());
+  ptr(surface(), "pointermove", 700, 500);
+  expect(t.element.querySelector(".poignees")).toBeNull();
+  expect(t.element.querySelector(".connecteur")).toBeNull();
+  expect(obj("l1").querySelector("circle")).toBeNull();
+  choisirLien();
+  ptr(surface(), "pointermove", 160, 40);
+  expect(centrePoignee()).toEqual([160, 40]);
+  // Les connecteurs de `b1` au milieu de ses côtés (et au centre), au repos.
+  const ronds = [...t.element.querySelectorAll(".connecteur")];
+  expect(ronds.map((c) => `${c.getAttribute("cx")},${c.getAttribute("cy")}`).sort()).toEqual(["0,200", "160,200", "80,0", "80,200", "80,400"]);
+  expect(ronds.map((c) => c.getAttribute("r"))).toEqual(["4", "4", "4", "4", "4"]);
+  expect(t.element.querySelector(".connecteur.plein")).toBeNull();
+  const droit = t.element.querySelector('[data-connecteur="right"][data-boite="b1"]');
+  glisser(droit, [160, 200], [250, 500]);
+  expect(changements).toEqual([]);
+  expect(traitLien()).toMatch(/^M 160 40 /);
+});
+
+test("REQ135_AC14_poignee_lachee_sur_le_connecteur_du_meme_cote_recentre_le_depart_en_un_pas", () => {
+  monter(ECART());
+  choisirLien();
+  glisser(poignee("depart"), [160, 40], [161, 41]);
+  expect(changements).toEqual([]);
+  glisser(poignee("depart"), [160, 40], [159, 200]);
+  expect(changements).toHaveLength(1);
+  expect(dernier().links[0]).toMatchObject({ fromSide: "right" });
+  expect(dernier().links[0].fromOffset).toBeUndefined();
+  expect(traitLien()).toMatch(/^M 160 200 /);
+  expect(obj("l1").classList.contains("choisie")).toBe(true);
+  expect(document.querySelector(".ya-toast")).toBeNull();
+  annuler();
+  expect(dernier().links[0].fromOffset).toBe(-160);
+  expect(traitLien()).toMatch(/^M 160 40 /);
+  // Un seul pas : rien d'autre à annuler.
+  const apres = changements.length;
+  annuler();
+  expect(changements).toHaveLength(apres);
+});
+
+test("REQ135_AC14_recentrer_le_depart_garde_l_ecart_de_l_arrivee", () => {
+  monter(ECART({ toOffset: 20 }));
+  choisirLien();
+  glisser(poignee("depart"), [160, 40], [159, 200]);
+  expect(dernier().links[0].fromOffset).toBeUndefined();
+  expect(dernier().links[0].toOffset).toBe(20);
 });

@@ -411,7 +411,7 @@ test("REQ138_AC4_forme_texte_choisie_garde_son_contour_de_2_px_malgre_weight_thi
 });
 
 
-test("REQ142_AC6_poigneesLien_au_bord_de_depart_et_au_bout_de_la_pointe", () => {
+test("REQ142_AC6_AC8_poigneesLien_au_bord_de_depart_et_au_bout_de_la_pointe", () => {
   const doc = {
     boxes: [
       { id: "b1", x: 100, y: 100, width: 160, height: 80 },
@@ -424,6 +424,14 @@ test("REQ142_AC6_poigneesLien_au_bord_de_depart_et_au_bout_de_la_pointe", () => 
   const ronds = [...g.querySelectorAll(".bout")].map((c) => [c.getAttribute("cx"), c.getAttribute("cy"), c.getAttribute("r")]);
   expect(ronds).toEqual([["260", "140", "4.5"], ["400", "140", "4.5"]]);
   expect([...g.querySelectorAll(".prise")].map((r) => r.getAttribute("data-poignee"))).toEqual(["depart", "arrivee"]);
+  // À 50 % comme à 200 % : 9 px de diamètre et 16 × 16 px de prise à l'écran, mêmes bouts.
+  for (const z of [0.5, 2]) {
+    const ech = poigneesLien(doc, doc.links[0], z);
+    for (const c of ech.querySelectorAll(".bout")) expect(Number(c.getAttribute("r")) * z).toBe(4.5);
+    for (const r of ech.querySelectorAll(".prise")) expect([Number(r.getAttribute("width")) * z, Number(r.getAttribute("height")) * z]).toEqual([16, 16]);
+    expect([...ech.querySelectorAll(".bout")].map((c) => [c.getAttribute("cx"), c.getAttribute("cy")])).toEqual([["260", "140"], ["400", "140"]]);
+  }
+  expect(css).toMatch(/\.poignees \.bout \{[^}]*stroke: var\(--bg-200\); stroke-width: var\(--trait\)/);
 });
 
 const etiquette = (id) => obj(id).querySelector(".ya-tableau-lien-texte");

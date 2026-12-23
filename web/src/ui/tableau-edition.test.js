@@ -175,3 +175,37 @@ test("REQ135_AC9_coller_decale_les_points_du_lien_copie_comme_ses_boites", () =>
   expect(r.doc.boxes[3]).toMatchObject({ x: 40, y: 40 });
   expect(doc.links[0].points).toEqual([[80, -56], [560, -56]]);
 });
+
+// Objets d'AC-132-20 : le départ de `l1` est écarté du milieu du côté droit de `b1`.
+const AVEC_ECART = () => ({
+  version: 1,
+  boxes: [
+    { id: "b1", x: 0, y: 0, width: 160, height: 400 },
+    { id: "b2", x: 320, y: 0, width: 160, height: 80 },
+  ],
+  links: [{ id: "l1", from: "b1", to: "b2", fromSide: "right", toSide: "left", fromOffset: -160, toOffset: 20, route: "orthogonal" }],
+});
+
+test("REQ135_AC14_rattacher_le_meme_cote_recentre_le_seul_bout_deplace", () => {
+  const depart = rattacher(AVEC_ECART(), "l1", "depart", "b1", "right").links[0];
+  expect(depart).toStrictEqual({ id: "l1", from: "b1", to: "b2", fromSide: "right", toSide: "left", toOffset: 20, route: "orthogonal" });
+  const arrivee = rattacher(AVEC_ECART(), "l1", "arrivee", "b2", "left").links[0];
+  expect(arrivee).toStrictEqual({ id: "l1", from: "b1", to: "b2", fromSide: "right", toSide: "left", fromOffset: -160, route: "orthogonal" });
+});
+
+test("REQ135_AC14_suivrePoints_un_ecart_retire_retire_les_points", () => {
+  const avant = AVEC_ECART();
+  avant.links[0].points = [[200, 40], [200, 60]];
+  for (const [bout, boite, cote] of [["depart", "b1", "right"], ["arrivee", "b2", "left"]]) {
+    expect(suivrePoints(avant, rattacher(avant, "l1", bout, boite, cote)).links[0].points).toBeUndefined();
+  }
+});
+
+test("REQ135_AC12_l_ecart_reste_quand_une_boite_bouge_ou_change_de_taille_quand_le_trace_change_et_sur_la_copie", () => {
+  const avant = AVEC_ECART();
+  const ecarts = { fromOffset: -160, toOffset: 20 };
+  expect(suivrePoints(avant, bouge(avant, "b2", { y: 40 })).links[0]).toMatchObject(ecarts);
+  expect(suivrePoints(avant, bouge(avant, "b1", { height: 500 })).links[0]).toMatchObject(ecarts);
+  expect(suivrePoints(avant, { ...avant, links: [{ ...avant.links[0], route: "curved" }] }).links[0]).toMatchObject(ecarts);
+  expect(coller(avant, copier(avant, ["b1", "b2", "l1"]), 1).doc.links[1]).toMatchObject(ecarts);
+});

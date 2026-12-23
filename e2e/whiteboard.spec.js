@@ -1587,3 +1587,88 @@ test("REQ242_AC6_REQ243_AC5_parcours_P198_P199_router_les_liens_puis_reorganiser
     await yaide.arreter();
   }
 });
+
+test("REQ242_AC27_REQ135_AC13_parcours_P267_repartir_les_liens_d_une_grande_boite", async ({ page }) => {
+  const dossier = depotExemple();
+  const archi = path.join(dossier, "archi.jdiag");
+  const box = (id, text, x, y, height = 80) => ({ id, x, y, width: 160, height, text });
+  const cibles = [["b2", "Fichiers", 0, "consulte"], ["b3", "Agents", 160, "lance"], ["b4", "Shells", 320, "ouvre"]];
+  const avant = {
+    version: 1,
+    boxes: [box("b1", "Serveur", 0, 0, 400), ...cibles.map(([id, nom, y]) => box(id, nom, 320, y))],
+    links: cibles.map(([id, , , text], i) => ({ id: `l${i + 1}`, from: "b1", to: id, fromSide: "right", toSide: "left", route: "orthogonal", text })),
+  };
+  fs.writeFileSync(archi, JSON.stringify(avant));
+  const yaide = await lancerYaide({ dossier });
+  const lu = () => JSON.parse(fs.readFileSync(archi, "utf8"));
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await ouvrirYaide(page, yaide.origine, "mdp", { shell: false });
+    await ouvrirPourEcrire(page, "archi.jdiag");
+    const surface = page.getByRole("application", { name: "archi.jdiag" });
+    await expect(surface).toBeFocused();
+    const zone = page.locator(".ya-tableau-zone").locator("visible=true").first();
+    const onglet = page.getByRole("tab", { name: /archi\.jdiag/ });
+    const dessin = surface.locator("svg").first();
+    const zoom = page.getByRole("status").filter({ hasText: /^\d+\s%$/ });
+    const vue = await dessin.getAttribute("viewBox");
+    const pourcent = await zoom.textContent();
+    // Étape 2 : Entrée sur « Router les liens ».
+    const routage = page.getByRole("button", { name: "Router les liens" });
+    await routage.focus();
+    await page.keyboard.press("Enter");
+    await expect(zone.getByRole("status").last()).toHaveText("3 liens routés.");
+    await expect(page.locator(".ya-toast")).toHaveCount(0);
+    await expect(routage).toBeFocused();
+    await expect(dessin).toHaveAttribute("viewBox", vue);
+    await expect(zoom).toHaveText(pourcent);
+    await expect(onglet).toHaveAttribute("data-modifie", "true");
+    for (const [i, y] of [40, 200, 360].entries()) {
+      await expect(surface.locator(`[data-id="l${i + 1}"] path.trait`)).toHaveAttribute("d", new RegExp(`^M 160 ${y} L [\\d.]+ ${y}$`));
+    }
+    // Relancé aussitôt, rien de choisi : rien à changer.
+    const rien = page.locator(".ya-toast[role=status]").filter({ hasText: "Rien à changer : les liens sont déjà au mieux." });
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => lu().links.map((l) => l.fromOffset ?? 0).join()).toBe("-160,0,160");
+    const route = fs.readFileSync(archi, "utf8");
+    await routage.press("Enter");
+    await expect(rien).toBeVisible();
+    await expect(onglet).not.toHaveAttribute("data-modifie", "true");
+    await rien.getByRole("button", { name: "Fermer" }).click();
+    await expect(rien).toHaveCount(0);
+    // Étape 3 : le rond de départ de « consulte » est là où le lien touche « Serveur ».
+    const dansPage = (x, y) =>
+      dessin.evaluate((svg, [px, py]) => {
+        const p = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM());
+        return { x: p.x, y: p.y };
+      }, [x, y]);
+    const depart = await dansPage(160, 40);
+    await page.mouse.click((await dansPage(200, 40)).x, depart.y);
+    await page.mouse.move(depart.x, depart.y);
+    const rond = await surface.locator(".poignees .bout").first().boundingBox();
+    proche(rond.width, 9);
+    proche(rond.height, 9);
+    proche(rond.x + rond.width / 2, depart.x);
+    proche(rond.y + rond.height / 2, depart.y);
+    expect(await page.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor, [depart.x, depart.y])).toBe("crosshair");
+    // Étape 4 : lâché sur le connecteur du même côté, le bout revient au milieu ; Ctrl+Z.
+    await glisser(page, depart, await centre(surface.locator('[data-connecteur="right"][data-boite="b1"]')));
+    const trait = surface.locator('[data-id="l1"] path.trait');
+    await expect(trait).toHaveAttribute("d", /^M 160 200 /);
+    await page.keyboard.press("Control+z");
+    await expect(trait).toHaveAttribute("d", /^M 160 40 /);
+    // Étape 5 : sur la sélection, rien à changer ; le texte de l'onglet est celui du routage.
+    await page.getByRole("button", { name: "Router les liens de la sélection" }).click();
+    await expect(rien).toBeVisible();
+    await expect(onglet).not.toHaveAttribute("data-modifie", "true");
+    await page.keyboard.press("Control+s");
+    expect(fs.readFileSync(archi, "utf8")).toBe(route);
+    // Un seul Ctrl+Z rend le whiteboard d'avant le routage.
+    await surface.focus();
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+s");
+    await expect.poll(lu).toEqual(avant);
+  } finally {
+    await yaide.arreter();
+  }
+});
