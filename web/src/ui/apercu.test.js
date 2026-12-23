@@ -1,5 +1,5 @@
 import { test, expect, vi, afterEach } from "vitest";
-import { apercu } from "./apercu.js";
+import { apercu, rendreMarkdown } from "./apercu.js";
 import { resoudreImage } from "../images-md.js";
 import { zoneCode } from "./zone-code.js";
 import { readFileSync } from "node:fs";
@@ -656,4 +656,11 @@ test("REQ179_AC13_AC15_AC18_REQ261_AC12_AC13_jdiag_et_jkbn_options_et_ecriture_f
   expect(el.querySelectorAll("img").length).toBe(0);
   expect([...el.querySelectorAll("p")].map((p) => p.textContent)).toEqual(fausses);
   el.remove();
+});
+
+// GHSA-jhpg-x5vq-g93g : des références répétées recopiaient l'adresse à chaque usage (25 millions de caractères).
+test("T756_references_repetees_ne_gonflent_pas_le_rendu", () => {
+  const piege = "[a]: /" + "x".repeat(10000) + "\n\n" + "[a] ".repeat(2500);
+  // La longueur seule : un échec n'affiche pas le HTML.
+  expect(rendreMarkdown(piege).length).toBeLessThan(1_000_000);
 });

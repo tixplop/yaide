@@ -182,3 +182,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-749 : Dans un whiteboard, déplacez plusieurs objets choisis en glissant depuis n'importe quel point du groupe, même entre deux boîtes.
 - T-751 : Glissez une image de la vue « Fichiers » jusque dans un whiteboard ouvert : elle s'ajoute là où vous la lâchez.
 - T-755 : Dans un whiteboard, « Router les liens » répartit les liens le long des côtés des boîtes, et ils se croisent et se superposent moins.
+- T-756 : Un fichier markdown piégé ne peut plus figer la page quand vous ouvrez son aperçu.
