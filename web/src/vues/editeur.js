@@ -12,6 +12,7 @@ import { image } from "../ui/image.js";
 import { lireJdiag, ecrireJdiag } from "../jdiag.js";
 import { ajouterCarte, changerCarte, ecrireJkbn, lireJkbn, supprimerCarte } from "../jkbn.js";
 import { kanban } from "../ui/kanban.js";
+import { historiqueKanban } from "../ui/kanban-historique.js";
 import { tableau } from "../ui/tableau.js";
 import { changerThemeClaude, changerThemeTableur, changerThemeWhiteboard, themeClaude, themeCourant, themeTableur, themeWhiteboard } from "../ui/theme.js";
 import { langagePourFichier, nomLangage } from "../ui/langages.js";
@@ -33,7 +34,7 @@ import { chargerImage, resoudreImage, separerNom } from "../images-md.js";
 import { deciderReferences, fichiersCites } from "../references-md.js";
 import { dessinerClasseurFichier, dessinerFichier, estClasseurMd, estDessin } from "../ui/dessin-md.js";
 import { adresseDiagramme } from "../ui/diagramme.js";
-import { depuisProjet, lienDeDocument, ligneDuTitre } from "../references.js";
+import { depuisProjet, estMac, lienDeDocument, ligneDuTitre } from "../references.js";
 import { depotOnglets } from "./depot-onglets.js";
 import { infoBulleOnglet, nomOnglet, questionSauvegarde, resoudreCommit, vueComparaison } from "./comparaison.js";
 import { vueClaude } from "./claude.js";
@@ -930,14 +931,75 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     let ouvert = null; // le dialogue d'une carte ouvert : { fermer, id, column, lane }
     const trouverCarte = (id) => section.querySelector(`[data-cle="carte-${CSS.escape(id)}"]`);
     const ajouter = (column, lane) => section.querySelector(`[data-column="${CSS.escape(column)}"][data-lane="${CSS.escape(lane ?? "")}"] > button`);
+    // Annuler et rétablir (REQ-296) : un pas par action ; un champ (nom, numérotation) en donne un à sa sortie.
+    const historique = historiqueKanban();
+    let saisie = null; // le champ en cours de saisie : { cle, texte }, le texte du kanban à l'entrée
+    const cleChamp = (e) => (e?.tagName === "INPUT" ? e.dataset.cle : undefined);
+    const valeurChamp = (texte, cle) => {
+      const d = lireJkbn(texte);
+      return cle === "numerotation" ? (d.numbering ?? "") : ([...d.columns, ...d.lanes].find((x) => `nom-${x.id}` === cle)?.name ?? "");
+    };
+    // Le texte d'avant n'est un pas que si le kanban a changé (comparé tel qu'il s'écrit, numéros compris).
+    const noter = (avant, apres) => {
+      if (ecrireJkbn(lireJkbn(avant)) !== ecrireJkbn(lireJkbn(apres))) historique.noter(avant);
+    };
+    function fermerSaisie() {
+      if (saisie) noter(saisie.texte, courantTexte);
+      saisie = null;
+    }
+    function ouvrirSaisie(cible) {
+      const cle = cleChamp(cible);
+      if (!cle || saisie?.cle === cle) return;
+      fermerSaisie();
+      saisie = { cle, texte: courantTexte };
+    }
+    // Un changement fait dans l'onglet ; `champ` : frappe d'un champ, notée à sa sortie.
+    function ecrire(d, champ = false) {
+      const texte = ecrireJkbn(d);
+      if (champ) ouvrirSaisie(document.activeElement);
+      else {
+        fermerSaisie();
+        noter(courantTexte, texte);
+      }
+      courantTexte = texte;
+      surTexte(courantTexte);
+    }
+    function annulerOuRetablir(sens) {
+      fermerSaisie();
+      const texte = sens < 0 ? historique.annuler(courantTexte) : historique.retablir(courantTexte);
+      if (texte === undefined) {
+        ouvrirSaisie(document.activeElement);
+        section.dire(sens < 0 ? "Rien à annuler." : "Rien à rétablir.");
+        return;
+      }
+      courantTexte = texte;
+      surTexte(courantTexte);
+      construire();
+      section.dire(sens < 0 ? "Modification annulée." : "Modification rétablie.");
+    }
+    // Ctrl+Z, Ctrl+Y (Cmd sur macOS), sans Alt ni Maj ; dans un champ au texte changé, le navigateur agit.
+    z.surHistorique = (e) => {
+      if (e.altKey || e.shiftKey || !(estMac() ? e.metaKey : e.ctrlKey)) return;
+      const k = e.key.toLowerCase();
+      if ((k !== "z" && k !== "y") || illisible()) return;
+      const cle = cleChamp(e.target);
+      if (cle && saisie?.cle === cle && e.target.value !== valeurChamp(saisie.texte, cle)) return;
+      e.preventDefault();
+      if (!section.glisse()) annulerOuRetablir(k === "z" ? -1 : 1);
+    };
+    z.addEventListener("keydown", z.surHistorique);
+    z.addEventListener("focusin", (e) => ouvrirSaisie(e.target));
+    z.addEventListener("focusout", (e) => {
+      // La fenêtre qui perd le focus laisse le champ actif : ce n'est pas sa sortie.
+      if (saisie && cleChamp(e.target) === saisie.cle && e.target !== document.activeElement) fermerSaisie();
+    });
     // Le dialogue d'une carte (REQ-213) : `cible` est l'id d'une carte à modifier, ou la case `{ column, lane }` d'une nouvelle carte.
     function dialogueCarte(cible, caseNom) {
       const doc = lireJkbn(courantTexte);
       const carte = typeof cible === "string" ? doc.cards.find((c) => c.id === cible) : null;
       const { column, lane } = carte ?? cible;
       const appliquer = (d) => {
-        courantTexte = ecrireJkbn(d);
-        surTexte(courantTexte);
+        ecrire(d);
         ouvert = null;
         construire();
       };
@@ -979,15 +1041,12 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       const doc = lireJkbn(courantTexte);
       o.mode = doc ? (o.mode ?? (doc.columns.length > 0 ? "utilisation" : "edition")) : undefined;
       const ancienne = section;
-      const cle = ancienne?.contains(document.activeElement) ? (document.activeElement === ancienne ? "" : document.activeElement.dataset?.cle) : undefined;
+      const cle = ancienne?.contains(document.activeElement) ? (document.activeElement.dataset.cle ?? "") : undefined;
       section = kanban({
         nom,
         document: doc,
         mode: o.mode ?? "utilisation",
-        surChangement(d) {
-          courantTexte = ecrireJkbn(d);
-          surTexte(courantTexte);
-        },
+        surChangement: ecrire,
         surCarte: dialogueCarte,
         surSupprimer: confirmerSuppressionKanban,
       });
@@ -996,7 +1055,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       ancienne.replaceWith(section);
       section.scrollLeft = scrollLeft;
       section.scrollTop = scrollTop;
-      if (cle !== undefined) (cle ? (section.querySelector(`[data-cle="${CSS.escape(cle)}"]`) ?? section) : section).focus();
+      if (cle !== undefined) (cle ? (section.querySelector(`[data-cle="${CSS.escape(cle)}"]`) ?? section) : section).focus({ preventScroll: true });
     }
     construire();
     z.detruire = () => {};
@@ -1006,6 +1065,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     z.illisible = illisible;
     z.remplacer = (texte) => {
       courantTexte = texte;
+      historique.vider(); // un texte venu du disque (REQ-296)
+      saisie = null;
       construire();
       // Un dialogue dont la carte, ou la case, a disparu du disque se ferme sans rien changer.
       const doc = lireJkbn(texte);
@@ -1043,6 +1104,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   function barreKanban(o) {
     const b = bouton({ icone: "settings", variante: "discret", nomAccessible: "Mode Édition", positionInfoBulle: "dessous", presse: o.mode === "edition" });
     b.classList.add("ya-mode-kanban");
+    b.addEventListener("keydown", o.zone.surHistorique);
     b.addEventListener("click", () => {
       const mode = o.mode === "edition" ? "utilisation" : "edition";
       o.zone.definirMode(mode);

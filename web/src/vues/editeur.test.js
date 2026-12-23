@@ -10,6 +10,7 @@ import { nomLangage } from "../ui/langages.js";
 import { choisi } from "../worktree.js";
 import { cadre } from "../ui/cadre.js";
 import { changerThemeClaude, themeClaude } from "../ui/theme.js";
+import { KB, SUIVI, boutonKb, dernierEcrit, sectionKb, serveurKb, toucheKb } from "./editeur-kanban-outils.js";
 
 vi.mock("../ui/diagramme.js", () => ({
   chargerMermaid: () => Promise.resolve({ dessiner: async (t) => (t.startsWith("graph") ? { svg: "<svg/>", largeur: 1, hauteur: 1 } : null) }),
@@ -3645,47 +3646,11 @@ test("REQ208_AC2_workflow_renomme_garde_son_icone_et_son_title", async () => {
 
 // ---- Onglet d'un kanban (REQ-211, REQ-212) ----
 
-const KB = (colonnes, cartes = [], lanes) => JSON.stringify({ version: 1, columns: colonnes.map(([id, name]) => ({ id, name })), ...(lanes ? { lanes: lanes.map(([id, name]) => ({ id, name })) } : {}), cards: cartes.map(([id, column, name, color, lane]) => ({ id, column, name, ...(color ? { color } : {}), ...(lane ? { lane } : {}) })) });
-const SUIVI = KB([["col1", "À faire"], ["col2", "Fait"]], [["card1", "col1", "Écrire la doc", "blue"], ["card2", "col2", "Relire"]]);
 
-// Faux serveur de fichiers : lit, écrit (version + 1) et donne les versions. `ecrits` garde chaque écriture.
-function serveurKb(fichiers) {
-  const ecrits = [];
-  vi.stubGlobal("fetch", vi.fn(async (url, init) => {
-    const u = String(url);
-    if (u === "/api/fichiers/versions") {
-      const demandes = String(init.body).split("\n");
-      return { ok: true, status: 200, json: async () => Object.fromEntries(demandes.map((c) => [c, fichiers[c] ? fichiers[c].version : null])) };
-    }
-    const chemin = decodeURIComponent(u.match(/chemin=([^&]*)/)?.[1] ?? "");
-    if (init?.method === "PUT") {
-      const base = new URL(u, "http://x").searchParams.get("version");
-      if (base && fichiers[chemin] && base !== fichiers[chemin].version) return { ok: false, status: 409, json: async () => ({ cause: "conflit", message: "Conflit." }) };
-      ecrits.push({ chemin, contenu: init.body });
-      const v = String(Number(fichiers[chemin]?.version ?? 0) + 1);
-      fichiers[chemin] = { contenu: init.body, version: v };
-      return { ok: true, status: 200, json: async () => ({ version: v }) };
-    }
-    const f = fichiers[chemin];
-    if (!f) return { ok: false, status: 404, json: async () => ({ cause: "introuvable" }), text: async () => "" };
-    return { ok: true, status: 200, headers: new Headers({ "x-version": f.version }), text: async () => f.contenu };
-  }));
-  return ecrits;
-}
 const ouvrirKb = (e, chemin, contenu, version = "1") => e.ouvrir({ chemin, contenu, version });
-const sectionKb = () => document.querySelector(".ya-kanban-zone:not([hidden]) > section");
 const titresKb = () => [...sectionKb().querySelectorAll("h3")].map((h) => h.textContent);
 const cartesKb = () => [...sectionKb().querySelectorAll(".ya-kanban-carte")].map((c) => c.textContent);
-const boutonKb = (nom) => document.querySelector(`button[aria-label="${nom}"]`) ?? [...document.querySelectorAll("button")].find((b) => b.textContent === nom);
 const modeKb = () => [...document.querySelectorAll('button[aria-label="Mode Édition"]')].map((b) => b.getAttribute("aria-pressed"));
-const toucheKb = (cible, init) => cible.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
-/** Attend que la dernière écriture du faux serveur passe `verifier` (moins de 1 s), et la rend. */
-const dernierEcrit = (ecrits, verifier) =>
-  vi.waitFor(() => {
-    const doc = JSON.parse(ecrits.at(-1).contenu);
-    verifier(doc);
-    return doc;
-  });
 const finGardes = async () => {
   await vi.advanceTimersByTimeAsync(250);
   vi.useRealTimers();
@@ -3858,7 +3823,7 @@ test("REQ211_AC4_fichier_vide_est_un_kanban_vide_sans_point_ni_message_et_illisi
   const { e } = monter();
   ouvrirKb(e, "vide.jkbn", "");
   expect(onglet("vide.jkbn").dataset.modifie).toBeUndefined();
-  expect(sectionKb().querySelector("[role=status]")).toBeNull();
+  expect(sectionKb().querySelector("[role=status]").textContent).toBe("");
   expect(sectionKb().textContent).not.toContain("pas un kanban lisible");
   expect(boutonKb("Ajouter une colonne")).not.toBeNull();
   ouvrirKb(e, "casse.jkbn", '{"cards": 3}');

@@ -37,6 +37,8 @@ function texteNom(e, nom, majuscule = false, sansTitre = false) {
 
 /**
  * `kanban({ nom, document, mode, surChangement, surCarte, surSupprimer, lectureSeule })` → `<section>`.
+ * `surChangement(document, champ)` : `champ` est vrai quand le changement vient d'un champ (nom, numérotation).
+ * Hors lecture seule, la section porte `glisse()` (une carte est glissée) et `dire(texte)` (annonce en `status`).
  * `lectureSeule` (REQ-261, dessin d'un kanban dans un document) : mode Utilisation sans « Ajouter une carte », aide, focus,
  * `title`, glisser ni description cachée ; la section prend la classe `ya-kanban-image` (pas de défilement).
  */
@@ -60,9 +62,9 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
   const edition = () => mode === "edition";
   const lanes = () => doc.lanes ?? [];
   const nomDe = (id) => [...doc.columns, ...lanes()].find((o) => o.id === id)?.name ?? "";
-  const changer = (d) => {
+  const changer = (d, champ = false) => {
     doc = { ...d, cards: numeroter(d) }; // les cartes sans numéro en reçoivent un, comme à l'écriture (REQ-222)
-    surChangement(doc);
+    surChangement(doc, champ);
   };
   const trouver = (cle) => section.querySelector(`[data-cle="${CSS.escape(cle)}"]`);
   const montrer = (e) => e?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
@@ -76,7 +78,7 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     saisie.addEventListener("input", () => {
       // Un nom vide n'est jamais écrit (REQ-295) : le kanban garde le dernier nom non vide.
       if (saisie.value === "") return;
-      changer(renommer(doc, id, saisie.value));
+      changer(renommer(doc, id, saisie.value), true);
       for (const f of etiquettes) f();
     });
     return c;
@@ -91,7 +93,7 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     saisie.addEventListener("input", () => {
       const reste = { ...doc };
       delete reste.numbering;
-      changer(saisie.value === "" ? reste : { ...reste, numbering: saisie.value });
+      changer(saisie.value === "" ? reste : { ...reste, numbering: saisie.value }, true);
       const ancienne = c.nextElementSibling;
       etiquettes = [];
       ancienne.replaceWith(grille());
@@ -348,6 +350,7 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     if (!edition() && !lectureSeule) {
       const a = bouton({ libelle: "Ajouter une carte", icone: "plus", variante: "discret", zone: true, nomAccessible: "Ajouter une carte" });
       etiquettes.push(() => a.setAttribute("aria-label", `Ajouter une carte dans ${nomCase(col.id, lane?.id)}`));
+      a.dataset.cle = `ajouter-carte-${col.id}-${lane?.id ?? ""}`;
       a.addEventListener("click", () => surCarte({ column: col.id, lane: lane?.id }, nomCase(col.id, lane?.id)));
       g.append(a);
       g.addEventListener("dragover", (ev) => glisserSur(ev, g));
@@ -470,8 +473,11 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     else if (doc.columns.length > 0 && !lectureSeule) {
       const aide = element("span", "masque", AIDE_CARTE);
       aide.id = `kanban-${n}-aide`;
+      section.append(aide);
+    }
+    if (!lectureSeule) {
       statut.textContent = annonce;
-      section.append(aide, statut);
+      section.append(statut);
     }
     for (const f of etiquettes) f();
   }
@@ -490,9 +496,22 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     // Sans nom à l'entrée, le champ reprend celui du kanban.
     ev.target.value = avant || nomDe(id);
     if (ev.target.value === nomDe(id)) return;
-    changer(renommer(doc, id, ev.target.value));
+    changer(renommer(doc, id, ev.target.value), true);
     for (const f of etiquettes) f();
   });
+
+  if (!lectureSeule) {
+    section.glisse = () => glisse !== null;
+    // Vidée puis remplie au tour suivant : un même texte est redit.
+    section.dire = (texte) => {
+      annonce = "";
+      statut.textContent = "";
+      setTimeout(() => {
+        annonce = texte;
+        statut.textContent = texte;
+      }, 0);
+    };
+  }
 
   dessiner();
   return section;
