@@ -522,6 +522,28 @@ mod tests {
     }
 
     #[test]
+    fn REQ243_AC14_un_lien_qui_passerait_sur_les_boites_rangees_les_contourne() {
+        let mut w = croisees();
+        w["boxes"]
+            .as_array_mut()
+            .unwrap()
+            .extend([b("G", -400, 160, 160, 80), b("H", 800, 160, 160, 80)]);
+        w["links"].as_array_mut().unwrap().push(l("l3", "G", "H"));
+        assert_eq!(liens_sur_une_boite(&w), 0, "rien sur une boîte avant");
+        let sel: HashSet<String> = ["A", "B", "C", "D"].map(String::from).into();
+        let (r, boites, liens) = reorganiser_selection(&w, Some(&sel));
+        assert_eq!((boites, liens), (4, 3));
+        assert_eq!(pos(&r, "A"), (0, 0));
+        assert_eq!(pos(&r, "B"), (200, 0));
+        assert_eq!(pos(&r, "D"), (0, 160));
+        assert_eq!(pos(&r, "C"), (200, 160));
+        assert_eq!(pos(&r, "G"), (-400, 160));
+        assert_eq!(pos(&r, "H"), (800, 160));
+        assert_ne!(r["links"][2], w["links"][2]);
+        assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
+    }
+
+    #[test]
     fn REQ243_AC2_gauche_a_droite_boites_de_tailles_differentes_et_boite_seule() {
         let w = wb(
             vec![

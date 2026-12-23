@@ -67,6 +67,8 @@ pub(crate) struct Mesure {
     superposes: usize,
     pres: usize,
     textes: usize,
+    /// Le tracé d'une flèche libre : ses bouts ne comptent pas dans « au même point ».
+    fleche: bool,
 }
 
 impl Mesure {
@@ -103,6 +105,20 @@ impl Mesure {
             superposes,
             pres,
             textes,
+            fleche: false,
+        }
+    }
+
+    /// La mesure fixe d'une flèche libre, de (`x1`, `y1`) à (`x2`, `y2`), sans texte ni défaut avec les boîtes.
+    fn fleche_libre(f: &Value) -> Mesure {
+        let point = |x: &str, y: &str| {
+            let lire = |cle: &str| f.get(cle).and_then(Value::as_f64).unwrap_or(0.0);
+            (lire(x), lire(y))
+        };
+        let t = vec![point("x1", "y1"), point("x2", "y2")];
+        Mesure {
+            fleche: true,
+            ..Mesure::new(t, &Value::Null, &[], (0, 0))
         }
     }
 }
@@ -351,7 +367,9 @@ pub(crate) fn mesurer<'a>(
         cout.comptes[TEXTES] += usize::from(texte);
         cout.comptes[CROISEMENTS] += croisements;
         cout.comptes[PRES_LIEN] += pres;
-        cout.comptes[MEME_POINT] += bouts_confondus(&m.trace, &autre.trace);
+        if !autre.fleche {
+            cout.comptes[MEME_POINT] += bouts_confondus(&m.trace, &autre.trace);
+        }
         if arret(cout) {
             return None;
         }
@@ -416,6 +434,8 @@ struct Calcul<'a> {
     /// Les liens à router : les autres gardent leur texte.
     choisi: Vec<bool>,
     mesures: Vec<Mesure>,
+    /// Les flèches libres, à part : les indices de `mesures` sont ceux des liens.
+    fleches: Vec<Mesure>,
 }
 
 impl Calcul<'_> {
@@ -461,6 +481,7 @@ impl Calcul<'_> {
         let autres = self
             .mesures
             .iter()
+            .chain(&self.fleches)
             .enumerate()
             .filter(|(j, _)| *j != k)
             .map(|(j, autre)| (k < j, autre));
@@ -544,9 +565,12 @@ impl Calcul<'_> {
                 (0..4).map(|s| (s, 0.0)).collect()
             }
         });
+        let fleches = self.fleches.iter().filter(|_| entre_liens);
         let autres: Vec<&[Point]> = (0..self.mesures.len())
             .filter(|j| entre_liens && *j != k && actuel[*j].tracer != Trace::Courbe)
-            .map(|j| self.mesures[j].trace.as_slice())
+            .map(|j| &self.mesures[j])
+            .chain(fleches)
+            .map(|m| m.trace.as_slice())
             .collect();
         let (de, vers) = self.extremes[k];
         let d = self
@@ -572,8 +596,9 @@ impl Calcul<'_> {
             let autres = self
                 .mesures
                 .iter()
+                .chain(&self.fleches)
                 .enumerate()
-                .filter(|(j, _)| *j != k && (!lot[*j] || *j > k))
+                .filter(|(j, _)| *j != k && (lot.get(*j) != Some(&true) || *j > k))
                 .map(|(j, autre)| (k < j, autre));
             if let Some(c) = mesurer(m, 0, autres, None) {
                 for (t, v) in total.comptes.iter_mut().zip(c.comptes) {
@@ -815,20 +840,35 @@ pub fn router(whiteboard: &Value) -> (Value, usize) {
     router_selection(whiteboard, None)
 }
 
-/// Les liens d'une sélection d'`id` : ceux dont l'`id` est choisi et ceux dont un bout est une boîte choisie.
-/// `None` ou une sélection vide : tous les liens.
-pub(crate) fn liens_choisis(liens: &[Value], selection: Option<&HashSet<String>>) -> Vec<bool> {
-    match selection.filter(|s| !s.is_empty()) {
-        None => vec![true; liens.len()],
-        Some(s) => liens
-            .iter()
-            .map(|l| {
-                ["id", "from", "to"]
-                    .iter()
-                    .any(|c| l[c].as_str().is_some_and(|v| s.contains(v)))
-            })
-            .collect(),
-    }
+/// Les liens d'une sélection d'`id` : ceux dont l'`id` est choisi, ceux dont un bout est une boîte choisie et ceux
+/// dont le tracé passe sur une boîte choisie. `None` ou une sélection vide : tous les liens.
+fn liens_choisis(whiteboard: &Value, selection: Option<&HashSet<String>>) -> Vec<bool> {
+    let vide = Vec::new();
+    let boites = whiteboard["boxes"].as_array().unwrap_or(&vide);
+    let liens = whiteboard["links"].as_array().unwrap_or(&vide);
+    let Some(s) = selection.filter(|s| !s.is_empty()) else {
+        return vec![true; liens.len()];
+    };
+    let choisi = |v: &Value| v.as_str().is_some_and(|v| s.contains(v));
+    let rects: Vec<Rect> = boites.iter().map(rect).collect();
+    liens
+        .iter()
+        .map(|l| {
+            if ["id", "from", "to"].iter().any(|c| choisi(&l[*c])) {
+                return true;
+            }
+            let (de, vers) = extremes(boites, l);
+            let t = trace(boites, liens, l);
+            (0..boites.len())
+                .any(|i| choisi(&boites[i]["id"]) && lien_sur_boite(&t, &rects, de, vers, i))
+        })
+        .collect()
+}
+
+/// Les boîtes de départ et d'arrivée du lien `l` : un whiteboard valide, elles existent.
+fn extremes(boites: &[Value], l: &Value) -> (usize, usize) {
+    let index = |cle: &str| boites.iter().position(|b| b.get("id") == l.get(cle));
+    (index("from").unwrap_or(0), index("to").unwrap_or(0))
 }
 
 /// Comme `router`, limité aux liens de la `selection` (REQ-242) : les autres liens gardent leur texte, mais
@@ -838,14 +878,16 @@ pub fn router_selection(whiteboard: &Value, selection: Option<&HashSet<String>>)
         .as_array()
         .is_some_and(|l| l.len() <= LIENS_DETOURS);
     let mut detours = Detours::new();
-    let (premier, n) = router_une_fois(whiteboard, selection, entre_liens, &mut detours);
+    // Relevé une fois, sur le whiteboard reçu : un lien écarté de la boîte choisie reste du lot aux reprises.
+    let choisi = liens_choisis(whiteboard, selection);
+    let (premier, n) = router_une_fois(whiteboard, &choisi, entre_liens, &mut detours);
     if !entre_liens {
         return (premier, n);
     }
     // Un second routage ne doit rien changer (AC-242-4) : le premier reprend son résultat jusqu'à en revoir un.
     let mut vus = vec![premier];
     for _ in 0..REPRISES {
-        let suite = router_une_fois(&vus[vus.len() - 1], selection, entre_liens, &mut detours).0;
+        let suite = router_une_fois(&vus[vus.len() - 1], &choisi, entre_liens, &mut detours).0;
         if let Some(i) = vus.iter().position(|v| *v == suite) {
             // Un résultat stable, ou un cycle : toujours le même de ses membres, d'où qu'on y entre.
             vus.drain(..i);
@@ -857,10 +899,10 @@ pub fn router_selection(whiteboard: &Value, selection: Option<&HashSet<String>>)
     (vus.swap_remove(vus.len() - 1), n)
 }
 
-/// Un routage de la `selection` ; `entre_liens` : un lien gêné par un autre lien reçoit aussi un détour.
+/// Un routage des liens `choisi` ; `entre_liens` : un lien gêné par un autre lien reçoit aussi un détour.
 fn router_une_fois(
     whiteboard: &Value,
-    selection: Option<&HashSet<String>>,
+    choisi: &[bool],
     entre_liens: bool,
     detours: &mut Detours,
 ) -> (Value, usize) {
@@ -871,12 +913,11 @@ fn router_une_fois(
     if liens.is_empty() {
         return (resultat, 0);
     }
-    let choisi = liens_choisis(&liens, selection);
+    let choisi = choisi.to_vec();
     let n = choisi.iter().filter(|c| **c).count();
     if n == 0 {
         return (resultat, 0);
     }
-    let index = |l: &Value, cle: &str| boites.iter().position(|b| b.get("id") == l.get(cle));
     let mut actuel: Vec<Choix> = liens.iter().map(depart).collect();
     for ((l, c), _) in liens
         .iter_mut()
@@ -897,11 +938,7 @@ fn router_une_fois(
                 .collect()
         })
         .collect();
-    // Un whiteboard valide : les deux boîtes de chaque lien existent.
-    let extremes: Vec<(usize, usize)> = liens
-        .iter()
-        .map(|l| (index(l, "from").unwrap_or(0), index(l, "to").unwrap_or(0)))
-        .collect();
+    let extremes: Vec<(usize, usize)> = liens.iter().map(|l| extremes(boites, l)).collect();
     let rects: Vec<Rect> = boites.iter().map(rect).collect();
     let au_depart = liens.clone();
     let mut calcul = Calcul {
@@ -913,6 +950,12 @@ fn router_une_fois(
         extremes,
         choisi,
         mesures: Vec::new(),
+        fleches: whiteboard["arrows"]
+            .as_array()
+            .unwrap_or(&vide)
+            .iter()
+            .map(Mesure::fleche_libre)
+            .collect(),
     };
     calcul.mesures = (0..calcul.liens.len()).map(|k| calcul.mesure(k)).collect();
     let cout_depart = calcul.total(&calcul.choisi);
@@ -1166,6 +1209,7 @@ pub(crate) mod tests {
                 b("C", 40, 480, 160, 80),
                 b("D", 500, 480, 160, 80),
                 b("N", 260, 490, 80, 40),
+                b("Z", 40, 800, 160, 80),
             ],
             vec![l("l1", "A", "B", json!({})), l("l2", "C", "D", json!({}))],
             json!({}),
@@ -1189,7 +1233,10 @@ pub(crate) mod tests {
         assert_eq!(n, 1);
         assert_eq!(r["links"][0], w["links"][0]);
         assert_ne!(r["links"][1], w["links"][1]);
-        let (r, n) = router_selection(&w, Some(&sel(&["M"])));
+        // « M », sur laquelle « l1 » passe, seule choisie : comme « A ».
+        let avec_a = router_selection(&w, Some(&sel(&["A"])));
+        assert_eq!(router_selection(&w, Some(&sel(&["M"]))), avec_a);
+        let (r, n) = router_selection(&w, Some(&sel(&["Z"])));
         assert_eq!((n, &r), (0, &w));
         let (r, n) = router_selection(&w, None);
         assert_eq!(n, 2);
@@ -2092,5 +2139,135 @@ pub(crate) mod tests {
         let w = lien(json!({"fromSide": "right", "toSide": "left",
             "fromOffset": 30, "toOffset": 30}));
         assert_eq!(router(&w).0, w);
+    }
+    #[test]
+    fn REQ242_AC30_toute_forme_est_contournee_comme_une_boite() {
+        // Le tracé routé de « l1 » avec « C », de forme `forme`, entre « A » et « B » (objets d'AC-242-13).
+        let route = |forme: &str| {
+            let mut c = b("C", 240, -40, 160, 240);
+            c["shape"] = json!(forme);
+            if forme == "image" {
+                c["image"] = json!(IMAGE);
+            }
+            let boites = vec![b("A", 0, 0, 160, 80), b("B", 480, 0, 160, 80), c];
+            let w = wb(boites, vec![l("l1", "A", "B", json!({}))], json!({}));
+            let (r, n) = router(&w);
+            assert_eq!((n, liens_trop_pres_d_une_boite(&r)), (1, 0), "{forme}");
+            assert_eq!(liens_sur_une_boite(&r), 0, "{forme}");
+            (traces(&r), r["links"].clone())
+        };
+        let attendu = route("rectangle");
+        for forme in ["image", "text", "note", "ellipse", "database"] {
+            assert_eq!(route(forme), attendu, "{forme}");
+        }
+    }
+
+    const IMAGE: &str = "data:image/png;base64,iVBORw0KGgo=";
+
+    #[test]
+    fn REQ242_AC31_image_seule_choisie_les_liens_qui_la_traversent_la_contournent() {
+        let mut b5 = b("b5", 656, -349, 201, 339);
+        b5["shape"] = json!("image");
+        b5["image"] = json!(IMAGE);
+        let boites = vec![
+            b("b1", 930, -627, 160, 80),
+            b("b2", 922, -171, 160, 80),
+            b("b3", 373, -169, 160, 80),
+            b("b4", 371, -371, 160, 80),
+            b5,
+        ];
+        let coude =
+            |de: &str, vers: &str| json!({"route": "orthogonal", "fromSide": de, "toSide": vers});
+        let liens = vec![
+            l("l1", "b2", "b3", coude("left", "right")),
+            l("l2", "b3", "b1", coude("bottom", "right")),
+            l("l3", "b4", "b2", coude("right", "left")),
+            l("l4", "b2", "b5", json!({})),
+        ];
+        let w = wb(boites, liens, json!({}));
+        let dessus = |w: &Value| {
+            avertissements(w)
+                .iter()
+                .filter(|m| m.contains("passes over box"))
+                .count()
+        };
+        assert_eq!(dessus(&w), 3, "{:?}", avertissements(&w));
+        let sel: HashSet<String> = ["b5".to_string()].into();
+        let (r, n) = router_selection(&w, Some(&sel));
+        assert_eq!((n, dessus(&r)), (4, 0), "{:?}", avertissements(&r));
+        assert_eq!(r["boxes"], w["boxes"]);
+        let (r, n) = router(&w);
+        assert_eq!((n, dessus(&r)), (4, 0), "{:?}", avertissements(&r));
+    }
+
+    fn fleche(id: &str, (x1, y1): (i64, i64), (x2, y2): (i64, i64)) -> Value {
+        json!({"id": id, "x1": x1, "y1": y1, "x2": x2, "y2": y2})
+    }
+
+    /// Traits superposés et croisements entre le premier lien de `w` et sa première flèche libre.
+    fn avec_la_fleche(w: &Value) -> (usize, usize) {
+        let a = &w["arrows"][0];
+        let point = |x: &str, y: &str| (a[x].as_f64().unwrap(), a[y].as_f64().unwrap());
+        let fleche = vec![point("x1", "y1"), point("x2", "y2")];
+        let lien = traces(w).swap_remove(0);
+        let (superposes, _, croisements) = defauts_paire(
+            (&lien, &Morceaux::new(&lien)),
+            (&fleche, &Morceaux::new(&fleche)),
+        );
+        (superposes, croisements)
+    }
+
+    #[test]
+    fn REQ242_AC32_les_fleches_libres_sont_evitees_et_ne_bougent_pas() {
+        let cotes = json!({"route": "orthogonal", "fromSide": "right", "toSide": "left"});
+        for (y, haut, bas, avant) in [(200, 60, 220, (1, 0)), (0, 20, 60, (0, 1))] {
+            let boites = vec![b("A", 0, 0, 160, 80), b("B", 400, y, 160, 80)];
+            let w = wb(
+                boites,
+                vec![l("l1", "A", "B", cotes.clone())],
+                json!({"arrows": [fleche("f1", (280, haut), (280, bas))]}),
+            );
+            assert_eq!(avec_la_fleche(&w), avant, "B en y = {y}");
+            let (r, n) = router(&w);
+            assert_eq!(n, 1);
+            assert_eq!(avec_la_fleche(&r), (0, 0), "{r}");
+            assert_eq!(r["arrows"], w["arrows"]);
+            assert_eq!(router(&r).0, r);
+        }
+        // Objets d'AC-242-13 : la flèche barre le détour que le lien prendrait au-dessus de « C ».
+        for (debut, fin) in [((240, -56), (400, -56)), ((320, -120), (320, -45))] {
+            let boites = vec![
+                b("A", 0, 0, 160, 80),
+                b("B", 480, 0, 160, 80),
+                b("C", 240, -40, 160, 240),
+            ];
+            let w = wb(
+                boites,
+                vec![l("l1", "A", "B", json!({}))],
+                json!({"arrows": [fleche("f1", debut, fin)]}),
+            );
+            let (r, _) = router(&w);
+            assert_eq!(avec_la_fleche(&r), (0, 0), "{r}");
+            assert_eq!(r["arrows"], w["arrows"]);
+            assert_eq!(router(&r).0, r);
+        }
+        // Un bout de flèche au bout d'un lien ne compte pas comme deux liens au même point.
+        let lien = Mesure::new(vec![(0.0, 0.0), (100.0, 0.0)], &Value::Null, &[], (0, 0));
+        let f = Mesure::fleche_libre(&fleche("f1", (100, 0), (100, 80)));
+        let cout = mesurer(&lien, 0, std::iter::once((true, &f)), None).unwrap();
+        assert_eq!(cout.comptes[MEME_POINT], 0);
+        let mut a = Alea(0x2545F4914F6CDD1D);
+        let mut w = aleatoire(&mut a, 100, 60);
+        let mut point = || (a.suivant(2000) as i64, a.suivant(2000) as i64);
+        let fleches: Vec<Value> = (0..60)
+            .map(|i| fleche(&format!("f{i}"), point(), point()))
+            .collect();
+        w["arrows"] = json!(fleches);
+        let debut = Instant::now();
+        let (r, n) = router(&w);
+        let duree = debut.elapsed();
+        assert!(duree.as_secs_f64() < 2.0, "{duree:?}");
+        assert_eq!(n, 60);
+        assert_eq!(r["arrows"], w["arrows"]);
     }
 }
