@@ -54,7 +54,10 @@ export async function jouer({ page, ecrire, lancer, ouvrirSur }) {
   // Lire les erreurs : la bulle sous `foo`.
   await erreur.hover();
   await bulle.waitFor();
-  await ecrire("code-survol", { clip: await autour(page, [page.getByRole("tab", { name: /main\.rs/ }), page.locator(".cm-line", { hasText: "fn aide" }), bulle]) });
+  // Le groupe de l'éditeur, des onglets à la ligne `fn aide` : ni barre de titre, ni ligne coupée.
+  const groupe = await page.locator(".cadre-groupes").boundingBox();
+  const fin = await page.locator(".cm-line", { hasText: "fn aide" }).boundingBox();
+  await ecrire("code-survol", { clip: { x: groupe.x, y: groupe.y, width: groupe.width, height: fin.y + fin.height - groupe.y } });
   await page.mouse.move(640, 700);
 
   // Le panneau « Problèmes ».

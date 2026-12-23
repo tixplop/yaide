@@ -46,7 +46,7 @@ async function main(choisis) {
       // Un projet d'exemple neuf par chapitre : les fichiers et les logs d'un chapitre ne passent pas dans le suivant.
       const yaide = await lancerYaide({ dossier: depotExemple("exemple") });
       lances.push(yaide);
-      const contexte = await navigateur.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
+      const contexte = await navigateur.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 800 }, colorScheme: "dark", reducedMotion: "reduce" });
       const page = await contexte.newPage();
       await page.addInitScript(() => localStorage.setItem("yaide-theme", "dark"));
       const ouvrirSur = (y, options) => ouvrirYaide(page, y.origine, "mdp", { shell: false, ...options });

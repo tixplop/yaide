@@ -38,7 +38,7 @@ Le certificat est créé au premier lancement et n'est garanti par personne : le
 
 Tapez le mot de passe dans le champ « Mot de passe », puis cliquez sur « Se connecter » ou appuyez sur Entrée.
 
-![L'écran de connexion : le nom du projet, le champ « Mot de passe » et le bouton « Se connecter ».](images/connexion.png)
+![L'écran de connexion : le chemin du projet, le champ « Mot de passe » et le bouton « Se connecter ».](images/connexion.png)
 
 Après 5 échecs de suite, Yaide refuse tout essai pendant une minute, même avec le bon mot de passe. Votre connexion dure 30 jours.
 
@@ -57,7 +57,7 @@ Aucun des deux ne pose de question. Ensuite, un message confirme que vous êtes 
 
 La barre d'état, en bas, dit à droite si le serveur répond (« Connecté » ou « Déconnecté ») et quelle version tourne.
 
-![La barre d'état : le nom de la branche, « Connecté » et la version de Yaide.](images/barre-etat.png)
+![La barre d'état : les boutons « Logs » et « Processus », le nom de la branche, « Connecté » et la version de Yaide.](images/barre-etat.png)
 
 Un clic sur la version ouvre le dialogue « Évolutions de Yaide » : une phrase par évolution, version par version, avec la version installée en tête.
 

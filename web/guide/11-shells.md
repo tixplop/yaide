@@ -48,6 +48,8 @@ Pour lancer un shell avec des variables d'environnement, voir le chapitre « Con
 
 Le bouton « Processus » de la barre d'état ouvre un onglet dans la zone des shells. Il liste les programmes lancés par Yaide : les shells et ce qu'ils lancent, les sessions Claude et les serveurs. Le tableau a quatre colonnes : « PID », « Commande », « Mémoire » et « CPU ». Il se relit toutes les 2 secondes.
 
+![L'onglet « Processus » : le tableau des programmes lancés par Yaide, avec les deux shells, la ligne `sleep 300` choisie, et le bouton « Arrêter le processus ».](images/processus.png)
+
 Cliquez sur une ligne pour la choisir. Le bouton « Arrêter le processus » arrête la ligne choisie, sans confirmation.
 
 Au survol, l'info-bulle du bouton « Processus » donne le CPU et la mémoire de Yaide lui-même.

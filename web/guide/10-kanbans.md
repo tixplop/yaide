@@ -14,7 +14,7 @@ En mode « Édition », vous préparez le tableau :
 - « Ajouter une swimlane » ajoute un rang en bas, qui traverse toutes les colonnes. Les cartes déjà là passent dans la première swimlane. Les swimlanes sont posées sur un fond teinté, et les colonnes sont séparées par un trait fin.
 - Chaque colonne et chaque swimlane a un bouton pour la supprimer. Si cela doit effacer des cartes, Yaide demande d'abord confirmation. Supprimer la dernière swimlane garde les cartes.
 
-![Un kanban en mode « Utilisation » : le bouton « Mode Édition » à droite des onglets, trois colonnes, « À faire », « En cours » et « Fait », deux swimlanes sur leur fond teinté et leurs cartes numérotées « T-1 », « T-2 » et « T-3 », certaines colorées, dont une avec son échéance et sa complexité.](images/kanban-tableau.png)
+![Un kanban en mode « Utilisation » : le bouton « Mode Édition » à droite des onglets, trois colonnes, « À faire », « En cours » et « Fait », deux swimlanes sur leur fond teinté et leurs cartes numérotées « T-1 », « T-2 » et « T-3 », dont une colorée, avec son échéance et sa complexité.](images/kanban-tableau.png)
 
 ## Gérer les cartes
 
@@ -40,7 +40,7 @@ T-{n}
 
 Yaide remplace `{n}` par le numéro de la carte : « T-1 », « T-2 »… Un modèle sans `{n}` reçoit le numéro à la fin : `T-` donne aussi « T-1 ». Pour retirer les identifiants, videz le champ.
 
-![Le mode « Édition » d'un kanban : le champ « Numérotation des cartes » à `T-{n}`, puis les têtes des colonnes « à faire », « en cours » et « fait ».](images/kanban-edition.png)
+![Le mode « Édition » d'un kanban : le champ « Numérotation des cartes » à `T-{n}`, puis les têtes des colonnes « à faire », « en cours » et « fait » et les swimlanes « Équipe A » et « Équipe B ».](images/kanban-edition.png)
 
 L'identifiant s'affiche au-dessus du nom de la carte. Le numéro d'une carte ne change plus, même si vous la déplacez.
 

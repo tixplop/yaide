@@ -40,7 +40,7 @@ Cliquez sur « Thème clair » pour passer au thème clair. Cliquez de nouveau d
 
 Appuyez sur Ctrl+P, ou cliquez sur le nom du projet dans la barre de titre. Tapez quelques lettres du nom d'un fichier, puis appuyez sur Entrée pour l'ouvrir.
 
-![L'ouverture rapide : un champ de saisie et la liste des fichiers du projet.](images/ouverture-rapide.png)
+![L'ouverture rapide : la lettre « r » tapée dans le champ et les fichiers du projet qui la contiennent.](images/ouverture-rapide.png)
 
 Tapez `>` pour lister les commandes de Yaide au lieu des fichiers.
 

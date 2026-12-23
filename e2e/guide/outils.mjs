@@ -2,7 +2,7 @@
 // Les environnements vont dans le `XDG_CONFIG_HOME` de test de `lancerYaide`, jamais dans la vraie configuration.
 import fs from "node:fs";
 import path from "node:path";
-import { clipHaut, ecrireFichier } from "./commun.mjs";
+import { clipHaut, ecrireFichier, masquerChemin } from "./commun.mjs";
 
 const ENVIRONNEMENTS = [
   ["dev", { ANTHROPIC_BASE_URL: "https://dev.exemple.test/v1" }],
@@ -17,7 +17,7 @@ async function ouvrirPalette(page, commande) {
 
 export const configuration = {
   noms: ["config-interface", "environnements-liste", "environnements-fiche", "environnements-menu"],
-  async jouer({ page, ecrire, ouvrir }) {
+  async jouer({ page, yaide, ecrire, ouvrir }) {
     await ouvrir();
     for (const [nom, variables] of ENVIRONNEMENTS) {
       const statut = await page.evaluate(([n, v]) => fetch("/api/environnements", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nom: n, variables: v }) }).then((r) => r.status), [nom, variables]);
@@ -26,14 +26,24 @@ export const configuration = {
     await ouvrirPalette(page, ">conf");
     const config = page.getByRole("dialog", { name: "Configuration" });
     await config.waitFor();
-    await ecrire("config-interface", config);
+    // La section défile : la capture s'arrête après la dernière case, avant son aide, qui serait coupée.
+    const d = await config.boundingBox();
+    const derniere = await config.getByRole("checkbox", { name: "Brancher Claude et opencode lancés par Yaide" }).boundingBox();
+    await ecrire("config-interface", { clip: { x: d.x, y: d.y, width: d.width, height: derniere.y + derniere.height + 4 - d.y } });
     await page.keyboard.press("Escape");
     await ouvrirPalette(page, ">env");
     const panneau = page.getByRole("dialog", { name: "Environnements" });
     await panneau.getByRole("button", { name: "Modifier prod" }).waitFor();
+    const reglages = path.join(path.dirname(yaide.dossier), "cfg", "yaide", "environnements.json");
+    const masquer = () => masquerChemin(page, reglages, "~/.config/yaide/environnements.json");
+    // Sans focus, pas d'info-bulle « Modifier » sur la première ligne.
+    await page.evaluate(() => document.activeElement.blur());
+    await page.getByRole("tooltip").waitFor({ state: "hidden" });
+    await masquer();
     await ecrire("environnements-liste", panneau);
     await panneau.getByRole("button", { name: "Modifier prod" }).click();
     await panneau.getByRole("checkbox", { name: "Environnement par défaut" }).waitFor();
+    await masquer();
     await ecrire("environnements-fiche", panneau);
     await page.keyboard.press("Escape");
     await panneau.waitFor({ state: "hidden" });

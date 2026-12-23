@@ -1,5 +1,5 @@
-// Captures du chapitre 10 « Les shells » (REQ-217, DEC-135).
-export const noms = ["shell-rail", "shell-zone", "shell-reduits"];
+// Captures du chapitre 11 « Les shells » (REQ-217, DEC-135).
+export const noms = ["shell-rail", "shell-zone", "shell-reduits", "processus"];
 
 export async function jouer({ page, ecrire, ouvrir }) {
   await ouvrir({ shell: true });
@@ -19,4 +19,13 @@ export async function jouer({ page, ecrire, ouvrir }) {
   const m = await menu.boundingBox();
   await ecrire("shell-reduits", { clip: { x: b.x - 4, y: Math.min(b.y, m.y) - 4, width: m.x + m.width - b.x + 8, height: Math.max(b.height, m.height) + 8 } });
   await page.keyboard.press("Escape");
+  // « shell 1 », resté affiché, lance un programme que l'onglet « Processus » montre avec les shells.
+  await page.locator(".shells .terminal:visible .xterm-helper-textarea").focus();
+  await page.keyboard.type("sleep 300");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Processus", exact: true }).click();
+  const rangee = page.getByRole("grid", { name: "Processus" }).getByRole("row").filter({ hasText: "sleep 300" });
+  await rangee.click();
+  await page.mouse.move(0, 0);
+  await ecrire("processus", page.locator(".shells"));
 }

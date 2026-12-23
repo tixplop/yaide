@@ -6,7 +6,7 @@ La vue Git montre les changements du projet, les indexe, crée les commits et ch
 
 Cliquez sur « Git » dans le rail de gauche. Le panneau montre la branche, le champ « Message », le bouton « Commit », puis les fichiers « Modifications indexées » et « Modifications ». Chaque ligne porte une lettre à droite : M modifié, U nouveau, A ajouté (indexé), D supprimé, R renommé, C conflit.
 
-![Le panneau Git : le choix « Worktree », la branche avec ses boutons, le champ « Message », « Commit » et deux fichiers modifiés.](images/git-panneau.png)
+![Le panneau Git : le choix « Worktree », la branche avec ses boutons, le champ « Message », « Commit », deux fichiers modifiés et le début de « Historique ».](images/git-panneau.png)
 
 Cliquez sur un fichier pour voir son diff dans un onglet en lecture seule. Ouvrir un autre diff remplace cet onglet.
 

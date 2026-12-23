@@ -11,6 +11,7 @@ export async function jouer({ page, ecrire, ouvrir }) {
   const panneau = await page.locator(".cadre-panneau").boundingBox();
   await ecrire("rail-et-panneau", { clip: { x: rail.x, y: rail.y, width: panneau.x + panneau.width - rail.x, height: Math.min(rail.height, 360) } });
   await page.keyboard.press("Control+p");
-  await page.locator(".ya-palette").waitFor();
+  await page.keyboard.type("r");
+  await page.locator(".ya-palette").getByRole("option", { name: /README\.md/ }).waitFor();
   await ecrire("ouverture-rapide", page.locator(".ya-palette"));
 }

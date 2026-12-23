@@ -1,6 +1,6 @@
 // Captures des chapitres 8 à 10 : « Tableurs et graphiques » (CSV, classeurs et graphiques), « Les whiteboards », « Les kanbans » (REQ-217, DEC-135).
 import fs from "node:fs";
-import { clipHaut, ecrireFichier, reunir } from "./commun.mjs";
+import { ecrireFichier, reunir } from "./commun.mjs";
 
 const CLIENTS = "nom,ville,montant\nAlice,Paris,12\nBob,Lyon,30\nChloé,Nantes,18\n";
 const PLAN =
@@ -70,10 +70,22 @@ export const kanbans = {
     await tableau.waitFor();
     const mode = page.getByRole("button", { name: "Mode Édition" });
     await mode.waitFor();
-    await ecrire("kanban-tableau", { clip: reunir(await mode.boundingBox(), await clipHaut(tableau, 400)) });
+    // Jusqu'au bas de la dernière swimlane, avec son fond.
+    const fond = tableau.locator(".ya-kanban-fond").last();
+    const bas = async (marge) => {
+      const b = await fond.boundingBox();
+      return b.y + b.height + marge;
+    };
+    const t = await tableau.boundingBox();
+    const onglet = await page.getByRole("tab", { name: /suivi\.jkbn/ }).boundingBox();
+    const haut = reunir(onglet, await mode.boundingBox());
+    await ecrire("kanban-tableau", { clip: reunir(haut, { x: t.x, y: t.y, width: t.width, height: (await bas(8)) - t.y }) });
     await mode.click();
     await page.getByRole("textbox", { name: "Numérotation des cartes" }).waitFor();
-    await ecrire("kanban-edition", { clip: reunir(await mode.boundingBox(), await clipHaut(tableau, 360)) });
+    // Jusqu'à la dernière colonne : « Ajouter une colonne », au-delà, serait coupé.
+    const colonne = await tableau.locator(".ya-kanban-bloc-tete").last().boundingBox();
+    const e = await tableau.boundingBox();
+    await ecrire("kanban-edition", { clip: { x: e.x, y: e.y, width: colonne.x + colonne.width + 12 - e.x, height: (await bas(2)) - e.y } });
     await mode.click();
     await page.getByRole("button", { name: "Ajouter une carte" }).first().click();
     const dialogue = page.getByRole("dialog", { name: "Nouvelle carte" });

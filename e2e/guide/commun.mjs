@@ -44,3 +44,13 @@ export const api = (page, methode, chemin, corps) =>
     },
     [methode, chemin, corps],
   );
+
+/** Le chemin d'un fichier de test devient celui d'une vraie machine (`reel`) : la capture ne montre pas le dossier de test. */
+export const masquerChemin = (page, chemin, reel) =>
+  page.evaluate(
+    ([c, r]) => {
+      const marcheur = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = marcheur.nextNode(); n; n = marcheur.nextNode()) n.textContent = n.textContent.replaceAll(c, r);
+    },
+    [chemin, reel],
+  );

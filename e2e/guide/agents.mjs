@@ -3,7 +3,7 @@
 // Aucun appel réel à un provider. Les réglages vont dans le `XDG_CONFIG_HOME` et le projet d'exemple de `captures.mjs`.
 import fs from "node:fs";
 import path from "node:path";
-import { api, clipHaut, ecrireFichier } from "./commun.mjs";
+import { api, clipHaut, ecrireFichier, masquerChemin } from "./commun.mjs";
 import { lancerFauxProvider, reponse } from "../faux-provider.js";
 
 async function ouvrirPalette(page, commande) {
@@ -158,16 +158,6 @@ export const agentsPerso = {
   },
 };
 
-/** Le chemin d'un fichier de test devient celui d'une vraie machine (`reel`) : la capture ne montre pas le dossier de test. */
-const masquerChemin = (page, chemin, reel = "~/.config/yaide/mcp.json") =>
-  page.evaluate(
-    ([c, r]) => {
-      const marcheur = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      for (let n = marcheur.nextNode(); n; n = marcheur.nextNode()) n.textContent = n.textContent.replaceAll(c, r);
-    },
-    [chemin, reel],
-  );
-
 const FAUX_MCP = path.resolve("tests/faux-mcp.mjs");
 
 export const mcp = {
@@ -192,11 +182,11 @@ export const mcp = {
       await page.getByRole("button", { name: "Serveurs MCP", exact: true }).click();
       const serveurs = page.getByRole("dialog", { name: "Serveurs MCP" });
       await serveurs.getByRole("button", { name: "Modifier meteo" }).waitFor();
-      await masquerChemin(page, fichierMcp);
+      await masquerChemin(page, fichierMcp, "~/.config/yaide/mcp.json");
       await ecrire("mcp-serveurs", serveurs);
       await serveurs.getByRole("button", { name: "Modifier meteo" }).click();
       await serveurs.getByLabel("Commande").waitFor();
-      await masquerChemin(page, fichierMcp);
+      await masquerChemin(page, fichierMcp, "~/.config/yaide/mcp.json");
       await ecrire("mcp-fiche", serveurs);
       await page.keyboard.press("Escape");
       await serveurs.waitFor({ state: "hidden" });

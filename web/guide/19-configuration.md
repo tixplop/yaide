@@ -10,7 +10,7 @@ Yaide se règle par des fichiers JSON : un dossier `.yaide/` propre au projet, e
 
 Tapez Ctrl+P, puis `>`. Six commandes de Yaide sont proposées : « Providers LLM », « Profils de modèle », « Configuration », « Environnements », « Serveur MCP de Yaide » et « Raccourcis clavier ». Tapez `>conf` puis Entrée : le dialogue « Configuration » s'ouvre.
 
-![Le dialogue « Configuration » sur la section « Interface » : les replis des panneaux et les cases des fonctions.](images/config-interface.png)
+![Le dialogue « Configuration » sur la section « Interface » : les replis des panneaux, les cases des fonctions, la couleur de l'onglet et la case « Brancher Claude et opencode lancés par Yaide ».](images/config-interface.png)
 
 La section « Interface » écrit `.yaide/interface.json`. Elle règle quatre choses :
 

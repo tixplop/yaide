@@ -255,10 +255,13 @@ test("REQ217_AC20_les_chapitres_agent_agents_et_workflows_citent_les_fonctions_r
   for (const mot of ["« Fichier surveillé »", "## Supprimer un brouillon", "« Supprimer »", "`delete_workflow`"]) expect(wf, mot).toContain(mot);
 });
 
-test("REQ217_AC21_le_guide_a_66_images_toutes_dans_la_liste_des_captures", () => {
+test("REQ217_AC21_le_guide_a_67_images_toutes_dans_la_liste_des_captures_et_l_alt_de_la_barre_d_etat_cite_Logs_et_Processus", () => {
   const fichiersImage = readdirSync("web/guide/images").filter((f) => f.endsWith(".png"));
-  expect(fichiersImage).toHaveLength(66);
-  expect(NOMS).toHaveLength(66);
+  expect(fichiersImage).toHaveLength(67);
+  expect(NOMS).toHaveLength(67);
+  const barre = images(lire("01-demarrer.md")).find((i) => i.chemin === "images/barre-etat.png");
+  expect(barre.alt).toContain("« Logs »");
+  expect(barre.alt).toContain("« Processus »");
 });
 
 test("REQ290_AC10_le_guide_et_le_readme_disent_l_accord_une_fois_par_projet_pourquoi_ce_qui_manque_et_comment_revoir_la_question", () => {
@@ -358,6 +361,10 @@ test("REQ217_AC22_le_chapitre_des_shells_a_une_section_Voir_les_processus", () =
   for (const colonne of ["« PID »", "« Commande »", "« Mémoire »", "« CPU »"]) expect(section, colonne).toContain(colonne);
   expect(section).toMatch(/« Arrêter le processus » arrête la ligne choisie, sans confirmation/);
   expect(section).toMatch(/info-bulle du bouton[^.]*CPU et la mémoire de Yaide lui-même/);
+  const image = images(section).find((i) => i.chemin === "images/processus.png");
+  expect(image.alt).toContain("« Processus »");
+  expect(image.alt).toContain("`sleep 300`");
+  expect(NOMS).toContain("processus");
 });
 
 test("REQ217_AC23_le_chapitre_de_l_ecran_cite_Problemes_la_touche_P_les_Logs_et_les_Processus", () => {
