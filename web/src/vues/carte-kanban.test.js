@@ -84,9 +84,12 @@ test("REQ213_AC1_Creer_donne_le_nom_sans_espaces_la_description_et_la_couleur", 
   expect(dlg()).toBeNull();
 });
 
-test("REQ213_AC4_Supprimer_la_carte_appelle_surSupprimer_et_ferme", () => {
+test("REQ213_AC4_Supprimer_la_carte_demande_confirmation_puis_appelle_surSupprimer_et_ferme", () => {
   const { surSupprimer, surValider } = ouvrir({ carte: { id: "card1", name: "A", description: "", color: "none" } });
   clic("Supprimer la carte");
+  expect(surSupprimer).not.toHaveBeenCalled();
+  expect(document.querySelectorAll("dialog h2")[1].textContent).toBe("Supprimer la carte « A » ?");
+  [...document.querySelectorAll("dialog button")].find((b) => b.textContent === "Supprimer").click();
   expect(surSupprimer).toHaveBeenCalledOnce();
   expect(surValider).not.toHaveBeenCalled();
   expect(dlg()).toBeNull();
@@ -193,4 +196,10 @@ test("REQ218_AC7_nom_vide_apres_une_date_refusee_ne_montre_que_le_refus_du_nom_e
   champ("Échéance").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   expect(surValider).toHaveBeenCalledWith({ name: "Tester", description: "", color: "none", complexity: "", due: "" });
   expect(dlg()).toBeNull();
+});
+
+test("REQ213_AC10_question_d_une_carte_sans_nom_dit_Sans_nom", () => {
+  ouvrir({ carte: { id: "card1", name: "", description: "", color: "none" } });
+  clic("Supprimer la carte");
+  expect(document.querySelectorAll("dialog h2")[1].textContent).toBe("Supprimer la carte « Sans nom » ?");
 });

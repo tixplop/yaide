@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { bouton } from "./bouton.js";
-import { amenerDansLaVue, contenuApropos, dialogue, dialogueChoix, dialogueChoixListe, groupe, ligneAdresse, listeElements, zoneVersions } from "./dialogue.js";
+import { amenerDansLaVue, contenuApropos, dialogue, dialogueChoix, dialogueChoixListe, groupe, ligneAdresse, listeElements, questionSuppression, zoneVersions } from "./dialogue.js";
 import { champ } from "./champ.js";
 import { message } from "./message.js";
 import { indication } from "./indication.js";
@@ -1062,4 +1062,29 @@ test("REQ253_AC11_dialogue_choix_liste_rouvrir_apres_un_choix_rend_la_ligne_choi
 test("REQ256_listeElements_libelle_par_defaut_et_option", () => {
   expect(listeElements([{ nom: "a", chemin: "a" }]).getAttribute("aria-label")).toBe("Éléments à supprimer");
   expect(listeElements([{ nom: "a", chemin: "a" }], "Agents à supprimer").getAttribute("aria-label")).toBe("Agents à supprimer");
+});
+
+test("REQ213_AC10_question_de_suppression_chaque_reponse_ferme_puis_est_rendue_et_texte_facultatif", () => {
+  const surAnnuler = vi.fn();
+  const surSupprimer = vi.fn();
+  document.body.replaceChildren();
+  const ouvrir = (texte) => {
+    questionSuppression({ titre: "Supprimer ?", texte, surAnnuler, surSupprimer });
+    return document.querySelector("dialog");
+  };
+  const sans = ouvrir();
+  expect(sans.getAttribute("aria-describedby")).toBeNull();
+  expect(sans.querySelector("p")).toBeNull();
+  sans.dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(surAnnuler).toHaveBeenCalledTimes(1);
+  expect(sans.isConnected).toBe(false);
+  // Le titre d'un nom long passe à la ligne ; la phrase n'a pas de marge à elle.
+  expect(regle(".dialogue-titre")).toContain("overflow-wrap: anywhere");
+  expect(regle(".ya-question-phrase")).toContain("margin: 0");
+  const avec = ouvrir("Définitif.");
+  expect(avec.querySelector("p").className).toBe("ya-question-phrase");
+  avec.querySelector(".ya-btn-danger").click();
+  expect(surSupprimer).toHaveBeenCalledTimes(1);
+  expect(surAnnuler).toHaveBeenCalledTimes(1);
+  expect(document.querySelector("dialog")).toBeNull();
 });

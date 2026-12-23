@@ -310,6 +310,28 @@ export function confirmerSuppression({ elements, texteDe, supprimer, surFait = (
   dlg.ouvrir();
 }
 
+/**
+ * C-007, motif « Confirmation d'une action destructive » pour un objet (REQ-212, REQ-213) : « Annuler » (focus initial) puis « Supprimer » (`danger`) ; `texte`, facultatif, décrit le dialogue.
+ * Ouvre la question, par-dessus le dialogue en cours s'il y en a un. La réponse la ferme sans rendre le focus, puis appelle `surAnnuler` (aussi pour Échap) ou `surSupprimer`.
+ * Rend `{ fermer }`, qui ferme sans répondre.
+ */
+export function questionSuppression({ titre, texte, surAnnuler, surSupprimer }) {
+  const annuler = bouton({ libelle: "Annuler" });
+  const ok = bouton({ libelle: "Supprimer", variante: "danger" });
+  const fermer = () => dlg.fermer({ rendreFocus: false });
+  const repondre = (suite) => () => {
+    fermer();
+    suite();
+  };
+  const phrase = texte ? Object.assign(document.createElement("p"), { id: `suppression-${++compteur}-phrase`, className: "ya-question-phrase", textContent: texte }) : null;
+  const dlg = dialogue({ titre, contenu: phrase ? [phrase] : [], actions: [annuler, ok], focusInitial: annuler, surAnnuler: repondre(surAnnuler) });
+  if (phrase) dlg.element.setAttribute("aria-describedby", phrase.id);
+  annuler.addEventListener("click", repondre(surAnnuler));
+  ok.addEventListener("click", repondre(surSupprimer));
+  dlg.ouvrir();
+  return { fermer };
+}
+
 // Groupe de champs d'un C-007 sans liste : <fieldset> et <legend>, aide reliée par aria-describedby.
 export function groupe({ legende, champs, aide, enLigne = false }) {
   const f = document.createElement("fieldset");

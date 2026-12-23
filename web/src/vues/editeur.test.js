@@ -4032,6 +4032,13 @@ const taperKb = (c, v) => {
 const couleurKb = () => dialogueOuvert().querySelector("input[type=radio]:checked").getAttribute("aria-label");
 const choisirCouleur = (nom) => dialogueOuvert().querySelector(`input[type=radio][aria-label="${nom}"]`).click();
 const cartesDe = (ecrit) => JSON.parse(ecrit).cards;
+/** La question ouverte par-dessus la fiche d'une carte. */
+const questionKb = () => document.querySelectorAll("dialog")[1];
+/** « Supprimer la carte » puis « Supprimer » à la question (REQ-213). */
+const supprimerCarteKb = () => {
+  clicBouton("Supprimer la carte");
+  clicBouton("Supprimer");
+};
 
 test("REQ213_AC1_AC7_REQ295_AC1_nouvelle_carte_verte_en_fin_de_case_ecrite_sans_ctrl_s_focus_sur_elle", async () => {
   const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI_DESC, version: "1" } });
@@ -4113,14 +4120,93 @@ test("REQ213_AC4_AC7_supprimer_la_carte_la_retire_focus_sur_la_carte_d_avant_sin
   const { e } = monter();
   ouvrirKb(e, "suivi.jkbn", deux);
   boutonKb("B").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  clicBouton("Supprimer la carte");
+  supprimerCarteKb();
   expect(cartesKb()).toEqual(["A"]);
   expect(document.activeElement).toBe(boutonKb("A"));
   boutonKb("A").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  clicBouton("Supprimer la carte");
+  supprimerCarteKb();
   expect(cartesKb()).toEqual([]);
   expect(document.activeElement).toBe(boutonKb("Ajouter une carte dans À faire"));
   await dernierEcrit(ecrits, (d) => expect(d.cards).toEqual([]));
+});
+
+test("REQ213_AC10_AC4_question_avant_de_supprimer_Echap_et_Annuler_gardent_la_fiche_Supprimer_ferme_les_deux", async () => {
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI_DESC, version: "1" } });
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", SUIVI_DESC);
+  boutonKb("Relire").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  taperKb(champKb("Nom"), "Relire tout");
+  for (const renoncer of [() => questionKb().dispatchEvent(new Event("cancel", { cancelable: true })), () => questionKb().querySelector("button").click()]) {
+    clicBouton("Supprimer la carte");
+    const q = questionKb();
+    expect(q.open).toBe(true);
+    expect(document.getElementById(q.getAttribute("aria-labelledby")).textContent).toBe("Supprimer la carte « Relire » ?");
+    expect(document.getElementById(q.getAttribute("aria-describedby")).textContent).toBe("Cette action est définitive.");
+    expect([...q.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Annuler", "Supprimer"]);
+    expect(q.querySelector(".ya-btn-danger").textContent).toBe("Supprimer");
+    expect(document.activeElement).toBe(q.querySelector("button"));
+    renoncer();
+    expect(document.querySelectorAll("dialog")).toHaveLength(1);
+    expect(dialogueOuvert().querySelector("h2").textContent).toBe("Modifier la carte");
+    expect(champKb("Nom").value).toBe("Relire tout");
+    expect(document.activeElement.textContent).toBe("Supprimer la carte");
+  }
+  expect(cartesKb()).toEqual(["Écrire la doc", "Relire"]);
+  expect(ecrits).toEqual([]);
+  supprimerCarteKb();
+  expect(dialogueOuvert()).toBeNull();
+  expect(cartesKb()).toEqual(["Écrire la doc"]);
+  expect(document.activeElement).toBe(boutonKb("Ajouter une carte dans Fait"));
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  await dernierEcrit(ecrits, (d) => expect(d.cards.map((c) => c.id)).toEqual(["card1"]));
+  expect(document.querySelector("[role=alert]")).toBeNull();
+});
+
+test("REQ213_AC10_AC7_carte_disparue_du_disque_pendant_la_question_les_deux_dialogues_se_ferment", async () => {
+  const fichiers = { "suivi.jkbn": { contenu: SUIVI_DESC, version: "1" } };
+  const ecrits = serveurKb(fichiers);
+  const { e } = monter();
+  await e.restaurer();
+  ouvrirKb(e, "suivi.jkbn", SUIVI_DESC);
+  boutonKb("Relire").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  clicBouton("Supprimer la carte");
+  expect(document.querySelectorAll("dialog")).toHaveLength(2);
+  fichiers["suivi.jkbn"] = { contenu: KB([["col1", "À faire"], ["col2", "Fait"]], [["card1", "col1", "Écrire la doc", "blue"]]), version: "2" };
+  await e.relireDisque();
+  await vi.waitFor(() => expect(dialogueOuvert()).toBeNull());
+  expect(cartesKb()).toEqual(["Écrire la doc"]);
+  expect(ecrits).toEqual([]);
+});
+
+test("REQ295_AC11_nom_de_colonne_et_de_swimlane_efface_jamais_ecrit_vide_et_repris_a_la_sortie", async () => {
+  const depart = KB([["col1", "À faire"], ["col2", "Fait"]], [["card1", "col1", "A", undefined, "lane1"]], [["lane1", "Équipe A"]]);
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: depart, version: "1" } });
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", depart);
+  boutonKb("Mode Édition").click();
+  for (const [id, nom] of [["col2", "Fait"], ["lane1", "Équipe A"]]) {
+    const champNom = () => sectionKb().querySelector(`input[data-cle="nom-${id}"]`);
+    const ecritsAvant = ecrits.length;
+    champNom().focus();
+    vi.useFakeTimers();
+    taperKb(champNom(), "");
+    // Laisse passer l'écriture automatique (300 ms entre deux départs).
+    await vi.advanceTimersByTimeAsync(350);
+    vi.useRealTimers();
+    expect(ecrits).toHaveLength(ecritsAvant);
+    expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+    sectionKb().querySelector(".ya-kanban-numerotation input").focus();
+    expect(champNom().value).toBe(nom);
+    // Effacé lettre par lettre : le fichier garde le dernier nom non vide, puis retrouve celui d'entrée.
+    champNom().focus();
+    taperKb(champNom(), nom[0]);
+    taperKb(champNom(), "");
+    await dernierEcrit(ecrits, (d) => expect([...d.columns, ...d.lanes].find((o) => o.id === id).name).toBe(nom[0]));
+    sectionKb().querySelector(".ya-kanban-numerotation input").focus();
+    expect(champNom().value).toBe(nom);
+    await dernierEcrit(ecrits, (d) => expect([...d.columns, ...d.lanes].find((o) => o.id === id).name).toBe(nom));
+  }
+  expect(ecrits.filter((x) => x.contenu.includes('"name": ""'))).toEqual([]);
 });
 
 test("REQ213_AC2_Entree_dans_Nom_valide_Entree_dans_Description_ne_valide_pas", () => {
@@ -4244,7 +4330,7 @@ test("REQ222_AC3_modele_BUG_numeros_gardes_au_deplacement_suppressions_rendent_l
   expect(identsKb()).toContain("BUG-1|Écrire la doc");
   const supprimer = (nom) => {
     carteKb(nom).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    clicBouton("Supprimer la carte");
+    supprimerCarteKb();
   };
   supprimer("Tester");
   ajouter("Tester");

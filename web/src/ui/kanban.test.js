@@ -96,6 +96,24 @@ test("REQ212_AC2_ajouter_deux_colonnes_focus_selection_frappe_et_nom_vide_repris
   expect(dernier(surChangement).columns[1].name).toBe("Fait");
 });
 
+test("REQ295_AC11_champ_de_nom_vide_sans_changement_ni_etiquette_et_nom_repris_a_la_sortie", () => {
+  const { k, surChangement } = monter({ ...SANS, columns: [COLS[0], { id: "col2", name: "" }] }, "edition");
+  const [c1, c2] = [champ(k, "Nom de la colonne 1"), champ(k, "Nom de la colonne 2")];
+  c1.focus();
+  taper(c1, "");
+  expect(surChangement).not.toHaveBeenCalled();
+  expect(bouton(k, "Supprimer la colonne À faire")).toBeTruthy();
+  c2.focus();
+  expect(c1.value).toBe("À faire");
+  expect(surChangement).not.toHaveBeenCalled();
+  // Sans nom à l'entrée : le champ reprend le dernier nom écrit, rien n'est réécrit.
+  taper(c2, "X");
+  taper(c2, "");
+  c1.focus();
+  expect(c2.value).toBe("X");
+  expect(surChangement).toHaveBeenCalledTimes(1);
+});
+
 test("REQ212_AC3_premiere_swimlane_prend_toutes_les_cartes_la_suivante_est_vide", () => {
   const { k, surChangement } = monter(SANS, "edition");
   bouton(k, "Ajouter une swimlane").click();

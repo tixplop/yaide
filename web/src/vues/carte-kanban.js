@@ -1,6 +1,6 @@
 import { bouton } from "../ui/bouton.js";
 import { champ } from "../ui/champ.js";
-import { dialogue } from "../ui/dialogue.js";
+import { dialogue, questionSuppression } from "../ui/dialogue.js";
 import { COMPLEXITES } from "../jkbn.js";
 
 const REFUS = "Donnez un nom à la carte.";
@@ -8,8 +8,8 @@ const REFUS = "Donnez un nom à la carte.";
 /**
  * Le dialogue d'une carte de kanban (V-018, C-007 `centre`, REQ-213) : « Nouvelle carte » si `carte` est absente, sinon « Modifier la carte ».
  * `caseNom` : la case, « À faire » ou « À faire, Équipe A ». `surValider({ name, description, color, complexity, due })` reçoit le nom sans espaces autour (`complexity` et `due` : texte vide si absents, REQ-218) ;
- * `surSupprimer()` n'existe qu'en modification. `focusRetour(action)` (`"valider"`, `"annuler"` ou `"supprimer"`) rend l'élément qui reprend le focus.
- * Rend `{ fermer }`, qui ferme le dialogue sans rien changer ni rendre le focus.
+ * `surSupprimer()` n'existe qu'en modification, appelé une fois la suppression confirmée. `focusRetour(action)` (`"valider"`, `"annuler"` ou `"supprimer"`) rend l'élément qui reprend le focus.
+ * Rend `{ fermer }`, qui ferme le dialogue (et sa question) sans rien changer ni rendre le focus.
  */
 export function ouvrirCarte({ carte = null, caseNom, surValider, surSupprimer, focusRetour }) {
   let cNom = champ({ libelle: "Nom", valeur: carte?.name ?? "" });
@@ -80,10 +80,19 @@ export function ouvrirCarte({ carte = null, caseNom, surValider, surSupprimer, f
   });
   dlg.element.classList.add("ya-dialogue-carte");
   annuler.addEventListener("click", () => sortir("annuler"));
+  // La question s'ouvre par-dessus la fiche (REQ-213) : elle porte le nom de la carte dans le kanban, pas celui en cours de frappe.
+  let question = null;
   supprimer?.addEventListener("click", () => {
-    dlg.fermer({ rendreFocus: false });
-    surSupprimer();
-    focusRetour("supprimer")?.focus();
+    question = questionSuppression({
+      titre: `Supprimer la carte « ${carte.name || "Sans nom"} » ?`,
+      texte: "Cette action est définitive.",
+      surAnnuler: () => supprimer.focus(),
+      surSupprimer: () => {
+        dlg.fermer({ rendreFocus: false });
+        surSupprimer();
+        focusRetour("supprimer")?.focus();
+      },
+    });
   });
   ok.addEventListener("click", valider);
   saisie().addEventListener("keydown", surEntree);
@@ -91,5 +100,10 @@ export function ouvrirCarte({ carte = null, caseNom, surValider, surSupprimer, f
   dlg.ouvrir();
   const s = saisie();
   s.setSelectionRange(s.value.length, s.value.length);
-  return { fermer: () => dlg.fermer({ rendreFocus: false }) };
+  return {
+    fermer: () => {
+      question?.fermer();
+      dlg.fermer({ rendreFocus: false });
+    },
+  };
 }

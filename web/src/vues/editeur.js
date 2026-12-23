@@ -5,7 +5,7 @@ import { formatable, formater as formaterTexte } from "../formatage.js";
 import { couper, feuilles, poserADroite, poserPart, retirerGroupe } from "../disposition.js";
 import { apresFermeture, cheminWorkflow, estClasseur, estImage, estKanban, estSous, estWhiteboard, garder, libelles, nomDe, plusPetitNumeroLibre, refusTropGros, retrouver, suivreRenommage } from "../onglets-fichiers.js";
 import { bouton } from "../ui/bouton.js";
-import { dialogue } from "../ui/dialogue.js";
+import { questionSuppression } from "../ui/dialogue.js";
 import { indication } from "../ui/indication.js";
 import { icone } from "../ui/icones.js";
 import { image } from "../ui/image.js";
@@ -1031,21 +1031,11 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   /** Le dialogue de suppression d'une colonne ou d'une swimlane qui a des cartes (REQ-212) : vrai si l'utilisateur confirme. */
   function confirmerSuppressionKanban({ sorte, nom, cartes }) {
     return new Promise((resolve) => {
-      const annuler = bouton({ libelle: "Annuler" });
-      const supprimer = bouton({ libelle: "Supprimer", variante: "danger" });
-      const fin = (oui) => {
-        dlg.fermer({ rendreFocus: false });
-        resolve(oui);
-      };
-      const dlg = dialogue({
+      questionSuppression({
         titre: `Supprimer la ${sorte} « ${nom || "Sans nom"} » et ${cartes === 1 ? "sa carte" : `ses ${cartes} cartes`} ?`,
-        actions: [annuler, supprimer],
-        focusInitial: annuler,
-        surAnnuler: () => fin(false),
+        surAnnuler: () => resolve(false),
+        surSupprimer: () => resolve(true),
       });
-      annuler.addEventListener("click", () => fin(false));
-      supprimer.addEventListener("click", () => fin(true));
-      dlg.ouvrir();
     });
   }
 

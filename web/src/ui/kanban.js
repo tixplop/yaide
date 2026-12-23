@@ -74,6 +74,8 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     saisie.dataset.cle = `nom-${id}`;
     saisie.dataset.champNom = id;
     saisie.addEventListener("input", () => {
+      // Un nom vide n'est jamais écrit (REQ-295) : le kanban garde le dernier nom non vide.
+      if (saisie.value === "") return;
       changer(renommer(doc, id, saisie.value));
       for (const f of etiquettes) f();
     });
@@ -484,9 +486,11 @@ export function kanban({ nom, document: doc, mode, surChangement, surCarte, surS
     if (!id || entree?.id !== id) return;
     const { nom: avant } = entree;
     entree = null;
-    if (ev.target.value !== "" || avant === "") return;
-    ev.target.value = avant;
-    changer(renommer(doc, id, avant));
+    if (ev.target.value !== "") return;
+    // Sans nom à l'entrée, le champ reprend celui du kanban.
+    ev.target.value = avant || nomDe(id);
+    if (ev.target.value === nomDe(id)) return;
+    changer(renommer(doc, id, ev.target.value));
     for (const f of etiquettes) f();
   });
 
