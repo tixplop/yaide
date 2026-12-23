@@ -251,7 +251,7 @@ test("REQ261_AC1_AC2_AC3_AC4_AC5_AC6_AC9_AC10_AC11_parcours_P225_kanban_dans_l_a
     await expect(etat).toHaveText("Ln 3, Col 1");
     await expect(page.getByRole("tab")).toHaveCount(onglets);
 
-    // AC-261-5 : « Tester » ajoutée dans l'onglet du kanban : absente du document avant Ctrl+S, présente après, sans recharger.
+    // AC-261-5 : « Tester » ajoutée dans l'onglet du kanban : au retour sur le document, elle y est, sans Ctrl+S ni recharger.
     await page.keyboard.press("ArrowUp");
     await ligne(page, "kanbans").click();
     await ligne(page, "suivi.jkbn").first().dblclick();
@@ -263,11 +263,6 @@ test("REQ261_AC1_AC2_AC3_AC4_AC5_AC6_AC9_AC10_AC11_parcours_P225_kanban_dans_l_a
     await page.getByRole("tab", { name: /^local\.md|^variantes\.md/ }).first().click();
     const variante = page.locator(".zone-code-apercu:visible").locator('img[alt="kanbans/suivi.jkbn"]');
     await expect(variante).toBeVisible();
-    expect(await svgDe(variante)).not.toContain("Tester");
-    await page.getByRole("tab", { name: /^suivi\.jkbn/ }).click();
-    await page.keyboard.press("Control+s");
-    await expect.poll(() => fs.readFileSync(path.join(dossier, "kanbans/suivi.jkbn"), "utf8")).toContain("Tester");
-    await page.getByRole("tab", { name: /^variantes\.md/ }).click();
     await expect.poll(async () => svgDe(variante)).toContain("Tester");
     expect(await page.evaluate(() => window.marque)).toBe("meme-page");
     expect(dialogues).toEqual([]);

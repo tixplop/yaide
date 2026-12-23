@@ -70,9 +70,8 @@ test("REQ209_AC1_REQ213_AC5_parcours_P172_nouveau_kanban_colonnes_swimlanes_cart
     await expect(page.locator(".ya-kanban-insertion")).toHaveCount(1);
     await page.mouse.up();
     await expect(page.locator('[role=group][aria-label="Fait, Équipe B"]').getByRole("button", { name: /^(Écrire la doc|Relire)$/ })).toHaveText(["Écrire la doc", "Relire"]);
-    await expect(page.getByRole("tab", { name: "suivi.jkbn" })).toHaveAttribute("data-modifie", /.*/);
     await page.keyboard.press("Control+s");
-    await expect(page.getByRole("tab", { name: "suivi.jkbn" })).not.toHaveAttribute("data-modifie", /.*/);
+    await expect.poll(() => JSON.parse(fs.readFileSync(fichier, "utf8")).cards.find((c) => c.id === "card1").lane).toBe("lane2");
     const doc2 = JSON.parse(fs.readFileSync(fichier, "utf8"));
     expect(doc2.columns.map((c) => c.name)).toEqual(["À faire", "Fait"]);
     expect(doc2.lanes.map((l) => l.name)).toEqual(["Équipe A", "Équipe B"]);
@@ -436,7 +435,6 @@ test("REQ222_AC2_AC7_AC9_REQ218_AC10_AC11_REQ222_AC8_parcours_P183_modele_tape_i
     await expect(page.getByRole("textbox", { name: "Nom de la colonne 1" })).toBeFocused();
     await champ.focus();
     await page.keyboard.type("T-{n}");
-    await expect(page.getByRole("tab", { name: "suivi.jkbn" })).toHaveAttribute("data-modifie", /.*/);
     await expect(page.locator(".ya-kanban-identifiant:visible")).toHaveText(["T-1", "T-2"]);
 
     // Étape 4 : champ vidé puis Tab : il reste vide, aucun message, aucun identifiant.

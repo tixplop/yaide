@@ -183,7 +183,7 @@ test("REQ127_AC1_REQ129_AC1_REQ130_AC1_AC13_REQ133_AC8_REQ134_AC1_AC7_REQ136_AC1
     await surface.focus();
     await page.keyboard.press("Control+s");
     await expect.poll(() => fs.readFileSync(fichier, "utf8")).toContain('"text": "Fin du flux"');
-    expect(fs.readFileSync(fichier, "utf8")).toContain('"textSize": "large"');
+    await expect.poll(() => fs.readFileSync(fichier, "utf8")).toContain('"textSize": "large"');
 
     // P-102 : « Autre » sous « Fin du flux », puis le bout d'arrivée du lien déplacé à la souris (AC-142-1, AC-142-4).
     await page.getByRole("button", { name: "Tout afficher" }).click();
@@ -211,7 +211,6 @@ test("REQ127_AC1_REQ129_AC1_REQ130_AC1_AC13_REQ133_AC8_REQ134_AC1_AC7_REQ136_AC1
     // Lâcher près du côté haut de « Autre » → le lien arrive sur son côté haut.
     const ra2 = await autre.boundingBox();
     await glisser(page, await poignee(), { x: ra2.x + ra2.width / 2, y: ra2.y + 6 });
-    await expect(page.getByRole("tab", { name: /^plan\.jdiag.*, non sauvegardé/ })).toHaveCount(1);
     await page.keyboard.press("Control+s");
     await expect.poll(() => JSON.parse(fs.readFileSync(fichier, "utf8")).links[0].toSide).toBe("top");
     const docAutre = JSON.parse(fs.readFileSync(fichier, "utf8"));
@@ -360,13 +359,11 @@ test("REQ127_AC1_REQ129_AC1_REQ130_AC1_AC13_REQ133_AC8_REQ134_AC1_AC7_REQ136_AC1
     await glisser(page, { x: k.x + 20, y: k.y + 25 }, { x: k.x + 120, y: k.y + 25 });
     const x2 = await xDe(bDebut);
     expect(x2 - x1).toBeGreaterThan(60);
-    await expect(point).toHaveCount(1);
     await page.keyboard.press("Control+z");
     expect(Math.abs((await xDe(bDebut)) - x1)).toBeLessThanOrEqual(1);
     await expect(point).toHaveCount(0);
     await page.keyboard.press("Control+y");
     expect(Math.abs((await xDe(bDebut)) - x2)).toBeLessThanOrEqual(1);
-    await expect(point).toHaveCount(1);
     const k2 = await centre(bDebut);
     await page.mouse.dblclick(k2.x + 20, k2.y + 25);
     const saisie = page.getByRole("textbox", { name: "Texte de la boîte" });
@@ -427,7 +424,6 @@ test("REQ127_AC1_REQ129_AC1_REQ130_AC1_AC13_REQ133_AC8_REQ134_AC1_AC7_REQ136_AC1
       return [c.paddingTop, c.paddingBottom, c.paddingLeft, c.paddingRight];
     });
     expect(marges).toEqual(["2px", "2px", "4px", "4px"]);
-    await expect(page.getByRole("tab", { name: /^plan\.jdiag.*, non sauvegardé/ })).toHaveCount(1);
     // « Très grand » en saisie : le centre ne bouge pas, le focus reste.
     await page.keyboard.press("Enter");
     await expect(saisieLien).toBeFocused();
@@ -540,7 +536,8 @@ test("REQ127_AC1_REQ129_AC1_REQ130_AC1_AC13_REQ133_AC8_REQ134_AC1_AC7_REQ136_AC1
     proche(bs2.height, bs.height);
     // AC-149-2 : le fichier enregistré porte 100 × 100 px, la forme et le texte.
     await page.keyboard.press("Control+s");
-    await expect.poll(() => JSON.parse(fs.readFileSync(fichier, "utf8")).boxes.some((x) => x.shape === "database")).toBe(true);
+    // La boîte s'écrit dès sa création, puis pendant la saisie : on attend le texte entier.
+    await expect.poll(() => JSON.parse(fs.readFileSync(fichier, "utf8")).boxes.find((x) => x.shape === "database")?.text).toContain("la dernière");
     expect(JSON.parse(fs.readFileSync(fichier, "utf8")).boxes.find((x) => x.shape === "database")).toMatchObject({ width: 100, height: 100, shape: "database" });
     expect(JSON.parse(fs.readFileSync(fichier, "utf8")).boxes.find((x) => x.shape === "database").text).toMatch(/^Clients/);
 
@@ -677,7 +674,6 @@ test("REQ154_parcours_P114_P119_AC154_14_AC154_19_AC154_20_AC154_21_AC154_22_AC1
     await expect(boite("Bob").first()).toBeVisible();
     await expect(boite("Début")).toHaveCount(0);
     await expect(boite("Fin")).toHaveCount(0);
-    await expect(point).toBeVisible();
     const n = await boites.count();
     const f = await surface.locator('[aria-roledescription="flèche"]').count();
     expect(f).toBeGreaterThanOrEqual(2);
@@ -718,7 +714,7 @@ test("REQ154_parcours_P114_P119_AC154_14_AC154_19_AC154_20_AC154_21_AC154_22_AC1
     await expect(surface.locator('[aria-roledescription="lien"]')).toHaveCount(1);
     await expect(surface.locator('[aria-roledescription="flèche"]')).toHaveCount(1);
     await expect(point).toHaveCount(0);
-    expect(fs.readFileSync(plan, "utf8")).toBe(avant);
+    await expect.poll(() => fs.readFileSync(plan, "utf8")).toBe(avant);
     await page.keyboard.press("Control+y");
     await expect(boite("Alice").first()).toBeVisible();
     await page.keyboard.press("Control+s");
@@ -781,10 +777,9 @@ test("REQ154_parcours_P114_P119_AC154_14_AC154_19_AC154_20_AC154_21_AC154_22_AC1
     expect(doc2.boxes).toHaveLength(4);
     expect(doc2.links).toHaveLength(3);
     expect(fs.readFileSync(plan2, "utf8")).toContain(`  "version": 1,\n  "model": ${JSON.stringify(modele)},\n  "boxes"`);
-    // Ctrl+Z : le dessin d'avant revient, le disque a le dessin collé, l'onglet garde son point.
+    // Ctrl+Z : le dessin d'avant revient.
     await page.keyboard.press("Control+z");
     await expect(boites2).toHaveCount(2);
-    await expect(page.getByRole("tab", { name: /^flux\.jdiag.*, non sauvegardé/ })).toBeVisible();
     await page.keyboard.press("Control+y");
     await expect(boites2).toHaveCount(4);
     // AC-137-11 : les boîtes choisies (Ctrl+A) copiées par Ctrl+C, puis Ctrl+V sur la surface : elles sont collées (quatre de plus), le dessin n'est pas recréé.
@@ -1080,7 +1075,7 @@ test("REQ155_parcours_P115_P116_AC155_1_AC155_2_AC155_3_AC155_5_AC155_7_AC155_8_
     await expect(objet("boîte")).toHaveCount(3);
     await page.keyboard.press("Control+z");
     await sansPoint();
-    expect(fs.readFileSync(plan, "utf8")).toBe(avant);
+    await expect.poll(() => fs.readFileSync(plan, "utf8")).toBe(avant);
   } finally {
     await yaide.arreter();
   }
@@ -1213,9 +1208,9 @@ test("REQ293_parcours_P263_P264_AC293_1_AC293_3_AC293_8_AC293_12_AC293_13_AC293_
 
     // AC-293-1 : enregistrer, fermer, rouvrir ; la même image à la même place.
     await page.keyboard.press("Control+s");
-    await expect.poll(() => enregistre().length).toBe(1);
+    await expect.poll(() => enregistre()[0]).toMatchObject({ width: 300, height: 150 });
     const ecrite = enregistre()[0];
-    expect(ecrite).toMatchObject({ width: 300, height: 150 });
+    expect(enregistre()).toHaveLength(1);
     expect(ecrite.image).toMatch(/^data:image\/png;base64,/);
     // La place dans le dessin : la vue d'un onglet rouvert n'est pas celle d'avant.
     const place = () => dessinImage.evaluate((e) => ["x", "y", "width", "height"].map((a) => Number(e.getAttribute(a))));
@@ -1363,7 +1358,6 @@ test("REQ294_AC1_AC6_AC7_AC9_AC10_REQ050_AC1_parcours_P266_image_glissee_de_la_v
     await expect(surface.locator("xpath=..").getByRole("status").filter({ hasText: "Image ajoutée." })).toHaveCount(1);
     expect(await surface.getAttribute("aria-activedescendant")).toBe(await images.getAttribute("id"));
     await expect(surface.locator(".anneau")).toHaveCount(1);
-    await expect(onglet).toHaveAttribute("data-modifie", "true");
     await expect(toasts).toHaveCount(0);
     expect(await vue()).toEqual(vueAvant);
     expect(await choisies()).toEqual(selection);
@@ -1377,7 +1371,7 @@ test("REQ294_AC1_AC6_AC7_AC9_AC10_REQ050_AC1_parcours_P266_image_glissee_de_la_v
     const place = () => dessinImage.evaluate((e) => ["x", "y", "width", "height", "href"].map((a) => e.getAttribute(a)));
     const posee = await place();
     await page.keyboard.press("Control+s");
-    await expect(onglet).not.toHaveAttribute("data-modifie", "true");
+    await expect.poll(() => JSON.parse(fs.readFileSync(plan, "utf8")).boxes.length).toBe(2);
     const boites = JSON.parse(fs.readFileSync(plan, "utf8")).boxes;
     expect(boites.map((b) => b.shape ?? b.id)).toEqual(["b1", "image"]);
     await page.getByRole("button", { name: "Fermer plan.jdiag" }).click();
@@ -1553,7 +1547,6 @@ test("REQ242_AC6_REQ243_AC5_parcours_P198_P199_router_les_liens_puis_reorganiser
     await routage.click();
     await expect(page.locator(".ya-tableau-zone").locator("visible=true").first().getByRole("status").last()).toHaveText("2 liens routés.");
     await expect(routage).toBeFocused();
-    await expect(page.getByRole("tab", { name: /plan\.jdiag/ })).toHaveAttribute("data-modifie", "true");
     await surface.focus();
     await page.keyboard.press("Control+s");
     await expect.poll(() => lu(plan).links.map((l) => l.fromSide).join()).not.toBe("bottom,bottom");
@@ -1575,12 +1568,10 @@ test("REQ242_AC6_REQ243_AC5_parcours_P198_P199_router_les_liens_puis_reorganiser
     await page.keyboard.press("Enter");
     await expect(page.locator(".ya-tableau-zone").locator("visible=true").first().getByRole("status").last()).toHaveText("4 boîtes réorganisées, 2 liens routés.");
     await expect(rangement).toBeFocused();
-    await expect(page.getByRole("tab", { name: /archi\.jdiag/ })).toHaveAttribute("data-modifie", "true");
     await surface2.focus();
     await page.keyboard.press("Control+s");
     await expect.poll(() => lu(archi).boxes.map((b) => `${b.text}:${b.x},${b.y}`).join(" ")).toBe("Commande:0,0 Paiement:200,0 Reçu:200,160 Livraison:0,160");
     await page.keyboard.press("Control+z");
-    await expect(page.getByRole("tab", { name: /archi\.jdiag/ })).toHaveAttribute("data-modifie", "true");
     await page.keyboard.press("Control+s");
     await expect.poll(() => lu(archi).boxes.map((b) => `${b.x},${b.y}`).join(" ")).toBe("0,0 300,0 0,400 300,400");
   } finally {
@@ -1622,7 +1613,6 @@ test("REQ242_AC27_REQ135_AC13_parcours_P267_repartir_les_liens_d_une_grande_boit
     await expect(routage).toBeFocused();
     await expect(dessin).toHaveAttribute("viewBox", vue);
     await expect(zoom).toHaveText(pourcent);
-    await expect(onglet).toHaveAttribute("data-modifie", "true");
     for (const [i, y] of [40, 200, 360].entries()) {
       await expect(surface.locator(`[data-id="l${i + 1}"] path.trait`)).toHaveAttribute("d", new RegExp(`^M 160 ${y} L [\\d.]+ ${y}$`));
     }
@@ -1662,7 +1652,7 @@ test("REQ242_AC27_REQ135_AC13_parcours_P267_repartir_les_liens_d_une_grande_boit
     await expect(rien).toBeVisible();
     await expect(onglet).not.toHaveAttribute("data-modifie", "true");
     await page.keyboard.press("Control+s");
-    expect(fs.readFileSync(archi, "utf8")).toBe(route);
+    await expect.poll(() => fs.readFileSync(archi, "utf8")).toBe(route);
     // Un seul Ctrl+Z rend le whiteboard d'avant le routage.
     await surface.focus();
     await page.keyboard.press("Control+z");

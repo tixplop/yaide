@@ -4,7 +4,7 @@ import { ecrireJdiag } from "../jdiag.js";
 import { themeWhiteboard } from "../ui/theme.js";
 import { vueEditeur } from "./editeur.js";
 import { cadre } from "../ui/cadre.js";
-import { zoneToasts } from "../ui/toasts.js";
+import { afficher, zoneToasts } from "../ui/toasts.js";
 
 vi.mock("./claude.js", () => ({ vueClaude: () => ({ corps: document.createElement("div"), focus() {}, ajuster() {}, detruire() {} }) }));
 vi.mock("./opencode.js", () => ({ vueOpencode: () => ({ corps: document.createElement("div"), focus() {}, detruire() {} }) }));
@@ -18,6 +18,8 @@ vi.mock("./agent.js", () => ({
 }));
 vi.mock("../stockage.js", () => ({ lire: vi.fn(async () => undefined), ecrire: vi.fn(async () => undefined) }));
 
+// jsdom n'a pas `CSS.escape` (focus d'une carte de kanban).
+globalThis.CSS ??= { escape: (s) => String(s).replace(/[^\w-]/g, "\\$&") };
 Range.prototype.getClientRects ??= () => [];
 Range.prototype.getBoundingClientRect ??= () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 });
 HTMLDialogElement.prototype.showModal ??= function () {
@@ -41,13 +43,19 @@ let editeurs = [];
 let serveur;
 /** Faux serveur de fichiers : `fichiers` (chemin -> texte), `versions`, `ecritures` (chemin, corps). */
 function fauxServeur(fichiers) {
-  serveur = { fichiers: { ...fichiers }, versions: Object.fromEntries(Object.keys(fichiers).map((c) => [c, "1"])), ecritures: [] };
+  serveur = { fichiers: { ...fichiers }, versions: Object.fromEntries(Object.keys(fichiers).map((c) => [c, "1"])), ecritures: [], departs: [] };
   vi.stubGlobal("fetch", vi.fn(async (url, init) => {
     const u = new URL(String(url), "http://x");
     const chemin = u.searchParams.get("chemin");
-    if (u.pathname === "/api/fichiers/versions") return { ok: true, status: 200, json: async () => ({ ...serveur.versions }) };
+    if (u.pathname === "/api/fichiers/versions") return { ok: true, status: 200, json: async () => Object.fromEntries(String(init.body).split("\n").map((c) => [c, serveur.versions[c] ?? null])) };
     if (init?.method === "PUT") {
       serveur.ecritures.push([chemin, init.body]);
+      serveur.departs.push(Date.now());
+      await serveur.lenteur?.();
+      if (serveur.coupe) throw new TypeError("coupé");
+      if (serveur.refus) return { ok: false, status: 403, json: async () => ({ cause: "interdit", message: "Écriture refusée." }) };
+      const base = u.searchParams.get("version");
+      if (base && chemin in serveur.versions && base !== serveur.versions[chemin]) return { ok: false, status: 409, json: async () => ({ cause: "conflit", message: "Conflit." }) };
       serveur.fichiers[chemin] = init.body;
       serveur.versions[chemin] = String(Number(serveur.versions[chemin] ?? "0") + 1);
       return { ok: true, status: 200, json: async () => ({ version: serveur.versions[chemin] }) };
@@ -91,6 +99,7 @@ afterEach(() => {
   for (const e of editeurs) e.detruire();
   editeurs = [];
   document.body.replaceChildren();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -111,6 +120,18 @@ const deplacerBoite = () => {
   touche(surface(), "ArrowDown");
 };
 const attendre = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+/** Horloge simulée posée avant le geste : 350 ms passent, aucune écriture différée ne reste ; l'horloge redevient réelle. */
+const passer350 = async () => {
+  await vi.advanceTimersByTimeAsync(350);
+  vi.useRealTimers();
+};
+/** Attend que le fichier du faux serveur ait ce texte : moins de 1 s (délai de `waitFor`). */
+const ecrit = (chemin, texte) => vi.waitFor(() => expect(serveur.fichiers[chemin]).toBe(texte));
+const sansPoint = (nom) => {
+  expect(onglet(nom).dataset.modifie).toBeUndefined();
+  expect(onglet(nom).getAttribute("aria-label") ?? "").not.toContain("non sauvegardé");
+};
+const DEPLACE = ecrireJdiag({ ...DOC, boxes: [{ ...DOC.boxes[0], y: 110 }, DOC.boxes[1]] });
 
 test("REQ128_AC1_AC8_AC9_ouverture_par_ouvrir_ouvrirCitee_et_reference_sans_doublon", async () => {
   fauxServeur({ "docs/plan.jdiag": TEXTE, "PLAN.JDIAG": TEXTE, "a.txt": "x" });
@@ -155,22 +176,22 @@ test("REQ128_AC1_AC8_AC9_ouverture_par_ouvrir_ouvrirCitee_et_reference_sans_doub
   expect(document.activeElement).toBe(surface());
 });
 
-test("REQ128_AC2_AC7_un_changement_donne_le_point_et_ctrl_s_ecrit_le_format", async () => {
+test("REQ128_AC2_AC7_REQ295_AC1_un_deplacement_s_ecrit_sans_ctrl_s_au_format", async () => {
   fauxServeur({ "plan.jdiag": TEXTE });
-  const { e } = monter();
+  const surCtrlS = vi.fn();
+  const { e } = monter({ surCtrlS });
   await ouvrir(e, "plan.jdiag");
-  expect(onglet("plan.jdiag").dataset.modifie).toBeUndefined();
-  // AC-128-7 : zoomer ne donne pas de point.
+  sansPoint("plan.jdiag");
+  // AC-128-7 : zoomer ne donne pas de point et n'écrit rien.
   bouton("Zoom avant").click();
-  expect(onglet("plan.jdiag").dataset.modifie).toBeUndefined();
-  deplacerBoite();
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  sansPoint("plan.jdiag");
   expect(serveur.ecritures).toEqual([]);
-  ctrlS();
-  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(1));
-  const attendu = ecrireJdiag({ ...DOC, boxes: [{ ...DOC.boxes[0], y: 110 }, DOC.boxes[1]] });
-  expect(serveur.ecritures[0]).toEqual(["plan.jdiag", attendu]);
-  await vi.waitFor(() => expect(onglet("plan.jdiag").dataset.modifie).toBeUndefined());
+  deplacerBoite();
+  sansPoint("plan.jdiag");
+  await ecrit("plan.jdiag", DEPLACE);
+  expect(serveur.ecritures).toEqual([["plan.jdiag", DEPLACE]]);
+  sansPoint("plan.jdiag");
+  expect(surCtrlS).not.toHaveBeenCalled();
 });
 
 test("REQ128_AC7_ni_apercu_ni_hybride_ni_formatage_et_pas_de_point_au_zoom", async () => {
@@ -191,21 +212,22 @@ test("REQ128_AC3_AC10_brouillon_restaure_avec_son_point_puis_abandon_rend_le_dis
   const { e } = monter();
   await e.restaurer();
   expect(textes()).toEqual(["Début", "Fin", "Neuf"]);
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
-  // Ctrl+S écrit le brouillon, le point disparaît.
-  ctrlS();
+  // Le brouillon que le disque n'a pas s'écrit tout seul, sans point.
   await vi.waitFor(() => expect(serveur.ecritures).toEqual([["plan.jdiag", brouillon]]));
-  await vi.waitFor(() => expect(onglet("plan.jdiag").dataset.modifie).toBeUndefined());
-  deplacerBoite();
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  sansPoint("plan.jdiag");
   // AC-128-10 : à l'ouverture, toutes les boîtes visibles, 100 % au plus.
   expect(zoomAffiche()).toMatch(/^\d+\u00a0%$/);
   expect(Number.parseInt(zoomAffiche(), 10)).toBeLessThan(100);
+  // Un changement pendant une coupure garde le point ; « Abandonner » rend le disque.
+  e.definirEtat("coupe");
+  deplacerBoite();
+  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
   onglet("plan.jdiag").closest(".onglet-cellule").querySelector(".onglet-fermer").click();
   const abandonner = [...document.querySelectorAll("dialog button")].find((b) => b.textContent === "Abandonner");
   expect(document.querySelector("dialog").textContent).toContain("Sauvegarder plan.jdiag ?");
   abandonner.click();
   expect(nomsOnglets()).toEqual([]);
+  e.definirEtat("connecte");
   await ouvrir(e, "plan.jdiag");
   expect(textes()).toEqual(["Début", "Fin", "Neuf"]); // le disque : le brouillon écrit par Ctrl+S, sans le déplacement abandonné
   expect(serveur.ecritures).toHaveLength(1);
@@ -222,11 +244,12 @@ test("REQ128_AC4_fichier_change_suit_sans_modification_et_pose_la_question_avec_
   await e.relireDisque();
   await vi.waitFor(() => expect(textes()).toEqual(["Ailleurs"]));
   expect(onglet("a.jdiag").dataset.modifie).toBeUndefined();
-  // Avec une modification : la question, puis « Prendre celle du disque ».
+  // Changement pas encore écrit (coupure) : la question, puis « Prendre celle du disque ».
+  e.definirEtat("coupe");
   deplacerBoite();
   expect(onglet("a.jdiag").dataset.modifie).toBe("true");
   changerSurDisque("a.jdiag", TEXTE);
-  await e.relireDisque();
+  e.definirEtat("connecte");
   await vi.waitFor(() => expect(document.body.textContent).toContain("a.jdiag a changé sur le disque. Quelle version garder ?"));
   expect(textes()).toEqual(["Ailleurs"]);
   [...document.querySelectorAll("button")].find((b) => b.textContent === "Prendre celle du disque").click();
@@ -338,7 +361,7 @@ test("REQ131_AC3_AC5_barre_d_outils_ordre_info_bulles_zoom_affiche_et_bornes", a
   bouton("Ajouter une boîte").click();
   expect(textes()).toEqual([""]);
   expect(zone().querySelector("[contenteditable]")).not.toBeNull();
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(1));
   // Onglet qui n'est pas un whiteboard : aucun de ces éléments.
   await ouvrir(e, "a.txt");
   expect(document.querySelector(".onglets-droite [role=status]")).toBeNull();
@@ -451,7 +474,7 @@ const ctrl = (cible, key) => {
 // Position de `b1` : le `y` de sa forme (une flèche Bas la descend de 10).
 const posB1 = () => Number(zone().querySelector('[data-id="b1"] rect.forme').getAttribute("y"));
 
-test("REQ145_AC1_ctrl_z_defait_le_deplacement_sans_point_ctrl_y_le_refait_ctrl_s_ne_vide_pas", async () => {
+test("REQ145_AC1_ctrl_z_defait_le_deplacement_ctrl_y_le_refait_dans_l_onglet_et_le_fichier_l_ecriture_ne_vide_pas", async () => {
   fauxServeur({ "plan.jdiag": TEXTE });
   const { e } = monter();
   await ouvrir(e, "plan.jdiag");
@@ -459,19 +482,13 @@ test("REQ145_AC1_ctrl_z_defait_le_deplacement_sans_point_ctrl_y_le_refait_ctrl_s
   deplacerBoite();
   const deplace = posB1();
   expect(deplace).not.toBe(initial);
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
-  ctrl(surface(), "z");
-  expect(posB1()).toBe(initial);
-  expect(onglet("plan.jdiag").dataset.modifie).toBeUndefined();
-  ctrl(surface(), "y");
-  expect(posB1()).toBe(deplace);
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
-  ctrlS();
-  await vi.waitFor(() => expect(onglet("plan.jdiag").dataset.modifie).toBeUndefined());
-  expect(JSON.parse(serveur.ecritures.at(-1)[1]).boxes[0].y).toBe(110);
-  ctrl(surface(), "z");
-  expect(posB1()).toBe(initial);
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  await ecrit("plan.jdiag", DEPLACE);
+  for (const [key, position, texte] of [["z", initial, TEXTE], ["y", deplace, DEPLACE], ["z", initial, TEXTE]]) {
+    ctrl(surface(), key);
+    expect(posB1()).toBe(position);
+    await ecrit("plan.jdiag", texte);
+    sansPoint("plan.jdiag");
+  }
 });
 
 test("REQ145_AC6_dessin_repris_du_disque_vide_l_historique_et_100_pas_au_plus", async () => {
@@ -481,8 +498,8 @@ test("REQ145_AC6_dessin_repris_du_disque_vide_l_historique_et_100_pas_au_plus", 
   await ouvrir(e, "plan.jdiag");
   // Un pas dans l'historique, enregistré : sans vidage, Ctrl+Z le défairait après la reprise.
   deplacerBoite();
-  ctrlS();
-  await vi.waitFor(() => expect(onglet("plan.jdiag").dataset.modifie).toBeUndefined());
+  await ecrit("plan.jdiag", DEPLACE);
+  await attendre(); // la réponse de l'écriture est prise en compte
   const autre = ecrireJdiag({ ...DOC, boxes: [{ ...DOC.boxes[0], text: "Ailleurs" }], links: [] });
   changerSurDisque("plan.jdiag", autre);
   await e.relireDisque();
@@ -491,7 +508,7 @@ test("REQ145_AC6_dessin_repris_du_disque_vide_l_historique_et_100_pas_au_plus", 
   ctrl(surface(), "z");
   expect(textes()).toEqual(["Ailleurs"]);
   expect(posB1()).toBe(repris);
-  expect(onglet("plan.jdiag").dataset.modifie).toBeUndefined();
+  sansPoint("plan.jdiag");
   // 101 déplacements au clavier, 101 Ctrl+Z : 100 sont défaits.
   touche(surface(), "Tab");
   const depart = posB1();
@@ -500,7 +517,6 @@ test("REQ145_AC6_dessin_repris_du_disque_vide_l_historique_et_100_pas_au_plus", 
   for (let i = 0; i < 101; i++) ctrl(surface(), "z");
   expect(fin - depart).toBe(1010);
   expect(posB1() - depart).toBe(10); // 100 défaits, le premier reste
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
 });
 
 test("REQ145_AC9_ctrl_z_hors_de_la_surface_ne_change_pas_le_dessin", async () => {
@@ -524,7 +540,6 @@ test("REQ145_AC9_ctrl_z_hors_de_la_surface_ne_change_pas_le_dessin", async () =>
   ligneArbre.focus();
   ctrl(ligneArbre, "z");
   expect(posB1()).toBe(deplace);
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
 });
 
 const MODELE = "Flux : Début → Fin.\nUne seule étape.";
@@ -546,26 +561,20 @@ test("REQ151_AC6_modele_invisible_garde_au_deplacement_ctrl_z_a_l_octet_pres_cop
   await ouvrir(e, "plan.jdiag");
   expect(document.body.textContent).not.toContain("Une seule étape");
   deplacerBoite();
-  ctrlS();
   await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(1));
-  const ecrit = serveur.ecritures[0][1];
-  expect(ecrit).toContain(`  "version": 1,\n  "model": ${JSON.stringify(MODELE)},\n  "boxes"`);
-  expect(ecrit).not.toBe(AVEC_MODELE);
+  const premier = serveur.ecritures[0][1];
+  expect(premier).toContain(`  "version": 1,\n  "model": ${JSON.stringify(MODELE)},\n  "boxes"`);
+  expect(premier).not.toBe(AVEC_MODELE);
   ctrl(surface(), "z");
-  ctrlS();
-  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(2));
-  expect(serveur.ecritures[1][1]).toBe(AVEC_MODELE);
+  await ecrit("plan.jdiag", AVEC_MODELE);
   // Copier b1 (choisie par Tab), coller dans un whiteboard sans modèle.
   touche(surface(), "Tab");
   ctrl(surface(), "c");
   await ouvrir(e, "sans.jdiag");
   touche(surface(), "Tab");
   ctrl(surface(), "v");
-  ctrlS();
-  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(3));
-  expect(serveur.ecritures[2][0]).toBe("sans.jdiag");
-  expect(serveur.ecritures[2][1]).not.toContain("model");
-  expect(JSON.parse(serveur.ecritures[2][1]).boxes).toHaveLength(3);
+  await vi.waitFor(() => expect(JSON.parse(serveur.fichiers["sans.jdiag"]).boxes).toHaveLength(3));
+  expect(serveur.fichiers["sans.jdiag"]).not.toContain("model");
 });
 
 test("REQ154_AC8_collage_mermaid_enregistre_defait_a_l_octet_pres_et_refait_avec_le_modele", async () => {
@@ -575,24 +584,19 @@ test("REQ154_AC8_collage_mermaid_enregistre_defait_a_l_octet_pres_et_refait_avec
   const p = new Event("paste", { bubbles: true, cancelable: true });
   p.clipboardData = { getData: () => "graph TD\r\nA --> B\r\n\r\n" };
   surface().dispatchEvent(p);
-  ctrlS();
   await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(1));
-  const ecrit = serveur.ecritures[0][1];
-  expect(ecrit.startsWith('{\n  "version": 1,\n  "model": "graph TD\\nA --> B"')).toBe(true);
-  const colle = JSON.parse(ecrit);
+  const texte = serveur.ecritures[0][1];
+  expect(texte.startsWith('{\n  "version": 1,\n  "model": "graph TD\\nA --> B"')).toBe(true);
+  const colle = JSON.parse(texte);
   expect(colle.boxes).toEqual([
     { id: "b1", x: 40, y: 50, width: 160, height: 80, text: "A" },
     { id: "b2", x: 40, y: 230, width: 160, height: 80, text: "B" },
   ]);
   expect(colle.links).toEqual([{ id: "l1", from: "b1", to: "b2" }]);
   ctrl(surface(), "z");
-  ctrlS();
-  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(2));
-  expect(serveur.ecritures[1][1]).toBe(AVEC_MODELE);
+  await ecrit("plan.jdiag", AVEC_MODELE);
   ctrl(surface(), "y");
-  ctrlS();
-  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(3));
-  expect(serveur.ecritures[2][1]).toBe(ecrit);
+  await ecrit("plan.jdiag", texte);
 });
 
 test("REQ208_AC2_whiteboard_renomme_garde_son_title", async () => {
@@ -703,21 +707,17 @@ test("REQ242_AC6_AC10_routage_attente_un_pas_rien_a_changer_saisie_finie", async
   expect(document.activeElement).toBe(bouton("Router les liens de la sélection"));
   expect(zoomAffiche()).toBe(zoomAvant);
   expect(zone().querySelector("[data-id$=b1]").classList.contains("choisie")).toBe(true);
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
-  // Ctrl+S écrit le texte rendu, Relancé : texte identique -> « Rien à changer ».
+  await ecrit("plan.jdiag", routeAttendu); // le texte rendu s'écrit tout seul
+  // Relancé : texte identique -> « Rien à changer ».
   fauxDisposition(async () => reponse(routeAttendu, 1));
   bouton("Router les liens de la sélection").click();
   await vi.waitFor(() => expect(toast()?.querySelector(".message-texte")?.textContent).toContain("Rien à changer : les liens sont déjà au mieux."));
   expect(toast().getAttribute("role")).toBe("status");
   // Ctrl+Z : un seul pas, le whiteboard d'avant le routage ; Ctrl+Y le rend de nouveau.
   ctrl(surface(), "z");
-  ctrlS();
-  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(1));
-  expect(serveur.ecritures[0][1]).toBe(texteAvant);
+  await ecrit("plan.jdiag", texteAvant);
   ctrl(surface(), "y");
-  ctrlS();
-  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(2));
-  expect(serveur.ecritures[1][1]).toBe(routeAttendu);
+  await ecrit("plan.jdiag", routeAttendu);
 });
 
 // Trois boîtes : b1 -> b2 (lien l1) ; b3 seule.
@@ -773,7 +773,7 @@ test("REQ242_AC18_REQ243_AC12_selection_sans_rien_a_traiter_aucune_requete_toast
   expect(document.querySelectorAll(".ya-toast .message-texte")).toHaveLength(2); // les deux toasts d'avant seulement
   expect(document.activeElement).toBe(bouton("Réorganiser les boîtes choisies"));
   for (const id of ["b1", "b2"]) expect(surface().querySelector(`[data-id=${id}]`).classList.contains("choisie")).toBe(true);
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  await ecrit("plan.jdiag", rangee);
   const cadrage = () => surface().querySelector("svg").getAttribute("viewBox");
   const [vue, zoom] = [cadrage(), zoomAffiche()];
   bouton("Tout afficher").click();
@@ -781,9 +781,7 @@ test("REQ242_AC18_REQ243_AC12_selection_sans_rien_a_traiter_aucune_requete_toast
   ctrl(surface(), "z");
   expect([cadrage(), zoomAffiche()]).toEqual([vue, zoom]);
   expect(bouton("Réorganiser les boîtes choisies")).not.toBeNull();
-  ctrlS();
-  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(1));
-  expect(serveur.ecritures[0][1]).toBe(route3);
+  await ecrit("plan.jdiag", route3);
 });
 
 test("REQ242_AC10_saisie_en_cours_finie_au_lancement", async () => {
@@ -829,7 +827,8 @@ test("REQ242_AC11_REQ243_AC7_echec_serveur_et_changement_pendant_le_calcul", asy
   rendre(reponse(ROUTE, 1));
   await vi.waitFor(() => expect(toast()?.querySelector(".message-texte")?.textContent).toContain("Liens non routés : le whiteboard a changé pendant le calcul. Relancez la commande."));
   expect(toast().getAttribute("role")).toBe("status");
-  expect(JSON.parse(serveurTexte()).links).toEqual(DOC.links);
+  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(1)); // le seul déplacement, pas la route jetée
+  expect(JSON.parse(serveur.fichiers["plan.jdiag"]).links).toEqual(DOC.links);
   rendre = null;
   const appels2 = fauxDisposition(() => new Promise((r) => (rendre = r)));
   touche(surface(), "Escape"); // rien de choisi : tout le whiteboard
@@ -839,10 +838,6 @@ test("REQ242_AC11_REQ243_AC7_echec_serveur_et_changement_pendant_le_calcul", asy
   rendre(reponse(RANGE, 1, 2));
   await vi.waitFor(() => expect([...document.querySelectorAll(".ya-toast .message-texte")].map((x) => x.textContent).join("|")).toContain("Boîtes non réorganisées : le whiteboard a changé pendant le calcul. Relancez la commande."));
 });
-const serveurTexte = () => {
-  ctrlS();
-  return serveur.ecritures.at(-1)?.[1] ?? "{}";
-};
 
 test("REQ243_AC5_AC7_reorganisation_un_pas_tout_afficher_annonce_rien_a_changer", async () => {
   fauxServeur({ "plan.jdiag": TEXTE });
@@ -857,7 +852,7 @@ test("REQ243_AC5_AC7_reorganisation_un_pas_tout_afficher_annonce_rien_a_changer"
   expect(appels[0].mode).toBe("boites");
   expect(toast()).toBeNull();
   expect(document.activeElement).toBe(bouton("Réorganiser les boîtes"));
-  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  await ecrit("plan.jdiag", RANGE);
   // La vue est celle de « Tout afficher » : zoom (espace insécable) et cadrage identiques, et différents de ceux d'avant.
   const vueApres = zoomAffiche();
   const cadrage = () => surface().querySelector("svg").getAttribute("viewBox");
@@ -868,9 +863,7 @@ test("REQ243_AC5_AC7_reorganisation_un_pas_tout_afficher_annonce_rien_a_changer"
   expect(cadrage()).toBe(cadrageApres);
   ctrl(surface(), "z");
   expect(zoomAffiche()).toBe(vueApres); // Ctrl+Z ne bouge pas la vue
-  ctrlS();
-  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(1));
-  expect(serveur.ecritures[0][1]).toBe(TEXTE); // toutes les boîtes reviennent, en un pas
+  await ecrit("plan.jdiag", TEXTE); // toutes les boîtes reviennent, en un pas
   ctrl(surface(), "y");
   fauxDisposition(async () => reponse(RANGE, 1, 2));
   bouton("Réorganiser les boîtes").click();
@@ -893,8 +886,294 @@ test("REQ242_AC6_le_focus_remis_apres_la_barre_refaite_reste_dans_le_groupe_de_l
   const gauche = barres()[0].querySelector('button[aria-label="Router les liens"]');
   gauche.focus();
   gauche.click();
-  await vi.waitFor(() => expect(onglet("a.jdiag").dataset.modifie).toBe("true"));
+  await ecrit("a.jdiag", ROUTE);
   await vi.waitFor(() => expect(barres()[0].contains(document.activeElement)).toBe(true));
   expect(document.activeElement.getAttribute("aria-label")).toBe("Router les liens");
   expect(barres()[1].contains(document.activeElement)).toBe(false);
+});
+
+// ---- REQ-295 : chaque changement d'un whiteboard s'écrit tout seul ----
+
+const QUESTION = "plan.jdiag a changé sur le disque. Quelle version garder ?";
+const cliquer = (libelle) => [...document.querySelectorAll("button")].find((b) => b.textContent === libelle).click();
+/** Choisit `b1` puis la descend `n` fois de 10. */
+const descendre = (n) => {
+  touche(surface(), "Tab");
+  for (let i = 0; i < n; i++) touche(surface(), "ArrowDown");
+};
+const enY = (y) => ecrireJdiag({ ...DOC, boxes: [{ ...DOC.boxes[0], y }, DOC.boxes[1]] });
+const retenirEcritures = () => {
+  const attentes = [];
+  serveur.lenteur = () => new Promise((r) => attentes.push(r));
+  return () => {
+    serveur.lenteur = null;
+    for (const r of attentes.splice(0)) r();
+  };
+};
+
+test("REQ295_AC1_texte_tape_dans_une_boite_ecrit_sans_ctrl_s", async () => {
+  fauxServeur({ "plan.jdiag": TEXTE });
+  const { e } = monter();
+  await ouvrir(e, "plan.jdiag");
+  surface().querySelector("[data-id=b2]").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+  const champ = zone().querySelector("[contenteditable]");
+  champ.textContent = "Livré";
+  champ.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await ecrit("plan.jdiag", ecrireJdiag({ ...DOC, boxes: [DOC.boxes[0], { ...DOC.boxes[1], text: "Livré" }] }));
+});
+
+test("REQ295_AC2_dix_changements_plus_rapides_que_l_ecriture_le_fichier_est_le_texte_de_l_onglet_sans_question", async () => {
+  fauxServeur({ "plan.jdiag": TEXTE });
+  const { e } = monter();
+  await e.restaurer();
+  await ouvrir(e, "plan.jdiag");
+  serveur.lenteur = () => attendre(30);
+  touche(surface(), "Tab");
+  for (let i = 0; i < 10; i++) {
+    touche(surface(), "ArrowDown");
+    await e.relireDisque(); // le suivi du disque passe pendant les écritures
+    await attendre(5);
+  }
+  await ecrit("plan.jdiag", enY(200));
+  await e.relireDisque();
+  expect(document.body.textContent).not.toContain("a changé sur le disque");
+  expect(posB1()).toBe(200);
+  sansPoint("plan.jdiag");
+  // Une écriture à la fois, 300 ms au moins entre deux départs : les changements sont regroupés.
+  expect(serveur.ecritures.length).toBeLessThan(10);
+  const ecarts = serveur.departs.slice(1).map((d, i) => d - serveur.departs[i]);
+  expect(Math.min(...ecarts)).toBeGreaterThanOrEqual(290);
+});
+
+test("REQ295_AC3_serveur_lent_ni_point_ni_message_focus_vue_choix_et_saisie_inchanges", async () => {
+  fauxServeur({ "plan.jdiag": TEXTE });
+  const dire = vi.fn();
+  const surCtrlS = vi.fn();
+  const { e } = monter({ dire, surCtrlS });
+  await ouvrir(e, "plan.jdiag");
+  const lacher = retenirEcritures();
+  descendre(1);
+  const zoomAvant = zoomAffiche();
+  bouton("Zoom avant").focus();
+  const verifier = () => {
+    sansPoint("plan.jdiag");
+    expect(document.querySelector(".ya-message")).toBeNull();
+    expect(document.activeElement).toBe(bouton("Zoom avant"));
+    expect(zoomAffiche()).toBe(zoomAvant);
+    expect(surface().querySelector("[data-id=b1]").classList.contains("choisie")).toBe(true);
+  };
+  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(1));
+  verifier();
+  lacher();
+  await ecrit("plan.jdiag", DEPLACE);
+  await attendre();
+  // Le fichier devient « modifié » pour git : la barre est refaite, le focus reste sur le bouton.
+  e.definirStatuts(new Map([["plan.jdiag", { lettre: "M", mot: "modifié" }]]));
+  verifier();
+  // Saisie en cours pendant une écriture : le champ, son texte et le focus restent.
+  surface().querySelector("[data-id=b2]").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+  const champ = zone().querySelector("[contenteditable]");
+  champ.textContent = "Liv";
+  champ.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(2));
+  await attendre();
+  expect(zone().querySelector("[contenteditable]")).toBe(champ);
+  expect(champ.textContent).toBe("Liv");
+  expect(document.activeElement).toBe(champ);
+  expect(dire).not.toHaveBeenCalled();
+  expect(surCtrlS).not.toHaveBeenCalled();
+});
+
+test("REQ295_AC5_coupure_point_et_bandeau_puis_ecrit_au_retour_sans_ctrl_s_fichier_change_pendant_la_coupure_question", async () => {
+  fauxServeur({ "plan.jdiag": TEXTE });
+  const surAttente = vi.fn();
+  const surCtrlS = vi.fn();
+  const { e } = monter({ surAttente, surCtrlS });
+  await ouvrir(e, "plan.jdiag");
+  e.definirEtat("coupe");
+  descendre(1);
+  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  expect(surAttente).toHaveBeenLastCalledWith("plan.jdiag sera sauvegardé au retour.");
+  expect(serveur.ecritures).toEqual([]);
+  e.definirEtat("connecte");
+  await ecrit("plan.jdiag", DEPLACE);
+  await vi.waitFor(() => sansPoint("plan.jdiag"));
+  expect(surAttente).toHaveBeenLastCalledWith("");
+  // Coupure pas encore détectée : l'écriture échoue, l'onglet attend le retour.
+  serveur.coupe = true;
+  touche(surface(), "ArrowDown");
+  await vi.waitFor(() => expect(surAttente).toHaveBeenLastCalledWith("plan.jdiag sera sauvegardé au retour."));
+  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  // Le changement suivant réussit avant toute relance : plus rien n'attend.
+  serveur.coupe = false;
+  touche(surface(), "ArrowDown");
+  await vi.waitFor(() => expect(surAttente).toHaveBeenLastCalledWith(""));
+  serveur.coupe = true;
+  touche(surface(), "ArrowDown");
+  await vi.waitFor(() => expect(surAttente).toHaveBeenLastCalledWith("plan.jdiag sera sauvegardé au retour."));
+  e.definirEtat("coupe");
+  serveur.coupe = false;
+  const ailleurs = ecrireJdiag({ ...DOC, links: [] });
+  changerSurDisque("plan.jdiag", ailleurs);
+  vi.useFakeTimers();
+  e.definirEtat("connecte");
+  await vi.waitFor(() => expect(document.body.textContent).toContain(QUESTION));
+  await passer350();
+  expect(serveur.fichiers["plan.jdiag"]).toBe(ailleurs);
+  expect(surCtrlS).not.toHaveBeenCalled();
+});
+
+test("REQ295_AC6_question_en_attente_rien_n_est_ecrit_garder_ma_version_ecrit_prendre_le_disque_le_montre", async () => {
+  fauxServeur({ "plan.jdiag": TEXTE });
+  const { e } = monter();
+  await ouvrir(e, "plan.jdiag");
+  const ailleurs = ecrireJdiag({ ...DOC, links: [] });
+  const provoquer = async (disque) => {
+    changerSurDisque("plan.jdiag", disque);
+    touche(surface(), "ArrowDown");
+    await vi.waitFor(() => expect(document.body.textContent).toContain(QUESTION));
+  };
+  touche(surface(), "Tab");
+  await provoquer(ailleurs);
+  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  const envois = serveur.ecritures.length;
+  vi.useFakeTimers();
+  touche(surface(), "ArrowDown");
+  await passer350();
+  expect(serveur.ecritures).toHaveLength(envois);
+  expect(serveur.fichiers["plan.jdiag"]).toBe(ailleurs);
+  cliquer("Garder ma version");
+  await ecrit("plan.jdiag", enY(120));
+  await vi.waitFor(() => sansPoint("plan.jdiag"));
+  await provoquer(TEXTE);
+  vi.useFakeTimers();
+  cliquer("Prendre celle du disque");
+  expect(posB1()).toBe(100);
+  sansPoint("plan.jdiag");
+  await passer350();
+  expect(serveur.fichiers["plan.jdiag"]).toBe(TEXTE);
+});
+
+const REFUS = "Sauvegarde impossible pour plan.jdiag : Écriture refusée. Vos modifications sont gardées.";
+const messages = () => [...document.querySelectorAll(".ya-toast .message-texte")].map((x) => x.textContent);
+function monterAvecToasts() {
+  fauxServeur({ "plan.jdiag": TEXTE });
+  document.body.append(zoneToasts());
+  const dire = vi.fn(afficher);
+  return { dire, ...monter({ dire }) };
+}
+const refusee = async (n) => {
+  touche(surface(), "ArrowDown");
+  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(n));
+  await attendre();
+};
+
+test("REQ295_AC7_ecriture_refusee_message_une_seule_fois_point_garde_puis_tout_est_ecrit_droits_rendus", async () => {
+  const { e, dire } = monterAvecToasts();
+  await ouvrir(e, "plan.jdiag");
+  serveur.refus = true;
+  touche(surface(), "Tab");
+  for (const n of [1, 2]) await refusee(n);
+  vi.useFakeTimers();
+  touche(surface(), "ArrowDown");
+  await vi.waitFor(() => expect(serveur.ecritures).toHaveLength(3));
+  await passer350();
+  expect(dire).toHaveBeenCalledTimes(1);
+  expect(messages()).toEqual([expect.stringContaining(REFUS)]);
+  expect(onglet("plan.jdiag").dataset.modifie).toBe("true");
+  expect(serveur.ecritures).toHaveLength(3); // pas de boucle de reprise
+  serveur.refus = false;
+  touche(surface(), "ArrowDown");
+  await ecrit("plan.jdiag", enY(140));
+  await vi.waitFor(() => sansPoint("plan.jdiag"));
+  expect(messages()).toEqual([]);
+  // Refusé de nouveau, puis droits rendus : Ctrl+S écrit tout.
+  serveur.refus = true;
+  await refusee(5);
+  expect(messages()).toHaveLength(1);
+  serveur.refus = false;
+  ctrlS();
+  await ecrit("plan.jdiag", enY(150));
+  await vi.waitFor(() => sansPoint("plan.jdiag"));
+  expect(messages()).toEqual([]);
+});
+
+test("REQ295_AC13_message_ferme_ne_revient_pas_a_un_autre_refus_ctrl_s_l_affiche_de_nouveau_focus_inchange", async () => {
+  const { e, dire } = monterAvecToasts();
+  await ouvrir(e, "plan.jdiag");
+  serveur.refus = true;
+  touche(surface(), "Tab");
+  await refusee(1);
+  surface().focus();
+  document.querySelector('.ya-toast button[aria-label="Fermer"]').click();
+  expect(messages()).toEqual([]);
+  expect(document.activeElement).toBe(surface());
+  await refusee(2);
+  expect(messages()).toEqual([]);
+  expect(dire).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(surface());
+  ctrlS();
+  await vi.waitFor(() => expect(messages()).toEqual([expect.stringContaining(REFUS)]));
+  expect(document.activeElement).toBe(surface());
+});
+
+test("REQ295_AC8_ouvrir_zoomer_deplacer_la_vue_changer_de_theme_n_ecrit_rien_illisible_jamais_ecrit", async () => {
+  const kanban = '{"version":1,"columns":[{"id":"col1","name":"À faire"}],"cards":[]}';
+  fauxServeur({ "plan.jdiag": TEXTE, "suivi.jkbn": kanban, "vide.jdiag": "", "casse.jdiag": "pas du json" });
+  const { e } = monter();
+  await e.restaurer();
+  await ouvrir(e, "vide.jdiag");
+  await ouvrir(e, "suivi.jkbn");
+  document.querySelector('button[aria-label="Mode Édition"]').click();
+  await ouvrir(e, "plan.jdiag");
+  bouton("Zoom avant").click();
+  bouton("Tout afficher").click();
+  surface().dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true, cancelable: true }));
+  bouton(THEME).click();
+  document.dispatchEvent(new CustomEvent("yaide-theme", { detail: "dark" }));
+  await ouvrir(e, "casse.jdiag");
+  await e.relireDisque();
+  changerSurDisque("casse.jdiag", "toujours pas");
+  await e.relireDisque();
+  await attendre(50);
+  expect(serveur.ecritures).toEqual([]);
+});
+
+test("REQ295_AC14_coupure_nom_accessible_non_sauvegarde_bandeau_deux_fichiers_focus_reste", async () => {
+  const kanban = '{"version":1,"columns":[{"id":"col1","name":"À faire"},{"id":"col2","name":"Fait"}],"cards":[{"id":"card1","column":"col1","name":"Relire"}]}';
+  fauxServeur({ "plan.jdiag": TEXTE, "suivi.jkbn": kanban });
+  const surAttente = vi.fn();
+  const dire = vi.fn();
+  const { e } = monter({ surAttente, dire });
+  await ouvrir(e, "suivi.jkbn");
+  e.definirEtat("coupe");
+  const carte = () => [...document.querySelectorAll(".ya-kanban-carte")].find((c) => c.textContent === "Relire");
+  carte().focus();
+  carte().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", shiftKey: true, bubbles: true, cancelable: true }));
+  expect(onglet("suivi.jkbn").getAttribute("aria-label")).toMatch(/, non sauvegardé$/);
+  expect(document.activeElement).toBe(carte());
+  await ouvrir(e, "plan.jdiag");
+  surface().focus();
+  descendre(1);
+  expect(onglet("plan.jdiag").getAttribute("aria-label")).toMatch(/, non sauvegardé$/);
+  expect(surAttente).toHaveBeenLastCalledWith("2 fichiers seront sauvegardés au retour.");
+  expect(document.activeElement).toBe(surface());
+  expect(dire).not.toHaveBeenCalled();
+  expect(serveur.ecritures).toEqual([]);
+});
+
+test("REQ295_AC3_une_ecriture_automatique_ne_recharge_pas_un_apercu_html_ouvert", async () => {
+  fauxServeur({ "page.html": "<p>a</p>", "plan.jdiag": TEXTE });
+  const fichiers = fetch;
+  vi.stubGlobal("fetch", vi.fn(async (url, init) => (String(url) === "/api/apercu" ? { ok: true, status: 200, json: async () => ({ jeton: "jt" }) } : fichiers(url, init))));
+  const { e } = monter();
+  await ouvrir(e, "page.html");
+  const cadreHtml = () => document.querySelector('iframe[title="Aperçu"]');
+  await vi.waitFor(() => expect(cadreHtml()?.getAttribute("src")).toBe("/apercu/jt/page.html"));
+  cadreHtml().setAttribute("src", "about:blank");
+  await ouvrir(e, "plan.jdiag");
+  deplacerBoite();
+  await ecrit("plan.jdiag", DEPLACE);
+  await attendre();
+  expect(cadreHtml().getAttribute("src")).toBe("about:blank");
 });

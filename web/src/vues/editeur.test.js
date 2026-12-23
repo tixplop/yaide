@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { vueEditeur } from "./editeur.js";
+import { ecrireJkbn, lireJkbn } from "../jkbn.js";
 import { lire } from "../stockage.js";
 import { nomLangage } from "../ui/langages.js";
 import { choisi } from "../worktree.js";
@@ -3658,6 +3659,8 @@ function serveurKb(fichiers) {
     }
     const chemin = decodeURIComponent(u.match(/chemin=([^&]*)/)?.[1] ?? "");
     if (init?.method === "PUT") {
+      const base = new URL(u, "http://x").searchParams.get("version");
+      if (base && fichiers[chemin] && base !== fichiers[chemin].version) return { ok: false, status: 409, json: async () => ({ cause: "conflit", message: "Conflit." }) };
       ecrits.push({ chemin, contenu: init.body });
       const v = String(Number(fichiers[chemin]?.version ?? 0) + 1);
       fichiers[chemin] = { contenu: init.body, version: v };
@@ -3676,6 +3679,13 @@ const cartesKb = () => [...sectionKb().querySelectorAll(".ya-kanban-carte")].map
 const boutonKb = (nom) => document.querySelector(`button[aria-label="${nom}"]`) ?? [...document.querySelectorAll("button")].find((b) => b.textContent === nom);
 const modeKb = () => [...document.querySelectorAll('button[aria-label="Mode Édition"]')].map((b) => b.getAttribute("aria-pressed"));
 const toucheKb = (cible, init) => cible.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+/** Attend que la dernière écriture du faux serveur passe `verifier` (moins de 1 s), et la rend. */
+const dernierEcrit = (ecrits, verifier) =>
+  vi.waitFor(() => {
+    const doc = JSON.parse(ecrits.at(-1).contenu);
+    verifier(doc);
+    return doc;
+  });
 const finGardes = async () => {
   await vi.advanceTimersByTimeAsync(250);
   vi.useRealTimers();
@@ -3716,7 +3726,7 @@ test("REQ211_AC1_lien_de_conversation_et_citation_ouvrent_le_kanban_sans_doublon
   expect(titresKb()).toEqual(["À faire", "Fait"]);
 });
 
-test("REQ211_AC3_deplacer_donne_le_point_Ctrl_S_ecrit_fermer_sans_enregistrer_revient_au_disque", async () => {
+test("REQ211_AC3_deplacer_s_ecrit_sans_ctrl_s_fermer_puis_rouvrir_sans_dialogue_abandonner_pendant_une_coupure_revient_au_disque", async () => {
   const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI, version: "1" } });
   const { e } = monter();
   ouvrirKb(e, "suivi.jkbn", SUIVI);
@@ -3724,34 +3734,34 @@ test("REQ211_AC3_deplacer_donne_le_point_Ctrl_S_ecrit_fermer_sans_enregistrer_re
   const carte = boutonKb("Écrire la doc");
   carte.focus();
   toucheKb(carte, { key: "ArrowRight", shiftKey: true });
-  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
-  expect(ecrits).toEqual([]);
-  ctrlS();
-  await vi.waitFor(() => expect(ecrits).toHaveLength(1));
-  expect(JSON.parse(ecrits[0].contenu).cards.find((c) => c.id === "card1").column).toBe("col2");
-  await vi.waitFor(() => expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined());
-  // Modifié de nouveau, puis fermé sans enregistrer : le disque n'a que le premier déplacement.
-  const c2 = boutonKb("Écrire la doc");
-  toucheKb(c2, { key: "ArrowLeft", shiftKey: true });
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
+  await dernierEcrit(ecrits, (d) => expect(d.cards.find((c) => c.id === "card1").column).toBe("col2"));
+  await new Promise((r) => setTimeout(r, 20));
+  // Modifié pendant une coupure, puis fermé sans enregistrer : le disque n'a que le premier déplacement.
+  e.definirEtat("coupe");
+  toucheKb(boutonKb("Écrire la doc"), { key: "ArrowLeft", shiftKey: true });
   expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
   croix("suivi.jkbn").click();
   await vi.waitFor(() => expect(dialogueOuvert()?.textContent).toContain("Sauvegarder suivi.jkbn ?"));
   clicBouton("Abandonner");
   await vi.waitFor(() => expect(nomsOnglets()).toEqual([]));
+  e.definirEtat("connecte");
   const disque = await (await fetch("/api/fichier?chemin=suivi.jkbn")).text();
   ouvrirKb(e, "suivi.jkbn", disque, "2");
   expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
   expect(sectionKb().querySelectorAll('[role=group][aria-label="Fait"] .ya-kanban-carte')).toHaveLength(2);
+  expect(ecrits).toHaveLength(1);
 });
 
 test("REQ211_AC3_brouillon_garde_et_rendu_au_rechargement_avec_son_point", async () => {
   const { ecrire } = await import("../stockage.js");
   ecrire.mockClear();
-  serveurKb({ "suivi.jkbn": { contenu: SUIVI, version: "1" } });
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI, version: "1" } });
   const { e } = monter();
   vi.useFakeTimers();
   await e.restaurer();
   ouvrirKb(e, "suivi.jkbn", SUIVI);
+  e.definirEtat("coupe");
   const carte = boutonKb("Relire");
   toucheKb(carte, { key: "ArrowLeft", shiftKey: true });
   await finGardes();
@@ -3761,9 +3771,14 @@ test("REQ211_AC3_brouillon_garde_et_rendu_au_rechargement_avec_son_point", async
   document.body.replaceChildren();
   gardes(valeur.liste, valeur.actif);
   const { e: e2 } = monter();
+  e2.definirEtat("coupe");
   await e2.restaurer();
   expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
   expect(sectionKb().querySelectorAll('[role=group][aria-label="À faire"] .ya-kanban-carte')).toHaveLength(2);
+  expect(ecrits).toEqual([]);
+  e2.definirEtat("connecte");
+  await dernierEcrit(ecrits, (d) => expect(d.cards.find((c) => c.id === "card2").column).toBe("col1"));
+  await vi.waitFor(() => expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined());
 });
 
 test("REQ209_AC5_kanban_cree_par_Nouveau_kanban_a_le_focus_sur_Ajouter_une_colonne_Entree_cree_Colonne_1_selectionnee", () => {
@@ -3794,11 +3809,12 @@ test("REQ211_AC3_disque_qui_change_le_tableau_suit_sans_modification_et_la_quest
   await vi.waitFor(() => expect(titresKb()).toEqual(["À faire", "Fait", "Livré"]));
   expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
   expect(e.question.textContent).not.toContain("a changé sur le disque");
-  // Modifié : le tableau reste celui de l'utilisateur, la question est posée.
+  // Changement pas encore écrit (coupure) : le tableau reste celui de l'utilisateur, la question est posée au retour.
+  e.definirEtat("coupe");
   const carte = boutonKb("Écrire la doc");
   toucheKb(carte, { key: "ArrowRight", shiftKey: true });
   fichiers["suivi.jkbn"] = { contenu: KB([["col1", "À faire"]]), version: "3" };
-  await e.relireDisque();
+  e.definirEtat("connecte");
   await vi.waitFor(() => expect(e.question.textContent).toContain("suivi.jkbn a changé sur le disque. Quelle version garder ?"));
   expect(titresKb()).toEqual(["À faire", "Fait", "Livré"]);
 });
@@ -3983,7 +3999,7 @@ const couleurKb = () => dialogueOuvert().querySelector("input[type=radio]:checke
 const choisirCouleur = (nom) => dialogueOuvert().querySelector(`input[type=radio][aria-label="${nom}"]`).click();
 const cartesDe = (ecrit) => JSON.parse(ecrit).cards;
 
-test("REQ213_AC1_AC7_nouvelle_carte_verte_en_fin_de_case_point_Ctrl_S_ecrit_la_carte_focus_sur_elle", async () => {
+test("REQ213_AC1_AC7_REQ295_AC1_nouvelle_carte_verte_en_fin_de_case_ecrite_sans_ctrl_s_focus_sur_elle", async () => {
   const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI_DESC, version: "1" } });
   const { e } = monter();
   ouvrirKb(e, "suivi.jkbn", SUIVI_DESC);
@@ -4001,10 +4017,9 @@ test("REQ213_AC1_AC7_nouvelle_carte_verte_en_fin_de_case_point_Ctrl_S_ecrit_la_c
   clicBouton("Créer");
   expect(dialogueOuvert()).toBeNull();
   expect(cartesKb()).toEqual(["Écrire la doc", "Tester", "Relire"]);
-  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
   expect(document.activeElement).toBe(boutonKb("Tester"));
-  ctrlS();
   await vi.waitFor(() => expect(ecrits).toHaveLength(1));
+  expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
   expect(cartesDe(ecrits[0].contenu).at(-1)).toEqual({ id: "card3", column: "col1", name: "Tester", description: "Cas 1\nCas 2", color: "green" });
 });
 
@@ -4051,9 +4066,7 @@ test("REQ213_AC3_AC7_modifier_remplit_valide_sans_couleur_Entree_ouvre_Annuler_s
   choisirCouleur("Aucune");
   clicBouton("Valider");
   expect(cartesKb()).toEqual(["Écrire le guide", "Relire"]);
-  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
   expect(document.activeElement).toBe(boutonKb("Écrire le guide"));
-  ctrlS();
   await vi.waitFor(() => expect(ecrits).toHaveLength(1));
   const c1 = cartesDe(ecrits[0].contenu).find((c) => c.id === "card1");
   expect(c1.name).toBe("Écrire le guide");
@@ -4068,15 +4081,12 @@ test("REQ213_AC4_AC7_supprimer_la_carte_la_retire_focus_sur_la_carte_d_avant_sin
   boutonKb("B").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   clicBouton("Supprimer la carte");
   expect(cartesKb()).toEqual(["A"]);
-  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
   expect(document.activeElement).toBe(boutonKb("A"));
   boutonKb("A").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   clicBouton("Supprimer la carte");
   expect(cartesKb()).toEqual([]);
   expect(document.activeElement).toBe(boutonKb("Ajouter une carte dans À faire"));
-  ctrlS();
-  await vi.waitFor(() => expect(ecrits).toHaveLength(1));
-  expect(cartesDe(ecrits[0].contenu)).toEqual([]);
+  await dernierEcrit(ecrits, (d) => expect(d.cards).toEqual([]));
 });
 
 test("REQ213_AC2_Entree_dans_Nom_valide_Entree_dans_Description_ne_valide_pas", () => {
@@ -4156,13 +4166,7 @@ const modeleKb = (v) => taperKb(sectionKb().querySelector('input[data-cle="numer
 const identsKb = () => [...sectionKb().querySelectorAll(".ya-kanban-carte")].map((c) => `${c.querySelector(".ya-kanban-identifiant")?.textContent ?? ""}|${c.querySelector(".ya-kanban-carte-nom").textContent}`);
 const carteKb = (nom) => [...sectionKb().querySelectorAll(".ya-kanban-carte")].find((c) => c.querySelector(".ya-kanban-carte-nom").textContent === nom);
 const basculerMode = () => boutonKb("Mode Édition").click();
-const dernierEcrit = async (ecrits, n) => {
-  ctrlS();
-  await vi.waitFor(() => expect(ecrits).toHaveLength(n));
-  return JSON.parse(ecrits[n - 1].contenu);
-};
-
-test("REQ222_AC2_modele_tape_en_edition_donne_le_point_T_1_T_2_Ctrl_S_ecrit_numbering_et_number_nouvelle_carte_T_3", async () => {
+test("REQ222_AC2_modele_tape_en_edition_T_1_T_2_numbering_et_number_ecrits_nouvelle_carte_T_3", async () => {
   const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI, version: "1" } });
   const { e } = monter();
   ouvrirKb(e, "suivi.jkbn", SUIVI);
@@ -4170,11 +4174,10 @@ test("REQ222_AC2_modele_tape_en_edition_donne_le_point_T_1_T_2_Ctrl_S_ecrit_numb
   expect(sectionKb().querySelector('input[data-cle="numerotation"]').labels[0].textContent).toBe("Numérotation des cartes");
   expect(onglet("suivi.jkbn").dataset.modifie).toBeUndefined();
   modeleKb("T-{n}");
-  expect(onglet("suivi.jkbn").dataset.modifie).toBe("true");
   expect(identsKb()).toEqual(["T-1|Écrire la doc", "T-2|Relire"]);
   basculerMode();
   expect(identsKb()).toEqual(["T-1|Écrire la doc", "T-2|Relire"]);
-  const doc = await dernierEcrit(ecrits, 1);
+  const doc = await dernierEcrit(ecrits, (d) => expect(d.cards).toHaveLength(2));
   expect(doc.numbering).toBe("T-{n}");
   expect(doc.cards.map((c) => c.number)).toEqual([1, 2]);
   expect(ecrits[0].contenu).toContain('  "version": 1,\n  "numbering": "T-{n}",\n');
@@ -4182,7 +4185,7 @@ test("REQ222_AC2_modele_tape_en_edition_donne_le_point_T_1_T_2_Ctrl_S_ecrit_numb
   taperKb(champKb("Nom"), "Tester");
   clicBouton("Créer");
   expect(identsKb()).toEqual(["T-1|Écrire la doc", "T-3|Tester", "T-2|Relire"]);
-  const apres = await dernierEcrit(ecrits, 2);
+  const apres = await dernierEcrit(ecrits, (d) => expect(d.cards).toHaveLength(3));
   expect(apres.cards.at(-1)).toMatchObject({ id: "card3", number: 3, name: "Tester" });
 });
 
@@ -4219,9 +4222,11 @@ test("REQ222_AC3_modele_BUG_numeros_gardes_au_deplacement_suppressions_rendent_l
   modeleKb("");
   basculerMode();
   expect(identsKb().every((l) => l.startsWith("|"))).toBe(true);
-  const vide = await dernierEcrit(ecrits, 1);
-  expect(vide.numbering).toBeUndefined();
-  expect(ecrits[0].contenu).not.toContain("numbering");
+  const vide = await dernierEcrit(ecrits, (d) => {
+    expect(d.numbering).toBeUndefined();
+    expect(d.cards).toHaveLength(3);
+  });
+  expect(ecrits.at(-1).contenu).not.toContain("numbering");
   expect(vide.cards.map((c) => c.number).sort()).toEqual([1, 3, 4]);
   basculerMode();
   modeleKb("T-{n}");
@@ -4238,7 +4243,7 @@ test("REQ222_AC4_carte_sans_numero_s_ouvre_sans_point_T_5_sur_Relire_deplacee_et
   expect(identsKb()).toEqual(["|Écrire la doc", "T-5|Relire"]);
   toucheKb(carteKb("Écrire la doc"), { key: "ArrowRight", shiftKey: true });
   toucheKb(carteKb("Écrire la doc"), { key: "ArrowLeft", shiftKey: true });
-  const doc = await dernierEcrit(ecrits, 1);
+  const doc = await dernierEcrit(ecrits, (d) => expect(d.cards.find((c) => c.id === "card1").column).toBe("col1"));
   expect(Object.fromEntries(doc.cards.map((c) => [c.id, c.number]))).toEqual({ card1: 6, card2: 5 });
   expect(identsKb().sort()).toEqual(["T-5|Relire", "T-6|Écrire la doc"]);
 });
@@ -4472,4 +4477,101 @@ test("REQ291_AC20_marque_question_de_l_onglet_agent_actif_ou_non", () => {
   expect(onglet("Agent").getAttribute("aria-label")).toBe("Agent");
   expect(onglet("Agent 2").getAttribute("aria-label")).toBe("Agent 2");
   expect(onglet("Agent 2").textContent).not.toContain("!");
+});
+
+// ---- REQ-295 : chaque changement d'un kanban s'écrit tout seul ----
+
+const texteKb = (doc) => ecrireJkbn(lireJkbn(doc));
+
+test("REQ295_AC1_renommer_une_colonne_ecrit_sans_ctrl_s_au_format", async () => {
+  const ecrits = serveurKb({ "suivi.jkbn": { contenu: SUIVI, version: "1" } });
+  const { e } = monter();
+  ouvrirKb(e, "suivi.jkbn", SUIVI);
+  basculerMode();
+  taperKb(sectionKb().querySelector('input[data-champ-nom="col2"]'), "Livré");
+  await dernierEcrit(ecrits, (d) => expect(d.columns.map((c) => c.name)).toEqual(["À faire", "Livré"]));
+  expect(ecrits.at(-1).contenu).toBe(texteKb(ecrits.at(-1).contenu));
+});
+
+test("REQ295_AC9_fichier_supprime_message_pas_recree_seul_un_changement_le_recree_et_le_message_part", async () => {
+  const disque = texteKb(SUIVI);
+  const fichiers = { "suivi.jkbn": { contenu: disque, version: "1" } };
+  const ecrits = serveurKb(fichiers);
+  const { e } = monter();
+  await e.restaurer();
+  ouvrirKb(e, "suivi.jkbn", disque);
+  const supprimerDuDisque = async () => {
+    delete fichiers["suivi.jkbn"];
+    await e.relireDisque();
+    await vi.waitFor(() => expect(e.question.textContent).toContain("Fichier supprimé du disque. Ctrl+S le recrée."));
+  };
+  vi.useFakeTimers();
+  await supprimerDuDisque();
+  await vi.advanceTimersByTimeAsync(350);
+  vi.useRealTimers();
+  expect(ecrits).toEqual([]);
+  boutonKb("Ajouter une carte dans À faire").click();
+  taperKb(champKb("Nom"), "Tester");
+  clicBouton("Créer");
+  await dernierEcrit(ecrits, (d) => expect(d.cards.map((c) => c.name)).toEqual(["Écrire la doc", "Relire", "Tester"]));
+  await vi.waitFor(() => expect(e.question.textContent).not.toContain("Fichier supprimé du disque."));
+  // Un changement qui redonne le texte d'avant la suppression recrée aussi le fichier.
+  await supprimerDuDisque();
+  basculerMode();
+  const colonne = sectionKb().querySelector('input[data-champ-nom="col2"]');
+  taperKb(colonne, "Fait");
+  await vi.waitFor(() => expect(fichiers["suivi.jkbn"]?.contenu).toBe(ecrits[0].contenu));
+});
+
+test("REQ179_AC5_REQ281_AC1_retour_sur_le_document_avant_la_fin_de_l_ecriture_le_suivi_relit_le_dessin", async () => {
+  const creees = [];
+  vi.stubGlobal("Image", class {
+    constructor() {
+      const img = document.createElement("img");
+      creees.push(img);
+      return img;
+    }
+  });
+  const fichiers = { "docs/plan.jdiag": JSON.stringify({ version: 1, boxes: [{ id: "a", x: 0, y: 0, width: 100, height: 60, text: "Début" }], links: [] }) };
+  const lus = [];
+  let lacher = null;
+  vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+    const u = String(url);
+    const json = (corps) => ({ ok: true, status: 200, json: async () => corps });
+    if (u === "/api/apercu") return json({ jeton: "jt" });
+    if (u === "/api/chemins") return json({ chemins: ["docs/guide.md", "docs/plan.jdiag"] });
+    if (u === "/api/fichiers/versions") return json({});
+    if (u === "/api/fichiers/empreintes") return json({ "docs/plan.jdiag": String(fichiers["docs/plan.jdiag"].length) });
+    if (init?.method === "PUT") {
+      await new Promise((r) => (lacher = r));
+      fichiers["docs/plan.jdiag"] = init.body;
+      return json({ version: "2" });
+    }
+    if (u === "/apercu/jt/docs/plan.jdiag") {
+      lus.push(fichiers["docs/plan.jdiag"]);
+      return { ok: true, status: 200, text: async () => lus.at(-1) };
+    }
+    return { ok: false, status: 404, headers: new Headers() };
+  }));
+  const e = vueEditeur({ dire: vi.fn(), chemin: PROJET });
+  editeurs.push(e);
+  document.body.append(e.fil, e.barre, e.code);
+  await e.restaurer();
+  e.ouvrir({ chemin: "docs/guide.md", contenu: "![[plan.jdiag]]\n", version: "1" });
+  e.code.querySelector(".zone-code").definirApercu(true);
+  await vi.waitFor(() => expect(creees).toHaveLength(1));
+  creees[0].dispatchEvent(new Event("load"));
+  e.ouvrir({ chemin: "docs/plan.jdiag", contenu: fichiers["docs/plan.jdiag"], version: "1" });
+  const surface = document.querySelector(".ya-tableau-zone [role=application]");
+  for (const key of ["Tab", "ArrowDown"]) surface.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(lacher).not.toBeNull());
+  // Retour sur le document pendant l'écriture : le dessin lu est celui d'avant.
+  onglet("guide.md").click();
+  await vi.waitFor(() => expect(lus).toHaveLength(2));
+  expect(lus[1]).toBe(lus[0]);
+  lacher();
+  await new Promise((r) => setTimeout(r, 20));
+  await e.relireDisque();
+  await vi.waitFor(() => expect(lus).toHaveLength(3));
+  expect(lus[2]).not.toBe(lus[0]);
 });

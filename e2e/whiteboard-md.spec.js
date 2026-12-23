@@ -206,20 +206,15 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_REQ266_AC8_
       }
     }
 
-    // AC-179-5 : une boîte « Suite » non enregistrée n'est pas dans le document ; après Ctrl+S, elle y est, sans recharger.
+    // AC-179-5 : une boîte « Suite » ajoutée s'écrit toute seule ; au retour sur le document, elle y est, sans Ctrl+S ni recharger.
     await page.getByRole("button", { name: "Ajouter une boîte" }).click();
     await page.keyboard.type("Suite");
     await page.keyboard.press("Escape");
     await expect(surface.locator('[aria-roledescription="boîte"]').filter({ hasText: "Suite" })).toBeVisible();
     await page.getByRole("tab", { name: /^guide\.md/ }).click();
-    await expect(plan).toBeVisible();
-    expect(await svgDe(plan)).not.toContain("Suite");
-    await page.getByRole("tab", { name: /^plan\.jdiag/ }).click();
-    await page.keyboard.press("Control+s");
-    await expect.poll(() => fs.readFileSync(path.join(dossier, "schemas/plan.jdiag"), "utf8")).toContain("Suite");
-    await page.getByRole("tab", { name: /^guide\.md/ }).click();
-    await expect.poll(async () => (await svgDe(plan)).match(/data-id="/g).length).toBe(9);
-    expect(await svgDe(plan)).toContain("Suite");
+    // La boîte vide peut être dessinée avant que son texte soit écrit : le suivi des fichiers cités (REQ-281) refait alors le dessin.
+    await expect.poll(async () => svgDe(plan)).toContain("Suite");
+    expect((await svgDe(plan)).match(/data-id="/g)).toHaveLength(9);
     expect(await page.evaluate(() => window.marque)).toBe("meme-page");
 
     // AC-179-6 : le texte `<script>` est lu tel quel, rien ne s'exécute, aucune autre origine.
@@ -271,15 +266,22 @@ test("REQ179_AC1_AC2_AC5_AC6_parcours_P140_REQ179_AC7_AC8_REQ261_AC7_REQ266_AC8_
 
     // AC-179-7 : export en PDF, images dans l'ordre du document, whiteboard de 400 × 200 px à 300 × 150 pt.
     await page.setViewportSize({ width: 1280, height: 800 });
-    // Une boîte non enregistrée dans pdf.jdiag n'entre pas dans le PDF.
-    await ouvrirPourEcrire(page, "pdf.jdiag");
-    await page.getByRole("button", { name: "Ajouter une boîte" }).click();
-    await page.keyboard.type("Brouillon");
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("tab", { name: /^pdf\.jdiag/ })).toHaveAttribute("data-modifie", "true");
-    await ouvrirPourEcrire(page, "notes.md");
-    await expect(page.getByRole("textbox", { name: "Éditeur notes.md" })).toBeFocused();
-    const fichier = await exporterPdf(page, dossier);
+    // Une boîte non enregistrée dans pdf.jdiag n'entre pas dans le PDF : l'écriture est refusée (dossier sans droit d'écriture, REQ-295).
+    let fichier;
+    fs.chmodSync(path.join(dossier, "docs"), 0o555);
+    try {
+      await ouvrirPourEcrire(page, "pdf.jdiag");
+      await page.getByRole("button", { name: "Ajouter une boîte" }).click();
+      await page.keyboard.type("Brouillon");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("tab", { name: /^pdf\.jdiag/ })).toHaveAttribute("data-modifie", "true");
+      await page.locator(".ya-toasts").getByRole("button", { name: "Fermer" }).click();
+      await ouvrirPourEcrire(page, "notes.md");
+      await expect(page.getByRole("textbox", { name: "Éditeur notes.md" })).toBeFocused();
+      fichier = await exporterPdf(page, dossier);
+    } finally {
+      fs.chmodSync(path.join(dossier, "docs"), 0o755);
+    }
     const pdf = fs.readFileSync(fichier).toString("latin1");
     expect(pdf.startsWith("%PDF")).toBe(true);
     expect(pdf.match(/\/SMask \d+ 0 R/g)).toHaveLength(8); // REQ-261 : le kanban de deux colonnes (AC-261-7) et celui de huit colonnes ; REQ-266 : deux classeurs

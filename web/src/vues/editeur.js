@@ -47,6 +47,7 @@ import { estMarkdown } from "../export-commun.js";
 const TEXTE_COUPURE = "Connexion perdue. Réessayez au retour.";
 const DELAI_DETECTION = 4000;
 const INTERVALLE_DISQUE = 1500;
+const INTERVALLE_ECRITURE = 300; // entre les départs de deux écritures automatiques d'un onglet (REQ-295)
 const SANS_SUITE = "sans suite";
 const CLAUDE = "\0claude:"; // préfixe de la clé d'un onglet Claude
 const OPENCODE = "\0oc:"; // préfixe de la clé d'un onglet opencode (session ou sous-agent)
@@ -124,6 +125,14 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   const item = (id) => (id === DIFF ? diff : id === CMP ? cmp : id === null ? undefined : trouver(id));
   const special = (x) => x === diff || x === cmp; // un onglet qui n'est pas dans `liste`
   const zoneDe = (x) => (special(x) ? x.el : x.zone);
+  /** Un whiteboard ou un kanban lisible : chaque changement s'écrit tout seul (REQ-295). */
+  const ecritSeul = (o) => Boolean((o.whiteboard || o.kanban) && !o.zone.illisible());
+  /** Le point de l'onglet : texte différent du disque ; pour un onglet automatique, seulement si l'écriture n'a pas pu se faire. */
+  const pasEcrit = (o) => o.modifie && (!ecritSeul(o) || Boolean(o.question || o.refus || attente.has(o)));
+  /** Refait la barre si le point affiché (`o.point`) n'est plus le bon. */
+  const majPoint = (o) => {
+    if (pasEcrit(o) !== Boolean(o.point)) afficher();
+  };
 
   // ---- Groupes (REQ-079) ----
 
@@ -447,7 +456,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   function rendreGroupe(g) {
     const estCourant = g.id === courant;
     const avaitLeFocus = g.barre.contains(document.activeElement);
-    const commandeFocus = avaitLeFocus && document.activeElement.closest(".onglets-droite") ? document.activeElement.getAttribute("aria-label") : null; // « Router les liens » : le focus reste sur lui quand la barre est refaite (REQ-242)
+    const commandeFocus = avaitLeFocus && document.activeElement.closest(".onglets-droite") ? document.activeElement.getAttribute("aria-label") : null; // le focus reste sur le bouton quand la barre est refaite (REQ-242, REQ-295)
     const o = item(estCourant ? actif : g.actif) ?? null;
     g.ongl = null;
     if (!o && lectures > 0) {
@@ -524,7 +533,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
         libelle: noms.get(x).libelle,
         detail: noms.get(x).detail,
         titre: x.chemin,
-        modifie: x.modifie,
+        modifie: (x.point = pasEcrit(x)),
         statut: statutOnglet(x.chemin),
         question: Boolean(x.question),
         fermable: true,
@@ -541,7 +550,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     g.ongl = ongl;
     g.barre.replaceChildren(ongl);
     ongl.choisir(idActif);
-    const gardee = commandeFocus?.match(/^(Router les liens|Réorganiser les boîtes)/) ? ongl.querySelector(`.onglets-droite button[aria-label="${commandeFocus}"]`) : null;
+    const gardee = commandeFocus ? [...ongl.querySelectorAll(".onglets-droite button")].find((b) => b.getAttribute("aria-label") === commandeFocus) : null;
     if (gardee) gardee.focus();
     else if (avaitLeFocus) ongl.querySelector("[role=tab][aria-selected=true]")?.focus();
     const enfants = [o.alerteCsv, o.elements, o.avis, o.erreurWf, g.id === groupeVisible && questionDeConfiance()].filter(Boolean);
@@ -715,11 +724,13 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
   function creer({ chemin, contenu, version, texte, elements = false, apercu = false, hybride = false }) {
     const o = { chemin, groupe: courant, disque: contenu, version, apercu, hybride, modifie: false };
     const surChangement = (t) => {
-      const m = t !== o.disque;
-      if (m === o.modifie) return garderListe();
-      o.modifie = m;
-      afficher();
+      const bascule = (t !== o.disque) !== o.modifie;
+      o.modifie = t !== o.disque;
       garderListe();
+      if (ecritSeul(o)) {
+        majPoint(o);
+        changer(o);
+      } else if (bascule) afficher();
     };
     if (/\.csv$/i.test(chemin)) {
       // Message « Tableur indisponible » (REQ-157) : présent vide dès l'ouverture, son texte n'est posé que s'il change.
@@ -1988,19 +1999,29 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     }
     if (detruit) return "";
     if (r.coupure) return TEXTE_COUPURE;
-    if (r.cause) return `Sauvegarde impossible pour ${nomDe(o.chemin)} : ${r.message.replace(/\.$/, "")}. Vos modifications sont gardées.`;
+    if (r.cause) {
+      o.refus = true;
+      majPoint(o);
+      return `Sauvegarde impossible pour ${nomDe(o.chemin)} : ${r.message.replace(/\.$/, "")}. Vos modifications sont gardées.`;
+    }
+    const aRedessiner = !ecritSeul(o) || o.point || Boolean(o.avis); // une écriture automatique sans rien à montrer ne refait pas la barre
+    o.refus = false;
+    if (attente.delete(o)) direAttente();
     effacerAvis(o);
     surSauvegarde();
     o.zone.acquitter?.(texte);
     o.modifie = o.zone.contenu() !== texte;
     o.alerte?.remove();
     o.alerte = null;
-    afficher();
+    if (aRedessiner) afficher();
     // Écrite tout de suite : un rechargement dans les 200 ms ne doit pas retrouver la garde d'avant la sauvegarde.
     clearTimeout(minuteur);
     minuteur = null;
     if (pret) ecrireGarde();
-    for (const autre of liste) if (estTexte(autre)) autre.zone.rechargerApercu();
+    // Une écriture automatique ne recharge pas les aperçus HTML (jusqu'à trois par seconde) ; le dessin cité par un document est relu au prochain
+    // passage du suivi (REQ-281), même sans passage d'avant : il a pu être lu avant la fin de l'écriture.
+    if (ecritSeul(o)) versionsCitees.set(o.chemin, "");
+    else for (const autre of liste) if (estTexte(autre)) autre.zone.rechargerApercu();
     return null;
   }
 
@@ -2038,6 +2059,7 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
       afficher();
       garderListe();
       o.zone.vue.focus();
+      if (ecritSeul(o) && o.modifie) changer(o);
     });
     prendre.addEventListener("click", () => {
       changerBase(o, q.contenu, q.version);
@@ -2168,24 +2190,61 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     garderListe();
   }
 
+  /** Un changement d'un onglet automatique : écrit tout de suite, ou au retour de la connexion. Rien tant qu'une question attend. */
+  function changer(o) {
+    if (o.question) return;
+    if (!coupe) return void ecrireSeul(o);
+    mettreEnAttente(o);
+    majPoint(o);
+  }
+
+  /**
+   * Une seule boucle par onglet : écrit tant que le texte diffère du disque (ou que le fichier a été supprimé),
+   * `INTERVALLE_ECRITURE` au moins après le départ précédent. S'arrête sur une question ou un échec.
+   * `forcer` : la première écriture part même sans différence.
+   */
+  async function ecrireSeul(o, forcer = false) {
+    if (o.boucle) return;
+    o.boucle = true;
+    while (!detruit && liste.includes(o) && !o.question && (forcer || o.supprime || o.zone.contenu() !== o.disque)) {
+      const reste = (o.depart ?? -Infinity) + INTERVALLE_ECRITURE - Date.now();
+      if (reste > 0) {
+        await new Promise((suite) => setTimeout(suite, reste));
+        continue;
+      }
+      forcer = false;
+      o.depart = Date.now();
+      if (await sauvegarderEtDire(o, true)) break;
+    }
+    o.boucle = false;
+  }
+
   /** Lance les Ctrl+S en attente. */
   function executerAttente() {
     const a = [...attente];
     attente.clear();
     direAttente();
     garderListe(); // « Ctrl+S en attente » ne reste pas gardé
-    for (const o of a) sauvegarderEtDire(o);
+    for (const o of a) {
+      if (ecritSeul(o)) ecrireSeul(o, true);
+      else sauvegarderEtDire(o);
+    }
   }
 
-  async function sauvegarderEtDire(o) {
+  /** Écrit et dit l'échec ; le rend. `seul` : écriture automatique, sans message de réussite, le refus dit une seule fois. */
+  async function sauvegarderEtDire(o, seul = false) {
     const avant = o.disque;
+    const dejaDit = o.refus;
     const echec = await sauvegarder(o);
     if (!echec) {
       // REQ-124 : seulement si le texte écrit diffère de celui d'avant.
-      if (!detruit && !o.workflow && o.disque !== avant) surCtrlS(o.chemin);
+      if (!seul && !detruit && !o.workflow && o.disque !== avant) surCtrlS(o.chemin);
       return;
     }
-    if (echec === SANS_SUITE) return garderListe(); // refus du serveur : la question remplace le Ctrl+S
+    if (echec === SANS_SUITE) {
+      garderListe(); // refus du serveur : la question remplace le Ctrl+S
+      return echec;
+    }
     if (o.workflow) {
       // Pas d'attente du retour : le message en haut de l'onglet le dit (V-017) ; le point reste.
       o.erreurWf = message({ texte: echec, variante: "erreur" });
@@ -2193,14 +2252,18 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     }
     if (echec === TEXTE_COUPURE) {
       mettreEnAttente(o);
+      majPoint(o);
       // La coupure n'est pas encore détectée (ou le retour a été trop bref) : sans changement d'état, personne ne relancerait.
       setTimeout(() => {
         if (!detruit && !coupe && attente.has(o)) executerAttente();
       }, DELAI_DETECTION);
-      return;
+      return echec;
     }
-    o.alerte?.remove();
-    o.alerte = dire({ texte: echec, variante: "alerte", fermable: true });
+    if (!(seul && dejaDit)) {
+      o.alerte?.remove();
+      o.alerte = dire({ texte: echec, variante: "alerte", fermable: true });
+    }
+    return echec;
   }
 
   // REQ-118 : le formatage ne s'applique qu'à un fichier de l'éditeur dont le type sait se formater.
@@ -2685,6 +2748,8 @@ export function vueEditeur({ chemin: cheminProjet = "", dire, ouvrirRapide = () 
     afficher();
     garderListe();
     if (!coupe) executerAttente();
+    // Un onglet automatique revenu avec un texte que le disque n'a pas (un fichier supprimé attend un nouveau changement).
+    for (const [o] of aVerifier) if (ecritSeul(o) && o.modifie && !o.supprime) changer(o);
     planifierDisque();
     if (actif && document.activeElement === document.body) {
       // Un onglet Claude reçoit le focus, pas son terminal : Entrée l'y met (AC-068-17).

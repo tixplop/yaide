@@ -180,3 +180,17 @@ test("REQ262_AC1_fichier_cite_par_une_conversation_ouvre_la_grille_sans_doublon"
   await e.ouvrirCitee({ chemin: "calc.xlsx" });
   expect(e.barre.querySelectorAll("[role=tab]")).toHaveLength(1);
 });
+
+test("REQ295_AC10_main_rs_et_calc_xlsx_modifies_gardent_leur_point_et_rien_n_est_ecrit_sans_ctrl_s", async () => {
+  fauxServeur({ "calc.xlsx": classeurs("calc.xlsx") });
+  const e = monter();
+  await e.ouvrir({ chemin: "main.rs", contenu: "abc", version: "1" });
+  e.code.querySelector(".zone-code").vue.dispatch({ changes: { from: 0, insert: "X" } });
+  await ouvrir(e, "calc.xlsx");
+  vi.useFakeTimers();
+  zone().querySelector('[role="grid"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+  await vi.advanceTimersByTimeAsync(350);
+  vi.useRealTimers();
+  expect([...e.barre.querySelectorAll("[role=tab]")].map((t) => t.dataset.modifie)).toEqual(["true", "true"]);
+  expect(appels.filter(([methode]) => methode === "PUT")).toEqual([]);
+});
