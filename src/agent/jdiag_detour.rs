@@ -512,14 +512,27 @@ impl Grille {
                 }
             }
         }
-        // L'estimation de la distance restante, calculée une fois par nœud.
-        let mut estimations: Vec<i64> = vec![-1; nx * ys.len()];
-        let mut h = |i: usize, j: usize| {
-            let e = &mut estimations[j * nx + i];
+        // L'estimation du coût restant, calculée une fois par nœud et par axe de direction : la distance, et les coudes
+        // encore obligatoires (aucun sur la ligne de l'entrée et dans son axe, 2 dans son axe hors de sa ligne, 1 sinon).
+        let mut estimations: Vec<i64> = vec![-1; nx * ys.len() * 2];
+        let mut h = |i: usize, j: usize, d: usize| {
+            let e = &mut estimations[(j * nx + i) * 2 + d % 2];
             if *e < 0 {
                 *e = arrivees
                     .iter()
-                    .map(|a| (xs[i] - a.e.0).abs() + (ys[j] - a.e.1).abs() + longueur(a))
+                    .map(|a| {
+                        let ligne = if a.cote % 2 == 0 {
+                            xs[i] == a.e.0
+                        } else {
+                            ys[j] == a.e.1
+                        };
+                        let coudes = match (d % 2 == a.cote % 2, ligne) {
+                            (true, true) => 0,
+                            (true, false) => 2,
+                            (false, _) => 1,
+                        };
+                        (xs[i] - a.e.0).abs() + (ys[j] - a.e.1).abs() + longueur(a) + coudes * COUDE
+                    })
                     .min()
                     .unwrap_or(0);
             }
@@ -535,7 +548,7 @@ impl Grille {
         for d in &departs {
             let ((i, j), g) = (d.ij, longueur(d) + au_bout(d));
             meilleur.insert(id(i, j, d.cote), (g, usize::MAX));
-            tas.push(cle(g + h(i, j), h(i, j), id(i, j, d.cote)));
+            tas.push(cle(g + h(i, j, d.cote), h(i, j, d.cote), id(i, j, d.cote)));
         }
         while let Some(Reverse(k)) = tas.pop() {
             let (f, etat) = ((k >> 64) as i64, k as u32 as usize);
@@ -552,7 +565,7 @@ impl Grille {
             }
             let (d, noeud) = (etat % 4, etat / 4);
             let (i, j) = (noeud % nx, noeud / nx);
-            if long + h(i, j) != f {
+            if long + h(i, j, d) != f {
                 continue; // une entrée périmée
             }
             // Arrivée : on entre dans la boîte, en continuant tout droit ou en tournant ; jamais en reculant.
@@ -585,7 +598,7 @@ impl Grille {
                 let suivant = id(i2, j2, nd);
                 if meilleur.get(&suivant).is_none_or(|(m, _)| g < *m) {
                     meilleur.insert(suivant, (g, etat));
-                    let reste = h(i2, j2);
+                    let reste = h(i2, j2, nd);
                     tas.push(cle(g + reste, reste, suivant));
                 }
             }

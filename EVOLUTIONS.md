@@ -187,3 +187,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-762 : Dans un whiteboard, le routage écarte aussi les liens posés sur l'image ou la boîte choisie, et il évite les flèches libres.
 - T-763 : Dans un whiteboard, « Router les liens » éloigne le dernier coude des boîtes : la pointe de la flèche se voit mieux.
 - T-765 : Le guide utilisateur est à jour : textes relus, captures refaites, et une section sur les processus lancés par Yaide.
+- T-766 : Dans un whiteboard, « Router les liens » éloigne encore plus le dernier coude de la flèche quand il y a la place.

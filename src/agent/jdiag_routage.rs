@@ -23,6 +23,8 @@ const LIENS_DETOURS: usize = 60;
 const REPRISES: usize = 8;
 /// Chaque coude compte pour 50 px de plus dans la longueur (REQ-242).
 const COUDE: f64 = 50.0;
+/// Chaque pixel qui manque à la distance aérée d'une pointe compte pour 4 px de plus dans la longueur (REQ-242).
+const MANQUE: f64 = 4.0;
 
 /// Les comptes de `Cout`, dans l'ordre de priorité de REQ-242.
 const SUR: usize = 0;
@@ -39,7 +41,8 @@ const MEME_POINT: usize = 8;
 const DEFAUTS: usize = 7;
 
 /// Sur une boîte, traits superposés, derniers coudes trop près, textes couverts, croisements, trop près d'une boîte,
-/// trop près d'un autre lien, tracé changé, bouts au même point, puis longueur (coudes compris) : le plus petit gagne, dans cet ordre.
+/// trop près d'un autre lien, tracé changé, bouts au même point, puis longueur (coudes et manque à la distance aérée
+/// compris) : le plus petit gagne, dans cet ordre.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Cout {
     comptes: [usize; 9],
@@ -69,6 +72,7 @@ pub(crate) struct Mesure {
     superposes: usize,
     pres: usize,
     coudes_pres: usize,
+    manque: f64,
     textes: usize,
     /// Le tracé d'une flèche libre : ses bouts ne comptent pas dans « au même point ».
     fleche: bool,
@@ -102,9 +106,14 @@ impl Mesure {
             0 => 0,
             _ => coudes_trop_pres(&t, rects, de, vers, degagement(lien)),
         };
+        let manque = match coudes {
+            0 => 0.0,
+            _ => manque_aisance(&t, degagement(lien)),
+        };
         Mesure {
             coudes_pres,
-            longueur: droite + COUDE * coudes as f64,
+            manque,
+            longueur: droite + COUDE * coudes as f64 + MANQUE * manque,
             morceaux: Morceaux::new(&t),
             trace: t,
             texte,
@@ -419,6 +428,19 @@ fn degagement(lien: &Value) -> [f64; 2] {
     [depart, arrivee].map(|pointe| if pointe { voulu } else { 0.0 })
 }
 
+/// Ce qui manque, en px, aux segments de bout du tracé coudé `t` (qui a un coude) pour atteindre la distance
+/// aérée, deux fois le `degagement` de chaque bout (DEC-190).
+fn manque_aisance(t: &[Point], degagement: [f64; 2]) -> f64 {
+    let n = t.len();
+    [(t[0], t[1]), (t[n - 1], t[n - 2])]
+        .into_iter()
+        .zip(degagement)
+        .map(|((bout, coude), voulu)| {
+            (2.0 * voulu - (coude.0 - bout.0).hypot(coude.1 - bout.1)).max(0.0)
+        })
+        .sum()
+}
+
 /// La distance du point `p` à la boîte `r`.
 fn distance_coude(p: Point, r: Rect) -> f64 {
     distance_segment_rect(p, p, r)
@@ -568,16 +590,33 @@ impl Calcul<'_> {
         Some(Candidat { choix: c, mesure })
     }
 
-    /// Le candidat coudé `c` du lien `k`, qui a un coude trop près, avec ses segments de bout allongés à la
-    /// distance voulue, écrits en points ; `None` si le tracé ne s'allonge pas ainsi.
-    fn allonge(&mut self, k: usize, c: &Candidat) -> Option<Candidat> {
+    /// Les essais allongés du candidat `c` du lien `k` : à 1, 1,5 et 2 fois le `degagement` s'il a un coude trop
+    /// près, à 1,5 et 2 fois s'il lui manque seulement la distance aérée, aucun sinon. `allonges` change le lien `k` :
+    /// l'appelant y remet son choix.
+    fn allonges(&mut self, k: usize, c: &Candidat) -> Vec<Candidat> {
+        let facteurs: &[f64] = if c.mesure.coudes_pres > 0 {
+            &[1.0, 1.5, 2.0]
+        } else if c.mesure.manque > 0.0 {
+            &[1.5, 2.0]
+        } else {
+            &[]
+        };
+        facteurs
+            .iter()
+            .filter_map(|f| self.allonge(k, c, *f))
+            .collect()
+    }
+
+    /// Le candidat coudé `c` du lien `k` avec ses segments de bout allongés à `facteur` fois le `degagement`,
+    /// écrits en points ; `None` si le tracé ne s'allonge pas ainsi.
+    fn allonge(&mut self, k: usize, c: &Candidat, facteur: f64) -> Option<Candidat> {
         // Sans deux côtés autres que le centre, des points ne sont pas relus (`depart`).
         let cotes = c.choix.cotes?;
         if c.choix.tracer != Trace::Coude || cotes.0 == "center" || cotes.1 == "center" {
             return None;
         }
         let (de, vers) = self.extremes[k];
-        let [voulu_depart, voulu_arrivee] = degagement(&self.liens[k]);
+        let [voulu_depart, voulu_arrivee] = degagement(&self.liens[k]).map(|d| d * facteur);
         let mut t = c.mesure.trace.clone();
         allonger_arrivee(&mut t, self.rects[vers], voulu_arrivee);
         t.reverse();
@@ -1102,22 +1141,22 @@ fn router_une_fois(
             .into_iter()
             .filter_map(|c| calcul.candidat(k, c))
             .collect();
-        let trop_pres: Vec<Candidat> = candidats[k]
+        let allonges: Vec<Candidat> = candidats[k]
             .iter()
-            .filter(|c| c.mesure.coudes_pres > 0)
-            .cloned()
+            .flat_map(|c| calcul.allonges(k, c))
             .collect();
-        for c in &trop_pres {
-            let allonge = calcul.allonge(k, c);
-            candidats[k].extend(allonge);
-        }
+        candidats[k].extend(allonges);
         if !candidats[k]
             .iter()
             .any(|c| c.mesure.sur == 0 && c.mesure.pres == 0 && c.mesure.coudes_pres == 0)
         {
             detour_calcule[k] = true;
             let c = calcul.detour(&grille, k, &actuel, entre_liens);
-            candidats[k].extend(c);
+            if let Some(c) = c {
+                let allonges = calcul.allonges(k, &c);
+                candidats[k].push(c);
+                candidats[k].extend(allonges);
+            }
         }
         appliquer(&mut calcul.liens[k], &actuel[k]);
         // Le tracé d'origine d'abord, les moins gênés par les boîtes en tête : le coût à battre baisse vite.
@@ -1184,10 +1223,15 @@ fn router_une_fois(
             let Some(c) = calcul.detour(&grille, k, &actuel, entre_liens) else {
                 continue;
             };
-            if candidats[k].iter().all(|d| d.choix != c.choix) {
-                candidats[k].push(c);
-                a_revoir[k] = true;
-                encore = true;
+            let mut lot = calcul.allonges(k, &c);
+            appliquer(&mut calcul.liens[k], &actuel[k]);
+            lot.push(c);
+            for c in lot {
+                if candidats[k].iter().all(|d| d.choix != c.choix) {
+                    candidats[k].push(c);
+                    a_revoir[k] = true;
+                    encore = true;
+                }
             }
         }
         if !encore {
@@ -1908,12 +1952,54 @@ pub(crate) mod tests {
         (loin(t[1]), loin(t[t.len() - 2]))
     }
 
-    /// Les mêmes 50 whiteboards (même graine) servent REQ-242 AC15 et AC37 et REQ-245 AC4 : chacun est tiré et routé
+    /// La longueur du premier et du dernier segment du tracé `t`.
+    fn segments_de_bout(t: &[Point]) -> (f64, f64) {
+        let long = |a: Point, b: Point| (a.0 - b.0).hypot(a.1 - b.1);
+        (long(t[0], t[1]), long(t[t.len() - 1], t[t.len() - 2]))
+    }
+
+    /// Le lien `k` de `w`, à pointe d'arrivée et à deux coudes au moins : `None` s'il n'en est pas un, sinon s'il a
+    /// un dernier segment de moins de 40 px qu'on pourrait allonger à 40 px sans plus de défauts.
+    fn dernier_segment_a_ecarter(w: &Value, tous: &[Mesure], k: usize) -> Option<bool> {
+        let lien = &w["links"][k];
+        let t = &tous[k].trace;
+        if lien.get("route").and_then(Value::as_str) != Some("orthogonal")
+            || degagement(lien)[1] == 0.0
+            || t.len() < 4
+        {
+            return None;
+        }
+        if segments_de_bout(t).1 >= 40.0 - 1e-6 {
+            return Some(false);
+        }
+        let boites = w["boxes"].as_array().unwrap();
+        let rects: Vec<Rect> = boites.iter().map(rect).collect();
+        let pos = |c: &str| boites.iter().position(|b| b["id"] == lien[c]).unwrap();
+        let (de, vers) = (pos("from"), pos("to"));
+        let mut long = t.clone();
+        allonger_arrivee(&mut long, rects[vers], 40.0);
+        if long == *t {
+            return Some(false);
+        }
+        let comptes = |m: &Mesure| {
+            let autres = tous
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| *j != k)
+                .map(|(j, y)| (k < j, y));
+            mesurer(m, 0, autres, None).unwrap().comptes[..DEFAUTS].to_vec()
+        };
+        let allonge = Mesure::new(long, lien, &rects, (de, vers));
+        Some(comptes(&allonge) <= comptes(&tous[k]))
+    }
+
+    /// Les mêmes 50 whiteboards (même graine) servent REQ-242 AC15, AC37 et AC40 et REQ-245 AC4 : chacun est tiré et routé
     /// une fois.
     #[test]
-    fn REQ242_AC15_AC37_REQ245_AC4_cinquante_whiteboards_serres_routes_une_fois() {
+    fn REQ242_AC15_AC37_AC40_REQ245_AC4_cinquante_whiteboards_serres_routes_une_fois() {
         let mut a = Alea(0x9E3779B97F4A7C15);
         let mut avec_points = 0;
+        let (mut juges, mut a_ecarter) = (0, 0);
         for _ in 0..50 {
             let nb = 5 + a.suivant(26) as usize;
             let nl = 5 + a.suivant(36) as usize;
@@ -1954,8 +2040,19 @@ pub(crate) mod tests {
             }
             bouts_des_coudes(&r);
             assert_eq!(router(&r).0, r);
+            let tous = mesures(&r, trace);
+            for k in 0..tous.len() {
+                if let Some(oui) = dernier_segment_a_ecarter(&r, &tous, k) {
+                    juges += 1;
+                    a_ecarter += usize::from(oui);
+                }
+            }
         }
         assert!(avec_points > 0);
+        assert!(
+            juges > 0 && a_ecarter * 100 <= juges,
+            "{a_ecarter} / {juges}"
+        );
     }
 
     #[test]
@@ -2273,7 +2370,7 @@ pub(crate) mod tests {
         ];
         assert!(lien.keys().all(|c| cles.contains(&c.as_str())), "{r}");
         assert_eq!(milieu(&traces(&w)[0]), (80.0, 240.0));
-        assert_eq!(milieu(&traces(&r)[0]), (-20.0, 240.0), "{r}");
+        assert_eq!(milieu(&traces(&r)[0]), (-40.0, 240.0), "{r}");
         assert_eq!(r["boxes"], w["boxes"]);
     }
 
@@ -2410,35 +2507,35 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn REQ242_AC35_dernier_coude_a_deux_longueurs_de_pointe_selon_l_epaisseur_et_les_bouts() {
+    fn REQ242_AC35_dernier_coude_a_quatre_longueurs_de_pointe_selon_l_epaisseur_et_les_bouts() {
         let rects = [
             (0.0, 0.0, 160.0, 80.0),
             (480.0, 0.0, 160.0, 80.0),
             (240.0, -400.0, 160.0, 480.0),
         ];
         let (t, _) = route_sous_c(json!({}));
-        assert!(passe_sous_c(&t, 100.0), "{t:?}");
-        assert_eq!(coudes_de_bout(&t, &rects).1, 20.0, "{t:?}");
-        for (poids, voulu) in [("medium", 28.0), ("thick", 36.0)] {
-            let (t, _) = route_sous_c(json!({"weight": poids}));
-            assert!(coudes_de_bout(&t, &rects).1 >= voulu, "{poids} {t:?}");
-        }
-        // Épais : par la gauche de « B », plus court que par le dessous.
-        let (_, r) = route_sous_c(json!({"weight": "thick"}));
-        assert_eq!(r["links"][0]["toSide"], "left", "{r}");
+        assert!(segments_de_bout(&t).1 >= 40.0, "{t:?}");
+        let (t, _) = route_sous_c(json!({"weight": "medium"}));
+        assert!(segments_de_bout(&t).1 >= 42.0, "{t:?}");
+        assert!(coudes_de_bout(&t, &rects).1 >= 28.0, "{t:?}");
+        // Épais : par le bas de « B », 72 px sous « C ».
+        let (t, r) = route_sous_c(json!({"weight": "thick"}));
+        assert!(passe_sous_c(&t, 152.0), "{t:?}");
+        assert_eq!(segments_de_bout(&t).1, 72.0, "{t:?}");
+        assert_eq!(r["links"][0]["toSide"], "bottom", "{r}");
         assert_eq!(
             r["links"][0]["points"],
-            json!([[80, 96], [444, 96], [444, 40]]),
+            json!([[80, 152], [560, 152]]),
             "{r}"
         );
         let (t, r) = route_sous_c(json!({"weight": "thick", "ends": "none"}));
         assert!(r["links"][0].get("points").is_none(), "{r}");
         assert!(passe_sous_c(&t, 96.0), "{t:?}");
         let (t, _) = route_sous_c(json!({"weight": "thick", "ends": "start"}));
-        assert!(coudes_de_bout(&t, &rects).0 >= 36.0, "{t:?}");
+        assert!(segments_de_bout(&t).0 >= 72.0, "{t:?}");
         let (t, _) = route_sous_c(json!({"weight": "thick", "ends": "both"}));
-        let (premier, dernier) = coudes_de_bout(&t, &rects);
-        assert!(premier >= 36.0 && dernier >= 36.0, "{t:?}");
+        let (premier, dernier) = segments_de_bout(&t);
+        assert!(premier >= 72.0 && dernier >= 72.0, "{t:?}");
     }
 
     #[test]
@@ -2504,6 +2601,79 @@ pub(crate) mod tests {
         let t = traces(&r).swap_remove(0);
         assert!(traverse_le_passage(&t), "{t:?}");
         assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
+        assert_eq!(router(&r).0, r);
+    }
+
+    #[test]
+    fn REQ242_AC39_le_cas_signale_a_ses_derniers_coudes_a_40_px() {
+        let mut b5 = b("b5", 678, -539, 201, 339);
+        b5["shape"] = json!("image");
+        b5["image"] = json!(IMAGE);
+        let boites = vec![
+            b("b1", 1041, -81, 160, 80),
+            b("b2", 1034, -627, 160, 80),
+            b("b3", 339, -76, 160, 80),
+            b("b4", 394, -453, 160, 80),
+            b5,
+        ];
+        let coude =
+            |de: &str, vers: &str| json!({"route": "orthogonal", "fromSide": de, "toSide": vers});
+        let droit = json!({"fromSide": "center", "toSide": "center"});
+        let liens = vec![
+            l("l1", "b1", "b2", coude("right", "right")),
+            l("l2", "b2", "b3", coude("top", "left")),
+            l("l3", "b3", "b1", coude("right", "left")),
+            l("l4", "b4", "b2", coude("top", "left")),
+            l("l5", "b4", "b1", coude("bottom", "top")),
+            l("l6", "b4", "b3", droit.clone()),
+            l("l7", "b2", "b5", droit),
+        ];
+        let w = wb(boites, liens, json!({}));
+        let (r, _) = router(&w);
+        let mut juges = 0;
+        for (lien, t) in r["links"].as_array().unwrap().iter().zip(traces(&r)) {
+            if lien.get("route").and_then(Value::as_str) == Some("orthogonal") && t.len() > 2 {
+                juges += 1;
+                assert!(segments_de_bout(&t).1 >= 40.0, "{lien} {t:?}");
+            }
+        }
+        assert!(juges > 0, "{r}");
+        assert_eq!(avertissements(&r), Vec::<String>::new(), "{r}");
+        assert_eq!(informations(&r), Vec::<String>::new(), "{r}");
+        assert_eq!(r["boxes"], w["boxes"]);
+        assert_eq!(router(&r).0, r);
+    }
+
+    #[test]
+    fn REQ242_AC41_le_dernier_segment_fait_40_px_quand_il_y_a_la_place() {
+        let boites = vec![
+            b("A", 0, 0, 160, 80),
+            b("C", 0, 200, 160, 80),
+            b("B", 0, 400, 160, 80),
+        ];
+        let lien = json!({"route": "orthogonal", "fromSide": "left", "toSide": "left"});
+        let liens = vec![l("l1", "A", "B", lien)];
+        let w = wb(boites.clone(), liens.clone(), json!({}));
+        let (r, _) = router(&w);
+        let t = traces(&r).swap_remove(0);
+        // À côté de « C » (x de 0 à 160, y de 200 à 280), à 40 px d'un de ses bords.
+        assert!(
+            t.windows(2).any(|s| (s[0].0 == -40.0 || s[0].0 == 200.0)
+                && s[1].0 == s[0].0
+                && s[0].1.min(s[1].1) <= 200.0
+                && s[0].1.max(s[1].1) >= 280.0),
+            "{t:?}"
+        );
+        assert_eq!(segments_de_bout(&t).1, 40.0, "{t:?}");
+        assert_eq!(router(&r).0, r);
+        // Deux boîtes serrent le passage à 36 px : routé au mieux.
+        let mut serrees = boites;
+        serrees.extend([b("G", -196, 0, 160, 480), b("D", 196, 0, 160, 480)]);
+        let w = wb(serrees, liens, json!({}));
+        let (r, n) = router(&w);
+        assert_eq!(n, 1);
+        assert_eq!(liens_sur_une_boite(&r), 0, "{r}");
+        assert_eq!(r["boxes"], w["boxes"]);
         assert_eq!(router(&r).0, r);
     }
 

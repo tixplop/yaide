@@ -1439,7 +1439,7 @@ test("REQ242_AC38_fleche_epaisse_routee_dernier_coude_degage_status_focus_vue_te
   const lien = { id: "l1", from: "b1", to: "b2", fromSide: "bottom", toSide: "bottom", route: "orthogonal", weight: "thick", text: "valide" };
   const doc = { version: 1, boxes: [boite("b1", 0, 0, 80), boite("b2", 480, 0, 80), boite("b3", 240, -400, 480)], links: [lien] };
   const avant = ecrireJdiag(doc);
-  const route = ecrireJdiag({ ...doc, links: [{ ...lien, toSide: "left", points: [[80, 96], [444, 96], [444, 40]] }] });
+  const route = ecrireJdiag({ ...doc, links: [{ ...lien, points: [[80, 152], [560, 152]] }] });
   fauxServeur({ "plan.jdiag": avant });
   document.body.append(zoneToasts());
   const { e } = monter();
@@ -1462,9 +1462,9 @@ test("REQ242_AC38_fleche_epaisse_routee_dernier_coude_degage_status_focus_vue_te
   expect(zoomAffiche()).toBe(zoomAvant);
   expect(vue()).toBe(vueAvant);
   sansPoint("plan.jdiag");
-  // Le dernier coude (444, 40) est à 36 px de « b2 » ; « valide » est au milieu des 472 px du tracé.
-  expect(trace()).toBe("M 80 80 L 80 96 L 444 96 L 444 40 L 480 40");
-  expect(milieuTexte()).toEqual([300, 96]);
+  // Le dernier coude (560, 152) est à 72 px de « b2 », toujours par le bas ; « valide » est au milieu du tracé.
+  expect(trace()).toBe("M 80 80 L 80 152 L 560 152 L 560 80");
+  expect(milieuTexte()).toEqual([320, 152]);
   await ecrit("plan.jdiag", route);
   // Relancé aussitôt : rien ne change.
   bouton("Router les liens").click();
