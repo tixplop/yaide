@@ -2699,7 +2699,12 @@ fn faux_provider_bash(commande: &'static str) -> String {
     use axum::extract::State;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
-    async fn rep(State(e): State<(Arc<AtomicUsize>, &'static str)>) -> String {
+    // Le corps est lu en entier avant de répondre : sinon hyper ferme la connexion pendant que
+    // Yaide l'écrit encore, la requête échoue et la demande de `bash` est perdue.
+    async fn rep(
+        State(e): State<(Arc<AtomicUsize>, &'static str)>,
+        _corps: axum::body::Bytes,
+    ) -> String {
         if e.0.fetch_add(1, Ordering::SeqCst) == 0 {
             json!({"choices": [{"message": {"content": null, "tool_calls": [{
                 "id": "c1", "type": "function",
