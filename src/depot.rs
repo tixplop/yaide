@@ -3,6 +3,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+/// À placer avant la sous-commande de tout git qui lit l'index : `core.fsmonitor`
+/// désigne un programme que git lancerait, et un dépôt piégé peut le régler.
+pub(crate) const SANS_FSMONITOR: [&str; 2] = ["-c", "core.fsmonitor=false"];
+
 /// Parmi `chemins` (relatifs à `dossier`), ceux que git ignore.
 /// Hors d'un dépôt git, rien n'est ignoré.
 pub fn ignores(dossier: &Path, chemins: &[String]) -> HashSet<String> {
@@ -12,6 +16,7 @@ pub fn ignores(dossier: &Path, chemins: &[String]) -> HashSet<String> {
     let Ok(mut enfant) = Command::new("git")
         .arg("-C")
         .arg(dossier)
+        .args(SANS_FSMONITOR)
         .args(["check-ignore", "-z", "--stdin"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -100,7 +100,7 @@ fn lancer(
     delai: Option<Duration>,
 ) -> Result<Sortie, Erreur> {
     let mut cmd = Command::new("git");
-    cmd.current_dir(dossier);
+    cmd.current_dir(dossier).args(depot::SANS_FSMONITOR);
     if lecture {
         cmd.arg("--no-optional-locks");
     }

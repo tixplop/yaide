@@ -135,6 +135,25 @@ pub(crate) fn resoudre(racine: &Path, rel: &str) -> Result<PathBuf, Erreur> {
     }
 }
 
+/// Vrai si `rel` (projet ou worktree) mène dans `.git`, liens suivis, sans tenir
+/// compte de la casse (un disque Windows ne la distingue pas).
+pub(crate) fn mene_dans_git(racine: &Path, rel: &str) -> Result<bool, Erreur> {
+    let dans_git = |p: &Path| {
+        p.components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case(".git"))
+    };
+    // Avant `aiguiller` : la racine d'un worktree peut être sous `.git` (sous-module).
+    if dans_git(Path::new(rel)) {
+        return Ok(true);
+    }
+    let (racine, rel) = aiguiller(racine, rel, &mut None)?;
+    let reel = resoudre(&racine, &rel)?;
+    let racine = racine.canonicalize()?;
+    Ok(dans_git(
+        reel.strip_prefix(&racine).map_err(|_| Erreur::Interdit)?,
+    ))
+}
+
 /// Comme `resoudre`, mais le dernier élément n'est pas suivi s'il est un lien :
 /// on agit sur le lien lui-même (renommer, supprimer).
 fn resoudre_lien(racine: &Path, rel: &str) -> Result<PathBuf, Erreur> {

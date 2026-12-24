@@ -457,6 +457,7 @@ fn texte_commit(projet: &Path, hash: &str, branche: &str) -> Option<String> {
     let sortie = std::process::Command::new("git")
         .args(["-c", "core.quotepath=false", "-C"])
         .arg(projet)
+        .args(crate::depot::SANS_FSMONITOR)
         .args([
             "show",
             "--name-status",
@@ -778,6 +779,56 @@ mod tests_echec {
         assert_eq!(
             texte_echec("Relecteur", &ErreurEnvoi::Inconnue),
             "Le déclencheur de Relecteur a échoué : conversation inconnue."
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests_commit {
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn req045_ac13_texte_commit_sans_executer_core_fsmonitor() {
+        let d = std::env::temp_dir().join(format!("commit-fsmonitor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let git = |args: &[&str]| {
+            assert!(std::process::Command::new("git")
+                .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+                .args(args)
+                .current_dir(&d)
+                .output()
+                .unwrap()
+                .status
+                .success())
+        };
+        git(&["init", "-q"]);
+        std::fs::write(d.join("a.txt"), "a\n").unwrap();
+        git(&["add", "a.txt"]);
+        // `git show` ne lit l'index, donc ne lance fsmonitor, qu'avec un sous-module.
+        let sm = format!("160000,{},sm", "1".repeat(40));
+        git(&["update-index", "--add", "--cacheinfo", &sm]);
+        git(&["commit", "-q", "-m", "premier"]);
+        let temoin = d.join("temoin.txt");
+        let script = d.join("fsmonitor.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch '{}'\n", temoin.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        git(&["config", "core.fsmonitor", script.to_str().unwrap()]);
+
+        let texte = super::texte_commit(&d, "HEAD", "main").unwrap();
+        assert!(!temoin.exists());
+        assert!(texte.contains("sur la branche `main`"), "{texte}");
+        assert!(
+            texte.contains("Auteur : Test <test@example.com>"),
+            "{texte}"
+        );
+        assert!(
+            texte.ends_with("Message : premier\nFichiers :\n- A `a.txt`\n- A `sm`"),
+            "{texte}"
         );
     }
 }

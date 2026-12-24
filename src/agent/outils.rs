@@ -728,6 +728,7 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
         .map(ok),
         "write" => {
             let (chemin, contenu) = (requis(a, "path")?, requis(a, "content")?);
+            refuser_git(projet, chemin)?;
             if fichiers::resoudre(projet, chemin).map_err(phrase)?.is_dir() {
                 return Err("The path is a directory.".into());
             }
@@ -1428,7 +1429,16 @@ fn lire(
     })
 }
 
+/// `.git` est refusé à `write` et `edit` : une configuration git peut lancer des commandes.
+fn refuser_git(projet: &Path, chemin: &str) -> Result<(), String> {
+    if fichiers::mene_dans_git(projet, chemin).map_err(phrase)? {
+        return Err("Writing inside .git is not allowed.".into());
+    }
+    Ok(())
+}
+
 fn remplacer(projet: &Path, chemin: &str, ancien: &str, nouveau: &str) -> Result<String, String> {
+    refuser_git(projet, chemin)?;
     let (texte, _) = fichiers::lire(projet, chemin).map_err(phrase)?;
     if ancien.is_empty() {
         return Err("The passage to replace is empty.".into());
@@ -1688,6 +1698,17 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d.canonicalize().unwrap()
+    }
+
+    fn git(dossier: &Path, args: &[&str]) {
+        assert!(std::process::Command::new("git")
+            .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+            .args(args)
+            .current_dir(dossier)
+            .output()
+            .unwrap()
+            .status
+            .success())
     }
 
     fn ctx(projet: &Path) -> Contexte {
@@ -3144,6 +3165,79 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn REQ057_AC8_write_et_edit_refusent_dot_git() {
+        let d = dossier("dotgit");
+        let (projet, wt) = (d.join("projet"), d.join("wt"));
+        fs::create_dir_all(&projet).unwrap();
+        git(&projet, &["init", "-q"]);
+        git(&projet, &["commit", "-q", "--allow-empty", "-m", "un"]);
+        git(&projet, &["worktree", "add", "-q", "../wt"]);
+        // Sous-module : son dépôt, donné comme worktree, est sous le `.git` du parent.
+        let sup = d.join("sup");
+        fs::create_dir_all(&sup).unwrap();
+        git(&sup, &["init", "-q"]);
+        let ajout = ["submodule", "add", "-q", "../projet", "sub"];
+        git(
+            &sup,
+            &[&["-c", "protocol.file.allow=always"], &ajout[..]].concat(),
+        );
+        let module = sup.join(".git/modules/sub");
+        let config_module = fs::read_to_string(module.join("config")).unwrap();
+        let absolu = projet.join(".git/config").display().to_string();
+        std::os::unix::fs::symlink(".git", projet.join("lien")).unwrap();
+        std::os::unix::fs::symlink(".git/config", projet.join("lien-config")).unwrap();
+        let config = fs::read_to_string(projet.join(".git/config")).unwrap();
+        let fichier_git = fs::read_to_string(wt.join(".git")).unwrap();
+        let refus = echec("Writing inside .git is not allowed.");
+
+        let principal = ctx(&projet);
+        let autre = ctx(&wt);
+        let sous_module = ctx(&sup.join("sub"));
+        for (c, chemin) in [
+            (&principal, ".git/config"),
+            (&principal, "./.git/config"),
+            (&principal, "sous/.git/hooks/pre-commit"),
+            (&principal, ".GIT/config"),
+            (&principal, "lien/config"),
+            (&principal, "lien-config"),
+            (&autre, ".git"),
+            (&autre, "../projet/.git/config"),
+            (&sous_module, "../.git/modules/sub/config"),
+            (&sous_module, "../.GIT/modules/sub/config"),
+            (&sous_module, "../.git/modules/sub/hooks/pre-commit"),
+            (&principal, absolu.as_str()),
+        ] {
+            let r = lancer_outil(c, "write", json!({"path": chemin, "content": "x"})).await;
+            assert_eq!(r, refus, "write {chemin}");
+            let a = json!({"path": chemin, "old": "[core]", "new": "x"});
+            let r = lancer_outil(c, "edit", a).await;
+            assert_eq!(r, refus, "edit {chemin}");
+        }
+        assert_eq!(
+            fs::read_to_string(projet.join(".git/config")).unwrap(),
+            config
+        );
+        assert_eq!(fs::read_to_string(wt.join(".git")).unwrap(), fichier_git);
+        assert_eq!(
+            fs::read_to_string(module.join("config")).unwrap(),
+            config_module
+        );
+        assert!(!module.join("hooks/pre-commit").exists());
+        assert!(!projet.join("sous").exists());
+        assert!(!projet.join(".GIT").exists());
+
+        for chemin in [".gitignore", ".github/ci.yml", "depot.git/a.txt"] {
+            let a = json!({"path": chemin, "content": "un"});
+            let r = lancer_outil(&principal, "write", a).await;
+            assert!(!r.echec, "write {chemin}: {r:?}");
+            let a = json!({"path": chemin, "old": "un", "new": "deux"});
+            let r = lancer_outil(&principal, "edit", a).await;
+            assert!(!r.echec, "edit {chemin}: {r:?}");
+            assert_eq!(fs::read_to_string(projet.join(chemin)).unwrap(), "deux");
+        }
+    }
+
+    #[tokio::test]
     async fn REQ057_AC4_bash_sortie_ordonnee_et_code() {
         let d = dossier("bash");
         fs::write(d.join("marque"), "").unwrap();
@@ -3248,16 +3342,7 @@ mod tests {
     #[tokio::test]
     async fn REQ236_AC1_a_AC5_grep() {
         let d = dossier("grep");
-        let git = |args: &[&str]| {
-            assert!(std::process::Command::new("git")
-                .args(args)
-                .current_dir(&d)
-                .output()
-                .unwrap()
-                .status
-                .success())
-        };
-        git(&["init", "-q"]);
+        git(&d, &["init", "-q"]);
         fs::create_dir_all(d.join("src")).unwrap();
         fs::create_dir_all(d.join("cible")).unwrap();
         fs::write(d.join("src/main.rs"), "// a\n\nfn main() {\n}\n").unwrap();
@@ -3339,16 +3424,7 @@ mod tests {
     #[tokio::test]
     async fn REQ057_AC5_glob_motif_sans_ignores_et_limite() {
         let d = dossier("glob");
-        let git = |args: &[&str]| {
-            assert!(std::process::Command::new("git")
-                .args(args)
-                .current_dir(&d)
-                .output()
-                .unwrap()
-                .status
-                .success())
-        };
-        git(&["init", "-q"]);
+        git(&d, &["init", "-q"]);
         fs::create_dir_all(d.join("src/sous")).unwrap();
         fs::create_dir_all(d.join("cible")).unwrap();
         for f in [

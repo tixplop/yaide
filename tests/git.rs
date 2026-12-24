@@ -233,6 +233,55 @@ fn req045_ac12_status_refuse_repond_200_cause_git() {
 }
 
 #[test]
+fn req045_ac13_core_fsmonitor_jamais_execute() {
+    let s = lancer("fsmonitor");
+    s.depot();
+    let p = s.projet.clone();
+    let temoin = p.join("temoin.txt");
+    let script = s.racine.join("fsmonitor.sh");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\ntouch '{}'\n", temoin.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    s.g(&p, &["config", "core.fsmonitor", script.to_str().unwrap()]);
+    std::fs::create_dir_all(p.join("cache")).unwrap();
+    s.ecrire(".gitignore", b"cache/\n");
+    s.ecrire("main.rs", b"modifie\n");
+
+    let (code, liste) = s.json("/api/fichiers?chemin=");
+    assert_eq!(code, 200, "{liste}");
+    let ignore = |nom: &str| {
+        let entrees = liste["entrees"].as_array().expect("entrees");
+        entrees.iter().find(|e| e["nom"] == nom).expect(nom)["ignore"].clone()
+    };
+    assert_eq!(ignore("cache"), true);
+    assert_eq!(ignore("main.rs"), false);
+    assert!(!temoin.exists(), "lister les fichiers");
+
+    let e = s.etat();
+    assert!(contient_ligne(&e, "main.rs", "modifié"), "{}", e.corps);
+    assert!(!temoin.exists(), "lire l'état git");
+
+    let d = s.diff("main.rs");
+    assert_eq!(d.code, 200, "{}", d.corps);
+    assert!(d.corps.contains("+modifie"), "{}", d.corps);
+    assert!(!temoin.exists(), "ouvrir un diff");
+
+    let r = s.indexer("main.rs");
+    assert_eq!(r.code, 204, "{}", r.corps);
+    assert!(!temoin.exists(), "indexer");
+    let e = s.etat();
+    assert!(contient_ligne(&e, "main.rs", "indexé"), "{}", e.corps);
+
+    let r = s.commit("Change main");
+    assert_eq!(r.code, 204, "{}", r.corps);
+    assert!(!temoin.exists(), "faire un commit");
+    assert_eq!(s.g(&p, &["log", "-1", "--format=%s"]).trim(), "Change main");
+}
+
+#[test]
 fn req022_ac6_statuts_en_mots() {
     let s = lancer("ac6");
     s.depot();
