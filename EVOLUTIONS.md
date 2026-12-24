@@ -194,3 +194,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-772 : L'agent ne peut plus modifier « .git » avec ses outils d'écriture, et Yaide n'exécute plus le réglage git « core.fsmonitor ».
 - T-773 : L'agent demande votre accord avant de changer l'adresse d'un provider, où part votre clé d'API.
 - T-775 : L'agent demande votre accord avant de lire une page d'un site inconnu, et ne lit plus les adresses de votre machine ou d'un réseau privé.
+- T-776 : L'aperçu ne donne plus accès aux fichiers cachés du projet, comme « .env » et « .git » : une page HTML piégée ne peut plus les lire. Une image ou une page rangée dans un dossier caché ne s'y affiche donc plus.

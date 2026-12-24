@@ -1,4 +1,5 @@
 //! Aperçu HTML (DEC-069) : fichiers du projet servis en lecture seule sous un jeton.
+use crate::depot;
 use crate::fichiers::{self, Erreur};
 use ring::rand::{SecureRandom, SystemRandom};
 use std::path::Path;
@@ -73,8 +74,38 @@ fn inserer_script(page: &[u8]) -> Vec<u8> {
     r
 }
 
+/// Vrai si un segment de `chemin`, compté depuis `base`, commence par un point.
+fn est_cache(base: &Path, chemin: &Path) -> bool {
+    // Hors de `base` : refusé comme un fichier caché.
+    chemin.strip_prefix(base).map_or(true, |reste| {
+        reste
+            .components()
+            .any(|c| c.as_os_str().as_encoded_bytes().starts_with(b"."))
+    })
+}
+
+/// Refuse un fichier caché (DEC-193). `chemin` est le vrai chemin, liens suivis ; il est jugé
+/// depuis `racine`, ou depuis le worktree le plus profond qui le contient.
+fn refuser_cache(racine: &Path, chemin: &Path) -> Result<(), Erreur> {
+    if !est_cache(&racine.canonicalize()?, chemin) {
+        return Ok(());
+    }
+    // `git` n'est lancé que pour un chemin caché : un worktree peut y être rangé.
+    // Sans `.git` à sa racine, l'entrée est un dossier git séparé (`--separate-git-dir`).
+    let worktrees = depot::worktrees(racine);
+    let worktree = worktrees
+        .iter()
+        .filter(|w| w.racine.join(".git").exists() && chemin.starts_with(&w.dossier))
+        .max_by_key(|w| w.dossier.components().count());
+    match worktree {
+        Some(w) if !est_cache(&w.dossier, chemin) => Ok(()),
+        _ => Err(Erreur::Droits),
+    }
+}
+
 /// Octets et type du fichier `rel` du projet (worktrees compris) ; un dossier sert son `index.html`.
-/// Un whiteboard au-delà de sa limite n'est pas servi (REQ-008) ; les autres fichiers le sont sans limite.
+/// Un fichier caché est refusé. Un whiteboard au-delà de sa limite n'est pas servi (REQ-008) ;
+/// les autres fichiers le sont sans limite.
 pub fn charger(racine: &Path, rel: &str) -> Result<(Vec<u8>, &'static str), Erreur> {
     let rel = rel.trim_end_matches('/');
     let (racine, rel) = fichiers::aiguiller(racine, rel, &mut None)?;
@@ -87,6 +118,7 @@ pub fn charger(racine: &Path, rel: &str) -> Result<(Vec<u8>, &'static str), Erre
         };
         chemin = fichiers::resoudre(&racine, &index)?;
     }
+    refuser_cache(&racine, &chemin)?;
     let max = fichiers::TAILLE_MAX_WHITEBOARD;
     if fichiers::est_whiteboard(&rel) && std::fs::metadata(&chemin)?.len() > max {
         return Err(Erreur::TropGros(max));

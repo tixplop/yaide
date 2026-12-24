@@ -333,3 +333,110 @@ fn req294_ac4_ac10_404_si_le_fichier_manque_403_s_il_ne_se_lit_pas() {
     std::fs::remove_file(&image).unwrap();
     assert_eq!(lire(), 404);
 }
+
+const SECRET: &str = "s3cr3t-cache";
+
+/// Écrit `contenu` dans le fichier `rel` de `base`, dossiers compris.
+fn ecrire(base: &Path, rel: &str, contenu: &str) {
+    let f = base.join(rel);
+    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+    std::fs::write(f, contenu).unwrap();
+}
+
+/// Chaque chemin répond 403, avec ou sans session, sans rien du fichier.
+fn refuses(s: &Serveur, j: &str, chemins: &[&str]) {
+    for chemin in chemins {
+        for cookie in ["", s.cookie.as_str()] {
+            let r = requete(s.port, "GET", &format!("/apercu/{j}/{chemin}"), cookie, b"");
+            assert_eq!(r.code, 403, "{chemin}");
+            let corps = String::from_utf8_lossy(&r.corps);
+            assert!(!corps.contains(SECRET), "{chemin} : {corps}");
+        }
+    }
+}
+
+/// Chaque chemin est servi (200), avec ou sans session, et son contenu finit par celui attendu.
+fn servis(s: &Serveur, j: &str, cas: &[(&str, &str)]) {
+    for (chemin, contenu) in cas {
+        for cookie in ["", s.cookie.as_str()] {
+            let r = requete(s.port, "GET", &format!("/apercu/{j}/{chemin}"), cookie, b"");
+            assert_eq!(r.code, 200, "{chemin}");
+            assert!(r.corps.ends_with(contenu.as_bytes()), "{chemin}");
+        }
+    }
+}
+
+#[test]
+fn req058_ac28_fichiers_caches_refuses() {
+    let s = lancer("caches");
+    let j = jeton(&s);
+    for rel in [
+        ".env",
+        ".github/logo.png",
+        "docs/.prive/a.txt",
+        ".cache/index.html",
+    ] {
+        ecrire(&s.projet, rel, SECRET);
+    }
+    ecrire(&s.racine, "essai/.env", SECRET);
+    ecrire(&s.projet, "docs/a.b.txt", "points");
+    git(&s.projet, &s.racine, &["config", "yaide.secret", SECRET]);
+    std::os::unix::fs::symlink(".env", s.projet.join("notes.txt")).unwrap();
+    refuses(
+        &s,
+        &j,
+        &[
+            ".env",
+            ".git/config",
+            ".github/logo.png",
+            "docs/.prive/a.txt",
+            "%2E%2E/essai/.env",
+            ".cache",
+            ".cache/",
+            "notes.txt",
+        ],
+    );
+    servis(
+        &s,
+        &j,
+        &[
+            ("index.html", "<h1>Accueil</h1>"),
+            ("docs/a.b.txt", "points"),
+            ("%2E%2E/essai/style.css", "h1{color:blue}"),
+        ],
+    );
+}
+
+#[test]
+fn req058_ac29_worktree_range_dans_un_dossier_cache() {
+    let s = lancer("wt-cache");
+    let j = jeton(&s);
+    git(
+        &s.projet,
+        &s.racine,
+        &["worktree", "add", "-q", ".claude/worktrees/x", "-b", "x"],
+    );
+    ecrire(&s.projet, ".claude/worktrees/x/style.css", "h1{color:lime}");
+    ecrire(&s.projet, ".claude/worktrees/x/.env", SECRET);
+    ecrire(&s.projet, ".claude/a.txt", SECRET);
+    servis(
+        &s,
+        &j,
+        &[(".claude/worktrees/x/style.css", "h1{color:lime}")],
+    );
+    refuses(&s, &j, &[".claude/worktrees/x/.env", ".claude/a.txt"]);
+}
+
+/// Git annonce alors le dossier git comme un worktree : ce n'en est pas un.
+#[test]
+fn req058_ac28_dossier_git_separe_refuse() {
+    let s = lancer("git-separe");
+    let j = jeton(&s);
+    git(
+        &s.projet,
+        &s.racine,
+        &["init", "-q", "--separate-git-dir=.depot"],
+    );
+    git(&s.projet, &s.racine, &["config", "yaide.secret", SECRET]);
+    refuses(&s, &j, &[".depot/config"]);
+}
