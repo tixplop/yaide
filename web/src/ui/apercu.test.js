@@ -1,5 +1,5 @@
 import { test, expect, vi, afterEach } from "vitest";
-import { apercu, rendreMarkdown } from "./apercu.js";
+import { apercu, rendreMarkdown, rendreReponse } from "./apercu.js";
 import { resoudreImage } from "../images-md.js";
 import { zoneCode } from "./zone-code.js";
 import { readFileSync } from "node:fs";
@@ -663,4 +663,14 @@ test("T756_references_repetees_ne_gonflent_pas_le_rendu", () => {
   const piege = "[a]: /" + "x".repeat(10000) + "\n\n" + "[a] ".repeat(2500);
   // La longueur seule : un échec n'affiche pas le HTML.
   expect(rendreMarkdown(piege).length).toBeLessThan(1_000_000);
+});
+
+// GHSA-fr4w-pm8g-6jv6 : images et crochets imbriqués, environ 3 s d'analyse avec markdown-it 15.1.0. Avec `a` au lieu de `a*`, pas de lenteur.
+test("REQ012_AC6_images_et_crochets_imbriques_rendus_en_moins_d_une_seconde", () => {
+  const piege = "![".repeat(50) + "[".repeat(49) + "a*".repeat(32500) + "]".repeat(49) + "](u)".repeat(50);
+  for (const rendre of [rendreMarkdown, rendreReponse]) {
+    const debut = performance.now();
+    rendre(piege);
+    expect(performance.now() - debut, rendre.name).toBeLessThan(1000);
+  }
 });

@@ -18,3 +18,6 @@ vi.restoreAllMocks = () => {
 
 // Un worker `vmThreads` garde les modules d'un fichier de test au suivant, avec leur état et sans les `vi.mock` du suivant : chaque fichier repart de modules neufs.
 vi.resetModules();
+
+// Le `document` passe aussi d'un fichier au suivant : les styles posés par le précédent fausseraient le compte du suivant.
+globalThis.document?.head.replaceChildren(); // pas de `document` en environnement `node`

@@ -122,14 +122,16 @@ test("REQ008_AC1_AC2_AC6_REQ014_AC5_AC7_REQ013_AC6_groupe_avec_shell_ouverture_f
   });
 });
 
-test("REQ011_AC1_AC3_AC7_AC8_REQ012_AC1_AC3_AC4_groupe_apercu_coloration_homonymes_et_tabulation", async ({ page }) => {
+test("REQ011_AC1_AC3_AC7_AC8_REQ012_AC1_AC3_AC4_AC5_groupe_apercu_coloration_homonymes_et_tabulation", async ({ page }) => {
   await ouvrir(page, (d) => fs.writeFileSync(path.join(d, "notes.md"), "# Notes\n"));
-  await test.step("REQ012_AC1_et_AC3_et_AC4_apercu_markdown_propre_a_chaque_onglet", async () => {
+  await test.step("REQ012_AC1_et_AC3_et_AC4_et_AC5_apercu_markdown_propre_a_chaque_onglet", async () => {
     await ligne(page, "README.md").click();
     const bouton = page.getByRole("button", { name: "Aperçu", exact: true });
     await expect(bouton).toHaveAttribute("aria-pressed", "false");
+    await expect(bouton).toHaveCSS("box-shadow", "none");
     await bouton.click();
     await expect(bouton).toHaveAttribute("aria-pressed", "true");
+    await expect(bouton).not.toHaveCSS("box-shadow", "none");
     await taper(page, "README.md", "\n# Mon titre");
     await expect(page.getByRole("region", { name: "Aperçu" }).getByRole("heading", { name: "Mon titre" })).toBeVisible();
     await ligne(page, "notes.md").click();
