@@ -1086,7 +1086,7 @@ html.poignee-glisse-horizontal, html.poignee-glisse-horizontal * { cursor: row-r
 .ya-attente-alerte { display: flex; flex-direction: column; gap: var(--space-1); }
 .ya-attente-suite { margin: 0; font: var(--texte-petit) var(--font-sans); color: var(--ink); }
 .ya-attente-suite[hidden] { display: none; }
-.ya-attente .message-detail { overflow-wrap: anywhere; }
+.ya-attente .message-texte, .ya-attente .message-detail { overflow-wrap: anywhere; }
 .ya-attente .message-detail:focus-visible { outline: var(--trait-fort) solid var(--accent-fg); outline-offset: calc(-1 * var(--trait-fort)); }
 /* La demande de l'agent : sous le même filet que la saisie, 8 px au-dessus d'elle ; la conversation rétrécit, pas elle. */
 .agent-attentes { flex: none; padding: var(--space-2) var(--space-3) 0; border-top: var(--trait) solid var(--line); }

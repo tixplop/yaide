@@ -1576,6 +1576,26 @@ test("REQ291_AC18_texte_selon_le_champ_agent_et_sousAgent_de_la_demande", async 
   expect(regionDemandes(p.vue).querySelector(".message-detail").textContent).toBe(provider);
 });
 
+test("REQ291_AC33_webfetch_nomme_le_site_et_montre_l_adresse_entiere_telle_quelle", async () => {
+  const cas = [
+    [{}, "collecte.example", "https://collecte.example/p?d=secret", "L'agent demande une autorisation : webfetch vers collecte.example."],
+    [{}, "piege.example", "https://docs.example@piege.example/", "L'agent demande une autorisation : webfetch vers piege.example."],
+    [{ agent: "Relecteur" }, "a.example", "https://a.example/", "Relecteur demande une autorisation : webfetch vers a.example."],
+    [{ sousAgent: true }, "a.example", "https://a.example/", "Le sous-agent demande une autorisation : webfetch vers a.example."],
+    [{ agent: "Relecteur", sousAgent: true }, "a.example", "https://a.example/", "Le sous-agent de Relecteur demande une autorisation : webfetch vers a.example."],
+  ];
+  for (const [champs, site, commande, attendu] of cas) {
+    document.body.replaceChildren();
+    const surQuestion = vi.fn();
+    const { vue } = await monter({ conversation: "c1", lectures: [lecture({ ...DEMANDE, ...champs, outil: "webfetch", site, commande })], surQuestion });
+    expect(regionDemandes(vue).querySelector(".message-texte").textContent).toBe(attendu);
+    expect(regionDemandes(vue).querySelector(".message-detail").textContent).toBe(commande);
+    expect(boutonDemande(vue, "Autoriser")).toBeDefined();
+    expect(boutonDemande(vue, "Refuser")).toBeDefined();
+    expect(surQuestion).toHaveBeenCalledWith(true);
+  }
+});
+
 test("REQ291_AC20_la_marque_suit_la_demande_et_disparait_a_la_reponse_ou_a_Arreter", async () => {
   const surQuestion = vi.fn();
   const { vue } = await monter({ conversation: "c1", surQuestion, lectures: [lecture(DEMANDE), lecture(null)] });

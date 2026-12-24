@@ -23,7 +23,7 @@ Cliquez sur « Enregistrer » : l'interface change au prochain rechargement de l
 
 La section « Couleurs markdown » écrit `.yaide/markdown.json` : voir le chapitre « Écrire en markdown ». Chaque section a son propre « Enregistrer ». Échap ou « Fermer » abandonne ce que vous n'avez pas enregistré.
 
-La section « Agent » vaut pour tous vos projets. « Demander avant une commande » a trois choix : « Toujours », « Après une lecture du web » (seulement si la conversation a déjà cherché ou lu une page web) et « Jamais ». Avec « Jamais », vos agents travaillent sans surveillance, mais un texte piégé peut leur faire lancer une commande, ou envoyer votre clé d'API à une autre adresse.
+La section « Agent » vaut pour tous vos projets. « Demander avant une commande » a trois choix : « Toujours », « Après une lecture du web » (seulement si la conversation a déjà cherché ou lu une page web) et « Jamais ». Avec « Jamais », vos agents travaillent sans surveillance, mais un texte piégé peut leur faire lancer une commande, ou envoyer votre clé d'API ou un secret du projet à une autre adresse.
 
 ## Les environnements
 

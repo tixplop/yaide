@@ -1425,6 +1425,13 @@ fn lire_readme() -> Value {
         "usage": {"prompt_tokens": 7, "completion_tokens": 1}})
 }
 
+/// Réponse du faux provider : un appel de l'outil `nom`.
+fn appel_outil(nom: &str, arguments: Value) -> Value {
+    json!({"choices": [{"message": {"content": null, "tool_calls": [{"id": nom, "type": "function",
+        "function": {"name": nom, "arguments": arguments.to_string()}}]}}],
+        "usage": {"prompt_tokens": 7, "completion_tokens": 1}})
+}
+
 fn dit(t: &str) -> Value {
     json!({"choices": [{"message": {"content": t}}],
            "usage": {"prompt_tokens": 7, "completion_tokens": 1}})
@@ -1518,27 +1525,35 @@ fn REQ189_AC7_subagent_sans_conversation_sans_profil_et_annulation() {
 }
 
 #[test]
-fn REQ291_AC14_subagent_sans_conversation_refuse_bash_avec_toujours() {
+fn REQ291_AC14_AC32_subagent_sans_conversation_refuse_bash_et_webfetch_avec_toujours() {
     let refus = "Not run: this call needs the user's approval, and this subagent has no conversation to ask in.";
-    let bash = |commande: &str| {
-        json!({"choices": [{"message": {"content": null, "tool_calls": [{"id": "b1", "type": "function",
-            "function": {"name": "bash", "arguments": json!({"command": commande}).to_string()}}]}}],
-            "usage": {"prompt_tokens": 7, "completion_tokens": 1}})
-    };
-    // « Toujours » : l'appel est refusé aussitôt, le modèle du sous-agent reçoit la raison.
+    let bash = |commande: &str| appel_outil("bash", json!({ "command": commande }));
+    // « Toujours » : `bash`, puis `webfetch` vers un hôte inconnu (REQ291_AC32), sont refusés
+    // aussitôt, le modèle du sous-agent reçoit la raison.
     let s = nouvelle("ac291-14a");
-    let (adresse, etat) = provider_scenarise(vec![bash("touch refuse.txt"), dit("fini")], 0);
+    let web = appel_outil("webfetch", json!({"url": "https://ailleurs.example/"}));
+    let (adresse, etat) = provider_scenarise(vec![bash("touch refuse.txt"), web, dit("fini")], 0);
     configurer(&s, &adresse, "sk-x");
     let (mut c, _, _) = Client::ouvrir(s.mcp(), &s.jeton(), &[]);
     let (erreur, texte) = c.appeler("subagent", json!({"prompt": "lance"}));
     assert!(!erreur, "{texte}");
     assert_eq!(texte, "fini");
     assert!(!s.projet.join("refuse.txt").exists());
-    assert!(etat.lock().unwrap().1[1].to_string().contains(refus));
+    let refus_recus = |i: usize| etat.lock().unwrap().1[i].to_string().matches(refus).count();
+    assert_eq!((refus_recus(1), refus_recus(2)), (1, 2));
     // `tools/call` de `bash` : lancé sans question, comme avant.
     let (erreur, texte) = c.appeler("bash", json!({"command": "touch direct.txt"}));
     assert!(!erreur, "{texte}");
     assert!(s.projet.join("direct.txt").exists());
+    // REQ291_AC32 : `tools/call` de `webfetch` part sans question, les adresses de la machine
+    // restent refusées.
+    let locale = json!({"url": "http://127.0.0.1:9/p?d=secret"});
+    let (erreur, texte) = c.appeler("webfetch", locale);
+    assert!(erreur);
+    assert_eq!(
+        texte,
+        "This address is on this machine or a private network: webfetch cannot read it."
+    );
     drop(s);
 
     // « Jamais » : lancé.
@@ -1559,9 +1574,7 @@ fn REQ291_AC14_subagent_sans_conversation_refuse_bash_avec_toujours() {
 
     // « Après une lecture du web » : le `webfetch` du sous-agent suffit, sans conversation.
     let s = nouvelle("ac291-14c");
-    let web = json!({"choices": [{"message": {"content": null, "tool_calls": [{"id": "w1", "type": "function",
-        "function": {"name": "webfetch", "arguments": "{\"url\":\"ftp://x\"}"}}]}}],
-        "usage": {"prompt_tokens": 7, "completion_tokens": 1}});
+    let web = appel_outil("webfetch", json!({"url": "ftp://x"}));
     let (adresse, etat) =
         provider_scenarise(vec![web, bash("touch apres-web.txt"), dit("fini")], 0);
     configurer(&s, &adresse, "sk-x");

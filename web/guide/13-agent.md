@@ -36,7 +36,7 @@ Les boutons du haut de l'onglet sont « Nouvelle conversation » et « Conversat
 
 ## Ce que l'agent sait faire
 
-L'agent agit avec des outils. Il les lance sans vous demander, sauf `bash`, `save_mcp_server` et `save_provider` : voir « Autoriser une commande ». Chaque appel apparaît dans la conversation, avec son résultat.
+L'agent agit avec des outils. Il les lance sans vous demander, sauf `bash`, `save_mcp_server`, `save_provider` et, pour un site inconnu, `webfetch` : voir « Autoriser une commande ». Chaque appel apparaît dans la conversation, avec son résultat.
 
 - Fichiers et commandes : `read`, `write`, `edit`, `glob`, `grep` et `bash`.
 - Le web : `websearch` et `webfetch`.
@@ -60,9 +60,11 @@ Pour un travail en plusieurs parties, l'agent peut lancer un sous-agent avec l'o
 
 ## Autoriser une commande
 
-Une page web ou un fichier peut contenir des consignes cachées, que l'agent risque de suivre. Avant de lancer une commande (`bash`), de changer un serveur MCP (`save_mcp_server`) ou l'adresse d'un provider (`save_provider`), il attend donc votre accord. La demande s'affiche au-dessus du champ, avec la commande entière, et l'onglet porte un « ! ».
+Une page web ou un fichier peut contenir des consignes cachées, que l'agent risque de suivre. Avant de lancer une commande (`bash`), de changer un serveur MCP (`save_mcp_server`) ou l'adresse d'un provider (`save_provider`), ou de lire une page d'un site inconnu (`webfetch`), il attend donc votre accord. La demande s'affiche au-dessus du champ, avec la commande ou l'adresse entière, et l'onglet porte un « ! ».
 
-Lisez la commande, puis cliquez sur « Autoriser » ou sur « Refuser ». Pour un provider, vérifiez l'adresse : votre clé d'API y sera envoyée. Votre réponse vaut pour cette demande seulement. Après un refus, l'agent continue sans elle.
+Un site est connu si vous avez écrit une de ses adresses dans la conversation, avec `http://` ou `https://`, ou si une recherche de l'agent l'a trouvé. `docs.exemple.org` et `api.exemple.org` sont deux sites différents.
+
+Lisez la demande, puis cliquez sur « Autoriser » ou sur « Refuser ». Pour un provider, vérifiez l'adresse : votre clé d'API y sera envoyée. Pour une page web, vérifiez le nom du site et toute l'adresse : un secret du projet peut y être caché. Même avec votre accord, `webfetch` ne lit pas une adresse de votre machine ou d'un réseau privé. Votre réponse vaut pour cette demande seulement. Après un refus, l'agent continue sans elle.
 
 Un agent lancé par un déclencheur ou par un workflow attend aussi votre réponse, sans limite de temps. Un message en bas à droite vous prévient : ouvrez sa conversation par « Conversations ».
 

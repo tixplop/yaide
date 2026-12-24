@@ -282,25 +282,28 @@ test("REQ290_AC10_le_guide_et_le_readme_disent_l_accord_une_fois_par_projet_pour
 test("REQ291_AC16_AC27_le_guide_et_le_readme_disent_quels_outils_demandent_pourquoi_ou_regler_et_l_attente_d_un_agent_declenche", () => {
   const agent = lire("13-agent.md");
   expect(agent).not.toContain("sans vous demander de confirmation");
-  expect(agent).toContain("Il les lance sans vous demander, sauf `bash`, `save_mcp_server` et `save_provider` : voir « Autoriser une commande ».");
+  expect(agent).toContain("Il les lance sans vous demander, sauf `bash`, `save_mcp_server`, `save_provider` et, pour un site inconnu, `webfetch` : voir « Autoriser une commande ».");
   const titres = agent.split("\n").filter((l) => l.startsWith("## "));
   expect(titres.indexOf("## Autoriser une commande")).toBe(titres.indexOf("## Ce que l'agent sait faire") + 1);
   const section = agent.split("## Autoriser une commande\n")[1].split("\n## ")[0];
   expect(section.trim().split(/\n\s*\n/)).toEqual([
-    "Une page web ou un fichier peut contenir des consignes cachées, que l'agent risque de suivre. Avant de lancer une commande (`bash`), de changer un serveur MCP (`save_mcp_server`) ou l'adresse d'un provider (`save_provider`), il attend donc votre accord. La demande s'affiche au-dessus du champ, avec la commande entière, et l'onglet porte un « ! ».",
-    "Lisez la commande, puis cliquez sur « Autoriser » ou sur « Refuser ». Pour un provider, vérifiez l'adresse : votre clé d'API y sera envoyée. Votre réponse vaut pour cette demande seulement. Après un refus, l'agent continue sans elle.",
+    "Une page web ou un fichier peut contenir des consignes cachées, que l'agent risque de suivre. Avant de lancer une commande (`bash`), de changer un serveur MCP (`save_mcp_server`) ou l'adresse d'un provider (`save_provider`), ou de lire une page d'un site inconnu (`webfetch`), il attend donc votre accord. La demande s'affiche au-dessus du champ, avec la commande ou l'adresse entière, et l'onglet porte un « ! ».",
+    "Un site est connu si vous avez écrit une de ses adresses dans la conversation, avec `http://` ou `https://`, ou si une recherche de l'agent l'a trouvé. `docs.exemple.org` et `api.exemple.org` sont deux sites différents.",
+    "Lisez la demande, puis cliquez sur « Autoriser » ou sur « Refuser ». Pour un provider, vérifiez l'adresse : votre clé d'API y sera envoyée. Pour une page web, vérifiez le nom du site et toute l'adresse : un secret du projet peut y être caché. Même avec votre accord, `webfetch` ne lit pas une adresse de votre machine ou d'un réseau privé. Votre réponse vaut pour cette demande seulement. Après un refus, l'agent continue sans elle.",
     "Un agent lancé par un déclencheur ou par un workflow attend aussi votre réponse, sans limite de temps. Un message en bas à droite vous prévient : ouvrez sa conversation par « Conversations ».",
     "Pour changer cette règle, voir le chapitre « Configuration et environnements ». Les autres outils, dont `write` et `edit`, ne demandent rien.",
   ]);
   const configuration = lire("19-configuration.md");
   const couleurs = configuration.indexOf("La section « Couleurs markdown »");
-  const reglage = "La section « Agent » vaut pour tous vos projets. « Demander avant une commande » a trois choix : « Toujours », « Après une lecture du web » (seulement si la conversation a déjà cherché ou lu une page web) et « Jamais ». Avec « Jamais », vos agents travaillent sans surveillance, mais un texte piégé peut leur faire lancer une commande, ou envoyer votre clé d'API à une autre adresse.";
+  const reglage = "La section « Agent » vaut pour tous vos projets. « Demander avant une commande » a trois choix : « Toujours », « Après une lecture du web » (seulement si la conversation a déjà cherché ou lu une page web) et « Jamais ». Avec « Jamais », vos agents travaillent sans surveillance, mais un texte piégé peut leur faire lancer une commande, ou envoyer votre clé d'API ou un secret du projet à une autre adresse.";
   expect(configuration.indexOf(reglage)).toBeGreaterThan(couleurs);
   expect(configuration.indexOf(reglage)).toBeLessThan(configuration.indexOf("## Les environnements"));
   const readme = readFileSync("README.md", "utf8");
   expect(readme).not.toContain("Aucune confirmation.");
   const puce = readme.split("\n").find((l) => l.startsWith("- **Confirmation des commandes.**"));
-  for (const mot of ["`bash`", "`save_mcp_server`", "`save_provider`", "consignes cachées", "La clé d'API enregistrée part à l'adresse du provider", "Avec « Jamais », un texte piégé peut lui faire lancer une commande, ou envoyer votre clé d'API à une autre adresse.", "« Demander avant une commande »", "« Configuration »", "agent lancé par un déclencheur ou par un workflow attend", "« Arrêter »", "Ne lui confiez que des projets", "`config.json`", "ne déclenche pas la question"])
+  const sortant = readme.split("\n").find((l) => l.startsWith("- **Ce qui part vers l'extérieur.**"));
+  for (const mot of ["`webfetch`", "que des adresses publiques", "ne suit pas une redirection vers un autre site"]) expect(sortant, mot).toContain(mot);
+  for (const mot of ["`webfetch`", "Un site est connu si", "`http://` ou `https://`", "recherche de l'agent", "de votre machine ou d'un réseau privé, même après votre accord", "`bash`", "`save_mcp_server`", "`save_provider`", "consignes cachées", "La clé d'API enregistrée part à l'adresse du provider", "Avec « Jamais », un texte piégé peut lui faire lancer une commande, ou envoyer votre clé d'API ou un secret du projet à une autre adresse.", "« Demander avant une commande »", "« Configuration »", "agent lancé par un déclencheur ou par un workflow attend", "« Arrêter »", "Ne lui confiez que des projets", "`config.json`", "ne déclenche pas la question"])
     expect(puce, mot).toContain(mot);
 });
 

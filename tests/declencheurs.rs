@@ -2092,6 +2092,15 @@ fn REQ291_AC26_un_tour_declenche_qui_demande_save_provider_attend_avec_sa_ligne_
 }
 
 #[test]
+fn REQ291_AC26_un_tour_declenche_qui_demande_webfetch_attend_avec_sa_ligne_d_avertissement() {
+    let args = json!({"url": "https://ailleurs.example/p"});
+    let (adresse, _) = faux_provider(vec![rep_appel("webfetch", args)]);
+    let s = lancer("a291w");
+    configurer(&s, &adresse, true);
+    accord_attendu_apres_declenchement(&s, "webfetch");
+}
+
+#[test]
 fn REQ291_AC13_un_tour_declenche_qui_demande_bash_est_dans_les_attentes_avec_une_seule_ligne_d_avertissement(
 ) {
     let (adresse, _) = faux_provider(vec![rep_bash("touch temoin.txt"), rep_texte("fini", 0)]);

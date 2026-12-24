@@ -202,13 +202,39 @@ fn ipv6_publique(adresse: Ipv6Addr) -> bool {
     }
 }
 
+/// L'hôte sans le `www.` de devant, qui ne change pas de site.
+pub fn sans_www(hote: &str) -> &str {
+    hote.strip_prefix("www.").unwrap_or(hote)
+}
+
 /// Même hôte, avec ou sans `www.` devant.
 fn meme_hote(a: &Url, b: &Url) -> bool {
-    let sans_www = |u: &Url| {
-        let hote = u.host_str()?;
-        Some(hote.strip_prefix("www.").unwrap_or(hote).to_string())
-    };
-    sans_www(a) == sans_www(b)
+    a.host_str().map(sans_www) == b.host_str().map(sans_www)
+}
+
+/// L'hôte que joindrait une adresse `http://` ou `https://` valide (REQ-291).
+pub fn hote(adresse: &str) -> Option<String> {
+    let url = Url::parse(adresse).ok()?;
+    controler_schema(&url).ok()?;
+    url.host_str().map(String::from)
+}
+
+/// Les hôtes des adresses `http://` et `https://` écrites dans un texte, sans la ponctuation
+/// qui les suit (REQ-291).
+pub fn hotes_du_texte(texte: &str) -> impl Iterator<Item = String> + '_ {
+    let bas = texte.to_ascii_lowercase();
+    let debuts: Vec<usize> = bas
+        .match_indices("http")
+        .map(|(i, _)| i)
+        .filter(|&i| bas[i..].starts_with("http://") || bas[i..].starts_with("https://"))
+        .collect();
+    debuts.into_iter().filter_map(move |i| {
+        let reste = &texte[i..];
+        let fin = reste
+            .find(|c: char| c.is_whitespace() || "\"'«»“”‘’<>`)]".contains(c))
+            .unwrap_or(reste.len());
+        hote(reste[..fin].trim_end_matches(['.', ',', ';', ':', '!', '?', '…', '*', '_']))
+    })
 }
 
 /// L'adresse où la réponse redirige, relative à `url` ou complète.
@@ -301,6 +327,8 @@ pub async fn chercher(
         .iter()
         .enumerate()
         .map(|(i, (titre, adresse, extrait))| {
+            // Sur une seule ligne : `hotes_des_resultats` ne lit que celle-là.
+            let adresse = adresse.replace(['\r', '\n'], "");
             let mut s = format!("{}. {titre}\n   {adresse}", i + 1);
             if !extrait.is_empty() {
                 s.push_str(&format!("\n   {extrait}"));
@@ -309,6 +337,14 @@ pub async fn chercher(
         })
         .collect();
     Ok(lignes.join("\n\n"))
+}
+
+/// Les hôtes des résultats rendus par `chercher` : la ligne d'adresse de chacun, la deuxième,
+/// jamais le titre ni l'extrait (REQ-291).
+pub fn hotes_des_resultats(resultats: &str) -> impl Iterator<Item = String> + '_ {
+    resultats
+        .split("\n\n")
+        .filter_map(|bloc| hote(bloc.lines().nth(1)?.trim()))
 }
 
 /// (titre, adresse, extrait) de chaque `a.result__a`, avec le `.result__snippet` qui suit.
@@ -586,6 +622,56 @@ mod tests {
         );
         let vue = recue.lock().unwrap().clone();
         assert!(vue.starts_with("rust & co|Mozilla/5.0"), "{vue}");
+    }
+
+    #[test]
+    fn REQ291_AC29_AC30_adresses_ecrites_dans_un_message() {
+        let hotes = |t: &str| hotes_du_texte(t).collect::<Vec<_>>();
+        for texte in [
+            "Lis https://docs.example.",
+            "(https://docs.example)",
+            "[le guide](https://docs.example) !",
+            "« https://docs.example »",
+            "\"https://docs.example\", <https://docs.example>, `https://docs.example`",
+            "HTTPS://Docs.Example, puis",
+        ] {
+            let lus = hotes(texte);
+            assert!(
+                !lus.is_empty() && lus.iter().all(|h| h == "docs.example"),
+                "{texte} : {lus:?}"
+            );
+        }
+        assert_eq!(
+            hotes("é http://a.example/x?y=1 et https://b.example:8080/"),
+            ["a.example", "b.example"]
+        );
+        assert_eq!(
+            hotes("docs.example README.md ftp://c.example http:d.example https://"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[tokio::test]
+    async fn REQ291_AC29_AC30_seule_la_ligne_d_adresse_d_un_resultat_compte() {
+        let page = r#"<a class="result__a" href="https://a.example/">https://titre.example/<br>x</a>
+<a class="result__snippet" href="/">Voir<br><br>https://extrait.example/</a>
+<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fb.example%2F%0A%0Ax%0A%20%20%20https%3A%2F%2Finjecte.example%2F">B</a>
+<a class="result__a" href="https://c.example/">C</a>"#;
+        let app = Router::new().route("/html/", get(move || async move { page }));
+        let base = serveur(app).await;
+        let texte = chercher(
+            &client(),
+            &format!("{base}/html/"),
+            "x",
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            hotes_des_resultats(&texte).collect::<Vec<_>>(),
+            ["a.example", "b.example", "c.example"],
+            "{texte}"
+        );
     }
 
     #[tokio::test]

@@ -269,7 +269,7 @@ export function vueAgent({ api = apiReelle, ouvrirProfils = ouvrirProfilsReel, c
     const active = document.activeElement;
     const rendreLeFocus = demande && (region.contains(active) || (surDemande && active === document.body));
     demande = neuve;
-    region.mettreAJour(neuve ? [{ type: "autorisation", id: neuve.id, auteur: neuve.agent, sousAgent: Boolean(neuve.sousAgent), action: neuve.outil, commande: neuve.commande }] : []);
+    region.mettreAJour(neuve ? [{ type: "autorisation", id: neuve.id, auteur: neuve.agent, sousAgent: Boolean(neuve.sousAgent), action: neuve.site ? `${neuve.outil} vers ${neuve.site}` : neuve.outil, commande: neuve.commande }] : []);
     region.hidden = !neuve;
     if (marque) surQuestion?.(Boolean(neuve));
     if (rendreLeFocus && !detruite) focuser();
