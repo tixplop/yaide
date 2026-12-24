@@ -1,11 +1,18 @@
 //! Outils `webfetch` et `websearch` (DEC-034) : pages web vues par le modèle, en texte.
 
+use reqwest::redirect::Policy;
+use std::future::Future;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
-use url::Url;
+use url::{Host, Url};
 
 const OCTETS_MAX: usize = 5 * 1024 * 1024;
 const CARACTERES_MAX: usize = 50_000;
 const RESULTATS_MAX: usize = 10;
+const REDIRECTIONS_MAX: usize = 10;
+const URL_INVALIDE: &str = "Invalid URL.";
+const ADRESSE_REFUSEE: &str =
+    "This address is on this machine or a private network: webfetch cannot read it.";
 const NAVIGATEUR: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0";
 
 /// Balises dont le contenu n'est pas du texte de page.
@@ -38,31 +45,186 @@ const BLOCS: [&str; 24] = [
     "dd",
 ];
 
+fn delai_depasse(delai: Duration) -> String {
+    format!("Timed out after {} s.", delai.as_secs())
+}
+
 fn erreur_reseau(e: &reqwest::Error, delai: Duration) -> String {
     if e.is_timeout() {
-        format!("Timed out after {} s.", delai.as_secs())
+        delai_depasse(delai)
     } else {
         format!("Request failed: {e}")
     }
 }
 
-/// Texte de la page à `adresse`, sans balises HTML.
-pub async fn recuperer(
-    client: &reqwest::Client,
+/// Texte de la page à `adresse`, sans balises HTML. Seules les adresses publiques sont lues, et la
+/// lecture ne change pas d'hôte (DEC-192).
+pub async fn recuperer(adresse: &str, delai: Duration) -> Result<String, String> {
+    lire(adresse, delai, resoudre, adresse_publique).await
+}
+
+async fn resoudre(nom: String) -> std::io::Result<Vec<IpAddr>> {
+    let adresses = tokio::net::lookup_host((nom, 0)).await?;
+    Ok(adresses.map(|a| a.ip()).collect())
+}
+
+/// `recuperer` avec la résolution des noms et le contrôle des adresses en paramètres (tests).
+/// Le délai couvre tout : résolutions, redirections et lecture du corps.
+async fn lire<F: Future<Output = std::io::Result<Vec<IpAddr>>>>(
     adresse: &str,
     delai: Duration,
+    resoudre: impl Fn(String) -> F,
+    publique: fn(IpAddr) -> bool,
 ) -> Result<String, String> {
-    let url = Url::parse(adresse).map_err(|_| "Invalid URL.".to_string())?;
-    if url.scheme() != "http" && url.scheme() != "https" {
-        return Err("Only http:// and https:// URLs are supported.".into());
+    tokio::time::timeout(delai, suivre(adresse, delai, resoudre, publique))
+        .await
+        .unwrap_or_else(|_| Err(delai_depasse(delai)))
+}
+
+/// Lit la page, redirections du même hôte comprises.
+async fn suivre<F: Future<Output = std::io::Result<Vec<IpAddr>>>>(
+    adresse: &str,
+    delai: Duration,
+    resoudre: impl Fn(String) -> F,
+    publique: fn(IpAddr) -> bool,
+) -> Result<String, String> {
+    let mut url = Url::parse(adresse).map_err(|_| URL_INVALIDE.to_string())?;
+    controler_schema(&url)?;
+    for _ in 0..=REDIRECTIONS_MAX {
+        let rep = demander(&url, delai, &resoudre, publique).await?;
+        let Some(cible) = cible_de_redirection(&rep, &url)? else {
+            return texte_de_page(rep, delai).await;
+        };
+        controler_schema(&cible)?;
+        if !meme_hote(&url, &cible) {
+            return Err(if hote_refuse(&cible, publique) {
+                ADRESSE_REFUSEE.into()
+            } else {
+                format!("Redirected to {cible}. Call webfetch with this URL to read it.")
+            });
+        }
+        url = cible;
     }
-    let mut rep = client
-        .get(url)
+    Err("Too many redirects.".into())
+}
+
+fn controler_schema(url: &Url) -> Result<(), String> {
+    if url.scheme() == "http" || url.scheme() == "https" {
+        Ok(())
+    } else {
+        Err("Only http:// and https:// URLs are supported.".into())
+    }
+}
+
+/// Une requête, sans redirection, vers les seules adresses vérifiées de l'hôte.
+async fn demander<F: Future<Output = std::io::Result<Vec<IpAddr>>>>(
+    url: &Url,
+    delai: Duration,
+    resoudre: impl Fn(String) -> F,
+    publique: fn(IpAddr) -> bool,
+) -> Result<reqwest::Response, String> {
+    if hote_refuse(url, publique) {
+        return Err(ADRESSE_REFUSEE.into());
+    }
+    let mut client = reqwest::Client::builder().redirect(Policy::none());
+    // Une adresse IP écrite telle quelle vient d'être contrôlée : rien à résoudre.
+    if let Some(Host::Domain(nom)) = url.host() {
+        let adresses = resoudre(nom.to_string())
+            .await
+            .map_err(|e| format!("Request failed: {e}"))?;
+        if !adresses.iter().all(|a| publique(*a)) {
+            return Err(ADRESSE_REFUSEE.into());
+        }
+        // Port 0 : celui de l'adresse demandée.
+        let adresses: Vec<SocketAddr> = adresses.into_iter().map(|a| (a, 0).into()).collect();
+        client = client.resolve_to_addrs(nom, &adresses);
+    }
+    client
+        .build()
+        .map_err(|e| erreur_reseau(&e, delai))?
+        .get(url.clone())
         .header("User-Agent", NAVIGATEUR)
-        .timeout(delai)
         .send()
         .await
-        .map_err(|e| erreur_reseau(&e, delai))?;
+        .map_err(|e| erreur_reseau(&e, delai))
+}
+
+/// Refus connu sans résoudre de nom : `localhost`, ou une adresse IP non publique.
+fn hote_refuse(url: &Url, publique: fn(IpAddr) -> bool) -> bool {
+    match url.host() {
+        Some(Host::Domain(nom)) => {
+            let nom = nom.trim_end_matches('.');
+            nom == "localhost" || nom.ends_with(".localhost")
+        }
+        Some(Host::Ipv4(a)) => !publique(a.into()),
+        Some(Host::Ipv6(a)) => !publique(a.into()),
+        None => false,
+    }
+}
+
+/// Fausse pour la machine, les réseaux privés, partagés et de lien local, et le non attribuable.
+fn adresse_publique(adresse: IpAddr) -> bool {
+    match adresse {
+        IpAddr::V4(a) => ipv4_publique(a),
+        IpAddr::V6(a) => ipv6_publique(a),
+    }
+}
+
+fn ipv4_publique(adresse: Ipv4Addr) -> bool {
+    let [a, b, c, _] = adresse.octets();
+    !matches!(
+        (a, b, c),
+        (0 | 10 | 127 | 224.., _, _)
+            | (100, 64..=127, _)
+            | (169, 254, _)
+            | (172, 16..=31, _)
+            | (192, 0, 0 | 2)
+            | (192, 168, _)
+            | (198, 18 | 19, _)
+            | (198, 51, 100)
+            | (203, 0, 113)
+    )
+}
+
+fn ipv6_publique(adresse: Ipv6Addr) -> bool {
+    let s = adresse.segments();
+    let contenue = |haut: u16, bas: u16| {
+        ipv4_publique(Ipv4Addr::from((u32::from(haut) << 16) | u32::from(bas)))
+    };
+    match s {
+        // IPv4 portée par une IPv6 : `::ffff:0:0/96`, `64:ff9b::/96`, `2002::/16`.
+        [0, 0, 0, 0, 0, 0xffff, haut, bas] | [0x64, 0xff9b, 0, 0, 0, 0, haut, bas] => {
+            contenue(haut, bas)
+        }
+        [0x2002, haut, bas, ..] => contenue(haut, bas),
+        [0x2001, 0xdb8 | 0, ..] => false,
+        _ => s[0] & 0xe000 == 0x2000,
+    }
+}
+
+/// Même hôte, avec ou sans `www.` devant.
+fn meme_hote(a: &Url, b: &Url) -> bool {
+    let sans_www = |u: &Url| {
+        let hote = u.host_str()?;
+        Some(hote.strip_prefix("www.").unwrap_or(hote).to_string())
+    };
+    sans_www(a) == sans_www(b)
+}
+
+/// L'adresse où la réponse redirige, relative à `url` ou complète.
+fn cible_de_redirection(rep: &reqwest::Response, url: &Url) -> Result<Option<Url>, String> {
+    if !matches!(rep.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+        return Ok(None);
+    }
+    let Some(lieu) = rep.headers().get("location") else {
+        return Ok(None);
+    };
+    url.join(&String::from_utf8_lossy(lieu.as_bytes()))
+        .map(Some)
+        .map_err(|_| URL_INVALIDE.to_string())
+}
+
+async fn texte_de_page(mut rep: reqwest::Response, delai: Duration) -> Result<String, String> {
     if !rep.status().is_success() {
         return Err(format!("The server answered {}.", rep.status().as_u16()));
     }
@@ -355,13 +517,17 @@ mod tests {
     #![allow(non_snake_case)]
     use super::*;
     use axum::{
+        body::Body,
         extract::Query,
-        http::{header, StatusCode},
-        response::IntoResponse,
+        http::{header, HeaderMap, StatusCode, Uri},
+        response::{IntoResponse, Redirect},
         routing::get,
         Router,
     };
     use std::collections::HashMap;
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll};
 
     fn client() -> reqwest::Client {
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -485,7 +651,7 @@ mod tests {
             ),
         );
         let base = serveur(app).await;
-        let texte = recuperer(&client(), &format!("{base}/p"), Duration::from_secs(5))
+        let texte = local(&format!("{base}/p"), Duration::from_secs(5))
             .await
             .unwrap();
         assert_eq!(
@@ -508,34 +674,32 @@ mod tests {
             .route("/e", get(|| async { (StatusCode::NOT_FOUND, "x") }));
         let base = serveur(app).await;
         let d = Duration::from_secs(5);
-        let c = client();
         assert_eq!(
-            recuperer(&c, &format!("{base}/t"), d).await.unwrap(),
+            local(&format!("{base}/t"), d).await.unwrap(),
             "<b> &amp; brut"
         );
         assert_eq!(
-            recuperer(&c, &format!("{base}/b"), d).await,
+            local(&format!("{base}/b"), d).await,
             Err("Unsupported content type: image/png.".into())
         );
         assert_eq!(
-            recuperer(&c, &format!("{base}/e"), d).await,
+            local(&format!("{base}/e"), d).await,
             Err("The server answered 404.".into())
         );
     }
 
     #[tokio::test]
     async fn REQ057_AC7_webfetch_refuse_ftp_et_coupe_a_50000() {
-        let c = client();
         let d = Duration::from_secs(5);
         for url in [
             "ftp://exemple.org/f",
             "file:///etc/passwd",
             "pas une adresse",
         ] {
-            assert!(recuperer(&c, url, d).await.is_err(), "{url}");
+            assert!(recuperer(url, d).await.is_err(), "{url}");
         }
         assert_eq!(
-            recuperer(&c, "ftp://exemple.org/f", d).await,
+            recuperer("ftp://exemple.org/f", d).await,
             Err("Only http:// and https:// URLs are supported.".into())
         );
         let app = Router::new().route(
@@ -543,23 +707,287 @@ mod tests {
             get(|| async { ([(header::CONTENT_TYPE, "text/plain")], "é".repeat(60_000)) }),
         );
         let base = serveur(app).await;
-        let texte = recuperer(&c, &format!("{base}/long"), d).await.unwrap();
+        let texte = local(&format!("{base}/long"), d).await.unwrap();
         assert_eq!(texte, format!("{}\n[page truncated]", "é".repeat(50_000)));
+    }
+
+    /// Un corps qui n'arrive jamais.
+    struct Muet;
+
+    impl futures_core::Stream for Muet {
+        type Item = std::io::Result<Vec<u8>>;
+
+        fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            Poll::Pending
+        }
     }
 
     #[tokio::test]
     async fn REQ057_AC7_webfetch_delai() {
-        let app = Router::new().route(
-            "/lent",
-            get(|| async {
-                tokio::time::sleep(Duration::from_secs(10)).await;
-                "tard".into_response()
-            }),
-        );
+        // Chaque étape tient dans le délai ; leur somme le dépasse.
+        async fn etape(vers: Option<&'static str>) -> axum::response::Response {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            match vers {
+                Some(v) => Redirect::temporary(v).into_response(),
+                None => "tard".into_response(),
+            }
+        }
+        let app = Router::new()
+            .route("/a", get(|| etape(Some("/b"))))
+            .route("/b", get(|| etape(None)))
+            .route("/corps", get(|| async { Body::from_stream(Muet) }));
         let base = serveur(app).await;
+        let d = Duration::from_secs(1);
+        let (redirections, corps) = (format!("{base}/a"), format!("{base}/corps"));
         let debut = std::time::Instant::now();
-        let r = recuperer(&client(), &format!("{base}/lent"), Duration::from_secs(1)).await;
-        assert_eq!(r, Err("Timed out after 1 s.".into()));
+        let (a, b, c) = tokio::join!(
+            local(&redirections, d),
+            local(&corps, d),
+            lire(
+                "http://docs.example/",
+                d,
+                |_| std::future::pending(),
+                boucle
+            ),
+        );
+        for r in [a, b, c] {
+            assert_eq!(r, Err("Timed out after 1 s.".into()));
+        }
         assert!(debut.elapsed() < Duration::from_secs(5));
+    }
+
+    const LOCALE: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+
+    /// Seul le serveur de test est permis.
+    fn boucle(ip: IpAddr) -> bool {
+        ip == LOCALE
+    }
+
+    /// Résolution qui mène tout nom au serveur de test et note les noms demandés.
+    fn notee(demandes: &Mutex<Vec<String>>) -> impl Fn(String) -> Resolution + '_ {
+        move |nom| {
+            demandes.lock().unwrap().push(nom);
+            std::future::ready(Ok(vec![LOCALE]))
+        }
+    }
+
+    type Resolution = std::future::Ready<std::io::Result<Vec<IpAddr>>>;
+
+    /// `lire` où tout nom mène au serveur de test.
+    async fn local(adresse: &str, delai: Duration) -> Result<String, String> {
+        client(); // installe le fournisseur TLS
+        lire(adresse, delai, notee(&Mutex::default()), boucle).await
+    }
+
+    type Vues = Arc<Mutex<Vec<String>>>;
+
+    /// Serveur qui note « hôte chemin » de chaque requête. `/vers/<code>?<cible>` redirige vers
+    /// `cible`, `/chaine/<n>` fait `n` redirections, le reste répond « lu ».
+    async fn temoin() -> (u16, Vues) {
+        let vues = Vues::default();
+        let v = vues.clone();
+        let app = Router::new().fallback(move |uri: Uri, h: HeaderMap| async move {
+            let hote = h[header::HOST].to_str().unwrap();
+            v.lock().unwrap().push(format!("{hote} {}", uri.path()));
+            let redirige = |code: u16, vers: String| {
+                let code = StatusCode::from_u16(code).unwrap();
+                (code, [(header::LOCATION, vers)]).into_response()
+            };
+            if let Some(code) = uri.path().strip_prefix("/vers/") {
+                return redirige(code.parse().unwrap(), uri.query().unwrap().into());
+            }
+            match uri.path().strip_prefix("/chaine/") {
+                Some(n) if n != "0" => redirige(302, format!("{}", n.parse::<u32>().unwrap() - 1)),
+                _ => "lu".into_response(),
+            }
+        });
+        let base = serveur(app).await;
+        (base.rsplit(':').next().unwrap().parse().unwrap(), vues)
+    }
+
+    const REFUS: &str =
+        "This address is on this machine or a private network: webfetch cannot read it.";
+
+    #[tokio::test]
+    async fn REQ057_AC9_webfetch_refuse_la_machine_et_les_reseaux_prives() {
+        client();
+        let (port, vues) = temoin().await;
+        let d = Duration::from_secs(5);
+        for hote in [
+            "localhost",
+            "LOCALHOST.",
+            "api.localhost",
+            "127.0.0.1",
+            "2130706433",
+            "0.0.0.0",
+            "10.0.0.1",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.1",
+            "100.64.0.1",
+            "100.127.255.255",
+            "169.254.169.254",
+            "192.0.0.1",
+            "192.0.2.1",
+            "198.18.0.1",
+            "198.19.255.255",
+            "198.51.100.1",
+            "203.0.113.1",
+            "224.0.0.1",
+            "240.0.0.1",
+            "255.255.255.255",
+            "[::]",
+            "[::1]",
+            "[fc00::1]",
+            "[fe80::1]",
+            "[ff02::1]",
+            "[::ffff:127.0.0.1]",
+            "[64:ff9b::7f00:1]",
+            "[2002:7f00:1::]",
+            "[2001:db8::1]",
+            "[2001::1]",
+        ] {
+            for schema in ["http", "https"] {
+                let adresse = format!("{schema}://{hote}:{port}/x");
+                assert_eq!(recuperer(&adresse, d).await, Err(REFUS.into()), "{adresse}");
+            }
+        }
+        assert!(vues.lock().unwrap().is_empty());
+        for hote in [
+            "8.8.8.8",
+            "172.32.0.1",
+            "100.128.0.1",
+            "198.20.0.1",
+            "223.255.255.255",
+            "[2606:4700:4700::1111]",
+            "[2001:4860:4860::8888]",
+            "[2002:808:808::]",
+            "[::ffff:8.8.8.8]",
+            "[64:ff9b::808:808]",
+        ] {
+            let url = Url::parse(&format!("http://{hote}/")).unwrap();
+            assert!(!hote_refuse(&url, adresse_publique), "{hote}");
+        }
+    }
+
+    #[tokio::test]
+    async fn REQ057_AC10_webfetch_nom_resolu_controle_puis_impose() {
+        client();
+        let (port, vues) = temoin().await;
+        let d = Duration::from_secs(5);
+        let adresse = format!("http://docs.example:{port}/page");
+        let privee = IpAddr::from([10, 0, 0, 1]);
+        for (ips, permise) in [
+            (vec![LOCALE], adresse_publique as fn(IpAddr) -> bool),
+            (vec![LOCALE, privee], boucle),
+            (vec![privee, LOCALE], boucle),
+        ] {
+            let resoudre = |_| std::future::ready(Ok(ips.clone()));
+            let r = lire(&adresse, d, resoudre, permise).await;
+            assert_eq!(r, Err(REFUS.into()), "{ips:?}");
+        }
+        assert!(vues.lock().unwrap().is_empty());
+
+        // Le nom n'existe pas : la connexion ne peut venir que de l'adresse vérifiée.
+        let demandes = Mutex::new(Vec::new());
+        let r = lire(&adresse, d, notee(&demandes), boucle).await;
+        assert_eq!(r, Ok("lu".into()));
+        assert_eq!(*demandes.lock().unwrap(), ["docs.example"]);
+        assert_eq!(
+            *vues.lock().unwrap(),
+            [format!("docs.example:{port} /page")]
+        );
+    }
+
+    #[tokio::test]
+    async fn REQ057_AC11_webfetch_suit_le_meme_hote() {
+        client();
+        let (port, vues) = temoin().await;
+        let (port2, vues2) = temoin().await;
+        let d = Duration::from_secs(5);
+        let base = format!("http://docs.example:{port}");
+        for code in [301, 302, 303, 307, 308] {
+            let r = local(&format!("{base}/vers/{code}?/fin"), d).await;
+            assert_eq!(r, Ok("lu".into()), "{code}");
+        }
+        assert_eq!(vues.lock().unwrap().len(), 10);
+
+        // Avec ou sans `www.`, port changé ; chaque étape résout son nom.
+        let demandes = Mutex::new(Vec::new());
+        let adresse = format!(
+            "{base}/vers/301?http://www.docs.example:{port}/vers/302?http://docs.example:{port2}/fin"
+        );
+        let r = lire(&adresse, d, notee(&demandes), boucle).await;
+        assert_eq!(r, Ok("lu".into()));
+        assert_eq!(
+            *demandes.lock().unwrap(),
+            ["docs.example", "www.docs.example", "docs.example"]
+        );
+        assert_eq!(
+            *vues2.lock().unwrap(),
+            [format!("docs.example:{port2} /fin")]
+        );
+
+        vues.lock().unwrap().clear();
+        assert_eq!(
+            local(&format!("{base}/chaine/10"), d).await,
+            Ok("lu".into())
+        );
+        assert_eq!(vues.lock().unwrap().len(), 11);
+        vues.lock().unwrap().clear();
+        assert_eq!(
+            local(&format!("{base}/chaine/11"), d).await,
+            Err("Too many redirects.".into())
+        );
+        assert_eq!(vues.lock().unwrap().len(), 11);
+    }
+
+    #[tokio::test]
+    async fn REQ057_AC11_webfetch_controle_chaque_redirection() {
+        client();
+        let (port, _) = temoin().await;
+        let (port2, cible) = temoin().await;
+        let d = Duration::from_secs(5);
+        let base = format!("http://docs.example:{port}/vers/302?");
+
+        // Même hôte : le schéma et les adresses du nom sont contrôlés de nouveau.
+        assert_eq!(
+            local(&format!("{base}ftp://docs.example/f"), d).await,
+            Err("Only http:// and https:// URLs are supported.".into())
+        );
+        let resoudre = |nom: String| {
+            let dernier = if nom.starts_with("www.") { 2 } else { 1 };
+            std::future::ready(Ok(vec![IpAddr::from([127, 0, 0, dernier])]))
+        };
+        let adresse = format!("{base}http://www.docs.example:{port2}/");
+        assert_eq!(lire(&adresse, d, resoudre, boucle).await, Err(REFUS.into()));
+
+        // Autre hôte refusé.
+        for vers in [
+            format!("http://localhost:{port2}/"),
+            format!("http://127.0.0.2:{port2}/"),
+            "http://[::1]/".into(),
+        ] {
+            let r = local(&format!("{base}{vers}"), d).await;
+            assert_eq!(r, Err(REFUS.into()), "{vers}");
+        }
+
+        // Autre hôte : non suivi, et son nom n'est pas résolu.
+        for vers in [
+            format!("http://autre.example:{port2}/page"),
+            format!("http://api.docs.example:{port2}/page"),
+            format!("http://127.0.0.1:{port2}/page"),
+        ] {
+            let demandes = Mutex::new(Vec::new());
+            let r = lire(&format!("{base}{vers}"), d, notee(&demandes), boucle).await;
+            assert_eq!(
+                r,
+                Err(format!(
+                    "Redirected to {vers}. Call webfetch with this URL to read it."
+                ))
+            );
+            assert_eq!(*demandes.lock().unwrap(), ["docs.example"]);
+        }
+        assert!(cible.lock().unwrap().is_empty());
     }
 }

@@ -892,7 +892,7 @@ async fn lancer(nom: &str, a: &Value, ctx: &Contexte) -> Result<Resultat, String
         )
         .await
         .map(ok),
-        "webfetch" => web::recuperer(&ctx.client, requis(a, "url")?, ctx.limites.web)
+        "webfetch" => web::recuperer(requis(a, "url")?, ctx.limites.web)
             .await
             .map(ok),
         "lsp_definition" | "lsp_implementation" | "lsp_references" | "lsp_hover" => {
