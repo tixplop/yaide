@@ -1569,6 +1569,11 @@ test("REQ291_AC18_texte_selon_le_champ_agent_et_sousAgent_de_la_demande", async 
   const { vue } = await monter({ conversation: "c1", lectures: [lecture({ ...DEMANDE, outil: "save_mcp_server", commande: json })] });
   expect(regionDemandes(vue).querySelector(".message-texte").textContent).toBe("L'agent demande une autorisation : save_mcp_server.");
   expect(regionDemandes(vue).querySelector(".message-detail").textContent).toBe(json);
+  document.body.replaceChildren();
+  const provider = JSON.stringify({ provider: "openai", url: "http://localhost:9999/v1" }, null, 2);
+  const p = await monter({ conversation: "c1", lectures: [lecture({ ...DEMANDE, outil: "save_provider", commande: provider })] });
+  expect(regionDemandes(p.vue).querySelector(".message-texte").textContent).toBe("L'agent demande une autorisation : save_provider.");
+  expect(regionDemandes(p.vue).querySelector(".message-detail").textContent).toBe(provider);
 });
 
 test("REQ291_AC20_la_marque_suit_la_demande_et_disparait_a_la_reponse_ou_a_Arreter", async () => {

@@ -2005,6 +2005,15 @@ test("REQ291_AC22_toast_alerte_des_la_premiere_lecture_sans_focus_reste_plus_de_
     expect(toastsAgents(vue)).toEqual([]);
   }));
 
+test("REQ291_AC26_un_accord_attendu_pour_save_provider_est_annonce_par_son_toast", () =>
+  avecHorloge(async () => {
+    const { s } = simulerJournal();
+    s.attentes = [{ ...attenteDe("d1"), outil: "save_provider" }];
+    const { vue } = monter();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(toastsAgents(vue)).toEqual([{ role: "alert", texte: TEXTE_ACCORD.replace("pour bash", "pour save_provider"), boutons: ["Fermer"] }]);
+  }));
+
 test("REQ291_AC22_fermee_par_sa_croix_elle_ne_revient_pas_pour_la_meme_demande_mais_une_autre_demande_la_remontre", () =>
   avecHorloge(async () => {
     const { s } = simulerJournal();

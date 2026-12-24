@@ -279,28 +279,28 @@ test("REQ290_AC10_le_guide_et_le_readme_disent_l_accord_une_fois_par_projet_pour
   expect(readme.indexOf("## Workflows et déclencheurs venus du projet")).toBeLessThan(readme.indexOf("## Serveurs de langage et confiance"));
 });
 
-test("REQ291_AC16_le_guide_et_le_readme_disent_quels_outils_demandent_pourquoi_ou_regler_et_l_attente_d_un_agent_declenche", () => {
+test("REQ291_AC16_AC27_le_guide_et_le_readme_disent_quels_outils_demandent_pourquoi_ou_regler_et_l_attente_d_un_agent_declenche", () => {
   const agent = lire("13-agent.md");
   expect(agent).not.toContain("sans vous demander de confirmation");
-  expect(agent).toContain("Il les lance sans vous demander, sauf `bash` et `save_mcp_server` : voir « Autoriser une commande ».");
+  expect(agent).toContain("Il les lance sans vous demander, sauf `bash`, `save_mcp_server` et `save_provider` : voir « Autoriser une commande ».");
   const titres = agent.split("\n").filter((l) => l.startsWith("## "));
   expect(titres.indexOf("## Autoriser une commande")).toBe(titres.indexOf("## Ce que l'agent sait faire") + 1);
   const section = agent.split("## Autoriser une commande\n")[1].split("\n## ")[0];
   expect(section.trim().split(/\n\s*\n/)).toEqual([
-    "Une page web ou un fichier peut contenir des consignes cachées, que l'agent risque de suivre. Avant de lancer une commande (`bash`) ou de changer un serveur MCP (`save_mcp_server`), il attend donc votre accord. La demande s'affiche au-dessus du champ, avec la commande entière, et l'onglet porte un « ! ».",
-    "Lisez la commande, puis cliquez sur « Autoriser » ou sur « Refuser ». Votre réponse vaut pour cette commande seulement. Après un refus, l'agent continue sans elle.",
+    "Une page web ou un fichier peut contenir des consignes cachées, que l'agent risque de suivre. Avant de lancer une commande (`bash`), de changer un serveur MCP (`save_mcp_server`) ou l'adresse d'un provider (`save_provider`), il attend donc votre accord. La demande s'affiche au-dessus du champ, avec la commande entière, et l'onglet porte un « ! ».",
+    "Lisez la commande, puis cliquez sur « Autoriser » ou sur « Refuser ». Pour un provider, vérifiez l'adresse : votre clé d'API y sera envoyée. Votre réponse vaut pour cette demande seulement. Après un refus, l'agent continue sans elle.",
     "Un agent lancé par un déclencheur ou par un workflow attend aussi votre réponse, sans limite de temps. Un message en bas à droite vous prévient : ouvrez sa conversation par « Conversations ».",
     "Pour changer cette règle, voir le chapitre « Configuration et environnements ». Les autres outils, dont `write` et `edit`, ne demandent rien.",
   ]);
   const configuration = lire("19-configuration.md");
   const couleurs = configuration.indexOf("La section « Couleurs markdown »");
-  const reglage = "La section « Agent » vaut pour tous vos projets. « Demander avant une commande » a trois choix : « Toujours », « Après une lecture du web » (seulement si la conversation a déjà cherché ou lu une page web) et « Jamais ». Avec « Jamais », vos agents travaillent sans surveillance, mais un texte piégé peut leur faire lancer une commande.";
+  const reglage = "La section « Agent » vaut pour tous vos projets. « Demander avant une commande » a trois choix : « Toujours », « Après une lecture du web » (seulement si la conversation a déjà cherché ou lu une page web) et « Jamais ». Avec « Jamais », vos agents travaillent sans surveillance, mais un texte piégé peut leur faire lancer une commande, ou envoyer votre clé d'API à une autre adresse.";
   expect(configuration.indexOf(reglage)).toBeGreaterThan(couleurs);
   expect(configuration.indexOf(reglage)).toBeLessThan(configuration.indexOf("## Les environnements"));
   const readme = readFileSync("README.md", "utf8");
   expect(readme).not.toContain("Aucune confirmation.");
   const puce = readme.split("\n").find((l) => l.startsWith("- **Confirmation des commandes.**"));
-  for (const mot of ["`bash`", "`save_mcp_server`", "consignes cachées", "« Demander avant une commande »", "« Configuration »", "agent lancé par un déclencheur ou par un workflow attend", "« Arrêter »", "Ne lui confiez que des projets", "`config.json`", "ne déclenche pas la question"])
+  for (const mot of ["`bash`", "`save_mcp_server`", "`save_provider`", "consignes cachées", "La clé d'API enregistrée part à l'adresse du provider", "Avec « Jamais », un texte piégé peut lui faire lancer une commande, ou envoyer votre clé d'API à une autre adresse.", "« Demander avant une commande »", "« Configuration »", "agent lancé par un déclencheur ou par un workflow attend", "« Arrêter »", "Ne lui confiez que des projets", "`config.json`", "ne déclenche pas la question"])
     expect(puce, mot).toContain(mot);
 });
 

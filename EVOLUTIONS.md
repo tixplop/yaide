@@ -192,3 +192,4 @@ Une ligne par évolution : `- <version ou tâche> : <phrase>`. Une seule phrase 
 - T-769 : Après une mise à jour de Yaide, une page restée ouverte se recharge toute seule : la sauvegarde automatique y marche aussitôt.
 - T-771 : Un fichier markdown ou une réponse d'agent piégés ne bloquent plus la page : faille corrigée dans markdown-it.
 - T-772 : L'agent ne peut plus modifier « .git » avec ses outils d'écriture, et Yaide n'exécute plus le réglage git « core.fsmonitor ».
+- T-773 : L'agent demande votre accord avant de changer l'adresse d'un provider, où part votre clé d'API.

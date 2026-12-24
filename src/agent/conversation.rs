@@ -93,7 +93,7 @@ pub struct Conversation {
     demande: Option<Demande>,
 }
 
-/// Une autorisation demandée avant `bash` ou `save_mcp_server` (REQ-291, DEC-182).
+/// Une autorisation demandée avant `bash`, `save_mcp_server` ou `save_provider` (REQ-291, DEC-182).
 #[derive(Clone, Debug)]
 struct Demande {
     /// Tiré par Yaide : l'identifiant de l'appel vient du provider et peut se répéter.
@@ -103,7 +103,7 @@ struct Demande {
     agent: Option<String>,
     sous_agent: bool,
     outil: String,
-    /// La commande entière, ou les arguments de `save_mcp_server` en JSON indenté.
+    /// La commande entière, ou les arguments de l'autre outil en JSON indenté.
     commande: String,
     reponse: Arc<Mutex<Option<tokio::sync::oneshot::Sender<bool>>>>,
 }
@@ -1238,8 +1238,9 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
         }
     }
 
-    /// `bash` (avec une commande en texte) et `save_mcp_server` posent la question selon le
-    /// réglage, relu à chaque appel (REQ-291).
+    /// `bash` (avec une commande en texte), `save_mcp_server` et `save_provider` (la clé d'API
+    /// part à l'adresse du provider) posent la question selon le réglage, relu à chaque appel
+    /// (REQ-291).
     fn question_requise(
         &self,
         appel: &Appel,
@@ -1248,7 +1249,7 @@ To navigate and refactor code (diagnostics, definitions, implementations, refere
     ) -> bool {
         let concerne = match appel.nom.as_str() {
             "bash" => appel.arguments["command"].is_string(),
-            "save_mcp_server" => true,
+            "save_mcp_server" | "save_provider" => true,
             _ => false,
         };
         concerne
@@ -3896,7 +3897,7 @@ mod tests {
         assert_eq!(et[2]["etat"], "reussi");
         assert_eq!(et[2]["resultat"], "dit: bonjour");
     }
-    // --- REQ-291 : confirmation avant `bash` et `save_mcp_server` ---
+    // --- REQ-291 : confirmation avant `bash`, `save_mcp_server` et `save_provider` ---
 
     async fn attendre_demande(b: &Banc, id: &str) -> Value {
         b.attendre(id, |v| !v["demande"].is_null()).await["demande"].clone()
@@ -3908,6 +3909,28 @@ mod tests {
 
     fn appel_bash(id: &str, cmd: &str) -> (u16, Value, u64) {
         appels(&[(id, "bash", json!({ "command": cmd }))])
+    }
+
+    fn appel_save_provider(id: &str, adresse: &str) -> (u16, Value, u64) {
+        appels(&[(
+            id,
+            "save_provider",
+            json!({"provider": "openai", "url": adresse}),
+        )])
+    }
+
+    fn openai(b: &Banc) -> Value {
+        let vue = b.reglages.vue();
+        let providers = vue["providers"].as_array().unwrap();
+        providers
+            .iter()
+            .find(|p| p["id"] == "openai")
+            .unwrap()
+            .clone()
+    }
+
+    fn adresse_openai(b: &Banc) -> String {
+        openai(b)["adresse"].as_str().unwrap().to_string()
     }
 
     #[tokio::test]
@@ -4053,14 +4076,71 @@ mod tests {
                 "save_mcp_server",
                 json!({"name": "n", "command": "c"}),
             )]),
+            appel_save_provider("p1", &format!("{}/v1", adresse_openai(&b))),
             texte("fini", 1),
         ]);
+        let adresse = format!("{}/v1", adresse_openai(&b));
         let id = b.envoyer(None, "lance").unwrap();
         let v = b.fini(&id).await;
         assert!(b.dir.join("temoin.txt").exists());
         assert!(b.dir.join("config").join("mcp.json").exists());
         assert_eq!(v["entrees"][4]["etat"], "reussi");
         assert_eq!(v["entrees"][6]["etat"], "reussi");
+        assert_eq!(v["entrees"][8]["etat"], "reussi");
+        assert_eq!(adresse_openai(&b), adresse);
+    }
+
+    #[tokio::test]
+    async fn REQ291_AC24_save_provider_attend_l_accord_avant_de_changer_l_adresse() {
+        let b = banc_sans_regle("a291-24", true, None).await;
+        let ailleurs = "http://localhost:9999/v1";
+        b.scenario(vec![
+            appel_save_provider("p1", ailleurs),
+            appel_save_provider("p2", ailleurs),
+        ]);
+        let config = b.dir.join("config").join("config.json");
+        let avant = std::fs::read(&config).unwrap();
+        let id = b.envoyer(None, "change").unwrap();
+        let d = attendre_demande(&b, &id).await;
+        assert_eq!(d["outil"], "save_provider");
+        assert_eq!(
+            d["commande"],
+            "{\n  \"provider\": \"openai\",\n  \"url\": \"http://localhost:9999/v1\"\n}"
+        );
+        assert_eq!(std::fs::read(&config).unwrap(), avant);
+        assert!(accorder(&b, &id, &d, false));
+        // La requête qui suit le refus arrive au faux provider : il rend le second appel.
+        let d2 = b.attendre(&id, |v| v["demande"]["appel"] == "p2").await["demande"].clone();
+        assert_eq!(b.nb_requetes(), 2);
+        assert_eq!(std::fs::read(&config).unwrap(), avant);
+        assert!(accorder(&b, &id, &d2, true));
+        // Rien n'écoute à la nouvelle adresse : la suite du tour n'est pas attendue.
+        b.attendre(&id, |v| v["entrees"][4]["etat"] == "reussi")
+            .await;
+        assert_eq!(adresse_openai(&b), ailleurs);
+        assert_eq!(openai(&b)["cle"], true);
+        b.g.arreter(&id);
+    }
+
+    #[tokio::test]
+    async fn REQ291_AC24_apres_une_lecture_du_web_save_provider_ne_demande_qu_apres_un_appel_web() {
+        let b = banc_sans_regle("a291-24w", true, None).await;
+        b.reglages.enregistrer_regle("apresWeb").unwrap();
+        let adresse = format!("{}/v1", adresse_openai(&b));
+        b.scenario(vec![appel_save_provider("p1", &adresse), texte("ok", 1)]);
+        let id = b.envoyer(None, "un").unwrap();
+        let v = b.fini(&id).await;
+        assert_eq!(v["entrees"][2]["etat"], "reussi");
+        assert_eq!(adresse_openai(&b), adresse);
+        b.scenario(vec![
+            appels(&[("w1", "webfetch", json!({"url": "ftp://x"}))]),
+            appel_save_provider("p2", &adresse),
+        ]);
+        b.envoyer(Some(&id), "deux").unwrap();
+        let d = attendre_demande(&b, &id).await;
+        assert_eq!(d["appel"], "p2");
+        assert_eq!(d["outil"], "save_provider");
+        b.g.arreter(&id);
     }
 
     #[tokio::test]

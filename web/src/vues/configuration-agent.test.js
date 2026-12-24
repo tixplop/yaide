@@ -62,7 +62,7 @@ async function ouvrir() {
   return p;
 }
 
-test("REQ291_AC23_liste_options_aide_chemin_et_enregistrement", async () => {
+test("REQ291_AC23_AC25_liste_options_aide_chemin_et_enregistrement", async () => {
   const etat = faux();
   await ouvrir();
   expect([...liste().options].map((o) => o.textContent)).toEqual(["Toujours", "Après une lecture du web", "Jamais"]);
@@ -70,9 +70,9 @@ test("REQ291_AC23_liste_options_aide_chemin_et_enregistrement", async () => {
   expect(liste().labels[0].textContent).toBe("Demander avant une commande");
   const aideListe = document.getElementById(liste().getAttribute("aria-describedby"));
   expect([...aideListe.querySelectorAll("p")].map((p) => p.textContent)).toEqual([
-    "Avant de lancer une commande (bash) ou de changer un serveur MCP (save_mcp_server), l'agent attend votre accord dans sa conversation.",
+    "Avant de lancer une commande (bash), de changer un serveur MCP (save_mcp_server) ou l'adresse d'un provider (save_provider), l'agent attend votre accord dans sa conversation.",
     "« Après une lecture du web » : seulement si la conversation a déjà cherché ou lu une page web.",
-    "« Jamais » : l'agent agit seul. Une page web ou un fichier piégé peut alors lui faire lancer une commande.",
+    "« Jamais » : l'agent agit seul. Une page web ou un fichier piégé peut alors lui faire lancer une commande, ou envoyer votre clé d'API à une autre adresse.",
   ]);
   expect(document.getElementById(panneauAgent().getAttribute("aria-describedby")).textContent).toBe(`Dans ${CHEMIN}, pour tous vos projets. Compte dès la commande suivante.`);
   expect(etat.corps).toEqual([]);

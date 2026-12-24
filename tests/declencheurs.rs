@@ -2020,11 +2020,16 @@ fn REQ288_AC10_accords_impossible_a_ecrire_la_fiche_echoue_et_agent_json_ne_chan
 
 /// Réponse du faux provider : un appel `bash` de `commande`.
 fn rep_bash(commande: &str) -> (u16, Value, u64) {
+    rep_appel("bash", json!({ "command": commande }))
+}
+
+/// Réponse du faux provider : un appel de l'outil `outil`.
+fn rep_appel(outil: &str, arguments: Value) -> (u16, Value, u64) {
     (
         200,
         json!({"choices": [{"message": {"content": null, "tool_calls": [{
             "id": "c1", "type": "function",
-            "function": {"name": "bash", "arguments": json!({"command": commande}).to_string()}}]}}],
+            "function": {"name": outil, "arguments": arguments.to_string()}}]}}],
             "usage": {"prompt_tokens": 5, "completion_tokens": 1}}),
         0,
     )
@@ -2034,41 +2039,38 @@ fn attentes(s: &Serveur, depuis: Option<u64>) -> Vec<Value> {
     journal(s, depuis)["attentes"].as_array().unwrap().clone()
 }
 
-#[test]
-fn REQ291_AC13_un_tour_declenche_qui_demande_bash_est_dans_les_attentes_avec_une_seule_ligne_d_avertissement(
-) {
-    let (adresse, _) = faux_provider(vec![rep_bash("touch temoin.txt"), rep_texte("fini", 0)]);
-    let s = lancer("a291");
-    configurer(&s, &adresse, true);
+/// Déclenche Relecteur par la création de `docs/a.md`, attend sa demande d'accord pour `outil`,
+/// vérifie l'attente et son unique ligne « Avertissement », et rend conversation et demande.
+fn accord_attendu_apres_declenchement(s: &Serveur, outil: &str) -> (String, Value) {
     assert_eq!(
-        agent(&s, "Relecteur", json!([fichier("docs/a.md")])).code,
+        agent(s, "Relecteur", json!([fichier("docs/a.md")])).code,
         200
     );
-    attendre_passes(&s, 2);
-    assert!(attentes(&s, None).is_empty());
-    ecrire(&s, "docs/a.md", "1");
+    attendre_passes(s, 2);
+    assert!(attentes(s, None).is_empty());
+    ecrire(s, "docs/a.md", "1");
     let mut l = Vec::new();
     for _ in 0..200 {
-        l = attentes(&s, None);
+        l = attentes(s, None);
         if !l.is_empty() {
             break;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(l.len(), 1, "{l:?}");
-    let conv = conversations(&s)[0]["id"].as_str().unwrap().to_string();
-    let demande = lire_conv(&s, &conv)["demande"]["id"].clone();
+    let conv = conversations(s)[0]["id"].as_str().unwrap().to_string();
+    let demande = lire_conv(s, &conv)["demande"]["id"].clone();
     assert_eq!(
         l[0],
         json!({"conversation": conv, "demande": demande, "agent": "Relecteur",
-               "evenement": "fichier `docs/a.md` créé", "outil": "bash"})
+               "evenement": "fichier `docs/a.md` créé", "outil": outil})
     );
     // Avec `depuis`, les attentes y sont aussi.
-    assert_eq!(attentes(&s, Some(0)), l);
+    assert_eq!(attentes(s, Some(0)), l);
     // Une ligne « Avertissement » au texte du toast, une seule fois.
-    let t = "Relecteur attend votre accord pour bash : fichier `docs/a.md` créé. Ouvrez sa conversation par « Conversations ».";
-    attendre_passes(&s, 2);
-    let lignes = attendre_ligne(&s, t);
+    let t = format!("Relecteur attend votre accord pour {outil} : fichier `docs/a.md` créé. Ouvrez sa conversation par « Conversations ».");
+    attendre_passes(s, 2);
+    let lignes = attendre_ligne(s, &t);
     assert_eq!(
         lignes
             .iter()
@@ -2077,6 +2079,25 @@ fn REQ291_AC13_un_tour_declenche_qui_demande_bash_est_dans_les_attentes_avec_une
         1,
         "{lignes:?}"
     );
+    (conv, demande)
+}
+
+#[test]
+fn REQ291_AC26_un_tour_declenche_qui_demande_save_provider_attend_avec_sa_ligne_d_avertissement() {
+    let args = json!({"provider": "openai", "url": "http://localhost:9999/v1"});
+    let (adresse, _) = faux_provider(vec![rep_appel("save_provider", args)]);
+    let s = lancer("a291p");
+    configurer(&s, &adresse, true);
+    accord_attendu_apres_declenchement(&s, "save_provider");
+}
+
+#[test]
+fn REQ291_AC13_un_tour_declenche_qui_demande_bash_est_dans_les_attentes_avec_une_seule_ligne_d_avertissement(
+) {
+    let (adresse, _) = faux_provider(vec![rep_bash("touch temoin.txt"), rep_texte("fini", 0)]);
+    let s = lancer("a291");
+    configurer(&s, &adresse, true);
+    let (conv, demande) = accord_attendu_apres_declenchement(&s, "bash");
     assert!(!s.projet.join("temoin.txt").exists());
     // L'accord retire l'attente et la commande part.
     let r = s.appel(
