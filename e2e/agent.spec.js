@@ -1907,6 +1907,8 @@ test("REQ221_AC9_parcours_182_trois_groupes_hauteurs_egales_a_gauche", async ({ 
   await ouvrirPourEcrire(page, "README.md");
   await expect(page.getByRole("tab", { name: /^README\.md/ })).toHaveAttribute("aria-selected", "true");
   const groupes = page.locator(".cadre-groupe");
+  // La barre est refaite au chargement : un glissé commencé avant serait perdu, on attend le focus dans l'éditeur.
+  await expect(page.getByRole("textbox", { name: "Éditeur README.md" })).toBeFocused();
   // README.md sur le côté bas du groupe : deux groupes l'un sur l'autre.
   await saisir(page, page.getByRole("tab", { name: /^README\.md/ }));
   // La mise en page de README.md peut bouger encore : on mesure à nouveau à chaque essai.
